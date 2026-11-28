@@ -1021,7 +1021,8 @@ export async function initCommand(
                 globalBaseDir: os.homedir(),
               })
             : await reconcileCometHooksForPlatform(baseDir, platform, scope, workflowSelection);
-        const { status, reason, cleanupFailed = 0 } = hook;
+        const { status, reason, notice, cleanupFailed = 0 } = hook;
+        if (notice) console.error(notice);
         cometComponentInstalled ||= status === 'installed';
         if (status === 'installed') {
           if (scope === 'project' && !platform.projectHookTrustMessage) {

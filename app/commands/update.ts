@@ -1750,6 +1750,7 @@ async function updateSingleProject(
       const {
         status,
         reason,
+        notice,
         cleanupFailed = 0,
       } = target.scope === 'project'
         ? await reconcileProjectCometHooksForPlatform(
@@ -1759,6 +1760,7 @@ async function updateSingleProject(
             { globalBaseDir: os.homedir() },
           )
         : await reconcileCometHooksForPlatform(baseDir, target.platform, target.scope, 'classic');
+      if (notice) console.error(notice);
       const hookFailed = status === 'failed' ? 1 : cleanupFailed;
       totalHooksFailed += hookFailed;
       hookTargetResults.push({

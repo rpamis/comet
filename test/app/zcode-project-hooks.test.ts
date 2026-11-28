@@ -521,6 +521,159 @@ it('preserves ZCode Router and user Hook positions through public update', async
   }
 }, 60_000);
 
+it('warns about ZCode project Hook trust only when duplicate cleanup moves user Hooks', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-zcode-dedup-trust-'));
+  const project = path.join(root, 'project');
+  const home = path.join(root, 'home');
+  const configPath = path.join(project, '.zcode/config.json');
+  const cli = (...args: string[]) =>
+    runZcodeProjectCli(project, home, path.join(root, 'data'), ...args);
+  const recheck = 'Review the affected Hooks in ZCode and trust them again if prompted';
+  const userGroup = {
+    matcher: 'Read',
+    hooks: [{ type: 'command', command: 'echo team Hook' }],
+  };
+  try {
+    await Promise.all([fs.mkdir(project), fs.mkdir(home)]);
+    expect(cli(...projectInit).status).toBe(0);
+    const config = JSON.parse(await fs.readFile(configPath, 'utf8'));
+    const [routerGroup] = config.hooks.events.PreToolUse;
+    for (const args of [projectUpdate, ['doctor', '--scope', 'project', '--repair']]) {
+      for (const moved of [true, false]) {
+        config.hooks.events.PreToolUse = moved
+          ? [routerGroup, routerGroup, userGroup]
+          : [routerGroup, userGroup, routerGroup];
+        await fs.writeFile(configPath, JSON.stringify(config));
+        const result = cli(...args);
+        expect(result.status, result.stderr + result.stdout).toBe(0);
+        expect(() => JSON.parse(result.stdout)).not.toThrow();
+        expect(JSON.parse(await fs.readFile(configPath, 'utf8')).hooks.events.PreToolUse).toEqual([
+          routerGroup,
+          userGroup,
+        ]);
+        expect.soft(result.stderr.includes(recheck)).toBe(moved);
+      }
+    }
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+}, 60_000);
+
+it('keeps the enabled ZCode Router with a covering matcher when removing duplicates', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-zcode-dedup-enabled-'));
+  const project = path.join(root, 'project');
+  const home = path.join(root, 'home');
+  const configPath = path.join(project, '.zcode/config.json');
+  const cli = (...args: string[]) =>
+    runZcodeProjectCli(project, home, path.join(root, 'data'), ...args);
+  try {
+    await Promise.all([fs.mkdir(project), fs.mkdir(home)]);
+    expect(cli(...projectInit).status).toBe(0);
+    const config = JSON.parse(await fs.readFile(configPath, 'utf8'));
+    const [disabledGroup] = config.hooks.events.PreToolUse;
+    const [router] = disabledGroup.hooks;
+    config.hooks.enabled = true;
+    for (const [enabled, args] of [
+      [true, projectUpdate],
+      [undefined, ['doctor', '--scope', 'project', '--repair']],
+    ] as const) {
+      const activeRouter = { ...router, enabled };
+      const userHook = { type: 'command', command: 'echo team Hook' };
+      const activeGroup = { matcher: '^(Write|Edit)$', hooks: [userHook, activeRouter] };
+      config.hooks.events.PreToolUse = [activeGroup, disabledGroup];
+      await fs.writeFile(configPath, JSON.stringify(config));
+      const result = cli(...args);
+      expect(result.status, result.stderr + result.stdout).toBe(0);
+      const updated = JSON.parse(await fs.readFile(configPath, 'utf8'));
+      expect
+        .soft(updated.hooks.events.PreToolUse)
+        .toEqual([JSON.parse(JSON.stringify(activeGroup))]);
+      expect.soft(result.stderr).not.toContain('Review the affected Hooks in ZCode');
+    }
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+}, 60_000);
+
+it('warns about ZCode project Hook trust when duplicate cleanup moves the retained Router', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-zcode-dedup-router-trust-'));
+  const project = path.join(root, 'project');
+  const home = path.join(root, 'home');
+  const configPath = path.join(project, '.zcode/config.json');
+  const cli = (...args: string[]) =>
+    runZcodeProjectCli(project, home, path.join(root, 'data'), ...args);
+  const recheck = 'Review the affected Hooks in ZCode and trust them again if prompted';
+  try {
+    await Promise.all([fs.mkdir(project), fs.mkdir(home)]);
+    expect(cli(...projectInit).status).toBe(0);
+    const config = JSON.parse(await fs.readFile(configPath, 'utf8'));
+    const [routerGroup] = config.hooks.events.PreToolUse;
+    const [router] = routerGroup.hooks;
+    const activeGroup = { ...routerGroup, hooks: [{ ...router, enabled: true }] };
+    const duplicateGroup = { matcher: 'Read', hooks: [router] };
+    config.hooks.enabled = true;
+    for (const [groups, args] of [
+      [[duplicateGroup, activeGroup], projectUpdate],
+      [
+        [{ ...routerGroup, hooks: [router, ...activeGroup.hooks] }],
+        ['doctor', '--scope', 'project', '--repair'],
+      ],
+    ] as const) {
+      config.hooks.events.PreToolUse = groups;
+      await fs.writeFile(configPath, JSON.stringify(config));
+      const result = cli(...args);
+      expect(result.status, result.stderr + result.stdout).toBe(0);
+      expect(() => JSON.parse(result.stdout)).not.toThrow();
+      const updated = await fs.readFile(configPath, 'utf8');
+      expect.soft(JSON.parse(updated).hooks.events.PreToolUse).toEqual([activeGroup]);
+      expect.soft(result.stderr).toContain(recheck);
+      const repeated = cli(...args);
+      expect(repeated.status, repeated.stderr + repeated.stdout).toBe(0);
+      expect.soft(repeated.stderr).not.toContain(recheck);
+      await expect(fs.readFile(configPath, 'utf8')).resolves.toBe(updated);
+    }
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+}, 60_000);
+
+it('warns about ZCode project Hook trust only when uninstall moves user Hooks', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-zcode-uninstall-trust-'));
+  const project = path.join(root, 'project');
+  const home = path.join(root, 'home');
+  const configPath = path.join(project, '.zcode/config.json');
+  const cli = (...args: string[]) =>
+    runZcodeProjectCli(project, home, path.join(root, 'data'), ...args);
+  const recheck = 'Review the affected Hooks in ZCode and trust them again if prompted';
+  const userHook = { type: 'command', command: 'echo team Hook' };
+  try {
+    await Promise.all([fs.mkdir(project), fs.mkdir(home)]);
+    expect(cli(...projectInit).status).toBe(0);
+    const initialConfig = JSON.parse(await fs.readFile(configPath, 'utf8'));
+    const [routerGroup] = initialConfig.hooks.events.PreToolUse;
+    for (const moved of [true, false]) {
+      expect(cli(...projectInit).status).toBe(0);
+      const config = JSON.parse(await fs.readFile(configPath, 'utf8'));
+      config.hooks.events.PreToolUse = [
+        {
+          ...routerGroup,
+          hooks: moved ? [...routerGroup.hooks, userHook] : [userHook, ...routerGroup.hooks],
+        },
+      ];
+      await fs.writeFile(configPath, JSON.stringify(config));
+      const result = cli('uninstall', '--current-project', '--scope', 'project', '--force');
+      expect(result.status, result.stderr + result.stdout).toBe(0);
+      expect(() => JSON.parse(result.stdout)).not.toThrow();
+      expect(JSON.parse(await fs.readFile(configPath, 'utf8')).hooks.events.PreToolUse).toEqual([
+        { matcher: routerGroup.matcher, hooks: [userHook] },
+      ]);
+      expect.soft(result.stderr.includes(recheck)).toBe(moved);
+    }
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+}, 60_000);
+
 it('repairs and uninstalls a ZCode Router after moving its project through the public CLI', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-zcode-move-'));
   const home = path.join(root, 'home');
@@ -625,6 +778,14 @@ it('repairs and uninstalls a ZCode Router after moving its project through the p
     const expectedDisabled = structuredClone(expected);
     expectedDisabled.hooks.events.PreToolUse[0].hooks[0] = disabled;
     expect.soft(await readConfig()).toEqual(expectedDisabled);
+
+    // An enabled copy in the current default group remains enabled after deduplication.
+    current.hooks.events.PreToolUse[0].hooks.push(installed);
+    await fs.writeFile(configPath, JSON.stringify(current));
+    cli('doctor', '--scope', 'project', '--repair');
+    const expectedEnabled = structuredClone(expected);
+    expectedEnabled.hooks.events.PreToolUse[0].hooks = [...userHooks, installed];
+    expect.soft(await readConfig()).toEqual(expectedEnabled);
 
     await fs.symlink(project, original, process.platform === 'win32' ? 'junction' : 'dir');
     await fs.writeFile(configPath, JSON.stringify(moved));
@@ -818,6 +979,92 @@ it('preserves ZCode Router activation when restoring the default matcher through
     }
     const report = cli('doctor', '--scope', 'project');
     expect(report.results).toContainEqual(
+      expect.objectContaining({
+        check: 'hooks: ZCode (project)',
+        status: 'pass',
+      }),
+    );
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+}, 60_000);
+
+it('moves an under-matched ZCode Router to a disabled dedicated group on update and repair', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-zcode-shared-matcher-'));
+  const project = path.join(root, 'project');
+  const home = path.join(root, 'home');
+  const dataDir = path.join(root, 'data');
+  const configPath = path.join(project, '.zcode/config.json');
+  const cli = (...args: string[]) => runZcodeProjectCli(project, home, dataDir, ...args);
+  const userHook = { type: 'command', command: 'echo team Hook' };
+  try {
+    await Promise.all([fs.mkdir(project), fs.mkdir(home)]);
+    expect(cli(...projectInit).status).toBe(0);
+    const config = JSON.parse(await fs.readFile(configPath, 'utf8'));
+    const [originalGroup] = config.hooks.events.PreToolUse;
+    const [router] = originalGroup.hooks;
+    config.hooks.enabled = true;
+    for (const [matcher, routerFirst, args] of [
+      ['Read', true, projectUpdate],
+      ['Write', false, ['doctor', '--scope', 'project', '--repair']],
+    ] as const) {
+      config.hooks.events.PreToolUse = [
+        {
+          matcher,
+          hooks: routerFirst ? [{ ...router, enabled: true }, userHook] : [userHook, router],
+        },
+      ];
+      await fs.writeFile(configPath, JSON.stringify(config));
+      const result = cli(...args);
+      expect(result.status, result.stderr + result.stdout).toBe(0);
+      const updated = JSON.parse(await fs.readFile(configPath, 'utf8'));
+      expect.soft(updated.hooks.enabled).toBe(true);
+      expect.soft(updated.hooks.events.PreToolUse).toEqual([
+        { matcher, hooks: [userHook] },
+        { matcher: 'Write|Edit', hooks: [{ ...router, enabled: false }] },
+      ]);
+      expect.soft(result.stderr.includes('Review the affected Hooks in ZCode')).toBe(routerFirst);
+      expect(
+        zcodeProjectCli(project, home, dataDir, 'doctor', '--scope', 'project').results,
+      ).toContainEqual(
+        expect.objectContaining({
+          check: 'hooks: ZCode (project)',
+          status: 'warn',
+          message: expect.stringContaining('Manually enable the Router'),
+        }),
+      );
+      const repairedBytes = await fs.readFile(configPath, 'utf8');
+      expect(cli(...args).status).toBe(0);
+      expect(await fs.readFile(configPath, 'utf8')).toBe(repairedBytes);
+    }
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+}, 60_000);
+
+it('keeps a ZCode shared matcher regex that already covers both write tools', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-zcode-regex-matcher-'));
+  const project = path.join(root, 'project');
+  const home = path.join(root, 'home');
+  const dataDir = path.join(root, 'data');
+  const configPath = path.join(project, '.zcode/config.json');
+  const cli = (...args: string[]) => zcodeProjectCli(project, home, dataDir, ...args);
+  try {
+    await Promise.all([fs.mkdir(project), fs.mkdir(home)]);
+    cli(...projectInit);
+    const config = JSON.parse(await fs.readFile(configPath, 'utf8'));
+    const [group] = config.hooks.events.PreToolUse;
+    group.matcher = '^(Write|Edit)$';
+    group.hooks[0].enabled = true;
+    group.hooks.push({ type: 'command', command: 'echo team Hook' });
+    config.hooks.enabled = true;
+    const original = JSON.stringify(config);
+    await fs.writeFile(configPath, original);
+    for (const args of [projectUpdate, ['doctor', '--scope', 'project', '--repair']]) {
+      cli(...args);
+      expect.soft(await fs.readFile(configPath, 'utf8')).toBe(original);
+    }
+    expect(cli('doctor', '--scope', 'project').results).toContainEqual(
       expect.objectContaining({
         check: 'hooks: ZCode (project)',
         status: 'pass',

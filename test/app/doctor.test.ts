@@ -2039,6 +2039,7 @@ describe('doctor command', () => {
     ['pending delivery', false],
     ['completed delivery', true],
     ['unreadable delivery', false],
+    ['incomplete archive state', false],
   ] as const)(
     'handles an archived Classic v2 selection with %s through the public Doctor CLI',
     async (delivery, shouldClear) => {
@@ -2099,7 +2100,11 @@ describe('doctor command', () => {
         { action: 'archive-only' },
         { phase: 'archive', verifyResult: 'pass', archived: false },
       );
-      const archivedState = state.replace('archived: false', 'archived: true');
+      const completeArchiveState = state.replace('archived: false', 'archived: true');
+      const archivedState =
+        delivery === 'incomplete archive state'
+          ? completeArchiveState.replace('verify_mode: full\n', '')
+          : completeArchiveState;
       await fs.writeFile(stateFile, archivedState);
       if (delivery === 'completed delivery') {
         await recordClassicDocumentArchive(project, archive);
@@ -2107,9 +2112,11 @@ describe('doctor command', () => {
           verification: { status: 'complete', archiveVerified: true },
         });
       }
+      const deliveryFile = path.join(archive, '.comet/delivery.json');
       if (delivery === 'unreadable delivery') {
-        await fs.writeFile(path.join(archive, '.comet/delivery.json'), '{broken');
+        await fs.writeFile(deliveryFile, '{broken');
       }
+      const deliveryBytes = await fs.readFile(deliveryFile, 'utf8');
       const selectionPath = path.join(project, '.comet/current-change.json');
       await writeCometCurrentSelection(project, {
         schema: 'comet.selection.v2',
@@ -2157,6 +2164,7 @@ describe('doctor command', () => {
         expect(current.stdout).toMatch(/classic-delivery/u);
       }
       await expect(fs.readFile(stateFile, 'utf8')).resolves.toBe(archivedState);
+      await expect(fs.readFile(deliveryFile, 'utf8')).resolves.toBe(deliveryBytes);
     },
     45_000,
   );

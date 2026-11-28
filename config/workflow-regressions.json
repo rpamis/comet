@@ -50179,6 +50179,25 @@
       ]
     },
     {
+      "id": "doctor-preserves-classic-selection-with-incomplete-archive-state",
+      "sources": ["https://github.com/rpamis/comet/pull/602#discussion_r4727392723"],
+      "behavior": "Doctor 修复在 Classic 归档状态字段不全、交付无法核实时保留当前选择。",
+      "coverageLevel": "public-cli",
+      "reproduction": "在临时项目中保留 Classic v2 选择，将同名归档状态设为 archived: true 并移除必填的 verify_mode。修复前的公开 Doctor 将选择报告为已清理。",
+      "expected": "Doctor 不报告清理该选择，并原样保留当前选择、归档状态和交付记录。",
+      "forbidden": "把无法解析的归档状态当成未归档，从而清除选择或改写现有材料。",
+      "rootCause": "读取归档状态得到 classic: null 时，归档交付保护把它和已知未归档状态一并处理。",
+      "tests": [
+        {
+          "file": "test/app/doctor.test.ts",
+          "namePattern": "^doctor command handles an archived Classic v2 selection with incomplete archive state through the public Doctor CLI$",
+          "requiredNames": [
+            "doctor command handles an archived Classic v2 selection with incomplete archive state through the public Doctor CLI"
+          ]
+        }
+      ]
+    },
+    {
       "id": "zcode-project-doctor-validates-both-runtime-destinations",
       "sources": [
         "https://github.com/rpamis/comet/pull/602#discussion_r4726785027",
@@ -50274,6 +50293,120 @@
           "namePattern": "^preserves ZCode Router activation when restoring the default matcher through update and repair$",
           "requiredNames": [
             "preserves ZCode Router activation when restoring the default matcher through update and repair"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zcode-project-router-dedup-notice-for-moved-hooks",
+      "sources": ["https://github.com/rpamis/comet/pull/602#discussion_r4727392728"],
+      "behavior": "ZCode 项目 Router 去重移动用户 Hook 时提示检查授信。",
+      "coverageLevel": "public-cli",
+      "reproduction": "在 d540ffbf 的临时项目中，把重复 Router 组放在用户 Hook 组之前，再运行公开 update 或 doctor --repair。用户组前移，命令未提示检查授信。",
+      "expected": "去重继续完成，保留用户 Hook。当用户 Hook 位置变化时通过 stderr 提醒用户在 ZCode 检查授信。",
+      "forbidden": "位置变化却没有提示，位置不变却提示重新授信，或为了保位留下重复 Router。",
+      "rootCause": "过滤重复 Router 时没有检查保留的 Hook 是否因去重前移。",
+      "tests": [
+        {
+          "file": "test/app/zcode-project-hooks.test.ts",
+          "namePattern": "^warns about ZCode project Hook trust only when duplicate cleanup moves user Hooks$",
+          "requiredNames": [
+            "warns about ZCode project Hook trust only when duplicate cleanup moves user Hooks"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zcode-project-router-dedup-preserves-enabled-matcher",
+      "sources": ["report:pr-602-zcode-dedup-enabled-router"],
+      "behavior": "去重保留已启用且覆盖两种写入工具的当前项目 ZCode Router。",
+      "coverageLevel": "public-cli",
+      "reproduction": "修复前，在临时项目中设置一个关闭的 Write|Edit Router 副本，以及共享 ^(Write|Edit)$ 组中的已启用 Router。公开 update 和 Doctor 修复都错误保留关闭的副本。",
+      "expected": "仅删除关闭的副本，保留有效共享组、同组用户 Hook 及 Router 的显式启用或缺省启用状态。",
+      "forbidden": "删除唯一已启用且覆盖写入的 Router，将启用状态转移给其他副本，或在保留条目均未移动时提示检查授信。",
+      "rootCause": "候选选择在检查所有有效且已启用的条目之前，先缩小到使用默认 matcher 的副本。",
+      "tests": [
+        {
+          "file": "test/app/zcode-project-hooks.test.ts",
+          "namePattern": "^keeps the enabled ZCode Router with a covering matcher when removing duplicates$",
+          "requiredNames": [
+            "keeps the enabled ZCode Router with a covering matcher when removing duplicates"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zcode-project-router-dedup-notice-for-moved-router",
+      "sources": ["report:pr-602-zcode-dedup-moved-router"],
+      "behavior": "去重导致保留的 ZCode Router 前移时提示检查授信。",
+      "coverageLevel": "public-cli",
+      "reproduction": "修复前，在临时项目中把重复 Router 放在需保留的 Router 前一个组或同组前一位，运行公开 update 或 Doctor 修复。去重后只保留有效 Router，但没有位置变化提示。",
+      "expected": "移除副本，保留有效 Router。组间或组内索引前移时提示检查授信，重复维护不提示或重写配置。",
+      "forbidden": "保留的 Router 索引变化却没有提示，为了保位留下重复 Router，或在没有进一步变化时再次提示。",
+      "rootCause": "去重过滤检查位置变化时排除了保留的受管 Router。",
+      "tests": [
+        {
+          "file": "test/app/zcode-project-hooks.test.ts",
+          "namePattern": "^warns about ZCode project Hook trust when duplicate cleanup moves the retained Router$",
+          "requiredNames": [
+            "warns about ZCode project Hook trust when duplicate cleanup moves the retained Router"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zcode-project-router-uninstall-notice-for-moved-hooks",
+      "sources": ["https://github.com/rpamis/comet/pull/602#discussion_r4727392728"],
+      "behavior": "卸载 ZCode 项目 Router 移动用户 Hook 时提示检查授信。",
+      "coverageLevel": "public-cli",
+      "reproduction": "在 d540ffbf 的临时项目中，把用户 Hook 放在同一个 matcher 组的 Router 之后，再运行公开 uninstall。用户 Hook 前移，命令未提示检查授信。",
+      "expected": "卸载移除 Router 并保留用户 Hook。当用户 Hook 位置变化时通过 stderr 提醒用户在 ZCode 检查授信。",
+      "forbidden": "位置变化却没有提示，位置不变却提示重新授信，或为了保位留下 Router。",
+      "rootCause": "卸载未检查删除受管 Hook 后保留的 Hook 是否前移。",
+      "tests": [
+        {
+          "file": "test/app/zcode-project-hooks.test.ts",
+          "namePattern": "^warns about ZCode project Hook trust only when uninstall moves user Hooks$",
+          "requiredNames": [
+            "warns about ZCode project Hook trust only when uninstall moves user Hooks"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zcode-router-repairs-insufficient-shared-matcher",
+      "sources": ["https://github.com/rpamis/comet/pull/602#discussion_r4727392730"],
+      "behavior": "ZCode 共享组未覆盖写入工具时，将 Comet Router 迁到独立匹配组。",
+      "coverageLevel": "public-cli",
+      "reproduction": "在 d540ffbf 的安装逻辑上，用临时项目把 Comet Router 与用户 Hook 放入 Read 或 Write 组。公开 update 和 Doctor 修复成功退出，但没有补齐 Router 的工具匹配范围。",
+      "expected": "原组保留用户 Hook 和 matcher，独立的 Write|Edit 组仅含一条默认关闭的 Comet Router。用户 Hook 前移时提示检查授信，重复维护不重写配置。",
+      "forbidden": "扩大用户 Hook 匹配范围、留下不覆盖写入的 Router、副本或自动启用新组里的 Router。",
+      "rootCause": "已识别的 Router 在共享组中仅替换调用信息，没有检查共享 matcher 是否覆盖写入工具。",
+      "tests": [
+        {
+          "file": "test/app/zcode-project-hooks.test.ts",
+          "namePattern": "^moves an under-matched ZCode Router to a disabled dedicated group on update and repair$",
+          "requiredNames": [
+            "moves an under-matched ZCode Router to a disabled dedicated group on update and repair"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zcode-router-recognizes-covering-shared-matcher-regex",
+      "sources": ["https://github.com/rpamis/comet/pull/602#discussion_r4727392730"],
+      "behavior": "ZCode 正则 matcher 已覆盖写入工具时，保留 Router 和用户 Hook 的共享组。",
+      "coverageLevel": "public-cli",
+      "reproduction": "在 d540ffbf 的检查逻辑上设置已启用的共享组 matcher 为 ^(Write|Edit)$。ZCode 源码支持该正则，Comet Doctor 却报告 Router 缺失。",
+      "expected": "Doctor 识别覆盖写入工具的正则，公开 update 和 Doctor 修复均保留原配置字节。",
+      "forbidden": "误报 Router 缺失、拆分有效的共享组或改变其启用状态。",
+      "rootCause": "覆盖检查只将 matcher 作为以竖线分隔的工具名称列表处理。",
+      "tests": [
+        {
+          "file": "test/app/zcode-project-hooks.test.ts",
+          "namePattern": "^keeps a ZCode shared matcher regex that already covers both write tools$",
+          "requiredNames": [
+            "keeps a ZCode shared matcher regex that already covers both write tools"
           ]
         }
       ]

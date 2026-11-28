@@ -101,6 +101,7 @@ export async function projectCometHooksFromInstalledScope(
             workflowSelection,
             options,
           );
+      if (result.notice) notices.push(result.notice);
       if (result.status !== 'installed') {
         failures.push({
           platform: platform.id,

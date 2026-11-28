@@ -457,6 +457,7 @@ describe('platform component inspection', () => {
     });
     await expect(installCometHooksForPlatform(tmpDir, target, 'project')).resolves.toEqual({
       status: 'installed',
+      notice: expect.stringContaining('Review the affected Hooks in ZCode'),
     });
     const repaired = JSON.parse(await fs.readFile(configPath, 'utf8'));
     expect(repaired.hooks.events.PreToolUse).toEqual([

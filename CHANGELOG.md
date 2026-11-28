@@ -6,7 +6,7 @@ All notable changes to @rpamis/comet will be documented in this file.
 
 ### Added
 
-- **ZCode project Hooks**: Install the Comet workflow Router disabled in `.zcode/config.json`. Review, trust, and enable it in ZCode's workspace Hook settings. Updates and repairs rebind the Router in place after a project move and leave the configuration file untouched when nothing changes. Project Doctor repair clears confirmed stale workflow selections before the Router is trusted and preserves Classic changes awaiting delivery ([#599](https://github.com/rpamis/comet/issues/599)).
+- **ZCode project Hooks**: Install the Comet workflow Router disabled in `.zcode/config.json`. Review, trust, and enable it in ZCode's workspace Hook settings. Updates and repairs rebind the Router in place after a project move and leave the configuration file untouched when nothing changes. If a shared matcher misses a write tool, Comet moves the Router to a dedicated, disabled `Write|Edit` group. Deduplication preserves an enabled Router that covers both write tools. Comet prompts users to review trust in ZCode when cleanup shifts a retained Router or another project Hook. Project Doctor repair clears confirmed stale workflow selections before the Router is trusted and preserves Classic archive selections when delivery is pending or cannot be verified ([#599](https://github.com/rpamis/comet/issues/599)).
 
 ### Changed
 

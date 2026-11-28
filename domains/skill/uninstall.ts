@@ -46,6 +46,7 @@ import {
   buildLegacyZcodeGuardInvocation,
   matchesZcodeHookInvocation,
   matchesZcodeRouterInvocation,
+  ZCODE_PROJECT_HOOK_TRUST_NOTICE,
   ZCODE_ROUTER_PROJECT_ROOT,
   inspectZcodeProjectConfigPath,
   type HookInvocation,
@@ -79,6 +80,7 @@ interface RemovalResult {
   failed: number;
   preserved?: string[];
   reason?: string;
+  notice?: string;
 }
 
 const OPENCODE_STYLE_PLATFORM_IDS = new Set(['opencode', 'mimocode']);
@@ -1438,7 +1440,7 @@ async function removeZcodeHooks(
   }
   if (!Array.isArray(existingEvents.PreToolUse)) return { removed: 0, failed: 0 };
 
-  const { groups, removed } = removeManagedHookGroups(
+  const { groups, removed, positionsChanged } = removeManagedHookGroups(
     existingEvents.PreToolUse,
     (hook) =>
       matchesZcodeHookInvocation(hook, legacyGuard) ||
@@ -1450,6 +1452,7 @@ async function removeZcodeHooks(
           projectRoot ? settings[ZCODE_ROUTER_PROJECT_ROOT] : undefined,
         ),
       ),
+    projectRoot !== undefined,
   );
   if (removed === 0) return { removed: 0, failed: 0 };
 
@@ -1479,7 +1482,11 @@ async function removeZcodeHooks(
   } catch (error) {
     return { removed: 0, failed: 1, reason: `${configPath}: ${(error as Error).message}` };
   }
-  return { removed, failed: 0 };
+  return {
+    removed,
+    failed: 0,
+    ...(positionsChanged ? { notice: ZCODE_PROJECT_HOOK_TRUST_NOTICE } : {}),
+  };
 }
 
 async function removeCopilotHooks(

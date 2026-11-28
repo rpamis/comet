@@ -1710,6 +1710,7 @@ async function repairDoctorState(
           workflowSelection,
           { globalBaseDir: context.homeDir },
         );
+        for (const notice of projection.notices) console.error(notice);
         if (projection.failures.length > 0) {
           const details = projection.failures
             .map(({ platform, reason }) => `${platform}: ${reason}`)
@@ -1769,6 +1770,7 @@ async function repairDoctorState(
             target.scope,
             workflowSelection,
           );
+    if (hookResult.notice) console.error(hookResult.notice);
     if (hookResult.status === 'failed') {
       throw new Error(
         `failed to repair Hook for ${target.platform.name} (${target.scope}): ${hookResult.reason}`,
@@ -1790,6 +1792,7 @@ async function repairDoctorState(
             globalBaseDir: context.homeDir,
           })
         : await reconcileCometHooksForPlatform(baseDir, platform, targetScope, workflowSelection);
+    if (hookResult.notice) console.error(hookResult.notice);
     if (hookResult.status === 'failed') {
       throw new Error(
         `failed to repair Hook for ${platform.name} (${targetScope}): ${hookResult.reason}`,

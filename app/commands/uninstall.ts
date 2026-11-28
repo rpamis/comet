@@ -446,6 +446,7 @@ async function uninstallSingleProject(
       hooksFailed = hooksResult.failed;
       totalHooks += hooksResult.removed;
       totalFailures += hooksResult.failed;
+      if (hooksResult.notice) console.error(hooksResult.notice);
     }
 
     const rulesResult = removingAllWorkflows

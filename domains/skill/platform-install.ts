@@ -200,6 +200,7 @@ type HookInstallStatus = 'installed' | 'skipped' | 'failed';
 export interface HookInstallResult {
   status: HookInstallStatus;
   reason?: string;
+  notice?: string;
   cleanupFailed?: number;
 }
 
@@ -1746,24 +1747,41 @@ function removeManagedCopilotHookEntries(
 export function removeManagedHookGroups(
   existingGroups: unknown[],
   isManaged: (hook: unknown) => boolean,
-): { groups: unknown[]; removed: number } {
+  trackPositions = false,
+): { groups: unknown[]; removed: number; positionsChanged: boolean } {
+  const groups: unknown[] = [];
   let removed = 0;
-  const groups = existingGroups.flatMap((group) => {
-    if (!group || typeof group !== 'object' || Array.isArray(group)) return [group];
+  let positionsChanged = false;
+  for (const [groupIndex, group] of existingGroups.entries()) {
+    if (!group || typeof group !== 'object' || Array.isArray(group)) {
+      groups.push(group);
+      continue;
+    }
     const record = group as Record<string, unknown>;
-    if (!Array.isArray(record.hooks)) return [record];
+    if (!Array.isArray(record.hooks)) {
+      groups.push(record);
+      continue;
+    }
 
-    const hooks = record.hooks.filter((hook) => !isManaged(hook));
-    if (hooks.length === record.hooks.length) return [record];
+    const hooks: unknown[] = [];
+    for (const [hookIndex, hook] of record.hooks.entries()) {
+      if (isManaged(hook)) continue;
+      if (trackPositions && (groupIndex !== groups.length || hookIndex !== hooks.length)) {
+        positionsChanged = true;
+      }
+      hooks.push(hook);
+    }
+    if (hooks.length === record.hooks.length) {
+      groups.push(record);
+      continue;
+    }
     removed += record.hooks.length - hooks.length;
     const isPlainManagedGroup = Object.keys(record).every(
       (key) => key === 'matcher' || key === 'hooks',
     );
-    if (hooks.length === 0 && isPlainManagedGroup) return [];
-
-    return [{ ...record, hooks }];
-  });
-  return { groups, removed };
+    if (hooks.length > 0 || !isPlainManagedGroup) groups.push({ ...record, hooks });
+  }
+  return { groups, removed, positionsChanged };
 }
 
 function mergeHookGroups<T extends { command: string }>(
@@ -2166,6 +2184,8 @@ export function matchesZcodeHookInvocation(
 }
 
 export const ZCODE_ROUTER_PROJECT_ROOT = 'cometRouterProjectRoot';
+export const ZCODE_PROJECT_HOOK_TRUST_NOTICE =
+  'Removing Comet entries changed the positions of retained ZCode project Hooks. Review the affected Hooks in ZCode and trust them again if prompted.';
 
 export function matchesZcodeRouterInvocation(
   hook: unknown,
@@ -2191,8 +2211,18 @@ export function matchesZcodeRouterInvocation(
 export function zcodeMatcherCoversRouter(matcher: unknown, routerMatcher: string): boolean {
   if (matcher === undefined || matcher === '' || matcher === '*') return true;
   if (typeof matcher !== 'string') return false;
-  const tools = matcher.split('|');
-  return routerMatcher.split('|').every((tool) => tools.includes(tool));
+  const requiredTools = routerMatcher.split('|');
+  // ZCode treats simple names as an exact-match list and other patterns as regexes.
+  if (/^[a-zA-Z0-9_|]+$/u.test(matcher)) {
+    const tools = matcher.split('|');
+    return requiredTools.every((tool) => tools.includes(tool));
+  }
+  try {
+    const pattern = new RegExp(matcher);
+    return requiredTools.every((tool) => pattern.test(tool));
+  } catch {
+    return false;
+  }
 }
 
 export function buildLegacyZcodeGuardInvocation(
@@ -2204,6 +2234,12 @@ export function buildLegacyZcodeGuardInvocation(
 }
 
 type ZcodeProcessHook = HookInvocation & { type: 'process'; timeoutMs: number; enabled?: boolean };
+type ZcodeRouterCandidate = {
+  hook: Record<string, unknown>;
+  matcher: unknown;
+  hooks: unknown[];
+  coversMatcher: boolean;
+};
 
 function findZcodeRouter(
   groups: unknown[],
@@ -2211,31 +2247,41 @@ function findZcodeRouter(
   invocation: HookInvocation,
   skillsDir: string,
   recordedProjectRoot: unknown,
-): { existing?: Record<string, unknown>; enabled?: boolean } {
-  const currentDefault: Record<string, unknown>[] = [];
-  const current: Record<string, unknown>[] = [];
-  const previousDefault: Record<string, unknown>[] = [];
-  const previous: Record<string, unknown>[] = [];
+): ZcodeRouterCandidate | undefined {
+  const current: ZcodeRouterCandidate[] = [];
+  const previous: ZcodeRouterCandidate[] = [];
   for (const group of groups) {
     const record = group as { matcher?: unknown; hooks?: unknown } | null;
-    for (const hook of asHookGroup(record?.hooks)) {
-      if (matchesZcodeHookInvocation(hook, invocation)) {
-        current.push(hook);
-        if (record?.matcher === matcher) currentDefault.push(hook);
-      } else if (matchesZcodeRouterInvocation(hook, invocation, skillsDir, recordedProjectRoot)) {
-        previous.push(hook);
-        if (record?.matcher === matcher) previousDefault.push(hook);
+    const hooks = asHookGroup(record?.hooks);
+    for (const hook of hooks) {
+      const isCurrent = matchesZcodeHookInvocation(hook, invocation);
+      if (
+        !isCurrent &&
+        !matchesZcodeRouterInvocation(hook, invocation, skillsDir, recordedProjectRoot)
+      ) {
+        continue;
       }
+      (isCurrent ? current : previous).push({
+        hook,
+        matcher: record?.matcher,
+        hooks,
+        coversMatcher: zcodeMatcherCoversRouter(record?.matcher, matcher),
+      });
     }
   }
-  const candidates =
-    [currentDefault, current, previousDefault, previous].find((hooks) => hooks.length > 0) ?? [];
-  return {
-    existing: candidates[0],
-    enabled: candidates.some((hook) => hook.enabled === undefined)
-      ? undefined
-      : candidates.some((hook) => hook.enabled === true),
-  };
+  const candidates = current.length > 0 ? current : previous;
+  const covering = candidates.filter((candidate) => candidate.coversMatcher);
+  const defaults = covering.filter((candidate) => candidate.matcher === matcher);
+  // During a partial move, prefer the default group already installed at the new root.
+  const eligible =
+    current.length > 0 && previous.length > 0 && defaults.length > 0 ? defaults : covering;
+  // Retain the enabled declaration itself without enabling a different copy.
+  return (
+    eligible.find(({ hook }) => hook.enabled === true || hook.enabled === undefined) ??
+    defaults[0] ??
+    covering[0] ??
+    candidates[0]
+  );
 }
 
 export async function inspectZcodeProjectConfigPath(
@@ -2282,24 +2328,32 @@ async function installZcodeHooks(
     const matcher = resolveInstalledHookMatcher(context, config.matcher);
     const invocation = buildHookInvocation(baseDir, skillsDir, scriptRelPath, context);
     routerInvocations.push(invocation);
-    const { existing, enabled } = findZcodeRouter(
+    const existing = findZcodeRouter(
       existingPreToolUse,
       matcher,
       invocation,
       skillsDir,
       recordedProjectRoot,
     );
+    const moveToDedicatedGroup =
+      existing &&
+      !existing.coversMatcher &&
+      existing.hooks.some(
+        (hook) =>
+          !matchesZcodeHookInvocation(hook, legacyGuard) &&
+          !matchesZcodeRouterInvocation(hook, invocation, skillsDir, recordedProjectRoot),
+      );
     const hook: ZcodeProcessHook = {
-      ...existing,
+      ...existing?.hook,
       type: 'process',
       ...invocation,
       timeoutMs: 60_000,
     };
-    if (disableRouter) hook.enabled = false;
-    else if (enabled === undefined) delete hook.enabled;
-    else hook.enabled = enabled;
-    if (existing) {
-      replacements.set(existing, { hook, matcher });
+    if (disableRouter || moveToDedicatedGroup || !existing) hook.enabled = false;
+    else if (existing.hook.enabled === undefined) delete hook.enabled;
+    else hook.enabled = existing.hook.enabled === true;
+    if (existing && !moveToDedicatedGroup) {
+      replacements.set(existing.hook, { hook, matcher });
     } else {
       matcherGroups[matcher] ??= [];
       matcherGroups[matcher].push(hook);
@@ -2307,7 +2361,7 @@ async function installZcodeHooks(
   }
 
   // ZCode includes both indexes in each Hook's trust digest.
-  const { groups } = removeManagedHookGroups(
+  const { groups, positionsChanged } = removeManagedHookGroups(
     existingPreToolUse,
     (hook) =>
       !replacements.has(hook) &&
@@ -2315,6 +2369,7 @@ async function installZcodeHooks(
         routerInvocations.some((invocation) =>
           matchesZcodeRouterInvocation(hook, invocation, skillsDir, recordedProjectRoot),
         )),
+    protectedPath !== undefined,
   );
   const merged = [
     ...groups.map((group) => {
@@ -2351,7 +2406,10 @@ async function installZcodeHooks(
     await ensureDir(path.dirname(configPath));
     await writeFile(configPath, JSON.stringify(settings, null, 2) + '\n', 'utf-8');
   }
-  return { status: 'installed' };
+  return {
+    status: 'installed',
+    ...(protectedPath && positionsChanged ? { notice: ZCODE_PROJECT_HOOK_TRUST_NOTICE } : {}),
+  };
 }
 
 /**

@@ -106,12 +106,13 @@ export async function hasPendingArchivedClassicDelivery(
       return true;
     }
 
-    const projection = await readClassicState(archive.directory, { migrate: false });
-    if (!projection.classic?.archived) return false;
+    const { classic } = await readClassicState(archive.directory, { migrate: false });
+    if (classic === null) return true;
+    if (!classic.archived) return false;
     const delivery = await readClassicDelivery(projectRoot, archive.directory);
     if (['complete', 'local-verified'].includes(delivery.verification.status)) return false;
     if (
-      projection.classic.branchStatus === 'handled' &&
+      classic.branchStatus === 'handled' &&
       delivery.verification.status === 'needsAuthorization' &&
       !('invalidated' in delivery.verification)
     )
