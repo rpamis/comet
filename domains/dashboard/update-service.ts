@@ -71,15 +71,9 @@ export function createDashboardUpdateService(cwd: string) {
     job ? { ...job, entries: job.entries.filter((entry) => entry.sequence > after) } : null;
   return {
     async status(refresh = false) {
-      const [{ currentVersion, latestVersion, hasUpdate, checked }, indexed] = await Promise.all([
-        check(refresh),
-        projects(),
-      ]);
+      const [result, indexed] = await Promise.all([check(refresh), projects()]);
       return {
-        currentVersion,
-        latestVersion,
-        hasUpdate,
-        checked,
+        ...result,
         checkedAt: new Date(checkedAt).toISOString(),
         projects: indexed.paths,
         projectRevision: indexed.revision,
@@ -87,21 +81,18 @@ export function createDashboardUpdateService(cwd: string) {
       };
     },
     async releaseNotes(language: ReleaseNotesLanguage) {
-      const { currentVersion, latestVersion, hasUpdate, gitHead } = await check(false);
+      const { currentVersion, latestVersion, hasUpdate } = await check(false);
       const result = { currentVersion, latestVersion, language };
       if (!hasUpdate || !latestVersion || !parseSemver(latestVersion)) {
         return { ...result, markdown: null };
       }
-      const key = `${currentVersion}:${latestVersion}:${gitHead ?? ''}`;
+      const key = `${currentVersion}:${latestVersion}:${checkedAt}`;
       const cached = releaseNotesCache.get(language);
       if (cached?.key === key) return { ...result, markdown: cached.markdown };
 
-      const markdown = await loadUpdateReleaseNotes(
-        currentVersion,
-        latestVersion,
-        language,
-        gitHead,
-      ).catch(() => null);
+      const markdown = await loadUpdateReleaseNotes(currentVersion, latestVersion, language).catch(
+        () => null,
+      );
       if (markdown) releaseNotesCache.set(language, { key, markdown });
       return { ...result, markdown };
     },

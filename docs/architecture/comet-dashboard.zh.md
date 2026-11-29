@@ -10,7 +10,7 @@ flowchart LR
     Server --> Commands[设置、分发与 Eval 管理入口]
     Server --> Update[更新状态和发布说明]
     Update --> Npm[npm 最新版本元数据]
-    Update --> Changelog[对应发布提交的中英文更新日志]
+    Update --> Changelog[Comet 官网中英文更新日志]
     Collect --> Changes[Native / Classic 状态与 Git]
     Collect --> Any[Creator 和应用只读观察]
     Collect --> Eval[Eval 查询入口]
@@ -53,7 +53,7 @@ Native 和 Classic 的浏览器总览用 `/overview?workflow=native` 或 `/overv
 
 ## 更新说明
 
-更新窗口打开且 npm 有更新时，浏览器用当前界面语言请求 `/api/dashboard/update/release-notes`。服务端按版本号返回当前版本之后、npm 最新版及之前的条目，按版本从新到旧展示。npm 的发布提交可以在 GitHub tag 创建前定位日志。该提交中的 `CHANGELOG.md` 提供英文发布说明，0.5.8 起由 `docs/CHANGELOG.zh.md` 提供中文发布说明，早期中文条目来自官网历史日志。发布时同步维护两份日志的版本条目。说明读取失败时，弹窗提供对应语言的官网日志链接，版本检查与更新操作仍可使用。
+更新窗口打开且 npm 有更新时，浏览器用当前界面语言请求 `/api/dashboard/update/release-notes`。服务端从 `rpamis/comet-website-docs` 的 `master` 分支读取对应语言的 `changelog/index.mdx`，展示当前版本之后、直至 npm 最新版的条目，按版本从新到旧排列。官网暂未收录目标版本或日志读取失败时，弹窗提供对应语言的官网日志链接，更新确认仍可使用。再次点击「检查新版本」会重新读取日志，显示官网补发或更正的说明。
 
 ## 读模型
 

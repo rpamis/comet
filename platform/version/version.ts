@@ -33,7 +33,6 @@ export interface VersionCheckResult {
   latestVersion: string | null;
   hasUpdate: boolean;
   checked: boolean;
-  gitHead?: string;
 }
 
 export interface ParsedSemver {
@@ -134,7 +133,7 @@ export function getCurrentVersion(): string {
  * Fetch the latest version from the npm registry.
  * Returns null if the registry is unreachable or the request fails.
  */
-async function getLatestRelease(): Promise<{ version: string; gitHead?: string } | null> {
+export async function getLatestVersion(): Promise<string | null> {
   const { default: https } = await import('https');
   return new Promise((resolve) => {
     const request = https.get(REGISTRY_URL, { timeout: 5000 }, (res) => {
@@ -151,17 +150,8 @@ async function getLatestRelease(): Promise<{ version: string; gitHead?: string }
 
       res.on('end', () => {
         try {
-          const { version, gitHead } = JSON.parse(data) as Record<string, unknown>;
-          resolve(
-            typeof version === 'string'
-              ? {
-                  version,
-                  ...(typeof gitHead === 'string' && /^[a-f\d]{40}$/u.test(gitHead)
-                    ? { gitHead }
-                    : {}),
-                }
-              : null,
-          );
+          const parsed = JSON.parse(data) as { version?: string };
+          resolve(typeof parsed.version === 'string' ? parsed.version : null);
         } catch {
           resolve(null);
         }
@@ -176,19 +166,15 @@ async function getLatestRelease(): Promise<{ version: string; gitHead?: string }
   });
 }
 
-export async function getLatestVersion(): Promise<string | null> {
-  return (await getLatestRelease())?.version ?? null;
-}
-
 /**
  * Check for available updates.
  * Silently returns a "not checked" result if the registry is unreachable.
  */
 export async function checkForUpdate(): Promise<VersionCheckResult> {
   const currentVersion = getCurrentVersion();
-  const latest = await getLatestRelease();
+  const latestVersion = await getLatestVersion();
 
-  if (!latest) {
+  if (latestVersion === null) {
     return {
       currentVersion,
       latestVersion: null,
@@ -199,10 +185,9 @@ export async function checkForUpdate(): Promise<VersionCheckResult> {
 
   return {
     currentVersion,
-    latestVersion: latest.version,
-    hasUpdate: compareVersions(latest.version, currentVersion) > 0,
+    latestVersion,
+    hasUpdate: compareVersions(latestVersion, currentVersion) > 0,
     checked: true,
-    ...(latest.gitHead ? { gitHead: latest.gitHead } : {}),
   };
 }
 

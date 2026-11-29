@@ -49,6 +49,7 @@ describe('Dashboard update confirmation and logs', () => {
     vi.clearAllMocks();
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
+    vi.useRealTimers();
   });
   it('checks cached npm metadata and indexed scope without starting an update', async () => {
     const service = createDashboardUpdateService('/cwd');
@@ -61,24 +62,22 @@ describe('Dashboard update confirmation and logs', () => {
     expect(checkForUpdate).toHaveBeenCalledTimes(1);
     expect(spawnCometCommand).not.toHaveBeenCalled();
   });
-  it('serves the selected language for all releases after the installed version through npm latest', async () => {
-    const gitHead = '894ec2b5ec60e91af6237ba848917bbc4d17218f';
-    vi.mocked(checkForUpdate).mockResolvedValue({ ...version, latestVersion: '0.5.8', gitHead });
+  it('serves the selected website changelog after the installed version through npm latest', async () => {
+    vi.mocked(checkForUpdate).mockResolvedValue({ ...version, latestVersion: '0.5.8' });
     const fetchNotes = vi.fn(async (url: string) => {
-      if (url.endsWith(`/${gitHead}/CHANGELOG.md`)) {
+      const website = 'https://raw.githubusercontent.com/rpamis/comet-website-docs/master';
+      if (url === `${website}/en/changelog/index.mdx`) {
         return new Response(
-          "## What's Changed [0.6.0] - 2026-11-30\n\nFuture English\n\n" +
-            "## What's Changed [0.5.5] - 2026-11-18\n\nIntermediate English\n\n" +
-            "## What's Changed [0.5.8] - 2026-11-25\n\nLatest English\n\n" +
-            "## What's Changed [0.5.0] - 2026-10-23\n\nInstalled English",
+          '<Update label="0.6.0" description="2026-11-30">\n\nFuture English\n\n</Update>\n' +
+            '<Update label="0.5.5" description="2026-11-18">\n\nIntermediate English\n\n</Update>\n' +
+            '<Update label="0.5.8" description="2026-11-25">\n\n[Latest English](/en/dashboard/overview)\n\n</Update>\n' +
+            '<Update label="0.5.0" description="2026-10-23">\n\nInstalled English\n\n</Update>',
         );
       }
-      if (url.endsWith(`/${gitHead}/docs/CHANGELOG.zh.md`)) {
-        return new Response('## 更新内容 [0.5.8] - 2026-11-25\n\n最新中文');
-      }
-      if (url.endsWith('/zh/changelog/index.mdx')) {
+      if (url === `${website}/zh/changelog/index.mdx`) {
         return new Response(
-          '<Update label="0.5.5" description="2026-11-18" rss={{ title: "Comet" }}>\n' +
+          '<Update label="0.5.8" description="2026-11-25">\n\n最新中文\n\n</Update>\n' +
+            '<Update label="0.5.5" description="2026-11-18" rss={{ title: "Comet" }}>\n' +
             '<Accordion title="版本详情">\n\n### Changed\n\n[中间中文版](/zh/dashboard/overview)\n\n</Accordion>\n</Update>\n' +
             '<Update label="0.5.0" description="2026-10-23">\n\n已安装中文版\n\n</Update>',
         );
@@ -106,6 +105,7 @@ describe('Dashboard update confirmation and logs', () => {
       const en = await requestNotes('en');
       expect(en).toMatchObject({ currentVersion: '0.5.0', latestVersion: '0.5.8', language: 'en' });
       expect(en.markdown).toMatch(/Latest English[\s\S]+Intermediate English/u);
+      expect(en.markdown).toContain('https://docs.comet.rpamis.com/en/dashboard/overview');
       expect(en.markdown).not.toMatch(/Future English|Installed English|中文/u);
       const zh = await requestNotes('zh');
       expect(zh.language).toBe('zh');
@@ -117,6 +117,27 @@ describe('Dashboard update confirmation and logs', () => {
       await handle.close();
       await fs.rm(root, { recursive: true, force: true });
     }
+  });
+  it('picks up delayed and corrected website notes for the same npm version', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    let website = '<Update label="0.5.0">\n\nInstalled release\n\n</Update>';
+    vi.stubGlobal('fetch', async () => new Response(website));
+    const service = createDashboardUpdateService('/cwd');
+
+    expect(await service.releaseNotes('en')).toMatchObject({
+      latestVersion: '0.5.1',
+      markdown: null,
+    });
+    expect((await service.status()).hasUpdate).toBe(true);
+
+    website = '<Update label="0.5.1">\n\nFirst website notes\n\n</Update>';
+    expect((await service.releaseNotes('en')).markdown).toContain('First website notes');
+
+    website = '<Update label="0.5.1">\n\nCorrected website notes\n\n</Update>';
+    vi.setSystemTime(Date.now() + 1000);
+    await service.status(true);
+    expect((await service.releaseNotes('en')).markdown).toContain('Corrected website notes');
+    expect(spawnCometCommand).not.toHaveBeenCalled();
   });
   it('rejects missing confirmation, npm failures, and drift in version or project scope', async () => {
     const service = createDashboardUpdateService('/cwd');

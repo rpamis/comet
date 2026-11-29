@@ -6,7 +6,7 @@ All notable changes to @rpamis/comet will be documented in this file.
 
 ### Added
 
-- **Dashboard release notes**: Review the changes from your installed version through the latest npm release before confirming an update. The notes follow the Dashboard's Chinese or English interface language.
+- **Dashboard release notes**: Review changes from your installed version through the latest npm release before confirming an update. The update dialog shows the Comet website's changelog in the Dashboard's Chinese or English interface language.
 
 ### Changed
 
