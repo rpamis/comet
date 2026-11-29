@@ -68,6 +68,22 @@ describe('Claude Code plugin marketplace', () => {
     expect(skill).toContain('npm install -g @rpamis/comet@' + pkg.version);
     const classic = await readFile(path.join(pluginRoot, 'skills/comet-classic/SKILL.md'), 'utf8');
     expect(classic).toContain('`comet:comet-open`');
+    expect(classic).toContain('`/comet:comet-open`');
+    expect(classic).toContain('`agent.continuation.skill`');
+    expect(classic).toContain('`comet:<id>`');
+    expect(skill).toContain('- `comet-native` →');
+    const verify = await readFile(
+      path.join(pluginRoot, 'skills/comet-verify/reference/compat.md'),
+      'utf8',
+    );
+    expect(verify).toContain('`/comet:comet-build`');
+    expect(verify).toContain('`/comet:comet-archive`');
+    const native = await readFile(path.join(pluginRoot, 'skills/comet-native/SKILL.md'), 'utf8');
+    expect(native).toContain('`agent.continuation.skill`');
+    expect(native).toContain('`comet-review`');
+    const open = await readFile(path.join(pluginRoot, 'skills/comet-open/SKILL.md'), 'utf8');
+    expect(open).toContain('`openspec-explore`');
+    expect(open).not.toContain('comet:openspec-explore');
     for (const asset of [
       'comet/scripts/comet-hook-router.mjs',
       'comet/scripts/comet-hook-router-guard.mjs',
