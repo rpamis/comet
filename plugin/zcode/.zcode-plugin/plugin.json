@@ -1,0 +1,38 @@
+{
+  "name": "comet",
+  "version": "0.0.0",
+  "description": "在 ZCode 中启动和恢复 Comet 工作流，查看当前项目的 Change 与产物。",
+  "description_i18n": {
+    "en": "Start and resume Comet workflows and view the current project's changes and artifacts.",
+    "zh-CN": "在 ZCode 中启动和恢复 Comet 工作流，查看当前项目的 Change 与产物。"
+  },
+  "author": {
+    "name": "rpamis"
+  },
+  "repository": "https://github.com/rpamis/comet",
+  "license": "MIT",
+  "skills": "skills",
+  "commands": "commands",
+  "mcpServers": {
+    "comet": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["${ZCODE_PLUGIN_ROOT}/dist/server.mjs"],
+      "cwd": "${ZCODE_PROJECT_DIR}"
+    }
+  },
+  "ui": {
+    "surfaces": [
+      {
+        "id": "comet-status",
+        "title": {
+          "zh-CN": "Comet 工作流",
+          "en": "Comet Workflows"
+        },
+        "server": "comet",
+        "resourceUri": "ui://comet/status.html",
+        "availability": "session"
+      }
+    ]
+  }
+}
