@@ -5,6 +5,7 @@ import { platformSelectPrompt } from './platform-select-prompt.js';
 import { workflowSelectPrompt, type WorkflowSelectChoice } from './workflow-select-prompt.js';
 import {
   PLATFORMS,
+  getPlatformConfigDir,
   getPlatformSkillsDir,
   resolveOpenSpecMirrorPlatformIds,
   type Platform,
@@ -31,8 +32,10 @@ import {
   createWorkingDirs,
   prepareNativeSkillInstallTarget,
   inspectZcodeProjectConfigPath,
+  preflightZcodeProjectSkillSymlinkRuntime,
   type HookInstallResult,
 } from '../../domains/skill/platform-install.js';
+import { preflightProjectHookRuntime } from '../../domains/skill/project-hook-projection.js';
 import {
   reconcileCometHooksForPlatform,
   reconcileProjectCometHooksForPlatform,
@@ -87,7 +90,7 @@ import { printVersionInfo } from '../../platform/version/version.js';
 import { printCometBanner } from '../cli/comet-banner.js';
 import { t, type TranslationKey } from './i18n.js';
 import { detectInstalledCometTargets } from './update.js';
-import type { CommandExecutionResult } from './command-result.js';
+import { throwPlatformPreflightError, type CommandExecutionResult } from './command-result.js';
 
 type InitOptions = {
   yes?: boolean;
@@ -776,8 +779,30 @@ export async function initCommand(
 
   await assertBundledAssetsComplete();
   for (const { platform, cmAction, osAction, spAction } of plans) {
-    if (cmAction !== 'skip' || osAction !== 'skip' || spAction !== 'skip') {
-      await inspectZcodeProjectConfigPath(baseDir, platform, scope);
+    const retryHint =
+      platform.hookFormat === 'zcode' && plans.length > 1
+        ? 'From the project directory, retry for another platform with `comet init --platform <id> --scope project`.'
+        : undefined;
+    const installsComponents = cmAction !== 'skip' || osAction !== 'skip' || spAction !== 'skip';
+    if (installsComponents) {
+      await inspectZcodeProjectConfigPath(baseDir, platform, scope).catch((error) => {
+        throwPlatformPreflightError(
+          error,
+          platform.name,
+          retryHint,
+          path.join(baseDir, getPlatformConfigDir(platform, scope), 'config.json'),
+        );
+      });
+    }
+    if (cmAction === 'skip') continue;
+    try {
+      if (installMode === 'symlink') {
+        await preflightZcodeProjectSkillSymlinkRuntime(baseDir, platform, scope);
+      } else {
+        await preflightProjectHookRuntime(baseDir, platform, scope);
+      }
+    } catch (error) {
+      throwPlatformPreflightError(error, platform.name, retryHint);
     }
   }
 

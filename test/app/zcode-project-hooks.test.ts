@@ -231,6 +231,43 @@ it('warns against enabling the project Router while legacy user Hook cleanup is 
   }
 });
 
+it('installs and updates both ZCode runtime files through an in-project scripts directory link', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-zcode-linked-runtime-'));
+  const project = path.join(root, 'project');
+  const home = path.join(root, 'home');
+  const scripts = path.join(project, '.zcode/skills/comet/scripts');
+  const runtime = path.join(project, 'runtime');
+  const files = ['comet-hook-router.mjs', 'comet-hook-router-guard.mjs'];
+  try {
+    await Promise.all([
+      fs.mkdir(home),
+      fs.mkdir(runtime, { recursive: true }),
+      fs.mkdir(path.dirname(scripts), { recursive: true }),
+    ]);
+    await fs.symlink(runtime, scripts, process.platform === 'win32' ? 'junction' : 'dir');
+    const cli = (...args: string[]) =>
+      zcodeProjectCli(project, home, path.join(root, 'data'), ...args);
+    for (const args of [projectInit, projectUpdate]) {
+      cli(...args);
+      expect((await fs.lstat(scripts)).isSymbolicLink()).toBe(true);
+      for (const file of files) {
+        const installed = path.join(scripts, file);
+        const expected = await fs.readFile(path.resolve('assets/skills/comet/scripts', file));
+        await expect(fs.realpath(installed)).resolves.toBe(
+          await fs.realpath(path.join(runtime, file)),
+        );
+        await expect(fs.readFile(installed)).resolves.toEqual(expected);
+      }
+      if (args === projectInit) {
+        for (const file of files)
+          await fs.writeFile(path.join(runtime, file), '// stale runtime\n');
+      }
+    }
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 it('installs, repairs, updates and uninstalls a ZCode project Router through the public CLI', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-zcode-project-'));
   const home = path.join(root, 'home');
@@ -761,7 +798,7 @@ it('repairs and uninstalls a ZCode Router after moving its project through the p
     current.hooks.events.PreToolUse[0].hooks[0] = disabled;
     current.hooks.events.PreToolUse.push({
       matcher: 'Write|Edit|ApplyPatch',
-      hooks: [installed, originalRouter],
+      hooks: [originalRouter],
     });
     const duplicateConfig = JSON.stringify(current);
     await fs.writeFile(configPath, duplicateConfig);
@@ -800,6 +837,58 @@ it('repairs and uninstalls a ZCode Router after moving its project through the p
         events: { PreToolUse: [{ matcher: group.matcher, hooks: userHooks }] },
       },
     });
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+}, 60_000);
+
+it('keeps the enabled covering current-root ZCode Router when removing an old-root duplicate', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-zcode-moved-duplicate-'));
+  const home = path.join(root, 'home');
+  const original = path.join(root, 'original');
+  const project = path.join(root, 'moved');
+  const dataDir = path.join(root, 'data');
+  const configPath = path.join(project, '.zcode/config.json');
+  const cli = (...args: string[]) => zcodeProjectCli(project, home, dataDir, ...args);
+  try {
+    await Promise.all([fs.mkdir(home), fs.mkdir(original)]);
+    zcodeProjectCli(original, home, dataDir, ...projectInit);
+    await fs.rename(original, project);
+    const config = JSON.parse(await fs.readFile(configPath, 'utf8'));
+    const [defaultGroup] = config.hooks.events.PreToolUse;
+    const [router] = defaultGroup.hooks;
+    const currentRouter = {
+      ...router,
+      args: [
+        path.join(project, path.relative(original, router.args[0])),
+        ...router.args.slice(1, -1),
+        project,
+      ],
+    };
+    const oldGroup = { ...defaultGroup, hooks: [{ ...router, enabled: true }] };
+    const activeGroup = {
+      matcher: '^(Write|Edit)$',
+      hooks: [{ ...currentRouter, enabled: true }],
+    };
+    config.hooks.enabled = true;
+    const disabledGroup = { ...defaultGroup, hooks: [currentRouter] };
+    const expected = structuredClone(config);
+    expected.cometRouterProjectRoot = project;
+    expected.hooks.events.PreToolUse = [activeGroup];
+    for (const groups of [
+      [oldGroup, disabledGroup, activeGroup],
+      [disabledGroup, { ...activeGroup, hooks: [...activeGroup.hooks, ...oldGroup.hooks] }],
+    ]) {
+      config.hooks.events.PreToolUse = groups;
+      for (const args of [projectUpdate, ['doctor', '--scope', 'project', '--repair']]) {
+        await fs.writeFile(configPath, JSON.stringify(config));
+        cli(...args);
+        const cleaned = await fs.readFile(configPath, 'utf8');
+        expect.soft(JSON.parse(cleaned)).toEqual(expected);
+        cli(...args);
+        await expect.soft(fs.readFile(configPath, 'utf8')).resolves.toBe(cleaned);
+      }
+    }
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }
@@ -947,28 +1036,43 @@ it('preserves ZCode Router activation when restoring the default matcher through
     const group = config.hooks.events.PreToolUse[0];
     const defaultMatcher = group.matcher;
     const router = group.hooks[0];
-    group.matcher = 'Write|Edit|ApplyPatch';
+    group.matcher = 'Write';
     const userHook = { type: 'process', command: 'node', args: ['team-hook.mjs'] };
     const laterGroup = { matcher: 'Write|Edit', hooks: [userHook] };
-    config.hooks.events.PreToolUse.push(laterGroup);
     for (const [enabled, action] of [
       [true, projectUpdate],
       [undefined, ['doctor', '--scope', 'project', '--repair']],
       [false, projectUpdate],
     ] as const) {
       router.enabled = enabled;
-      await fs.writeFile(configPath, JSON.stringify(config));
-      cli(...action);
-      const updated = JSON.parse(await fs.readFile(configPath, 'utf8'));
-      expect.soft(updated.hooks.enabled).toBe(true);
-      expect
-        .soft(updated.hooks.events.PreToolUse)
-        .toEqual([
-          { matcher: defaultMatcher, hooks: [JSON.parse(JSON.stringify(router))] },
-          laterGroup,
+      for (const otherGroup of [{ ...laterGroup, matcher: 'Read' }, laterGroup]) {
+        config.hooks.events.PreToolUse = [group, otherGroup];
+        await fs.writeFile(configPath, JSON.stringify(config));
+        cli(...action);
+        const updated = JSON.parse(await fs.readFile(configPath, 'utf8'));
+        const [repaired] = updated.hooks.events.PreToolUse;
+        const occupied = otherGroup.matcher === defaultMatcher;
+        expect.soft(updated.hooks.enabled).toBe(true);
+        expect.soft(updated.hooks.events.PreToolUse).toEqual([
+          {
+            matcher: occupied ? '^(?:Write|Edit)$' : defaultMatcher,
+            hooks: [JSON.parse(JSON.stringify(router))],
+          },
+          otherGroup,
         ]);
+        if (occupied) {
+          const pattern = new RegExp(repaired.matcher);
+          expect
+            .soft(['Write', 'Edit', 'ApplyPatch', 'WriteOther'].map((tool) => pattern.test(tool)))
+            .toEqual([true, true, false, false]);
+          const repairedBytes = await fs.readFile(configPath, 'utf8');
+          cli(...action);
+          expect.soft(await fs.readFile(configPath, 'utf8')).toBe(repairedBytes);
+        }
+      }
     }
 
+    group.matcher = 'Write|Edit|ApplyPatch';
     group.hooks.push(userHook);
     router.enabled = true;
     const shared = JSON.stringify(config);
@@ -984,6 +1088,34 @@ it('preserves ZCode Router activation when restoring the default matcher through
         status: 'pass',
       }),
     );
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+}, 60_000);
+
+it('preserves ZCode project configuration bytes for a covering standalone Router matcher', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-zcode-standalone-matcher-'));
+  const home = path.join(root, 'home');
+  const project = path.join(root, 'project');
+  const dataDir = path.join(root, 'data');
+  const configPath = path.join(project, '.zcode/config.json');
+  const cli = (...args: string[]) => zcodeProjectCli(project, home, dataDir, ...args);
+  try {
+    await Promise.all([fs.mkdir(home), fs.mkdir(project)]);
+    cli(...projectInit);
+    const config = JSON.parse(await fs.readFile(configPath, 'utf8'));
+    const [group] = config.hooks.events.PreToolUse;
+    config.hooks.enabled = true;
+    group.hooks[0].enabled = true;
+    for (const matcher of ['^(Write|Edit)$', 'Write|Edit|ApplyPatch', '*', '', undefined]) {
+      group.matcher = matcher;
+      const original = JSON.stringify(config);
+      for (const args of [projectUpdate, ['doctor', '--scope', 'project', '--repair']]) {
+        await fs.writeFile(configPath, original);
+        cli(...args);
+        await expect.soft(fs.readFile(configPath, 'utf8')).resolves.toBe(original);
+      }
+    }
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }
@@ -1037,6 +1169,54 @@ it('moves an under-matched ZCode Router to a disabled dedicated group on update 
       expect(cli(...args).status).toBe(0);
       expect(await fs.readFile(configPath, 'utf8')).toBe(repairedBytes);
     }
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+}, 60_000);
+
+it('installs split ZCode Router with an equivalent matcher not shared by existing groups', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-zcode-split-occupied-matcher-'));
+  const project = path.join(root, 'project');
+  const home = path.join(root, 'home');
+  const dataDir = path.join(root, 'data');
+  const configPath = path.join(project, '.zcode/config.json');
+  const cli = (...args: string[]) => zcodeProjectCli(project, home, dataDir, ...args);
+  const userHook = (command: string) => ({ type: 'command', command });
+  try {
+    await Promise.all([fs.mkdir(project), fs.mkdir(home)]);
+    cli(...projectInit);
+    const config = JSON.parse(await fs.readFile(configPath, 'utf8'));
+    const [initial] = config.hooks.events.PreToolUse;
+    const [router] = initial.hooks;
+    const existingDefaultGroup = {
+      matcher: initial.matcher,
+      hooks: [userHook('echo existing default matcher')],
+    };
+    config.hooks.events.PreToolUse = [
+      { matcher: 'Write', hooks: [userHook('echo under-matched group'), router] },
+      existingDefaultGroup,
+    ];
+    await fs.writeFile(configPath, JSON.stringify(config));
+
+    cli(...projectUpdate);
+    const updated = JSON.parse(await fs.readFile(configPath, 'utf8'));
+    const groups = updated.hooks.events.PreToolUse;
+    expect(groups).toHaveLength(3);
+    expect(groups[0]).toEqual({
+      matcher: 'Write',
+      hooks: [userHook('echo under-matched group')],
+    });
+    expect(groups[1]).toEqual(existingDefaultGroup);
+    expect(groups[2].matcher).not.toBe(initial.matcher);
+    expect(groups[2].hooks).toEqual([{ ...router, enabled: false }]);
+    const routerPattern = new RegExp(groups[2].matcher);
+    expect(routerPattern.test('Write')).toBe(true);
+    expect(routerPattern.test('Edit')).toBe(true);
+    expect(routerPattern.test('ApplyPatch')).toBe(false);
+    expect(routerPattern.test('Read')).toBe(false);
+    expect(routerPattern.test('WriteOther')).toBe(false);
+    expect(groups[2].hooks[0].enabled).toBe(false);
+    expect(updated.hooks.enabled).toBeUndefined();
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }

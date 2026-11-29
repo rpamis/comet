@@ -81,6 +81,7 @@ interface RemovalResult {
   preserved?: string[];
   reason?: string;
   notice?: string;
+  configPathRejected?: boolean;
 }
 
 const OPENCODE_STYLE_PLATFORM_IDS = new Set(['opencode', 'mimocode']);
@@ -1192,7 +1193,17 @@ async function removeCometHooksForPlatform(
       case 'trae':
         return await removeTraeHooks(platformBase, scriptRelPaths);
       case 'zcode': {
-        const config = await inspectZcodeProjectConfigPath(baseDir, platform, scope);
+        let config;
+        try {
+          config = await inspectZcodeProjectConfigPath(baseDir, platform, scope);
+        } catch (error) {
+          return {
+            removed: 0,
+            failed: 1,
+            reason: error instanceof Error ? error.message : String(error),
+            configPathRejected: true,
+          };
+        }
         const skillsDir = getPlatformSkillsDir(platform, scope);
         const invocations = Object.keys(manifest.hooks ?? {}).map((scriptRelPath) =>
           buildHookInvocation(baseDir, skillsDir, scriptRelPath, {
@@ -1469,24 +1480,31 @@ async function removeZcodeHooks(
     delete settings.hooks;
   }
 
+  let published = false;
+  const notice = positionsChanged ? ZCODE_PROJECT_HOOK_TRUST_NOTICE : undefined;
   try {
     if (projectRoot) {
       delete settings[ZCODE_ROUTER_PROJECT_ROOT];
       await atomicWriteContainedJson(configPath, settings, {
         containedRoot: projectRoot,
         preserveMode: true,
+        afterPublication: () => {
+          published = true;
+        },
       });
     } else {
       await writeFile(configPath, JSON.stringify(settings, null, 2) + '\n', 'utf-8');
     }
   } catch (error) {
-    return { removed: 0, failed: 1, reason: `${configPath}: ${(error as Error).message}` };
+    const diagnostic = published ? 'Hook changes published but directory sync failed: ' : '';
+    return {
+      removed: published ? removed : 0,
+      failed: 1,
+      reason: `${configPath}: ${diagnostic}${(error as Error).message}`,
+      ...(published && notice ? { notice } : {}),
+    };
   }
-  return {
-    removed,
-    failed: 0,
-    ...(positionsChanged ? { notice: ZCODE_PROJECT_HOOK_TRUST_NOTICE } : {}),
-  };
+  return { removed, failed: 0, ...(notice ? { notice } : {}) };
 }
 
 async function removeCopilotHooks(

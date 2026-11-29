@@ -17,7 +17,6 @@ import {
   removeOpenSpecSkillsForPlatform,
   removeSuperpowersSkillsForPlatforms,
 } from '../../domains/skill/uninstall.js';
-import { inspectZcodeProjectConfigPath } from '../../domains/skill/platform-install.js';
 import { detectInstalledCometTargets, type InstalledCometTarget } from './update.js';
 import {
   listProjectRegistryEntries,
@@ -58,6 +57,7 @@ interface TargetUninstallResult {
   skillsFailed: number;
   rulesFailed: number;
   hooksFailed: number;
+  hooksFailureReason?: string;
   workingDirsRemoved: number;
 }
 
@@ -301,6 +301,7 @@ function currentProjectJson(result: SingleProjectUninstallResult | null): {
         skillsFailed: r.skillsFailed,
         rulesFailed: r.rulesFailed,
         hooksFailed: r.hooksFailed,
+        ...(r.hooksFailureReason ? { hooksFailureReason: r.hooksFailureReason } : {}),
       })) ?? [],
     workingDirsRemoved: result?.workingDirsRemoved ?? 0,
     workingDirsPreserved: result?.workingDirsPreserved ?? [],
@@ -432,26 +433,25 @@ async function uninstallSingleProject(
     companionSkills,
   } of targetWorkflowSelections) {
     const baseDir = getBaseDir(target.scope, projectPath);
-    await inspectZcodeProjectConfigPath(baseDir, target.platform, target.scope);
     const retainedWorkflows = installedWorkflows.filter(
       (workflow) => !workflows.includes(workflow),
     );
     const removingAllWorkflows = retainedWorkflows.length === 0;
 
-    let hooksRemoved = 0;
-    let hooksFailed = 0;
-    if (removingAllWorkflows && target.platform.supportsHooks) {
-      const hooksResult = await removeCometHooksForPlatform(baseDir, target.platform, target.scope);
-      hooksRemoved = hooksResult.removed;
-      hooksFailed = hooksResult.failed;
-      totalHooks += hooksResult.removed;
-      totalFailures += hooksResult.failed;
-      if (hooksResult.notice) console.error(hooksResult.notice);
-    }
+    const hooksResult =
+      removingAllWorkflows && target.platform.supportsHooks
+        ? await removeCometHooksForPlatform(baseDir, target.platform, target.scope)
+        : { removed: 0, failed: 0 };
+    const { removed: hooksRemoved, failed: hooksFailed, reason: hooksFailureReason } = hooksResult;
+    totalHooks += hooksRemoved;
+    totalFailures += hooksFailed;
+    if (hooksFailureReason) console.error(hooksFailureReason);
+    if (hooksResult.notice) console.error(hooksResult.notice);
 
-    const rulesResult = removingAllWorkflows
-      ? await removeCometRulesForPlatform(baseDir, target.platform, target.scope)
-      : { removed: 0, failed: 0 };
+    const rulesResult =
+      removingAllWorkflows && !hooksResult.configPathRejected
+        ? await removeCometRulesForPlatform(baseDir, target.platform, target.scope)
+        : { removed: 0, failed: 0 };
     totalRules += rulesResult.removed;
     totalFailures += rulesResult.failed;
 
@@ -509,6 +509,7 @@ async function uninstallSingleProject(
       skillsFailed: skillsResult.failed,
       rulesFailed: rulesResult.failed,
       hooksFailed,
+      hooksFailureReason,
       workingDirsRemoved: 0,
     });
   }

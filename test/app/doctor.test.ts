@@ -1673,6 +1673,54 @@ describe('doctor command', () => {
     ).toMatchObject({ status: 'pass', message: 'current' });
   });
 
+  it('reports a non-regular ZCode runtime without opening or reading it', async () => {
+    const zcode = PLATFORMS.find(({ id }) => id === 'zcode')!;
+    await writeProjectConfig(tmpDir, defaultProjectConfig('.'));
+    await installManagedCometSkills(tmpDir, '.zcode');
+    expect(await installCometHooksForPlatform(tmpDir, zcode, 'project')).toMatchObject({
+      status: 'installed',
+    });
+    const guard = await fs.realpath(
+      path.join(tmpDir, '.zcode/skills/comet/scripts/comet-hook-router-guard.mjs'),
+    );
+    const isGuard = (file: unknown) =>
+      typeof file === 'string' && path.relative(guard, file) === '';
+    const lstat = fs.lstat.bind(fs);
+    const inspect = vi.spyOn(fs, 'lstat').mockImplementation(async (...args) => {
+      const stat = await lstat(...args);
+      if (stat && isGuard(args[0])) {
+        stat.isFile = () => false;
+        stat.isFIFO = () => true;
+      }
+      return stat;
+    });
+    const readFile = fs.readFile.bind(fs);
+    const read = vi.spyOn(fs, 'readFile').mockImplementation(async (...args) => {
+      if (isGuard(args[0])) throw new Error('non-regular runtime must not be read');
+      return readFile(...args);
+    });
+    const openFile = fs.open.bind(fs);
+    const open = vi.spyOn(fs, 'open').mockImplementation(async (...args) => {
+      if (isGuard(args[0])) throw new Error('non-regular runtime must not be opened');
+      return openFile(...args);
+    });
+    try {
+      const report = await collectDoctorPayload(tmpDir);
+      expect.soft(read.mock.calls.some(([file]) => isGuard(file))).toBe(false);
+      expect.soft(open.mock.calls.some(([file]) => isGuard(file))).toBe(false);
+      expect(report.results).toContainEqual({
+        check: 'hook runtime: ZCode (project)',
+        status: 'warn',
+        message: expect.stringContaining('comet-hook-router-guard.mjs must be a regular file'),
+      });
+      expect(report.repaired).toEqual([]);
+    } finally {
+      inspect.mockRestore();
+      read.mockRestore();
+      open.mockRestore();
+    }
+  });
+
   it('detects and repairs the ZCode Router sibling Guard through public doctor', async () => {
     const homeDir = path.join(tmpDir, 'home');
     const project = path.join(tmpDir, 'project with spaces');
@@ -1726,6 +1774,9 @@ describe('doctor command', () => {
           }),
         },
       );
+    const runtimeDir = path.join(project, 'linked-runtime');
+    await fs.rename(scripts, runtimeDir);
+    await fs.symlink(runtimeDir, scripts, process.platform === 'win32' ? 'junction' : 'dir');
     const installedGuard = path.join(scripts, 'comet-hook-router-guard.mjs');
     const bundledGuard = await fs.readFile(
       path.join(
@@ -1759,7 +1810,10 @@ describe('doctor command', () => {
     });
     await expect(fs.readFile(installedGuard, 'utf8')).resolves.toBe(staleGuard);
     expect.soft(doctor('--repair')).toMatchObject({ status: 'pass', message: 'current' });
-    await expect(fs.readFile(installedGuard)).resolves.toEqual(bundledGuard);
+    expect((await fs.lstat(scripts)).isSymbolicLink()).toBe(true);
+    await expect(
+      fs.readFile(path.join(runtimeDir, path.basename(installedGuard))),
+    ).resolves.toEqual(bundledGuard);
   });
 
   describe.each([
@@ -2169,6 +2223,45 @@ describe('doctor command', () => {
     45_000,
   );
 
+  it('refuses the same physical ZCode Router and Guard file before project repair copies either runtime', async () => {
+    await installManagedCometSkills(tmpDir, '.zcode');
+    const scripts = await fs.realpath(path.join(tmpDir, '.zcode/skills/comet/scripts'));
+    const router = path.join(scripts, 'comet-hook-router.mjs');
+    const guard = path.join(scripts, 'comet-hook-router-guard.mjs');
+    const existing = await fs.readFile(router);
+    const lstat = fs.lstat.bind(fs);
+    const inspect = vi.spyOn(fs, 'lstat').mockImplementation(async (...args) => {
+      const stat = await lstat(...args);
+      if (stat && args[0] === guard) stat.isSymbolicLink = () => true;
+      return stat;
+    });
+    const readlink = fs.readlink.bind(fs);
+    const resolveLink = vi.spyOn(fs, 'readlink').mockImplementation(async (...args) => {
+      if (args[0] === guard) return path.basename(router);
+      return readlink(...args);
+    });
+    // The baseline may reach the copy, so substitute it and stop the repair there.
+    const copy = vi
+      .spyOn(fileSystem, 'copyFile')
+      .mockRejectedValue(new Error('test stopped an unexpected runtime copy'));
+    try {
+      await expect
+        .soft(
+          doctorCommand(tmpDir, { json: true, repair: true, scope: 'project', homeDir: tmpDir }),
+        )
+        .rejects.toThrow('Hook runtime destinations resolve to the same file');
+      expect(copy).not.toHaveBeenCalled();
+      await expect(fs.readFile(router)).resolves.toEqual(existing);
+      await expect(fs.access(path.join(tmpDir, '.zcode/config.json'))).rejects.toMatchObject({
+        code: 'ENOENT',
+      });
+    } finally {
+      inspect.mockRestore();
+      resolveLink.mockRestore();
+      copy.mockRestore();
+    }
+  });
+
   it.for(['directory link', 'dangling file link'] as const)(
     'validates the ZCode Guard %s before copying either runtime file during project repair',
     async (link, context) => {
@@ -2212,6 +2305,55 @@ describe('doctor command', () => {
       }
     },
   );
+
+  it('reports enabled ZCode Router configuration separately from unverified workspace trust through public Doctor', async () => {
+    const homeDir = path.join(tmpDir, 'home');
+    const project = path.join(tmpDir, 'project');
+    await fs.mkdir(homeDir);
+    await fs.mkdir(project);
+    await writeProjectConfig(project, defaultProjectConfig('.'));
+    const zcode = PLATFORMS.find(({ id }) => id === 'zcode')!;
+    await copyCometSkillsForPlatform(project, zcode, true, 'skills', 'project', 'copy', 'native');
+    expect(await installCometHooksForPlatform(project, zcode, 'project')).toMatchObject({
+      status: 'installed',
+    });
+    const configPath = path.join(project, '.zcode/config.json');
+    const config = JSON.parse(await fs.readFile(configPath, 'utf8'));
+    config.hooks.enabled = true;
+    config.hooks.events.PreToolUse[0].hooks[0].enabled = true;
+    const original = `${JSON.stringify(config, null, 2)}\n`;
+    await fs.writeFile(configPath, original);
+
+    const result = spawnSync(
+      process.execPath,
+      [path.resolve('bin/comet.js'), 'doctor', '--scope', 'project', '--json'],
+      {
+        cwd: project,
+        encoding: 'utf8',
+        timeout: 30_000,
+        env: {
+          ...process.env,
+          HOME: homeDir,
+          USERPROFILE: homeDir,
+          COMET_DATA_DIR: path.join(homeDir, 'data'),
+        },
+      },
+    );
+    expect(result.status, result.stderr + result.stdout).toBe(0);
+    const { results } = JSON.parse(result.stdout) as DoctorPayload;
+    expect(results).toContainEqual({
+      check: 'hooks: ZCode (project)',
+      status: 'pass',
+      message: expect.stringContaining('enabled in the ZCode workspace configuration'),
+    });
+    expect(results).toContainEqual({
+      check: 'hook trust: ZCode (project)',
+      status: 'warn',
+      message: expect.stringContaining('Workspace trust is not verified by Comet'),
+    });
+    await expect(fs.readFile(configPath, 'utf8')).resolves.toBe(original);
+    await expect(fs.access(path.join(homeDir, '.zcode'))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
 
   it('repairs the ZCode project Router without clearing selection while trust is unverified', async () => {
     const home = path.join(tmpDir, 'home');

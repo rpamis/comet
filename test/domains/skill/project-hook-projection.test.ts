@@ -6,9 +6,13 @@ import { spawnSync } from 'child_process';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { activateCometProject } from '../../../domains/comet-entry/project-activation.js';
-import { projectCometHooksFromInstalledScope } from '../../../domains/skill/project-hook-projection.js';
+import {
+  preflightProjectHookRuntime,
+  projectCometHooksFromInstalledScope,
+} from '../../../domains/skill/project-hook-projection.js';
 import { getAssetsDir } from '../../../domains/skill/platform-install.js';
 import * as fileSystem from '../../../platform/fs/file-system.js';
+import { PLATFORMS } from '../../../platform/install/platforms.js';
 
 describe('project Hook projection', () => {
   let projectRoot: string;
@@ -186,6 +190,18 @@ describe('project Hook projection', () => {
     await fs.mkdir(path.dirname(scripts), { recursive: true });
     await fs.mkdir(internal);
     await fs.symlink(internal, scripts, process.platform === 'win32' ? 'junction' : 'dir');
+
+    const zcode = PLATFORMS.find(({ id }) => id === 'zcode')!;
+    const physicalRuntime = await fs.realpath(internal);
+    await expect(preflightProjectHookRuntime(projectRoot, zcode, 'project')).resolves.toEqual([
+      expect.objectContaining({
+        destination: path.join(physicalRuntime, 'comet-hook-router.mjs'),
+      }),
+      expect.objectContaining({
+        destination: path.join(physicalRuntime, 'comet-hook-router-guard.mjs'),
+      }),
+    ]);
+    await expect(fs.readdir(internal)).resolves.toEqual([]);
 
     await expect(
       projectCometHooksFromInstalledScope(projectRoot, sourceRoot, 'global', 'native', {

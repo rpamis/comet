@@ -11,11 +11,14 @@ import {
   reconcileProjectCometHooksForPlatform,
 } from './hook-lifecycle.js';
 import { inspectCometHooksForPlatform } from './platform-inspect.js';
-import { getAssetsDir, inspectZcodeProjectConfigPath } from './platform-install.js';
+import {
+  getAssetsDir,
+  HOOK_ROUTER_RUNTIME_FILES,
+  inspectZcodeProjectConfigPath,
+} from './platform-install.js';
 
 const HOOK_ROUTER_RUNTIME_DIR = ['comet', 'scripts'] as const;
-const HOOK_ROUTER_FILE = 'comet-hook-router.mjs';
-const HOOK_ROUTER_RUNTIME_FILES = [HOOK_ROUTER_FILE, 'comet-hook-router-guard.mjs'];
+const [HOOK_ROUTER_FILE] = HOOK_ROUTER_RUNTIME_FILES;
 
 export function hookRouterRuntimePaths(baseDir: string, platform: Platform, scope: InstallScope) {
   const installedScripts = path.join(
@@ -32,19 +35,32 @@ export function hookRouterRuntimePaths(baseDir: string, platform: Platform, scop
   }));
 }
 
+export async function preflightProjectHookRuntime(
+  baseDir: string,
+  platform: Platform,
+  scope: InstallScope,
+) {
+  const files = hookRouterRuntimePaths(baseDir, platform, scope);
+  if (scope !== 'project' || platform.hookFormat !== 'zcode') return files;
+  const destinations = await resolveProjectHookDestinations(
+    baseDir,
+    files.map(({ destination }) => destination),
+  );
+  return files.map((file, index) => ({ ...file, destination: destinations[index] }));
+}
+
 export async function copyHookRouterRuntime(
   baseDir: string,
   platform: Platform,
   scope: InstallScope,
 ): Promise<void> {
-  const projectConfig = await inspectZcodeProjectConfigPath(baseDir, platform, scope);
-  const files = hookRouterRuntimePaths(baseDir, platform, scope);
-  const destinations = files.map(({ destination }) => destination);
-  const verifiedDestinations = projectConfig
-    ? await resolveProjectHookDestinations(projectConfig.projectRoot, destinations)
-    : destinations;
-  for (const [index, { source }] of files.entries()) {
-    await copyFile(source, verifiedDestinations[index]);
+  await inspectZcodeProjectConfigPath(baseDir, platform, scope);
+  for (const { source, destination } of await preflightProjectHookRuntime(
+    baseDir,
+    platform,
+    scope,
+  )) {
+    await copyFile(source, destination);
   }
 }
 

@@ -40,6 +40,7 @@ import {
   inspectProtectedProjectPath,
 } from '../workflow-contract/protected-project-path.js';
 import { atomicWriteContainedJson } from '../workflow-contract/contained-atomic-write.js';
+import { resolveProjectHookDestinations } from '../workflow-contract/hook-target-scope.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -60,7 +61,11 @@ type Manifest = {
   languages?: LanguageConfig[];
 };
 
-const HOOK_ROUTER_SCRIPT = 'comet/scripts/comet-hook-router.mjs';
+export const HOOK_ROUTER_RUNTIME_FILES = [
+  'comet-hook-router.mjs',
+  'comet-hook-router-guard.mjs',
+] as const;
+const HOOK_ROUTER_SCRIPT = `comet/scripts/${HOOK_ROUTER_RUNTIME_FILES[0]}`;
 export const OMP_HOOK_RELATIVE_PATH = ['hooks', 'pre', 'comet-hook-router.ts'] as const;
 export const OMP_HOOK_MARKER = '// Managed by Comet: Oh My Pi Hook Router bridge';
 const LEGACY_HOOK_SCRIPTS = [
@@ -772,6 +777,34 @@ async function createSkillsSymlinks(
   return failed;
 }
 
+async function resolveZcodeProjectSkillRuntimeDestinations(
+  baseDir: string,
+  platform: Platform,
+  scope: InstallScope,
+  skillsRoot: string,
+): Promise<Map<string, string> | undefined> {
+  if (scope !== 'project' || platform.hookFormat !== 'zcode') return undefined;
+  const relativePaths = HOOK_ROUTER_RUNTIME_FILES.map((file) => `comet/scripts/${file}`);
+  const physicalPaths = await resolveProjectHookDestinations(
+    baseDir,
+    relativePaths.map((relativePath) => path.join(skillsRoot, relativePath)),
+  );
+  return new Map(relativePaths.map((relativePath, index) => [relativePath, physicalPaths[index]]));
+}
+
+export async function preflightZcodeProjectSkillSymlinkRuntime(
+  baseDir: string,
+  platform: Platform,
+  scope: InstallScope,
+): Promise<void> {
+  await resolveZcodeProjectSkillRuntimeDestinations(
+    baseDir,
+    platform,
+    scope,
+    path.join(getCentralSkillsDir(baseDir, scope), 'skills'),
+  );
+}
+
 /**
  * Install skills using symlink mode:
  * 1. Copy skills to central store (.comet/skills/)
@@ -785,7 +818,7 @@ async function installSkillsAsSymlink(
   scope: InstallScope = 'project',
   workflowSelection: InitWorkflowSelection = 'both',
 ): Promise<{ copied: number; skipped: number; failed: number }> {
-  const centralDir = getCentralSkillsDir(baseDir, scope);
+  const centralSkillsDir = path.join(getCentralSkillsDir(baseDir, scope), 'skills');
   const assetsDir = getAssetsDir();
   const manifestPath = path.join(assetsDir, 'manifest.json');
 
@@ -802,6 +835,13 @@ async function installSkillsAsSymlink(
   const managedSkillReplacementPaths = getManagedSkillReplacementPaths(manifest, workflowSelection);
   const managedSkillTopLevelEntries = getManagedSkillTopLevelEntries(manifest, workflowSelection);
 
+  const verifiedRuntime = await resolveZcodeProjectSkillRuntimeDestinations(
+    baseDir,
+    platform,
+    scope,
+    centralSkillsDir,
+  );
+
   // Step 1: Copy skills to central store
   let copied = 0;
   let skippedCount = 0;
@@ -814,7 +854,8 @@ async function installSkillsAsSymlink(
     const isScript = skillRelPath.includes('/scripts/');
     const sourceDir = isScript ? 'skills' : languageSkillsDir;
     const src = path.join(assetsDir, sourceDir, skillRelPath);
-    const centralDest = path.join(centralDir, 'skills', skillRelPath);
+    const centralDest =
+      verifiedRuntime?.get(skillRelPath) ?? path.join(centralSkillsDir, skillRelPath);
 
     try {
       if (!overwrite && (await fileExists(centralDest))) {
@@ -833,7 +874,6 @@ async function installSkillsAsSymlink(
 
   // Step 2: Create symlinks from platform dir to central store
   const platformSkillsDir = path.join(baseDir, getPlatformSkillsDir(platform, scope), 'skills');
-  const centralSkillsDir = path.join(centralDir, 'skills');
 
   try {
     failedCount += await createSkillsSymlinks(
@@ -929,12 +969,19 @@ async function copyCometSkillsForPlatform(
   const filteredCount = getManagedSkillPaths(manifest).length - managedSkillPaths.length;
   skippedCount += filteredCount;
 
+  const skillsRoot = path.join(baseDir, getPlatformSkillsDir(platform, scope), 'skills');
+  const verifiedRuntime = await resolveZcodeProjectSkillRuntimeDestinations(
+    baseDir,
+    platform,
+    scope,
+    skillsRoot,
+  );
   for (const skillRelPath of managedSkillPaths) {
     const isScript = skillRelPath.includes('/scripts/');
     const sourceDir = isScript ? 'skills' : languageSkillsDir;
 
     const src = path.join(assetsDir, sourceDir, skillRelPath);
-    const dest = path.join(baseDir, getPlatformSkillsDir(platform, scope), 'skills', skillRelPath);
+    const dest = verifiedRuntime?.get(skillRelPath) ?? path.join(skillsRoot, skillRelPath);
 
     try {
       if (!overwrite && (await fileExists(dest))) {
@@ -2225,6 +2272,28 @@ export function zcodeMatcherCoversRouter(matcher: unknown, routerMatcher: string
   }
 }
 
+function uniqueZcodeRouterMatcher(
+  matcher: string,
+  existingGroups: unknown[],
+  pendingGroups: Record<string, unknown[]>,
+): string {
+  const used = new Set([
+    ...existingGroups.flatMap((group) => {
+      const value = group as { matcher?: unknown } | null;
+      return typeof value?.matcher === 'string' ? [value.matcher] : [];
+    }),
+    ...Object.keys(pendingGroups),
+  ]);
+  if (!used.has(matcher)) return matcher;
+
+  // Settings persists Hooks by combining groups with identical matcher text.
+  // Keep the Router independently addressable while matching the same tools.
+  for (let suffix = ''; ; suffix += '(?:)') {
+    const candidate = `^(?:${matcher})${suffix}$`;
+    if (!used.has(candidate)) return candidate;
+  }
+}
+
 export function buildLegacyZcodeGuardInvocation(
   baseDir: string,
   skillsDir: string,
@@ -2236,7 +2305,7 @@ export function buildLegacyZcodeGuardInvocation(
 type ZcodeProcessHook = HookInvocation & { type: 'process'; timeoutMs: number; enabled?: boolean };
 type ZcodeRouterCandidate = {
   hook: Record<string, unknown>;
-  matcher: unknown;
+  isDefaultMatcher: boolean;
   hooks: unknown[];
   coversMatcher: boolean;
 };
@@ -2263,22 +2332,18 @@ function findZcodeRouter(
       }
       (isCurrent ? current : previous).push({
         hook,
-        matcher: record?.matcher,
+        isDefaultMatcher: record?.matcher === matcher,
         hooks,
         coversMatcher: zcodeMatcherCoversRouter(record?.matcher, matcher),
       });
     }
   }
+  // If the new root already has a Router, only consider its declarations for activation.
   const candidates = current.length > 0 ? current : previous;
   const covering = candidates.filter((candidate) => candidate.coversMatcher);
-  const defaults = covering.filter((candidate) => candidate.matcher === matcher);
-  // During a partial move, prefer the default group already installed at the new root.
-  const eligible =
-    current.length > 0 && previous.length > 0 && defaults.length > 0 ? defaults : covering;
-  // Retain the enabled declaration itself without enabling a different copy.
   return (
-    eligible.find(({ hook }) => hook.enabled === true || hook.enabled === undefined) ??
-    defaults[0] ??
+    covering.find(({ hook }) => hook.enabled === true || hook.enabled === undefined) ??
+    covering.find((candidate) => candidate.isDefaultMatcher) ??
     covering[0] ??
     candidates[0]
   );
@@ -2321,7 +2386,7 @@ async function installZcodeHooks(
 
   // ZCode process Hooks pass arguments directly to Node, including on Windows.
   const matcherGroups: Record<string, ZcodeProcessHook[]> = {};
-  const replacements = new Map<unknown, { hook: ZcodeProcessHook; matcher: string }>();
+  const replacements = new Map<unknown, { hook: ZcodeProcessHook; matcher?: string }>();
   const legacyGuard = buildLegacyZcodeGuardInvocation(baseDir, skillsDir);
   const routerInvocations: HookInvocation[] = [];
   for (const [scriptRelPath, config] of Object.entries(hooksConfig)) {
@@ -2353,10 +2418,16 @@ async function installZcodeHooks(
     else if (existing.hook.enabled === undefined) delete hook.enabled;
     else hook.enabled = existing.hook.enabled === true;
     if (existing && !moveToDedicatedGroup) {
-      replacements.set(existing.hook, { hook, matcher });
+      replacements.set(existing.hook, {
+        hook,
+        matcher: existing.coversMatcher
+          ? undefined
+          : uniqueZcodeRouterMatcher(matcher, existingPreToolUse, matcherGroups),
+      });
     } else {
-      matcherGroups[matcher] ??= [];
-      matcherGroups[matcher].push(hook);
+      const dedicatedMatcher = uniqueZcodeRouterMatcher(matcher, existingPreToolUse, matcherGroups);
+      matcherGroups[dedicatedMatcher] ??= [];
+      matcherGroups[dedicatedMatcher].push(hook);
     }
   }
 
@@ -2376,7 +2447,7 @@ async function installZcodeHooks(
       const record = group as { hooks?: unknown } | null;
       const hooks = asHookGroup(record?.hooks);
       const replacement = replacements.get(hooks[0]);
-      if (hooks.length === 1 && replacement) {
+      if (hooks.length === 1 && replacement?.matcher !== undefined) {
         return { ...record, matcher: replacement.matcher, hooks: [replacement.hook] };
       }
       // A shared matcher and both indexes are part of the user's Hook approval.

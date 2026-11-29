@@ -50412,6 +50412,445 @@
       ]
     },
     {
+      "id": "zcode-project-hook-runtime-distinct-destinations",
+      "sources": ["https://github.com/rpamis/comet/pull/602#discussion_r4728026901"],
+      "behavior": "Doctor 修复拒绝 Router 与 Guard 指向同一物理文件的 ZCode 项目安装。",
+      "coverageLevel": "unit",
+      "reproduction": "在 Doctor 命令测试中模拟运行文件目标及复制。6689b495 只验证各目标是否在项目内，未在复制前拒绝重合目标。",
+      "expected": "检查两个目标后报告冲突，不调用任一复制，也不添加 Hook 声明。",
+      "forbidden": "在目标相同时调用复制，或用其中一份运行文件覆盖另一份。",
+      "rootCause": "运行文件预检分别验证项目范围，没有比较解析后的目标。",
+      "tests": [
+        {
+          "file": "test/app/doctor.test.ts",
+          "namePattern": "^doctor command refuses the same physical ZCode Router and Guard file before project repair copies either runtime$",
+          "requiredNames": [
+            "doctor command refuses the same physical ZCode Router and Guard file before project repair copies either runtime"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zcode-doctor-hook-runtime-regular-file",
+      "sources": ["https://github.com/rpamis/comet/pull/602#discussion_r4728026906"],
+      "behavior": "Doctor 检查 Hook 运行文件时不读特殊文件。",
+      "coverageLevel": "unit",
+      "reproduction": "用 Doctor 命令测试模拟 Guard 的非普通文件类型，拦截对该文件的打开和读取。6689b495 在检查类型之前发起内容读取。",
+      "expected": "仅核对文件类型，在检查结果中报告运行文件无效。",
+      "forbidden": "打开或读取非普通文件，或报告运行文件完好。",
+      "rootCause": "运行文件内容检查直接使用 readFile，没有先核对文件类型。",
+      "tests": [
+        {
+          "file": "test/app/doctor.test.ts",
+          "namePattern": "^doctor command reports a non-regular ZCode runtime without opening or reading it$",
+          "requiredNames": [
+            "doctor command reports a non-regular ZCode runtime without opening or reading it"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zcode-partial-uninstall-preserves-shared-hook",
+      "sources": ["https://github.com/rpamis/comet/pull/602#discussion_r4728026914"],
+      "behavior": "只卸载一个 ZCode 工作流时，不预检继续保留的共享 Hook 配置。",
+      "coverageLevel": "unit",
+      "reproduction": "用卸载命令测试模拟 Hook 配置预检失败，同时只选择卸载一个工作流。6689b495 因预检失败阻止卸载。",
+      "expected": "移除选定工作流的 Skill，保留另一工作流和配置原字节。",
+      "forbidden": "检查或修改本次不会移除的共享 Hook，或跳过选定工作流的卸载。",
+      "rootCause": "命令计算是否需要清理共享 Hook 之前就检查了项目 Hook 配置。",
+      "tests": [
+        {
+          "file": "test/app/uninstall.test.ts",
+          "namePattern": "^uninstallCommand interactive selection removes one ZCode workflow without inspecting the retained Hook config$",
+          "requiredNames": [
+            "uninstallCommand interactive selection removes one ZCode workflow without inspecting the retained Hook config"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zcode-project-hook-uninstall-publication-status",
+      "sources": ["https://github.com/rpamis/comet/pull/602#pullrequestreview-6099179759"],
+      "behavior": "卸载 ZCode 项目 Router 时区分已替换配置后的目录同步失败和替换前的失败。",
+      "coverageLevel": "unit",
+      "reproduction": "在卸载命令测试中，用真实临时配置和模拟 IO 错误分别覆盖文件替换后目录同步失败、替换前打开失败。6689b495 在配置已替换时仍报告没有移除并省略授信提醒。",
+      "expected": "替换后报告实际移除数、授信提醒及同步错误。替换前失败则保留配置原样，报告失败和零移除。两种失败都保留重试所需的 Skill。",
+      "forbidden": "替换后报告零移除、隐去同步错误或授信提醒，或者替换前失败仍报告成功移除。",
+      "rootCause": "卸载处理原子写入错误时不知道配置是否已经替换。",
+      "tests": [
+        {
+          "file": "test/app/uninstall.test.ts",
+          "namePattern": "^uninstallCommand interactive selection reports ZCode Hook publication correctly when (directory sync|temporary open) fails$",
+          "requiredNames": [
+            "uninstallCommand interactive selection reports ZCode Hook publication correctly when directory sync fails",
+            "uninstallCommand interactive selection reports ZCode Hook publication correctly when temporary open fails"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zcode-install-preflights-hook-runtime-destinations",
+      "sources": ["https://github.com/rpamis/comet/pull/602#discussion_r4728026909"],
+      "behavior": "ZCode 项目安装和更新在写入 Skill 前检查 Router 与 Guard 的实际目标。",
+      "coverageLevel": "public-cli",
+      "reproduction": "对临时项目运行公开 init 和 update，使用项目内的普通目录模拟无效运行文件目标。命令级模拟和复制测试分别核对 6689b495 的预检顺序与写入边界。",
+      "expected": "两个运行文件都通过目标校验后才开始复制。复制与链接安装模式都使用校验后的运行目标。Classic 链接更新先检查中央存储，再导入旧数据或更新 npm 包。",
+      "forbidden": "校验失败仍导入旧数据、更新 npm 包、准备或复制 Skill，或复制时忽略运行文件目标校验结果。",
+      "rootCause": "项目配置与 Skill 安装分别处理，Skill 复制未使用项目运行文件的路径约束。中央 Skill 存储预检也需要在更新的写入步骤之前执行。",
+      "tests": [
+        {
+          "file": "test/app/update-user-content.test.ts",
+          "namePattern": "^public (init|update) rejects a non-file ZCode runtime before copying Skills$",
+          "requiredNames": [
+            "public init rejects a non-file ZCode runtime before copying Skills",
+            "public update rejects a non-file ZCode runtime before copying Skills"
+          ]
+        },
+        {
+          "file": "test/app/zcode-project-hooks.test.ts",
+          "namePattern": "^installs and updates both ZCode runtime files through an in-project scripts directory link$",
+          "requiredNames": [
+            "installs and updates both ZCode runtime files through an in-project scripts directory link"
+          ]
+        },
+        {
+          "file": "test/app/zcode-install-preflight.test.ts",
+          "namePattern": "^rejects (init|update) before preparing or copying ZCode Skills$",
+          "requiredNames": [
+            "rejects init before preparing or copying ZCode Skills",
+            "rejects update before preparing or copying ZCode Skills"
+          ]
+        },
+        {
+          "file": "test/app/zcode-install-preflight.test.ts",
+          "namePattern": "^rejects a ZCode central Skill destination before Classic legacy import or npm self-update$",
+          "requiredNames": [
+            "rejects a ZCode central Skill destination before Classic legacy import or npm self-update"
+          ]
+        },
+        {
+          "file": "test/app/zcode-install-preflight.test.ts",
+          "namePattern": "^ZCode (copy|symlink) Skill installation (rejects runtime destinations before the first bulk copy|copies both Router files to the destinations returned by the shared policy)$",
+          "requiredNames": [
+            "ZCode copy Skill installation rejects runtime destinations before the first bulk copy",
+            "ZCode copy Skill installation copies both Router files to the destinations returned by the shared policy",
+            "ZCode symlink Skill installation rejects runtime destinations before the first bulk copy",
+            "ZCode symlink Skill installation copies both Router files to the destinations returned by the shared policy"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zcode-update-preflight-precedes-classic-layout-journal",
+      "sources": ["https://github.com/rpamis/comet/pull/602#discussion_r4728026917"],
+      "behavior": "ZCode 项目预检失败时，更新不会启动 Classic 布局初始化。",
+      "coverageLevel": "unit",
+      "reproduction": "对 Classic 项目自更新模拟 ZCode 预检失败。6689b495 到达预检前已开始 Classic 布局初始化。",
+      "expected": "在预检失败时退出，不留下 Classic 布局所有权记录。",
+      "forbidden": "将预检失败的更新记录为初始化进行中，或继续复制目标资产。",
+      "rootCause": "更新命令选择和预检平台目标前就调用 Classic 布局初始化。",
+      "tests": [
+        {
+          "file": "test/app/zcode-install-preflight.test.ts",
+          "namePattern": "^rejects Classic self-update before creating its layout journal$",
+          "requiredNames": ["rejects Classic self-update before creating its layout journal"]
+        }
+      ]
+    },
+    {
+      "id": "zcode-partial-move-keeps-enabled-covering-router",
+      "sources": ["https://github.com/rpamis/comet/pull/602#discussion_r4728026924"],
+      "behavior": "部分项目搬迁后，ZCode Router 去重保留当前根已启用且覆盖完整的声明。",
+      "coverageLevel": "public-cli",
+      "reproduction": "在 6689b495 的临时项目中同时保留关闭的当前根默认条目、启用的当前根自定义组和旧根条目，运行公开 update 或 Doctor 修复。回归也覆盖启用的当前根条目和旧根条目共用 matcher 组。",
+      "expected": "保留已经启用且覆盖写入工具的当前根声明及其 matcher，移除关闭的副本和旧根声明。",
+      "forbidden": "删除当前根唯一已启用且覆盖完整的 Router，或将旧根启用状态转给当前根条目。",
+      "rootCause": "新旧根同时存在时，候选选择先按默认 matcher 缩小范围，再检查启用状态。",
+      "tests": [
+        {
+          "file": "test/app/zcode-project-hooks.test.ts",
+          "namePattern": "^keeps the enabled covering current-root ZCode Router when removing an old-root duplicate$",
+          "requiredNames": [
+            "keeps the enabled covering current-root ZCode Router when removing an old-root duplicate"
+          ]
+        },
+        {
+          "file": "test/app/zcode-project-hooks.test.ts",
+          "namePattern": "^repairs and uninstalls a ZCode Router after moving its project through the public CLI$",
+          "requiredNames": [
+            "repairs and uninstalls a ZCode Router after moving its project through the public CLI"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zcode-preserves-covering-standalone-router-matcher",
+      "sources": ["https://github.com/rpamis/comet/pull/602#discussion_r4728026927"],
+      "behavior": "ZCode 项目维护保留已经覆盖两种写入工具的独立 Router matcher。",
+      "coverageLevel": "public-cli",
+      "reproduction": "在 6689b495 的临时项目中给独立 Router 设置覆盖 Write 和 Edit 的自定义 matcher，运行公开 update 或 Doctor 修复。",
+      "expected": "保持已有 matcher、启用状态和配置字节。覆盖不足时仍原位恢复默认 matcher。",
+      "forbidden": "在覆盖满足要求时重写 matcher，导致原有授信失效。",
+      "rootCause": "独立组替换 Router 时无条件写入默认 matcher。",
+      "tests": [
+        {
+          "file": "test/app/zcode-project-hooks.test.ts",
+          "namePattern": "^preserves ZCode project configuration bytes for a covering standalone Router matcher$",
+          "requiredNames": [
+            "preserves ZCode project configuration bytes for a covering standalone Router matcher"
+          ]
+        },
+        {
+          "file": "test/app/zcode-project-hooks.test.ts",
+          "namePattern": "^preserves ZCode Router activation when restoring the default matcher through update and repair$",
+          "requiredNames": [
+            "preserves ZCode Router activation when restoring the default matcher through update and repair"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zcode-doctor-reports-unverified-workspace-trust",
+      "sources": ["report:2026-11-29-zcode-doctor-unverified-trust"],
+      "behavior": "Doctor 分别报告 ZCode 项目 Router 的配置状态和未核实的工作区授信。",
+      "coverageLevel": "public-cli",
+      "reproduction": "在隔离 HOME 和 Native 临时项目中安装项目 Router，打开总开关及 Router 条目，不创建授信记录。修复前的本地 0.5.8 CLI 只返回一个配置检查 pass，缺少独立的授信结果。",
+      "expected": "公开 Doctor JSON 保留配置检查 pass，单独返回授信 warn，提醒用户在 ZCode 核实。",
+      "forbidden": "用配置开关推断授信成功，或在诊断时写入配置及授信。",
+      "rootCause": "Doctor 将未核实授信的提示放在通过的配置检查文字内，JSON 没有单独的授信状态。",
+      "tests": [
+        {
+          "file": "test/app/doctor.test.ts",
+          "namePattern": "^doctor command reports enabled ZCode Router configuration separately from unverified workspace trust through public Doctor$",
+          "requiredNames": [
+            "doctor command reports enabled ZCode Router configuration separately from unverified workspace trust through public Doctor"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zcode-full-uninstall-preflight-json-continues-platforms",
+      "sources": ["report:2026-11-29-zcode-uninstall-config-preflight-json"],
+      "behavior": "ZCode 配置路径不符合要求时，完整卸载记录该平台的失败并继续清理同项目的其他平台。",
+      "coverageLevel": "public-cli",
+      "reproduction": "在隔离的临时项目中安装 ZCode 和 Claude，将目录放在 .zcode/config.json 的位置，再通过公开 CLI 执行当前项目卸载。旧 CLI 直接返回顶层错误，缺少逐平台结果。",
+      "expected": "JSON 返回 ZCode 的 Hook 失败计数、具体原因和项目汇总，保留 ZCode 的 Rule、Skill、配置和项目登记，继续卸载 Claude。",
+      "forbidden": "尝试删除被拒绝的配置和对应资产，或因一个平台失败跳过其他平台。",
+      "rootCause": "应用层的重复路径检查抛出异常，绕过逐平台结果收集。",
+      "tests": [
+        {
+          "file": "test/app/uninstall.test.ts",
+          "namePattern": "^uninstallCommand interactive selection reports a rejected ZCode Hook config preflight and continues the same project cleanup in JSON$",
+          "requiredNames": [
+            "uninstallCommand interactive selection reports a rejected ZCode Hook config preflight and continues the same project cleanup in JSON"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zcode-updates-moved-classic-link-install",
+      "sources": ["report:2026-11-29-zcode-update-moved-classic-skill-links"],
+      "behavior": "Classic 的 ZCode 链接安装随项目搬迁后可以继续更新链接。",
+      "coverageLevel": "public-cli",
+      "reproduction": "用临时项目创建绝对 Skill 链接，再搬迁项目。原中央存储路径缺失或被另一个 checkout 重用时，修复前的本地公开 CLI 都在检查旧链接时拒绝更新。",
+      "expected": "选择链接安装时检查并写入新项目的中央存储，并重建平台链接。旧路径被重新使用时保留该路径的 Router 文件。",
+      "forbidden": "更新因旧链接指向缺失路径而被拦截，或写入已被其他 checkout 使用的旧路径。",
+      "rootCause": "更新在确定安装模式前按平台目录检查运行文件，沿旧绝对链接检查了错误的写入位置。",
+      "tests": [
+        {
+          "file": "test/app/zcode-install-preflight.test.ts",
+          "namePattern": "^updates a moved ZCode symlink install when its old central store is (missing|reused)$",
+          "requiredNames": [
+            "updates a moved ZCode symlink install when its old central store is missing",
+            "updates a moved ZCode symlink install when its old central store is reused"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zcode-split-router-matcher-keeps-settings-group",
+      "sources": ["report:2026-11-29-zcode-settings-merges-router-group"],
+      "behavior": "已有用户组占用默认 matcher 时，拆分出的 ZCode Router 使用等价但不同的 matcher 文本。",
+      "coverageLevel": "public-cli",
+      "reproduction": "在临时项目中让 Router 与一个仅匹配 Write 的用户 Hook 共组，同时保留另一个使用 Write|Edit 的用户组。旧 CLI 更新会再添加一个 Write|Edit 组，ZCode a4b44451 的设置序列化逻辑会按 matcher 文本把两个组合并。",
+      "expected": "公开 update 保留用户组顺序和内容，生成覆盖 Write、Edit 的独立 Router 组，且保持条目关闭。",
+      "forbidden": "给新组复用已存在的 matcher 文本、扩展到其他工具、打开工作区总开关或启用 Router。",
+      "rootCause": "Comet 创建独立组时固定使用默认 matcher，ZCode Settings 保存时按相同 matcher 文本归组，改变 Router 的授信位置。",
+      "additionalAcceptance": [
+        {
+          "layer": "ZCode 桌面工作区 Hook 设置与实际派发",
+          "status": "pending",
+          "evidence": [
+            "Windows 临时项目中执行了 ZCode a4b44451 的实际设置序列化函数。旧声明保存后从组 2、组内位置 0 移到组 1、组内位置 1，新声明保持组 2、组内位置 0。该验证以构建后的 Comet CLI 生成配置，不打开桌面或写入 ZCode 授信存储。",
+            "Windows 上已安装的 ZCode 0.1.88 使用 hooks trust review 识别出唯一的 Comet Router，条目为关闭、待授信，项目配置字节未变化。",
+            "交付验证需在隔离的 ZCode 桌面工作区审核并信任 Router，启用后重新加载，再确认条目仍受信任，Write 和 Edit 各只派发一次。"
+          ]
+        }
+      ],
+      "tests": [
+        {
+          "file": "test/app/zcode-project-hooks.test.ts",
+          "namePattern": "^installs split ZCode Router with an equivalent matcher not shared by existing groups$",
+          "requiredNames": [
+            "installs split ZCode Router with an equivalent matcher not shared by existing groups"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zcode-standalone-router-matcher-keeps-user-group",
+      "sources": ["report:2026-11-29-zcode-settings-merges-restored-router-group"],
+      "behavior": "修复独立 ZCode Router 的 matcher 时避开其他组已使用的文本。",
+      "coverageLevel": "public-cli",
+      "reproduction": "隔离项目中的独立 Router 仅匹配 Write，后一组用户 Hook 已使用 Write|Edit。修复前的本地 0.5.8 CLI 在 update 和 Doctor 修复时写出两个 Write|Edit 组，ZCode 保存时合并这两组。",
+      "expected": "默认 matcher 空闲时照常使用，已占用时用等价表达式原位修复。保留 Router 启用状态、用户组、原有顺序和重复执行后的配置字节。",
+      "forbidden": "创建相同 matcher 的组导致用户 Hook 在 ZCode 保存后移动，或扩大 Router 的匹配范围。",
+      "rootCause": "独立组原位修复时直接写入默认 matcher，没有复用新建独立组的冲突检查。",
+      "additionalAcceptance": [
+        {
+          "layer": "ZCode 桌面工作区 Hook 设置与授信",
+          "status": "pending",
+          "evidence": [
+            "修复前，ZCode a4b44451 的设置序列化函数将用户 Hook 从组 1、组内位置 0 移到组 0、组内位置 1。本机 ZCode 0.1.88 只读审查确认授信标识变化。",
+            "Windows 上的候选 CLI 分别执行 update 和 doctor --repair。ZCode a4b44451 的实际设置序列化函数在两条路径均保留两组。本机 ZCode 0.1.88 的只读信任审查确认用户 Hook 的组和组内位置、reviewItemId 和 hookDeclarationDigest 均不变。",
+            "发布验收需要在隔离的桌面工作区保存设置并重新加载，确认原用户 Hook 保留授信和位置。"
+          ]
+        }
+      ],
+      "tests": [
+        {
+          "file": "test/app/zcode-project-hooks.test.ts",
+          "namePattern": "^preserves ZCode Router activation when restoring the default matcher through update and repair$",
+          "requiredNames": [
+            "preserves ZCode Router activation when restoring the default matcher through update and repair"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zcode-mixed-init-preflight-retry",
+      "sources": ["report:2026-11-29-zcode-mixed-platform-preflight"],
+      "behavior": "混装项目初始化被 ZCode 预检拒绝时，报告具体路径并提示如何单独初始化其他平台。",
+      "coverageLevel": "public-cli",
+      "reproduction": "在同时检测到 Claude 和 ZCode 的隔离项目中，将 .zcode/config.json 或 Router Guard 路径替换为目录，或用普通文件占据 scripts 目录位置。修复前的本地 0.5.8 CLI 在写入前退出，但未给出单平台重试方式，配置或中间目录错误还省略了路径。",
+      "expected": "init 在写入前退出并返回可解析的失败 JSON，指出 ZCode 和拒绝的路径。从该项目目录单独指定 Claude 后可以完成安装。",
+      "forbidden": "失败时改动项目或用户安装，省略出错路径，或让单独指定 Claude 的重试仍检查 ZCode。",
+      "rootCause": "init 直接传递预检错误，缺少拒绝路径和同批其他平台的重试上下文。",
+      "tests": [
+        {
+          "file": "test/app/update-user-content.test.ts",
+          "namePattern": "^public init (reports how to retry a single platform after rejecting mixed ZCode targets|reports the rejected config path for mixed ZCode targets|reports the blocked runtime directory for mixed ZCode targets)$",
+          "requiredNames": [
+            "public init reports how to retry a single platform after rejecting mixed ZCode targets",
+            "public init reports the rejected config path for mixed ZCode targets",
+            "public init reports the blocked runtime directory for mixed ZCode targets"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zcode-mixed-update-preflight-retry",
+      "sources": ["report:2026-11-29-zcode-mixed-platform-preflight"],
+      "behavior": "混装项目更新被 ZCode 预检拒绝时，报告具体路径并提示如何单独更新该项目的其他平台。",
+      "coverageLevel": "public-cli",
+      "reproduction": "对安装了 Claude 和 ZCode 的隔离项目运行 update --current-project 或从登记中运行 update --all-projects。用目录阻塞 ZCode 配置或 Guard 路径。修复前的本地 0.5.8 CLI 拒绝更新该项目，没有单平台重试命令。将配置或 scripts 目录位置分别用错误类型占据时，对应错误还省略了路径。",
+      "expected": "当前项目失败 JSON 或批量项目的失败原因包含拒绝路径和单平台重试命令。批量提示说明去掉 --all-projects。在相应项目中只更新 Claude，可以成功。",
+      "forbidden": "拒绝后改动项目或用户安装，污染 JSON，建议将 --all-projects 与 --platform 组合，或让单独指定 Claude 的重试仍检查 ZCode。",
+      "rootCause": "update 直接传递预检错误，缺少拒绝路径和项目单独重试的上下文。",
+      "tests": [
+        {
+          "file": "test/app/update-user-content.test.ts",
+          "namePattern": "^public update( --all-projects)? (reports how to retry a single platform after rejecting mixed ZCode targets|reports the rejected config path for mixed ZCode targets|reports the blocked runtime directory for mixed ZCode targets)$",
+          "requiredNames": [
+            "public update reports how to retry a single platform after rejecting mixed ZCode targets",
+            "public update reports the rejected config path for mixed ZCode targets",
+            "public update reports the blocked runtime directory for mixed ZCode targets",
+            "public update --all-projects reports how to retry a single platform after rejecting mixed ZCode targets",
+            "public update --all-projects reports the rejected config path for mixed ZCode targets",
+            "public update --all-projects reports the blocked runtime directory for mixed ZCode targets"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zcode-classic-init-skips-unwritten-runtime",
+      "sources": ["report:zcode-classic-init-runtime-preflight"],
+      "behavior": "Classic init 跳过已安装的 Comet 时，原有 Router 文件问题不阻止补装 OpenSpec。",
+      "coverageLevel": "unit",
+      "reproduction": "在临时 Classic 项目用目录占据 Router 文件位置。修复前的候选在 init --skip-existing 补装 OpenSpec 时仍拒绝 Runtime，尽管本次不写入它。",
+      "expected": "配置合法时补齐 OpenSpec，保留 Router 文件位置及原配置。如果配置无效，仍在写入前拒绝。",
+      "forbidden": "检查本次跳过的 Router 文件并阻止补装，或越过已有的配置保护。",
+      "rootCause": "Runtime 检查按是否安装任一组件触发，而非按 Comet 写入动作触发。",
+      "tests": [
+        {
+          "file": "test/app/zcode-install-preflight.test.ts",
+          "namePattern": "^Classic init with skipped Comet checks config but not its Runtime \\(blocked config: (false|true)\\)$",
+          "requiredNames": [
+            "Classic init with skipped Comet checks config but not its Runtime (blocked config: false)",
+            "Classic init with skipped Comet checks config but not its Runtime (blocked config: true)"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zcode-classic-init-checks-runtime-write-target",
+      "sources": ["report:zcode-classic-init-runtime-preflight"],
+      "behavior": "Classic 链接模式初始化按中央目录检查 Runtime，并保留旧链接目标内容。",
+      "coverageLevel": "unit",
+      "reproduction": "让平台 Skill 链接仍指向项目外旧目录。修复前的候选先检查旧链接并退出，未检查本次会写入的中央目录。",
+      "expected": "中央目录有效时重建链接，原目标内容不变。目标无效时报告中央路径，并在写入初始化记录前拒绝。",
+      "forbidden": "写入旧链接目标，或因即将替换的旧链接阻止有效重装。",
+      "rootCause": "链接模式也先检查了复制模式的目标。",
+      "tests": [
+        {
+          "file": "test/app/zcode-install-preflight.test.ts",
+          "namePattern": "^Classic symlink init checks the central Runtime before replacing the platform link \\(blocked central target: (false|true)\\)$",
+          "requiredNames": [
+            "Classic symlink init checks the central Runtime before replacing the platform link (blocked central target: false)",
+            "Classic symlink init checks the central Runtime before replacing the platform link (blocked central target: true)"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "non-zcode-update-preserves-target-inspection-order",
+      "sources": ["report:zcode-update-preflight-scope"],
+      "behavior": "纯 Claude 更新保持旧数据导入、npm 与发布资产检查先于 Skill 读取。",
+      "coverageLevel": "unit",
+      "reproduction": "隔离的 Claude 项目用目录占据 SKILL.md。修复前的候选提前扫描平台 Skill，在旧数据导入、npm 及发布资产检查前失败。",
+      "expected": "这些步骤维持原顺序，目标读取失败仍会报告。测试使用替身观测 npm，不执行真实更新。",
+      "forbidden": "纯非 ZCode 项目提前执行完整目标检测，跳过原步骤。",
+      "rootCause": "为 ZCode 提前校验路径时，将完整目标检测移到了副作用之前。",
+      "tests": [
+        {
+          "file": "test/app/zcode-install-preflight.test.ts",
+          "namePattern": "^imports legacy data and checks npm and assets before reading a Claude-only Skill$",
+          "requiredNames": [
+            "imports legacy data and checks npm and assets before reading a Claude-only Skill"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zcode-mixed-update-retry-reads-selected-platform",
+      "sources": ["report:zcode-update-preflight-scope"],
+      "behavior": "ZCode 预检拒绝后显式重试 Claude 时，只读取 Claude 的 Skill。",
+      "coverageLevel": "unit",
+      "reproduction": "混装项目包含被拒的 ZCode 配置和不可读取的 ZCode SKILL.md。修复前的候选会读取 ZCode Skill，导致显式 Claude 重试失败。",
+      "expected": "混装更新报告 ZCode 路径及重试方式，仅更新 Claude 可以完成并保留 ZCode 内容。",
+      "forbidden": "非目标平台 Skill 的读取错误遮盖预检原因或阻断单平台重试。",
+      "rootCause": "显式平台选择在读取所有平台 Skill 语言之后才筛选。",
+      "tests": [
+        {
+          "file": "test/app/zcode-install-preflight.test.ts",
+          "namePattern": "^retries only Claude after mixed ZCode preflight even when the ZCode Skill is unreadable$",
+          "requiredNames": [
+            "retries only Claude after mixed ZCode preflight even when the ZCode Skill is unreadable"
+          ]
+        }
+      ]
+    },
+    {
       "id": "issue-542-cancelled-history-projection",
       "sources": ["https://github.com/rpamis/comet/issues/542"],
       "behavior": "Doctor reads closed cancelled legacy Native history after active document cleanup.",

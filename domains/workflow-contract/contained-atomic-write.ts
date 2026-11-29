@@ -14,6 +14,8 @@ export interface ContainedAtomicWriteOptions {
   beforeTemporaryOpen?: () => void | Promise<void>;
   afterTemporaryClose?: () => void | Promise<void>;
   beforeCommit?: () => void | Promise<void>;
+  /** Runs once the destination is published, before directory sync. */
+  afterPublication?: () => void;
   exclusive?: boolean;
   /** Preserve an existing regular file's POSIX permission bits on replacement. */
   preserveMode?: boolean;
@@ -283,9 +285,11 @@ async function atomicWriteContained(
     if (options.exclusive) {
       if (options.requireAtomicPublication) await linkWithRetry(temporary, file);
       else await publishFileExclusively(temporary, file);
+      options.afterPublication?.();
       await fs.unlink(temporary);
     } else {
       await renameWithRetry(temporary, file);
+      options.afterPublication?.();
     }
     await syncDirectory(directory);
   } catch (error) {

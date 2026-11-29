@@ -10,6 +10,7 @@ import { promises as fs } from 'fs';
 import type { BigIntStats, Dirent } from 'fs';
 import { fileExists, readDir } from '../../platform/fs/file-system.js';
 import { sameFileObject, type FileObjectIdentity } from '../../platform/fs/file-identity.js';
+import { RaceSafeReadError, readFileRaceSafe } from '../../platform/fs/race-safe-read.js';
 import {
   getOpenSpecVersion,
   isCommandAvailable,
@@ -851,13 +852,22 @@ async function checkHookRouterRuntime(
   const problems: string[] = [];
   for (const { file, source, destination } of hookRouterRuntimePaths(baseDir, platform, scope)) {
     try {
-      const [expected, installed] = await Promise.all([
-        assets.bundledHookRuntime(source),
-        fs.readFile(destination),
-      ]);
+      const expected = await assets.bundledHookRuntime(source);
+      const installedPath = await fs.realpath(destination);
+      const { bytes: installed } = await readFileRaceSafe(
+        installedPath,
+        Math.max(1, expected.length),
+        {
+          label: file,
+        },
+      );
       if (!expected.equals(installed)) problems.push(`outdated (${file})`);
     } catch (error) {
-      problems.push(`unable to verify ${file} (${(error as Error).message})`);
+      if (error instanceof RaceSafeReadError && error.reason === 'too-large') {
+        problems.push(`outdated (${file})`);
+      } else {
+        problems.push(`unable to verify ${file} (${(error as Error).message})`);
+      }
     }
   }
   return {
@@ -915,17 +925,16 @@ async function checkHookComponents(
     results.push(globalHookCheckResult(platform, scope, inspection));
     return results;
   }
+  const configurationReady =
+    !legacyZcodeUserCleanupPending &&
+    inspection.present &&
+    !inspection.error &&
+    !inspection.legacyPresent &&
+    !inspection.duplicatePresent &&
+    !inspection.activationRequired;
   results.push({
     check: `hooks: ${platform.name} (${scope})`,
-    status:
-      !legacyZcodeUserCleanupPending &&
-      inspection.present &&
-      !inspection.error &&
-      !inspection.legacyPresent &&
-      !inspection.duplicatePresent &&
-      !inspection.activationRequired
-        ? 'pass'
-        : 'warn',
+    status: configurationReady ? 'pass' : 'warn',
     message: legacyZcodeUserCleanupPending
       ? [
           legacyZcodeUserInspection?.error
@@ -950,7 +959,7 @@ async function checkHookComponents(
             !inspection.legacyPresent &&
             !inspection.duplicatePresent
           ? platform.hookFormat === 'zcode'
-            ? 'The Comet Router is enabled in the ZCode workspace configuration. ZCode still requires workspace trust in Settings → Hooks → Workspace. Start a new session or run /reload after confirming trust.'
+            ? 'The Comet Router is enabled in the ZCode workspace configuration.'
             : (platform.projectHookTrustMessage ?? 'exactly one managed Router Hook present')
           : inspection.duplicatePresent && !inspection.error
             ? `duplicate managed Router Hooks remain — run: comet doctor --repair --scope ${scope}`
@@ -960,6 +969,14 @@ async function checkHookComponents(
                 ? 'Hook config and Cordis patch are present; load the official bridge and run dsh with the project patch'
                 : `${inspection.error ?? 'managed Hook missing'} — run: comet update --scope ${scope}`,
   });
+  if (configurationReady && platform.hookFormat === 'zcode') {
+    results.push({
+      check: `hook trust: ${platform.name} (${scope})`,
+      status: 'warn',
+      message:
+        'Workspace trust is not verified by Comet. Confirm trust in ZCode Settings → Hooks → Workspace, then start a new session or run /reload.',
+    });
+  }
   return results;
 }
 
