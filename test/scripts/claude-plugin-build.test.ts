@@ -114,6 +114,7 @@ describe('Claude Code plugin marketplace', () => {
     const denied = run('Write');
     expect(denied.status, denied.stderr).toBe(2);
     expect(denied.stderr).toContain('Unsupported Comet project schema');
+    await rm(path.join(project, '.comet', 'config.yaml'));
     await writeProjectConfig(project, defaultProjectConfig('docs', 'en'));
     const allowed = run('Edit');
     expect(allowed.status, allowed.stderr).toBe(0);
