@@ -2274,7 +2274,7 @@ describe('skills', () => {
           hooks: initialConfig.hooks.events.PreToolUse[0].hooks.slice(0, 2),
         },
         {
-          matcher: 'Write|Edit',
+          matcher: '^(?:Write|Edit)$',
           hooks: [
             {
               type: 'process',

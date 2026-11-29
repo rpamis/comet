@@ -462,7 +462,7 @@ describe('platform component inspection', () => {
     const repaired = JSON.parse(await fs.readFile(configPath, 'utf8'));
     expect(repaired.hooks.events.PreToolUse).toEqual([
       userGroup,
-      { matcher: 'Write|Edit', hooks: [{ ...router, timeoutMs: 60_000 }] },
+      { matcher: '^(?:Write|Edit)$', hooks: [{ ...router, timeoutMs: 60_000 }] },
     ]);
     await expect(inspectCometHooksForPlatform(tmpDir, target, 'project')).resolves.toEqual({
       present: true,
