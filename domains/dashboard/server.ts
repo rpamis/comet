@@ -312,6 +312,14 @@ async function handleRequest(
     respondJson(res, req.method, req.method === 'POST' ? 202 : 200, result);
     return;
   }
+  if (pathname === '/api/dashboard/update/release-notes' && updates) {
+    const language = url.searchParams.get('language');
+    if (language !== 'zh' && language !== 'en') {
+      throw new DashboardUpdateError('无效的更新说明语言', 400);
+    }
+    respondJson(res, req.method, 200, await updates.releaseNotes(language));
+    return;
+  }
   if (pathname === '/api/dashboard/update/job' && updates) {
     const after = Number(url.searchParams.get('after') ?? 0);
     if (!Number.isSafeInteger(after) || after < 0)

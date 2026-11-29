@@ -48,6 +48,7 @@ describe('Dashboard update confirmation and logs', () => {
   afterEach(() => {
     vi.clearAllMocks();
     vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
   });
   it('checks cached npm metadata and indexed scope without starting an update', async () => {
     const service = createDashboardUpdateService('/cwd');
@@ -59,6 +60,63 @@ describe('Dashboard update confirmation and logs', () => {
     await service.status();
     expect(checkForUpdate).toHaveBeenCalledTimes(1);
     expect(spawnCometCommand).not.toHaveBeenCalled();
+  });
+  it('serves the selected language for all releases after the installed version through npm latest', async () => {
+    const gitHead = '894ec2b5ec60e91af6237ba848917bbc4d17218f';
+    vi.mocked(checkForUpdate).mockResolvedValue({ ...version, latestVersion: '0.5.8', gitHead });
+    const fetchNotes = vi.fn(async (url: string) => {
+      if (url.endsWith(`/${gitHead}/CHANGELOG.md`)) {
+        return new Response(
+          "## What's Changed [0.6.0] - 2026-11-30\n\nFuture English\n\n" +
+            "## What's Changed [0.5.5] - 2026-11-18\n\nIntermediate English\n\n" +
+            "## What's Changed [0.5.8] - 2026-11-25\n\nLatest English\n\n" +
+            "## What's Changed [0.5.0] - 2026-10-23\n\nInstalled English",
+        );
+      }
+      if (url.endsWith(`/${gitHead}/docs/CHANGELOG.zh.md`)) {
+        return new Response('## 更新内容 [0.5.8] - 2026-11-25\n\n最新中文');
+      }
+      if (url.endsWith('/zh/changelog/index.mdx')) {
+        return new Response(
+          '<Update label="0.5.5" description="2026-11-18" rss={{ title: "Comet" }}>\n' +
+            '<Accordion title="版本详情">\n\n### Changed\n\n[中间中文版](/zh/dashboard/overview)\n\n</Accordion>\n</Update>\n' +
+            '<Update label="0.5.0" description="2026-10-23">\n\n已安装中文版\n\n</Update>',
+        );
+      }
+      return new Response(null, { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchNotes);
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-update-notes-'));
+    const handle = await startDashboardServer({ projectPath: root, webRoot: root, port: 0 });
+    const requestNotes = async (language: string) => {
+      const url = `http://127.0.0.1:${handle.port}/api/dashboard/update/release-notes?language=${language}`;
+      const response = await new Promise<string>((resolve, reject) => {
+        http
+          .get(url, (res) => {
+            res.setEncoding('utf8');
+            let body = '';
+            res.on('data', (chunk) => (body += chunk));
+            res.on('end', () => resolve(body));
+          })
+          .on('error', reject);
+      });
+      return JSON.parse(response);
+    };
+    try {
+      const en = await requestNotes('en');
+      expect(en).toMatchObject({ currentVersion: '0.5.0', latestVersion: '0.5.8', language: 'en' });
+      expect(en.markdown).toMatch(/Latest English[\s\S]+Intermediate English/u);
+      expect(en.markdown).not.toMatch(/Future English|Installed English|中文/u);
+      const zh = await requestNotes('zh');
+      expect(zh.language).toBe('zh');
+      expect(zh.markdown).toMatch(/最新中文[\s\S]+### 变更[\s\S]+中间中文版/u);
+      expect(zh.markdown).toContain('https://docs.comet.rpamis.com/zh/dashboard/overview');
+      expect(zh.markdown).not.toMatch(/已安装中文版|English|Accordion/u);
+      expect(spawnCometCommand).not.toHaveBeenCalled();
+    } finally {
+      await handle.close();
+      await fs.rm(root, { recursive: true, force: true });
+    }
   });
   it('rejects missing confirmation, npm failures, and drift in version or project scope', async () => {
     const service = createDashboardUpdateService('/cwd');

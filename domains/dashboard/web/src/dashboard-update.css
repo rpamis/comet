@@ -91,6 +91,11 @@
 .dashboard-update-versions .ant-tag {
   margin-left: auto;
 }
+.dashboard-update-release-notes {
+  max-height: 280px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
 .dashboard-update-projects {
   margin: 12px 0 20px;
   padding-left: 20px;

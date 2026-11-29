@@ -8,6 +8,7 @@ import {
   parseSemver,
   type VersionCheckResult,
 } from '../../platform/version/version.js';
+import { loadUpdateReleaseNotes, type ReleaseNotesLanguage } from './update-release-notes.js';
 
 export class DashboardUpdateError extends Error {
   constructor(
@@ -40,6 +41,7 @@ export function createDashboardUpdateService(cwd: string) {
   let checkedAt = 0;
   let checking: Promise<VersionCheckResult> | null = null;
   let job: UpdateJob | null = null;
+  const releaseNotesCache = new Map<ReleaseNotesLanguage, { key: string; markdown: string }>();
   const isRunning = () => job?.status === 'running';
   const check = async (refresh: boolean) => {
     if (!checking && (refresh || !version || Date.now() - checkedAt > 60 * 60_000)) {
@@ -69,14 +71,39 @@ export function createDashboardUpdateService(cwd: string) {
     job ? { ...job, entries: job.entries.filter((entry) => entry.sequence > after) } : null;
   return {
     async status(refresh = false) {
-      const [result, indexed] = await Promise.all([check(refresh), projects()]);
+      const [{ currentVersion, latestVersion, hasUpdate, checked }, indexed] = await Promise.all([
+        check(refresh),
+        projects(),
+      ]);
       return {
-        ...result,
+        currentVersion,
+        latestVersion,
+        hasUpdate,
+        checked,
         checkedAt: new Date(checkedAt).toISOString(),
         projects: indexed.paths,
         projectRevision: indexed.revision,
         job: readJob(),
       };
+    },
+    async releaseNotes(language: ReleaseNotesLanguage) {
+      const { currentVersion, latestVersion, hasUpdate, gitHead } = await check(false);
+      const result = { currentVersion, latestVersion, language };
+      if (!hasUpdate || !latestVersion || !parseSemver(latestVersion)) {
+        return { ...result, markdown: null };
+      }
+      const key = `${currentVersion}:${latestVersion}:${gitHead ?? ''}`;
+      const cached = releaseNotesCache.get(language);
+      if (cached?.key === key) return { ...result, markdown: cached.markdown };
+
+      const markdown = await loadUpdateReleaseNotes(
+        currentVersion,
+        latestVersion,
+        language,
+        gitHead,
+      ).catch(() => null);
+      if (markdown) releaseNotesCache.set(language, { key, markdown });
+      return { ...result, markdown };
     },
     readJob,
     async start(input: unknown) {

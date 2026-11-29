@@ -40,6 +40,8 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/api/dashboard/**', (route) => {
     const pathname = new URL(route.request().url()).pathname;
     if (pathname === '/api/dashboard/update') return route.fulfill({ json: info });
+    if (pathname === '/api/dashboard/update/release-notes')
+      return route.fulfill({ json: { markdown: null } });
     if (pathname === '/api/dashboard/projects')
       return route.fulfill({
         json: {
@@ -156,6 +158,61 @@ test('shows the version beside System and opens a reviewable update without exec
   });
   expect(writes).toBe(0);
 });
+test('loads release notes on demand in the Dashboard language', async ({ page }) => {
+  const requestedLanguages: string[] = [];
+  await page.route('**/api/dashboard/update/release-notes?*', (route) => {
+    const language = new URL(route.request().url()).searchParams.get('language')!;
+    requestedLanguages.push(language);
+    return route.fulfill({
+      json: {
+        currentVersion: '0.5.0',
+        latestVersion: '0.5.2',
+        language,
+        markdown:
+          language === 'en'
+            ? '## v0.5.2\n\n- Latest update\n\n## v0.5.1\n\n- Intermediate update'
+            : '## v0.5.2\n\n- 最新版改动\n\n## v0.5.1\n\n- 中间版本改动',
+      },
+    });
+  });
+  await page.route('**/api/dashboard/update', (route) =>
+    route.fulfill({ json: { ...info, latestVersion: '0.5.2' } }),
+  );
+  await page.goto('/');
+  const version = page.getByRole('button', { name: 'Comet 版本与更新' });
+  await expect(version).toContainText('v0.5.0');
+  expect(requestedLanguages).toEqual([]);
+  await version.click();
+  await expect(page.getByText('最新版改动', { exact: true })).toBeVisible();
+  await expect(page.getByText('中间版本改动', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.locator('.comet-language-switch').getByText('EN', { exact: true }).click();
+  await page.getByRole('button', { name: 'Comet version and updates' }).click();
+  await expect(page.getByText('Latest update', { exact: true })).toBeVisible();
+  await expect(page.getByText('Intermediate update', { exact: true })).toBeVisible();
+  await expect(page.getByText('最新版改动', { exact: true })).toHaveCount(0);
+  expect(requestedLanguages).toEqual(['zh', 'en']);
+  for (const width of [1600, 1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const notes = page.getByRole('region', { name: 'Release notes' });
+    await expect(notes).toBeVisible();
+    await expect
+      .poll(() => notes.evaluate((element) => element.scrollWidth <= element.clientWidth + 1))
+      .toBe(true);
+  }
+});
+test('keeps update confirmation available when release notes fail to load', async ({ page }) => {
+  await page.route('**/api/dashboard/update/release-notes?*', (route) =>
+    route.fulfill({ status: 503, json: { error: 'Service unavailable' } }),
+  );
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Comet 版本与更新' }).click();
+  await expect(page.getByRole('link', { name: '查看官网更新日志' })).toHaveAttribute(
+    'href',
+    'https://docs.comet.rpamis.com/zh/changelog',
+  );
+  await expect(page.getByRole('button', { name: '确认更新', exact: true })).toBeEnabled();
+});
 test('streams progress, survives navigation and reload, then shows completion and restart guidance', async ({
   page,
 }) => {
@@ -259,6 +316,10 @@ for (const checked of [true, false]) {
   test(`does not offer confirmation when no newer release is known (${checked})`, async ({
     page,
   }) => {
+    let noteRequests = 0;
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname.endsWith('/update/release-notes')) noteRequests++;
+    });
     await page.route('**/api/dashboard/update', (route) =>
       route.fulfill({
         json: { ...info, latestVersion: checked ? '0.5.0' : null, hasUpdate: false, checked },
@@ -272,5 +333,6 @@ for (const checked of [true, false]) {
       page.getByText(checked ? '当前无需更新' : '版本检查暂不可用', { exact: true }),
     ).toBeVisible();
     await expect(page.getByRole('button', { name: '确认更新', exact: true })).toHaveCount(0);
+    expect(noteRequests).toBe(0);
   });
 }

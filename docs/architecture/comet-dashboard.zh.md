@@ -8,6 +8,9 @@ flowchart LR
     CLI[comet dashboard --json] --> Collect[项目采集与投影]
     Server --> Collect
     Server --> Commands[设置、分发与 Eval 管理入口]
+    Server --> Update[更新状态和发布说明]
+    Update --> Npm[npm 最新版本元数据]
+    Update --> Changelog[对应发布提交的中英文更新日志]
     Collect --> Changes[Native / Classic 状态与 Git]
     Collect --> Any[Creator 和应用只读观察]
     Collect --> Eval[Eval 查询入口]
@@ -48,6 +51,10 @@ Native 和 Classic 的浏览器总览用 `/overview?workflow=native` 或 `/overv
 
 列表索引可以重建。详情从实际记录解析动作、决定、证据和子流程，保留读取失败与记录尚未同步的差别。浏览器刷新后恢复当前选择，观测结果未知的 Action 继续显示未知。预览工件以当前记录保存的标识和允许路径为准，应用观察的 JSON 投影在返回浏览器前过滤领取凭据等敏感字段。
 
+## 更新说明
+
+更新窗口打开且 npm 有更新时，浏览器用当前界面语言请求 `/api/dashboard/update/release-notes`。服务端按版本号返回当前版本之后、npm 最新版及之前的条目，按版本从新到旧展示。npm 的发布提交可以在 GitHub tag 创建前定位日志。该提交中的 `CHANGELOG.md` 提供英文发布说明，0.5.8 起由 `docs/CHANGELOG.zh.md` 提供中文发布说明，早期中文条目来自官网历史日志。发布时同步维护两份日志的版本条目。说明读取失败时，弹窗提供对应语言的官网日志链接，版本检查与更新操作仍可使用。
+
 ## 读模型
 
 ```mermaid
@@ -65,6 +72,7 @@ erDiagram
 | 职责                             | 源码入口                                                                                                                                                                                                                 |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | CLI、HTTP 与客户端               | [dashboard.ts](../../app/commands/dashboard.ts)、[server.ts](../../domains/dashboard/server.ts)、[界面](../../domains/dashboard/web/)                                                                                    |
+| 版本检查、更新与发布说明         | [update-service.ts](../../domains/dashboard/update-service.ts)、[update-release-notes.ts](../../domains/dashboard/update-release-notes.ts)                                                                               |
 | Native/Classic Change 和摘要索引 | [native-collector.ts](../../domains/dashboard/native-collector.ts)、[collector.ts](../../domains/dashboard/collector.ts)、[summary-index.ts](../../domains/dashboard/summary-index.ts)                                   |
 | Any 和 Eval 的投影               | [application-collector.ts](../../domains/dashboard/application-collector.ts)、[application-evidence.ts](../../domains/dashboard/application-evidence.ts)、[eval-collector.ts](../../domains/dashboard/eval-collector.ts) |
 

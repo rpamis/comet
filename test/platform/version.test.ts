@@ -110,6 +110,12 @@ describe('checkForUpdate', () => {
     expect(result.currentVersion).toBe(getCurrentVersion());
   });
 
+  it('retains the npm release commit before the GitHub tag is created', async () => {
+    const gitHead = '894ec2b5ec60e91af6237ba848917bbc4d17218f';
+    mockRegistryResponse({ version: '99.99.99', gitHead });
+    expect(await checkForUpdate()).toMatchObject({ latestVersion: '99.99.99', gitHead });
+  });
+
   it('returns hasUpdate false when already on latest', async () => {
     const currentVersion = getCurrentVersion();
     mockRegistryResponse({ version: currentVersion });

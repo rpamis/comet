@@ -4,6 +4,10 @@ All notable changes to @rpamis/comet will be documented in this file.
 
 ## What's Changed [0.5.8] - 2026-11-25
 
+### Added
+
+- **Dashboard release notes**: Review the changes from your installed version through the latest npm release before confirming an update. The notes follow the Dashboard's Chinese or English interface language.
+
 ### Changed
 
 - **Dashboard Git changes**: See the file count, paths, and Git statuses in a compact list that wraps long paths on narrow screens.

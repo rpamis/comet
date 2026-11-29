@@ -24,6 +24,13 @@ describe('release metadata', () => {
     const changelog = readFileSync(path.join(repositoryRoot, 'CHANGELOG.md'), 'utf8');
     const latestRelease = /^## What's Changed \[([^\]]+)\]/mu.exec(changelog)?.[1];
     expect(latestRelease).toBe(packageJson.version);
+
+    const chineseChangelog = readFileSync(
+      path.join(repositoryRoot, 'docs', 'CHANGELOG.zh.md'),
+      'utf8',
+    );
+    const latestChineseRelease = /^## 更新内容 \[([^\]]+)\]/mu.exec(chineseChangelog)?.[1];
+    expect(latestChineseRelease).toBe(packageJson.version);
   });
 
   it('keeps direct dependency specifiers aligned in both lockfiles', () => {
