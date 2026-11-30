@@ -6,6 +6,7 @@ All notable changes to @rpamis/comet will be documented in this file.
 
 ### Added
 
+- **ZCode project Hooks**: Project-scoped `comet init` and `comet update` install and update the Comet Hook. New Hooks are disabled until you review, trust, and enable them in ZCode's workspace settings ([#599](https://github.com/rpamis/comet/issues/599)).
 - **Dashboard release notes**: Review changes from your installed version through the latest npm release before confirming an update. The update dialog shows the Comet website's changelog in the Dashboard's Chinese or English interface language.
 
 ### Changed
@@ -21,6 +22,11 @@ All notable changes to @rpamis/comet will be documented in this file.
 - **OpenSpec installation**: Install Classic Skills in the selected global or project directory with OpenSpec 2.1 and later. Project installs keep their Skills local, and global installs no longer try to initialize the home directory as a project ([#594](https://github.com/rpamis/comet/issues/594)).
 - **Classic resume discovery**: Completed historical SDK archives without a delivery record no longer block resuming the only active Classic change. Pending deliveries still appear in recovery ([#593](https://github.com/rpamis/comet/issues/593)).
 - **Codex Dashboard scrolling**: Scroll through change details and key artifacts in the embedded workbench when the window is narrower than 1024 pixels ([#591](https://github.com/rpamis/comet/issues/591)).
+- **Hook runtime repair**: Doctor detects and restores a missing Router Guard.
+
+### Removed
+
+- **ZCode user-level Router**: Global maintenance removes the legacy user-level Router. In each workspace that relied on it, run `comet update --scope project --platform zcode`, then review, trust, and enable the project Hook in ZCode.
 
 ## What's Changed [0.5.7] - 2026-11-24
 

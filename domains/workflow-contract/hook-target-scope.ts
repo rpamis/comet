@@ -1,5 +1,10 @@
 import { promises as fs } from 'fs';
 import path from 'path';
+import {
+  hasComparableFileObject,
+  sameFileObject,
+  type FileObjectIdentity,
+} from '../../platform/fs/file-identity.js';
 import { normalizeCometHookTargets } from '../../platform/process/hook-adapter.js';
 
 export interface ScopedCometHookTargets {
@@ -61,7 +66,7 @@ async function physicalPathForPossiblyMissingTarget(target: string): Promise<str
       continue;
     }
     if (pending.length > 0 && !entry.isDirectory())
-      throw new Error('Hook 目标的中间路径不是目录；请使用规范物理路径');
+      throw new Error(`Hook 目标的中间路径不是目录：${next}；请使用规范物理路径`);
     cursor = await fs.realpath(next);
   }
   return cursor;
@@ -90,6 +95,45 @@ export async function isCometHookTargetWithin(root: string, target: string): Pro
     physicalPathForPossiblyMissingTarget(target),
   ]);
   return physicalRoot !== null && physicalTarget !== null && isWithin(physicalRoot, physicalTarget);
+}
+
+/** Resolve distinct, in-project runtime files before any destination is written. */
+export async function resolveProjectHookDestinations(
+  projectRoot: string,
+  destinations: readonly string[],
+): Promise<string[]> {
+  const physicalRoot = await fs.realpath(projectRoot);
+  const resolved: Array<{ destination: string; target: string; identity?: FileObjectIdentity }> =
+    [];
+  for (const destination of destinations) {
+    const target = await physicalPathForPossiblyMissingTarget(destination);
+    if (!isWithin(physicalRoot, target)) {
+      throw new Error(`Hook runtime destination must stay inside the workspace: ${destination}`);
+    }
+    const stat = await fs.lstat(target, { bigint: true }).catch((error: unknown) => {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      return undefined;
+    });
+    if (stat && !stat.isFile()) {
+      throw new Error(`Hook runtime destination must be a regular file: ${destination}`);
+    }
+    const identity = stat && { dev: stat.dev, ino: stat.ino, birthtime: stat.birthtimeNs };
+    const duplicate = resolved.find(
+      (entry) =>
+        path.relative(entry.target, target) === '' ||
+        (entry.identity &&
+          identity &&
+          hasComparableFileObject(entry.identity, identity) &&
+          sameFileObject(entry.identity, identity)),
+    );
+    if (duplicate) {
+      throw new Error(
+        `Hook runtime destinations resolve to the same file: ${duplicate.destination} and ${destination}`,
+      );
+    }
+    resolved.push({ destination, target, identity });
+  }
+  return resolved.map(({ target }) => target);
 }
 
 export async function scopeCometHookTargets(
