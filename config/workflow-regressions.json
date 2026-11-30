@@ -2,6 +2,25 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "native-supervisor-linked-planning-revision",
+      "behavior": "从 linked planning worktree 修订 Native Supervisor 时保留已准备的工作区并回到 Shape。",
+      "sources": ["report:2026-11-30-desktop-plugins-supervisor-shape-revision"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在 linked planning worktree 确认有两个子任务的 Native Supervisor，准备子任务后调用 comet native next --revise-requirements。d54f44b0 返回 EXECUTION_UNKNOWN 并记录工作区身份已变化。",
+      "expected": "原 Run 回到 Shape，修订结果保留已准备工作区的真实路径、分支和提交。",
+      "forbidden": "把 linked planning worktree 当作 Git 主检出拒绝修订，或在修订时创建、移动或重置已有工作区。",
+      "rootCause": "修订检查把子任务所在仓库的 Git 主检出与当前规划目录比较，规划位于 linked worktree 时两个路径不同。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-sdk-supervisor-revise.test.ts",
+          "namePattern": "^revises a Supervisor from a linked planning worktree without changing prepared Git worktrees$",
+          "requiredNames": [
+            "revises a Supervisor from a linked planning worktree without changing prepared Git worktrees"
+          ]
+        }
+      ]
+    },
+    {
       "id": "native-supervisor-linked-planning-worktree",
       "behavior": "从 linked worktree 确认 Native Supervisor 后正确准备集成及子任务工作区。",
       "sources": ["report:2026-11-29-aevomi-linked-supervisor-preparation"],

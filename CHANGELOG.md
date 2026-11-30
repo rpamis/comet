@@ -19,7 +19,7 @@ All notable changes to @rpamis/comet will be documented in this file.
 
 ### Fixed
 
-- **Native Supervisor worktree preparation**: Confirm a Supervisor Shape from a linked worktree and prepare its integration and child worktrees under the main checkout.
+- **Native Supervisor worktrees**: Confirm or revise a Supervisor Shape from a linked worktree while keeping its integration and child worktrees under the main checkout.
 - **Dashboard task summaries**: Keep the task and acceptance lists aligned when expanding a change makes the dialog scroll. The dialog shows a total and a clearer breakdown by change.
 - **DSH plugin updates**: Install and update Comet on DSH 0.2.2-rc.1 and later without exact DSH dependency pins. Session rules and write checks run through the installed DSH's plugin events ([#600](https://github.com/rpamis/comet/issues/600)).
 - **OpenSpec installation**: Install Classic Skills in the selected global or project directory with OpenSpec 2.1 and later. Project installs keep their Skills local, and global installs no longer try to initialize the home directory as a project ([#594](https://github.com/rpamis/comet/issues/594)).

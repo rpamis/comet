@@ -21,6 +21,7 @@ export function collectNativeSupervisorRevisionWorkspaces(
   projectRoot: string,
 ): NativeSupervisorRevisionWorkspace[] {
   const state = parseNativePortableState(run.state);
+  const primaryRoot = inspectGitWorktree(projectRoot).primaryWorktreeRoot ?? projectRoot;
   const workspaces = new Map<string, NativeSupervisorRevisionWorkspace>();
   // 恢复绑定包含历史中已经准备过的工作区；本轮尚未重做的 Child 也要保留。
   for (const action of run.actions) {
@@ -57,7 +58,7 @@ export function collectNativeSupervisorRevisionWorkspaces(
     if (
       actual.currentBranch !== workspace.branch ||
       !actual.primaryWorktreeRoot ||
-      !samePath(actual.primaryWorktreeRoot, projectRoot) ||
+      !samePath(actual.primaryWorktreeRoot, primaryRoot) ||
       !head
     )
       throw new Error('Native 需求修订的 Git 工作区身份已变化');
