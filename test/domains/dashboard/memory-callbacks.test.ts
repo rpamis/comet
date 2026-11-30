@@ -37,11 +37,16 @@ describe('personal memory Dashboard callbacks', () => {
     const snapshot = { changes: [{ id: 'demo-change' }] };
     const setSnapshot = vi.fn();
     const setSelectedDetail = vi.fn();
-    const setLoading = vi.fn();
+    const loadingTransitions: boolean[] = [];
+    const setLoading = (next: boolean) => {
+      if (next !== (loadingTransitions.at(-1) ?? false)) loadingTransitions.push(next);
+    };
     const toast = vi.fn();
     const refresh = await dashboardCallback('refresh', {
       useDemo: true,
       snapshotRequestRef: { current: null },
+      overviewWorkflow: 'classic',
+      overviewWorkflowRef: { current: 'classic' },
       selectedIdRef: { current: null },
       lastLoadedQueryRef: { current: '' },
       query: '',
@@ -60,10 +65,11 @@ describe('personal memory Dashboard callbacks', () => {
     await refresh(false);
     expect(setSnapshot).toHaveBeenCalledWith(snapshot);
     expect(setSelectedDetail).toHaveBeenCalledWith(snapshot.changes[0]);
+    expect(loadingTransitions).toEqual([]);
     expect(toast).not.toHaveBeenCalled();
     await refresh(true);
     expect(setSnapshot).toHaveBeenCalledTimes(2);
-    expect(setLoading.mock.calls).toEqual([[true], [false]]);
+    expect(loadingTransitions).toEqual([true, false]);
     expect(toast.mock.calls).toEqual([['状态已刷新']]);
   });
 
