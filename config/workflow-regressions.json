@@ -2,6 +2,25 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "native-supervisor-linked-planning-worktree",
+      "behavior": "从 linked worktree 确认 Native Supervisor 后正确准备集成及子任务工作区。",
+      "sources": ["report:2026-11-29-aevomi-linked-supervisor-preparation"],
+      "coverageLevel": "public-cli",
+      "reproduction": "Windows 上使用 Comet 0.5.7 为 Aevomi 创建 worktree 隔离的 Native SDK change，写入两个或更多子任务并确认多会话。集成 worktree 已创建，回报因路径不匹配被拒绝，原准备 Action 保持运行。",
+      "expected": "确认后原 Run 接收集成和子任务准备结果，进入 Build 并给出可领取的子任务。",
+      "forbidden": "将集成或子任务路径错误解析为规划 worktree 的子目录，拒绝实际创建结果。",
+      "rootCause": "准备按 Git 主检出计算相对 worktree 路径，校验及后续模块曾按 linked 规划检出计算同一路径。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-cli-v4-surface.test.ts",
+          "namePattern": "^Native v4 public CLI surface prepares Supervisor integration and children beside a linked planning worktree$",
+          "requiredNames": [
+            "Native v4 public CLI surface prepares Supervisor integration and children beside a linked planning worktree"
+          ]
+        }
+      ]
+    },
+    {
       "id": "dashboard-summary-expansion-stable-width",
       "behavior": "展开未完成任务或待验收项分组后，新增的纵向滚动条不改变列表行的可用宽度。",
       "sources": ["report:2026-11-28-dashboard-summary-scrollbar-shift"],

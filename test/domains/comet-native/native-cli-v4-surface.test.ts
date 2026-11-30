@@ -1433,6 +1433,80 @@ children:
     ).toHaveLength(2);
   });
 
+  it('prepares Supervisor integration and children beside a linked planning worktree', async () => {
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'user.name=Fixture',
+        '-c',
+        'user.email=fixture@example.invalid',
+        'commit',
+        '--allow-empty',
+        '-m',
+        'fixture',
+      ],
+      { cwd: projectRoot, stdio: 'ignore' },
+    );
+    const name = 'linked-supervisor';
+    const planning = path.join(projectRoot, '.worktrees', name);
+    const created = json(
+      await runNativeCli(['new', name, '--isolation', 'worktree', '--json', ...projectArgs()]),
+    );
+    expect(created.exitCode, created.error?.message).toBe(0);
+    const paths = await nativeProjectPaths(planning, 'docs');
+    const changeDir = path.join(paths.changesDir, name);
+    await fs.writeFile(
+      path.join(changeDir, 'brief.md'),
+      '# Outcome\nDeliver both outputs.\n\n# Acceptance examples\n- Alpha works.\n- Beta works.\n',
+    );
+    await fs.writeFile(
+      path.join(changeDir, 'children.yaml'),
+      'schema: comet.native.children.v2\nchildren:\n  - name: alpha\n    depends_on: []\n    covers: [A1]\n  - name: beta\n    depends_on: []\n    covers: [A2]\n',
+    );
+    const planningArgs = ['--project-root', planning, '--json'];
+    const prepared = json(
+      await runNativeCli(['next', name, '--summary', 'Shape is ready', ...planningArgs]),
+    );
+    expect(prepared.exitCode, prepared.error?.message).toBe(0);
+    const confirmed = json(
+      await runNativeCli([
+        'next',
+        name,
+        '--summary',
+        'User approved the Shape and multi-session coordination',
+        '--confirmed',
+        '--coordination-mode',
+        'multi-session',
+        '--expected-state-version',
+        '2',
+        '--expected-action',
+        'confirm-shape',
+        ...planningArgs,
+      ]),
+    );
+    expect(confirmed.exitCode, confirmed.error?.message).toBe(0);
+    expect(confirmed.data).toMatchObject({
+      phase: 'build',
+      pendingActions: [
+        { stepId: 'supervisor.child.builder' },
+        { stepId: 'supervisor.child.builder' },
+      ],
+    });
+    const { run } = await inspectNativeSdkRun(planning, name);
+    expect(run.outputs['supervisor.prepare']?.value).toMatchObject({
+      integrationWorktree: path.join(projectRoot, '.worktrees', `${name}-integration`),
+    });
+    const worktrees = execFileSync('git', ['worktree', 'list', '--porcelain'], {
+      cwd: projectRoot,
+      encoding: 'utf8',
+    }).replaceAll('\\', '/');
+    for (const child of ['alpha', 'beta']) {
+      expect(worktrees).toContain(
+        `worktree ${path.join(projectRoot, '.worktrees', `${name}-${child}`).replaceAll('\\', '/')}\n`,
+      );
+    }
+  });
   it('shows the joint SDK Supervisor confirmation command in public help', async () => {
     const help = await runNativeCli(['next', '--help', ...projectArgs()]);
     expect(help.exitCode).toBe(0);
