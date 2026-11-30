@@ -111,6 +111,10 @@ export async function buildClaudePlugin({ outputRoot, language = 'zh' } = {}) {
     }
   }
 
+  await copyFile(
+    resolveRepositoryPath(layout.codexPlugin.icon),
+    path.join(pluginRoot, manifest.icon),
+  );
   await writeJson(path.join(pluginRoot, '.claude-plugin/plugin.json'), manifest);
   for (const [source, target] of [
     ['hooks/hooks.json', 'hooks/hooks.json'],

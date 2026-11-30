@@ -115,6 +115,7 @@ export async function buildZcodePlugin({ outputRoot, language = 'zh' } = {}) {
         version,
         category: 'developer-tools',
         displayName: 'Comet',
+        icon: 'https://raw.githubusercontent.com/rpamis/comet/master/plugin/codex/icon.png',
         description: manifest.description,
       },
     ],

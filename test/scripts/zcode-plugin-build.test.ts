@@ -30,6 +30,18 @@ describe('ZCode plugin build', () => {
     if (fixture) await fs.rm(fixture, { recursive: true, force: true });
   });
 
+  it('lists Comet with the public HTTPS logo in the marketplace', async () => {
+    const marketplace = JSON.parse(
+      await fs.readFile(path.join(marketplaceRoot, 'marketplace.json'), 'utf8'),
+    );
+    expect(marketplace.plugins).toContainEqual(
+      expect.objectContaining({
+        name: 'comet',
+        icon: 'https://raw.githubusercontent.com/rpamis/comet/master/plugin/codex/icon.png',
+      }),
+    );
+  });
+
   it('builds a self-contained marketplace with workflows, a session panel and no plugin Hook', async () => {
     const marketplace = JSON.parse(
       await fs.readFile(path.join(marketplaceRoot, 'marketplace.json'), 'utf8'),

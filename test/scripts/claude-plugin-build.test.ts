@@ -48,6 +48,14 @@ describe('Claude Code plugin marketplace', () => {
     if (temp) await rm(temp, { recursive: true, force: true });
   });
 
+  it('ships the Comet logo at the icon path declared in the plugin manifest', async () => {
+    const manifest = await readJson(path.join(pluginRoot, '.claude-plugin/plugin.json'));
+    expect(manifest.icon).toEqual(expect.stringMatching(/^\.\//u));
+    expect(await readFile(path.join(pluginRoot, manifest.icon))).toEqual(
+      await readFile(path.join(repository, 'plugin/codex/icon.png')),
+    );
+  });
+
   it('publishes a stable relative marketplace source and same-version resources', async () => {
     const pkg = await readJson(path.join(repository, 'package.json'));
     const manifest = await readJson(path.join(pluginRoot, '.claude-plugin/plugin.json'));
