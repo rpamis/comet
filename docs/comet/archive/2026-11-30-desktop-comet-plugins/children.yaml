@@ -1,0 +1,8 @@
+schema: comet.native.children.v2
+children:
+  - name: claude-code-desktop-plugin
+    depends_on: []
+    covers: [A1, A2, A3, A4]
+  - name: zcode-desktop-plugin
+    depends_on: []
+    covers: [A5, A6, A7, A8]
