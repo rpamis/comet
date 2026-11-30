@@ -3,11 +3,14 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import {
   StdioClientTransport,
   getDefaultEnvironment,
 } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createZCodeMcpServer } from '../../plugin/zcode/mcp-server.js';
 
 const script = path.resolve('scripts/build/build-zcode-plugin.mjs');
 
@@ -189,6 +192,157 @@ describe('ZCode plugin build', () => {
       await Promise.all([firstClient.close(), secondClient.close()]);
     }
   });
+
+  it('reports installed CLI and Hook health through the ZCode MCP tools', async () => {
+    const workspace = await fs.mkdtemp(path.join(fixture, 'source-diagnostics-'));
+    const diagnosticFile = path.join(workspace, 'diagnostics.json');
+    const cliPath = await createCli(`
+      const fixture = JSON.parse(require('node:fs').readFileSync(${JSON.stringify(diagnosticFile)}, 'utf8'));
+      const [command] = process.argv.slice(2);
+      if (command === '--version') {
+        if (fixture.version === undefined) process.exit(1);
+        console.log(fixture.version);
+      } else if (command === 'doctor') {
+        console.log(fixture.output);
+        process.exitCode = fixture.exitCode ?? 0;
+      }
+    `);
+    const { client, close } = await connectSource(workspace, cliPath);
+    try {
+      const check = async (input: Record<string, unknown>) => {
+        await fs.writeFile(diagnosticFile, JSON.stringify(input));
+        return client.callTool({ name: 'check_comet', arguments: {} });
+      };
+      expect((await check({})).structuredContent).toMatchObject({ cli: 'unavailable' });
+      expect((await check({ version: '0.0.1' })).structuredContent).toMatchObject({
+        cli: 'incompatible',
+        required: version,
+      });
+      expect((await client.callTool({ name: 'comet_status', arguments: {} })).isError).toBe(true);
+      expect((await check({ version, output: 'not JSON' })).structuredContent).toMatchObject({
+        cli: 'ready',
+        hook: 'unknown',
+      });
+      expect((await check({ version, output: '{"results":[]}' })).structuredContent).toMatchObject({
+        hook: 'unreported',
+        initCommand: 'comet init . --platform zcode --scope project',
+      });
+      const router = { check: 'hooks: ZCode (project)', status: 'pass', message: 'Router enabled' };
+      expect(
+        (await check({ version, output: JSON.stringify({ results: [router] }) })).structuredContent,
+      ).toMatchObject({ hook: 'configured' });
+      const guard = {
+        check: 'hook runtime: ZCode (project)',
+        status: 'warn',
+        message: 'Guard missing',
+      };
+      const warning = await check({
+        version,
+        output: JSON.stringify({ results: [router, guard] }),
+        exitCode: 1,
+      });
+      expect(warning.structuredContent).toMatchObject({ hook: 'attention' });
+      expect(warning.content).toContainEqual({
+        type: 'text',
+        text: expect.stringContaining('Guard missing'),
+      });
+    } finally {
+      await close();
+    }
+  }, 20_000);
+
+  it('serves both workflow summaries and reuses the running full Dashboard through MCP', async () => {
+    const workspace = await fs.mkdtemp(path.join(fixture, 'source-panel-'));
+    const cliPath = await createCli(`
+      const [command, project, ...options] = process.argv.slice(2);
+      if (command === '--version') {
+        console.log(${JSON.stringify(version)});
+      } else if (command === 'dashboard' && options.includes('--json')) {
+        const artifacts = [
+          { label: 'Brief', exists: true, content: 'private content' },
+          { label: 'Missing', exists: false }
+        ];
+        const change = (name, current) => ({
+          name, displayName: name, locator: name, status: 'active', phase: 'build', workspace: { current }
+        });
+        console.log(JSON.stringify({
+          project: { name: 'fixture', path: project }, git: { branch: 'feature' },
+          native: { changes: [{ ...change('native', true), artifacts }, { ...change('other-native', false), artifacts }] },
+          changes: { active: [{ ...change('classic', true), artifacts: { grouped: artifacts } }],
+            archived: [{ ...change('other-classic', false), artifacts: { grouped: artifacts } }] },
+          classicError: 'One Classic source could not be loaded'
+        }));
+      } else if (command === 'dashboard') {
+        const http = require('node:http');
+        const server = http.createServer((_request, response) => response.end(project));
+        server.listen(0, '127.0.0.1', () =>
+          console.log('Comet Dashboard running at http://127.0.0.1:' + server.address().port));
+      }
+    `);
+    const { client, close } = await connectSource(workspace, cliPath);
+    try {
+      const resource = await client.readResource({ uri: 'ui://comet/status.html' });
+      expect(resource.contents).toContainEqual(
+        expect.objectContaining({
+          mimeType: 'text/html;profile=mcp-app',
+          text: expect.stringContaining('Comet'),
+        }),
+      );
+      const status = await client.callTool({ name: 'comet_status', arguments: {} });
+      expect(status.structuredContent).toEqual({
+        project: { name: 'fixture', path: workspace },
+        branch: 'feature',
+        incomplete: true,
+        changes: [
+          {
+            id: 'native',
+            name: 'native',
+            phase: 'build',
+            status: 'active',
+            workflow: 'Native',
+            artifacts: ['Brief'],
+          },
+          {
+            id: 'classic',
+            name: 'classic',
+            phase: 'build',
+            status: 'active',
+            workflow: 'Classic',
+            artifacts: ['Brief'],
+          },
+        ],
+      });
+      const open = async () =>
+        (await client.callTool({ name: 'open_comet_dashboard', arguments: {} })).structuredContent
+          ?.url;
+      const url = await open();
+      expect(url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/u);
+      expect(await open()).toBe(url);
+      await expect(fetch(String(url)).then((response) => response.text())).resolves.toBe(workspace);
+    } finally {
+      await close();
+    }
+  }, 20_000);
+
+  async function connectSource(workspace: string, cliPath: string) {
+    const { server } = createZCodeMcpServer({
+      version,
+      projectRoot: workspace,
+      panelUrl: pathToFileURL(path.join(pluginRoot, 'dist/panel.html')),
+      env: { ...getDefaultEnvironment(), PATH: cliPath },
+    });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: 'zcode-source-test', version: '1' });
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+    return {
+      client,
+      close: async () => {
+        await client.close();
+        await server.close();
+      },
+    };
+  }
 
   async function createCli(source: string) {
     const cliPath = await fs.mkdtemp(path.join(fixture, 'local-cli-'));
