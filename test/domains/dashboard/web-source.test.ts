@@ -315,7 +315,9 @@ describe('dashboard web source contracts', () => {
     expect(page?.[0]).toContain("['history', t('历史版本')]");
     expect(page?.[0]).toContain('纠正并恢复');
     expect(page?.[0]).toContain('重新检查来源');
-    expect(page?.[0]).toContain('建议补充证据，方便后续维护');
+    expect(page?.[0]).toContain('保存后立即启用，在匹配的任务上下文中提供给 Agent。');
+    expect(page?.[0]).toContain('尚未关联来源文件');
+    expect(page?.[0]).not.toContain('建议补充证据，方便后续维护');
     expect(source).toContain("capability === 'lifecycle' ? t('插件状态已更新') : t('操作已完成')");
     expect(styles).toContain('.dashboard-knowledge-registry');
     expect(styles).toMatch(/\.dashboard-knowledge-registry\s*\{[\s\S]*?border: 0;/);
