@@ -323,6 +323,8 @@ describe('Dashboard SQLite summary index', () => {
         if (i === 0) {
           await initial;
           time += 1000;
+        } else {
+          await background;
         }
         return [record(String(i))];
       },
@@ -332,7 +334,7 @@ describe('Dashboard SQLite summary index', () => {
       cacheRoot: root,
       namespace: 'initial-background',
       discover: async () => {
-        if (++discoveries > 1) await background;
+        discoveries += 1;
         return sources;
       },
     });
@@ -341,6 +343,7 @@ describe('Dashboard SQLite summary index', () => {
       await vi.waitFor(() => expect(started).toEqual(['0']));
       releaseInitial();
       await ensure;
+      await vi.waitFor(() => expect(started).toContain('1'));
       expect(await index.query()).toMatchObject({
         total: 1,
         indexedCount: 1,
