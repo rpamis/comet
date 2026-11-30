@@ -107,14 +107,19 @@ server.registerTool(
         `当前项目未报告 ZCode 项目 Hook。请核对 ${doctorCommand}。首次配置请选择支持 ZCode 项目 Hook 的 CLI，运行 ${initCommand}。在 ZCode 设置中审核、信任并启用项目 Router。`,
       );
     }
+    const runtimeWarning = results.find(
+      ({ check, status }) => check === 'hook runtime: ZCode (project)' && status !== 'pass',
+    );
     return response(
       {
         cli: 'ready',
         installed,
-        hook: hook.status === 'pass' ? 'configured' : 'attention',
+        hook: hook.status === 'pass' && !runtimeWarning ? 'configured' : 'attention',
         doctorCommand,
       },
-      `${hook.message} 在 ZCode 设置中核对项目 Router 的审核、信任和启用状态。`,
+      [hook.message, runtimeWarning?.message, '在 ZCode 设置中核对项目 Router 的审核、信任和启用状态。']
+        .filter(Boolean)
+        .join(' '),
     );
   },
 );

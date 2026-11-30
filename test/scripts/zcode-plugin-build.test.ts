@@ -78,11 +78,37 @@ describe('ZCode plugin build', () => {
     }
   });
 
+  it('reports a missing project Hook Guard even when the ZCode Router is enabled', async () => {
+    const workspace = await fs.mkdtemp(path.join(fixture, 'missing-guard-'));
+    const repair = 'comet doctor --repair --scope project';
+    const cliPath = await createCli(`
+      if (process.argv[2] === '--version') console.log(${JSON.stringify(version)});
+      if (process.argv[2] === 'doctor') {
+        process.exitCode = 1;
+        console.log(JSON.stringify({ results: [
+          { check: 'hook runtime: ZCode (project)', status: 'warn', message: 'Guard missing — run: ${repair}' },
+          { check: 'hooks: ZCode (project)', status: 'pass', message: 'Router enabled' },
+          { check: 'hook trust: ZCode (project)', status: 'warn', message: 'Workspace trust is not verified' },
+        ] }));
+      }
+    `);
+    const client = await connect(workspace, cliPath);
+    try {
+      const diagnostics = await client.callTool({ name: 'check_comet', arguments: {} });
+      expect(diagnostics.structuredContent).toMatchObject({ cli: 'ready', hook: 'attention' });
+      expect(diagnostics.content).toContainEqual({
+        type: 'text',
+        text: expect.stringContaining(repair),
+      });
+    } finally {
+      await client.close();
+    }
+  });
+
   it('refreshes only the bound worktree and reuses its full Dashboard', async () => {
     const first = await fs.mkdtemp(path.join(fixture, 'first-worktree-'));
     const second = await fs.mkdtemp(path.join(fixture, 'second-worktree-'));
-    const cliPath = await fs.mkdtemp(path.join(fixture, 'local-cli-'));
-    const cliSource = `
+    const cliPath = await createCli(`
       const fs = require('node:fs');
       const http = require('node:http');
       const path = require('node:path');
@@ -109,19 +135,7 @@ describe('ZCode plugin build', () => {
         const server = http.createServer((_request, response) => response.end(project));
         server.listen(0, '127.0.0.1', () => console.log('Comet Dashboard running at http://localhost:' + server.address().port));
       }
-    `;
-    const entry = path.join(cliPath, 'comet.cjs');
-    await fs.writeFile(entry, cliSource);
-    if (process.platform === 'win32') {
-      await fs.writeFile(
-        path.join(cliPath, 'comet.cmd'),
-        `@"${process.execPath}" "%~dp0comet.cjs" %*\n`,
-      );
-    } else {
-      await fs.writeFile(path.join(cliPath, 'comet'), `#!${process.execPath}\n${cliSource}`, {
-        mode: 0o755,
-      });
-    }
+    `);
     await fs.writeFile(path.join(first, 'current-change.txt'), 'first-change');
     await fs.writeFile(path.join(second, 'current-change.txt'), 'second-change');
     const firstClient = await connect(first, cliPath);
@@ -163,6 +177,19 @@ describe('ZCode plugin build', () => {
       await Promise.all([firstClient.close(), secondClient.close()]);
     }
   });
+
+  async function createCli(source: string) {
+    const cliPath = await fs.mkdtemp(path.join(fixture, 'local-cli-'));
+    if (process.platform === 'win32') {
+      await fs.writeFile(path.join(cliPath, 'comet.cjs'), source);
+      await fs.writeFile(path.join(cliPath, 'comet.cmd'), `@"${process.execPath}" "%~dp0comet.cjs" %*\n`);
+    } else {
+      await fs.writeFile(path.join(cliPath, 'comet'), `#!${process.execPath}\n${source}`, {
+        mode: 0o755,
+      });
+    }
+    return cliPath;
+  }
 
   async function connect(workspace: string, cliPath: string) {
     const transport = new StdioClientTransport({

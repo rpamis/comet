@@ -2,6 +2,25 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "zcode-desktop-plugin-hook-runtime-diagnostic",
+      "behavior": "ZCode 插件报告项目 Router 已启用但 Guard 运行文件缺失，并提供修复命令。",
+      "sources": ["https://github.com/rpamis/comet/issues/605"],
+      "coverageLevel": "runtime",
+      "reproduction": "用插件候选 a045b402 连接合并 #602 后的 CLI，在临时项目启用 Router 配置并移走 Guard 文件，再调用安装包的 check_comet 工具。CLI 对运行文件告警，插件仍返回 configured。",
+      "expected": "插件返回 attention 并显示 Doctor 提供的项目运行文件修复命令。",
+      "forbidden": "仅根据项目 Router 已启用就报告 configured，丢弃 Guard 缺失告警。",
+      "rootCause": "插件只消费 Doctor 的项目 Hook 配置检查，没有处理独立的 Hook 运行文件告警。",
+      "tests": [
+        {
+          "file": "test/scripts/zcode-plugin-build.test.ts",
+          "namePattern": "^ZCode plugin build reports a missing project Hook Guard even when the ZCode Router is enabled$",
+          "requiredNames": [
+            "ZCode plugin build reports a missing project Hook Guard even when the ZCode Router is enabled"
+          ]
+        }
+      ]
+    },
+    {
       "id": "dashboard-summary-expansion-stable-width",
       "behavior": "展开未完成任务或待验收项分组后，新增的纵向滚动条不改变列表行的可用宽度。",
       "sources": ["report:2026-11-28-dashboard-summary-scrollbar-shift"],
