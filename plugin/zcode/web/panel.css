@@ -1,0 +1,28 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+  background: var(--color-background-primary, Canvas);
+}
+
+.panel {
+  max-width: 740px;
+  margin-inline: auto;
+  padding: clamp(12px, 4vw, 24px);
+  overflow-wrap: anywhere;
+}
+
+.panel-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block: 14px;
+}
+
+.panel-list {
+  margin: 0;
+  padding-inline-start: 20px;
+}

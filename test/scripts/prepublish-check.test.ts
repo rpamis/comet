@@ -158,6 +158,9 @@ describe('prepublish security check', () => {
 
   it('packs the eval harness without derived artifacts', async () => {
     const root = await makePublishFixture();
+    await writeFile(root, 'dist/app/cli/index.js', 'export {};\n');
+    await writeFile(root, 'dist/claude-plugin/0.5.8-zh/.claude-plugin/marketplace.json', '{}');
+    await writeFile(root, 'dist/zcode-plugin/0.5.8-zh/marketplace.json', '{}');
     const npmCache = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-npm-cache-'));
     temporary.push(npmCache);
     const command = process.platform === 'win32' ? 'cmd.exe' : 'npm';
@@ -183,6 +186,9 @@ describe('prepublish security check', () => {
     }>;
     const published = packed.files.map((file) => `package/${file.path}`);
 
+    expect(published).toContain('package/dist/app/cli/index.js');
+    expect(published.some((file) => file.startsWith('package/dist/claude-plugin/'))).toBe(false);
+    expect(published.some((file) => file.startsWith('package/dist/zcode-plugin/'))).toBe(false);
     expect(published).toContain('package/eval/pyproject.toml');
     expect(published).toContain('package/eval/schemas/comet.eval/v1alpha1.schema.json');
     expect(published).toContain('package/eval/local/tests/tasks/test_tasks.py');

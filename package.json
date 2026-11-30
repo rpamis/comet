@@ -65,6 +65,8 @@
   },
   "files": [
     "dist",
+    "!dist/claude-plugin",
+    "!dist/zcode-plugin",
     "bin",
     "assets",
     "plugin",
@@ -98,6 +100,8 @@
     "build:entry-runtime": "node scripts/build/build-entry-runtime.mjs",
     "build:codex-plugin": "node scripts/build/build-codex-plugin.mjs",
     "build:dsh-plugin": "node scripts/build/build-dsh-plugin.mjs",
+    "build:claude-plugin": "node scripts/build/build-claude-plugin.mjs",
+    "build:zcode-plugin": "node scripts/build/build-zcode-plugin.mjs",
     "check:generated": "node scripts/build/build-runtime-schemas.mjs --check && node scripts/build/build-classic-runtime.mjs --check && node scripts/build/build-native-runtime.mjs --check && node scripts/build/build-entry-runtime.mjs --check",
     "check:sdk-api": "node scripts/release/check-sdk-api.mjs",
     "check:sdk-fixtures": "node scripts/release/check-sdk-fixtures.mjs",

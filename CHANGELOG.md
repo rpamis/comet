@@ -6,6 +6,8 @@ All notable changes to @rpamis/comet will be documented in this file.
 
 ### Added
 
+- **Claude Code desktop plugin**: Install Comet from a marketplace in the local Code tab, start or resume a workflow, and open the current project's Dashboard ([#604](https://github.com/rpamis/comet/issues/604)).
+- **ZCode desktop plugin**: Install Comet from a marketplace, open a workflow from the current project, and view changes and artifacts in a read-only status pane ([#605](https://github.com/rpamis/comet/issues/605)).
 - **ZCode project Hooks**: Project-scoped `comet init` and `comet update` install and update the Comet Hook. New Hooks are disabled until you review, trust, and enable them in ZCode's workspace settings ([#599](https://github.com/rpamis/comet/issues/599)).
 - **Dashboard release notes**: Review changes from your installed version through the latest npm release before confirming an update. The update dialog shows the Comet website's changelog in the Dashboard's Chinese or English interface language.
 
