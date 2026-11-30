@@ -236,41 +236,60 @@ describe('Claude Code plugin marketplace', () => {
     }
   }, 20000);
 
-  it('opens the MCP launch worktree when Claude uses the main checkout configuration', async () => {
-    const repositoryRoot = path.join(temp, 'main checkout');
-    const worktree = path.join(repositoryRoot, '.claude', 'worktrees', 'task');
-    await mkdir(path.join(repositoryRoot, '.git'), { recursive: true });
-    await mkdir(worktree, { recursive: true });
-    await writeFile(path.join(worktree, '.git'), 'gitdir: unused by project discovery\n');
-    const client = new Client(
-      { name: 'claude-worktree-test', version: '1.0.0' },
-      { capabilities: { roots: {} } },
-    );
-    client.setRequestHandler(ListRootsRequestSchema, async () => ({
-      roots: [{ uri: pathToFileURL(worktree).href }, { uri: pathToFileURL(repositoryRoot).href }],
-    }));
-    try {
-      await client.connect(
-        new StdioClientTransport({
-          command: process.execPath,
-          args: [path.join(pluginRoot, 'server/dashboard.mjs')],
-          cwd: repositoryRoot,
-          env: {
-            ...getDefaultEnvironment(),
-            CLAUDE_PROJECT_DIR: repositoryRoot,
-            USERPROFILE: isolatedHome,
-            HOME: isolatedHome,
-            COMET_DATA_DIR: path.join(temp, 'data'),
-          },
-        }),
+  it.each([
+    ['opens the MCP launch worktree when Claude uses the main checkout configuration', false],
+    ['retries Claude MCP roots discovery after the first request fails', true],
+  ] as const)(
+    '%s',
+    async (_name, failFirstRequest) => {
+      const repositoryRoot = await mkdtemp(path.join(temp, 'main checkout '));
+      const worktree = path.join(repositoryRoot, '.claude', 'worktrees', 'task');
+      await mkdir(path.join(repositoryRoot, '.git'), { recursive: true });
+      await mkdir(worktree, { recursive: true });
+      await writeFile(path.join(worktree, '.git'), 'gitdir: unused by project discovery\n');
+      const client = new Client(
+        { name: 'claude-worktree-test', version: '1.0.0' },
+        { capabilities: { roots: {} } },
       );
-      const opened = await client.callTool({ name: 'open_dashboard', arguments: {} });
-      expect(opened.isError).not.toBe(true);
-      expect(opened.structuredContent?.projectPath).toBe(worktree);
-    } finally {
-      await client.close();
-    }
-  }, 20000);
+      let rootRequests = 0;
+      client.setRequestHandler(ListRootsRequestSchema, async () => {
+        rootRequests += 1;
+        if (failFirstRequest && rootRequests === 1)
+          throw new Error('MCP roots temporarily unavailable');
+        return {
+          roots: [
+            { uri: pathToFileURL(worktree).href },
+            { uri: pathToFileURL(repositoryRoot).href },
+          ],
+        };
+      });
+      try {
+        await client.connect(
+          new StdioClientTransport({
+            command: process.execPath,
+            args: [path.join(pluginRoot, 'server/dashboard.mjs')],
+            cwd: repositoryRoot,
+            env: {
+              ...getDefaultEnvironment(),
+              CLAUDE_PROJECT_DIR: repositoryRoot,
+              USERPROFILE: isolatedHome,
+              HOME: isolatedHome,
+              COMET_DATA_DIR: path.join(temp, 'data'),
+            },
+          }),
+        );
+        const open = () => client.callTool({ name: 'open_dashboard', arguments: {} });
+        if (failFirstRequest) expect((await open()).isError).toBe(true);
+        const opened = await open();
+        expect(opened.isError).not.toBe(true);
+        expect(opened.structuredContent?.projectPath).toBe(worktree);
+        expect(rootRequests).toBe(failFirstRequest ? 2 : 1);
+      } finally {
+        await client.close();
+      }
+    },
+    20000,
+  );
 
   it('runs a confirmed Dashboard update through the Comet CLI on PATH from the relocated plugin', async () => {
     const project = await mkdtemp(path.join(temp, 'update project '));

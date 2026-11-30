@@ -95,6 +95,8 @@ test('shows Classic details while the archive count loads and then opens archive
     await expect(page.locator('.classic-change-detail')).toContainText(active.displayName);
     await expect(metric).toHaveText('—');
     const counted = page.waitForResponse('**/change-summary?status=archived&limit=1');
+    await page.getByRole('button', { name: '立即刷新', exact: true }).click();
+    await expect(page.getByText('状态已刷新', { exact: true })).toBeVisible();
     finishArchiveCount();
     await counted;
     await expect(metric).toHaveText('3');

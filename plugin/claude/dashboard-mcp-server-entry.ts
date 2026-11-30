@@ -15,11 +15,8 @@ async function resolveProjectPath(): Promise<string> {
   const fallback = process.env.CLAUDE_PROJECT_DIR ?? process.cwd();
   if (server.server.getClientCapabilities()?.roots) {
     // Claude lists the session launch directory before any additional directories.
-    const launchDirectory = await server.server
-      .listRoots(undefined, { timeout: 5_000 })
-      .then(({ roots }) => (roots[0] ? fileURLToPath(roots[0].uri) : undefined))
-      .catch(() => undefined);
-    if (launchDirectory) return discoverDashboardProjectRoot(launchDirectory);
+    const { roots } = await server.server.listRoots(undefined, { timeout: 5_000 });
+    if (roots[0]) return discoverDashboardProjectRoot(fileURLToPath(roots[0].uri));
   }
   return discoverDashboardProjectRoot(fallback);
 }

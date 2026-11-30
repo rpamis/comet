@@ -2,6 +2,53 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "claude-desktop-dashboard-mcp-root-discovery-retry",
+      "behavior": "Claude 插件的 MCP 会话目录查询失败后，下次打开 Dashboard 时重新查询。",
+      "sources": ["https://github.com/rpamis/comet/pull/606#discussion_r4736479439"],
+      "coverageLevel": "runtime",
+      "reproduction": "9a9ec76c 构建的独立 Claude 插件连接宣告 roots 能力的 MCP 客户端。第一次 roots/list 抛错，第二次可返回会话 worktree。第一次工具调用成功缓存主检出，第二次无法重试。",
+      "expected": "第一次调用返回目录查询错误且不创建 Dashboard，第二次查询恢复后打开会话 worktree。",
+      "forbidden": "把可恢复的 MCP 查询失败当作客户端不支持 roots，然后缓存主检出的 Dashboard。",
+      "rootCause": "根目录查询将所有错误转换成缺少目录的正常结果。",
+      "tests": [
+        {
+          "file": "test/scripts/claude-plugin-build.test.ts",
+          "namePattern": "^Claude Code plugin marketplace retries Claude MCP roots discovery after the first request fails$",
+          "requiredNames": [
+            "Claude Code plugin marketplace retries Claude MCP roots discovery after the first request fails"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-classic-archive-count-keeps-slow-request",
+      "behavior": "Classic 在刷新没有返回更新归档总数时，保留尚未完成的计数请求。",
+      "sources": ["https://github.com/rpamis/comet/pull/606#discussion_r4736479400"],
+      "coverageLevel": "unit",
+      "reproduction": "保持首次归档请求未完成，再刷新不含归档总数的 Classic 活跃页。9a9ec76c 中每次刷新都中断并替换之前的计数请求。",
+      "expected": "同一个计数请求继续执行，计数返回后更新界面。刷新已经拿到更新总数时按原用例替换旧结果。",
+      "forbidden": "因缺少新总数的刷新使长期耗时的计数持续被取消。",
+      "rootCause": "归档刷新无条件替换请求，未区分现成的新总数和重复计数。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/classic-refresh-callbacks.test.ts",
+          "namePattern": "^Classic refresh callbacks lets an in-flight Classic archive count finish across refreshes without a newer total$",
+          "requiredNames": [
+            "Classic refresh callbacks lets an in-flight Classic archive count finish across refreshes without a newer total"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "Windows Playwright Chromium，test/domains/dashboard/dashboard-browser.spec.ts > shows Classic details while the archive count loads and then opens archive history。归档计数请求挂起时刷新 Classic 活跃页，刷新完成后释放原请求，归档统计正常显示。"
+          ]
+        }
+      ]
+    },
+    {
       "id": "openspec-legacy-codex-global-mirror-root",
       "behavior": "旧版 OpenSpec 生成 .codex Skills 时，Codex 与 Grok 的全局镜像安装写入各自配置的目录。",
       "sources": ["https://github.com/rpamis/comet/pull/606#discussion_r4736323407"],
