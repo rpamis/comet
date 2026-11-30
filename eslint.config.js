@@ -23,6 +23,7 @@ export default tseslint.config(
     files: [
       'domains/dashboard/web/src/**/*.{js,jsx}',
       'plugin/codex/web/**/*.js',
+      'plugin/zcode/web/**/*.jsx',
       'plugin/dsh/client.js',
     ],
     languageOptions: {

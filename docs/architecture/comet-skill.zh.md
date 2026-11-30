@@ -6,6 +6,8 @@ Comet 有三条 Skill 使用路径。内置 Skill 随平台安装，由 Agent �
 flowchart LR
     Assets[双语内置 Skill 与生成 Runtime] --> Install[平台安装与更新]
     Install --> Host[Agent 平台]
+    Assets --> Desktop[桌面插件构建]
+    Desktop --> Host
     Host --> Entry[Comet 入口与 Hook Router]
     Entry --> Native[Native Runtime]
     Entry --> Classic[Classic Runtime]
@@ -69,4 +71,5 @@ flowchart TD
 | CLI 与包发现             | [skill.ts](../../app/commands/skill.ts)、[discovery.ts](../../domains/skill/discovery.ts)、[load.ts](../../domains/skill/load.ts)                                |
 | 快照与手动运行           | [snapshot.ts](../../domains/skill/snapshot.ts)、[manual-run.ts](../../domains/engine/manual-run.ts)、[standalone-run.ts](../../domains/engine/standalone-run.ts) |
 | 平台安装、路由与内置文件 | [platform-install.ts](../../domains/skill/platform-install.ts)、[入口领域](../../domains/comet-entry/)、[发布清单](../../assets/manifest.json)                   |
+| 桌面市场构建             | [Claude Code](../../scripts/build/build-claude-plugin.mjs)、[ZCode](../../scripts/build/build-zcode-plugin.mjs)                                                  |
 | 工作流应用依赖           | [skill-adapter.ts](../../domains/workflow-application/skill-adapter.ts)、[skill-executor.ts](../../domains/workflow-application/skill-executor.ts)               |

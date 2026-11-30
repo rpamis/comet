@@ -182,7 +182,10 @@ describe('ZCode plugin build', () => {
     const cliPath = await fs.mkdtemp(path.join(fixture, 'local-cli-'));
     if (process.platform === 'win32') {
       await fs.writeFile(path.join(cliPath, 'comet.cjs'), source);
-      await fs.writeFile(path.join(cliPath, 'comet.cmd'), `@"${process.execPath}" "%~dp0comet.cjs" %*\n`);
+      await fs.writeFile(
+        path.join(cliPath, 'comet.cmd'),
+        `@"${process.execPath}" "%~dp0comet.cjs" %*\n`,
+      );
     } else {
       await fs.writeFile(path.join(cliPath, 'comet'), `#!${process.execPath}\n${source}`, {
         mode: 0o755,

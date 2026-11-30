@@ -117,7 +117,11 @@ server.registerTool(
         hook: hook.status === 'pass' && !runtimeWarning ? 'configured' : 'attention',
         doctorCommand,
       },
-      [hook.message, runtimeWarning?.message, '在 ZCode 设置中核对项目 Router 的审核、信任和启用状态。']
+      [
+        hook.message,
+        runtimeWarning?.message,
+        '在 ZCode 设置中核对项目 Router 的审核、信任和启用状态。',
+      ]
         .filter(Boolean)
         .join(' '),
     );

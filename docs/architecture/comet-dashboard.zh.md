@@ -5,6 +5,8 @@ Dashboard 是项目观测和管理入口。React 和 Ant Design 界面通过本�
 ```mermaid
 flowchart LR
     UI[React / Ant Design] --> Server[本地 HTTP 服务]
+    Claude[Claude Code 内置 Browser] --> Server
+    ZCode[ZCode 状态面板] --> CLI
     CLI[comet dashboard --json] --> Collect[项目采集与投影]
     Server --> Collect
     Server --> Commands[设置、分发与 Eval 管理入口]
@@ -75,5 +77,7 @@ erDiagram
 | 版本检查、更新与发布说明         | [update-service.ts](../../domains/dashboard/update-service.ts)、[update-release-notes.ts](../../domains/dashboard/update-release-notes.ts)                                                                               |
 | Native/Classic Change 和摘要索引 | [native-collector.ts](../../domains/dashboard/native-collector.ts)、[collector.ts](../../domains/dashboard/collector.ts)、[summary-index.ts](../../domains/dashboard/summary-index.ts)                                   |
 | Any 和 Eval 的投影               | [application-collector.ts](../../domains/dashboard/application-collector.ts)、[application-evidence.ts](../../domains/dashboard/application-evidence.ts)、[eval-collector.ts](../../domains/dashboard/eval-collector.ts) |
+
+桌面入口由各自的插件维护。Claude Code 的 MCP 入口启动当前项目的本地 Dashboard，返回 Browser 能打开的地址。ZCode 的 MCP 面板通过现有 CLI 读取当前工作区的状态，并提供完整 Dashboard 入口。[Claude Code MCP 入口](../../plugin/claude/dashboard-mcp-server-entry.ts) · [ZCode MCP 入口](../../plugin/zcode/mcp-server-entry.ts)
 
 运行和验证命令见 [Dashboard 开发说明](../../domains/dashboard/README.md)。

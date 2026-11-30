@@ -5,6 +5,7 @@ import { platformSelectPrompt } from './platform-select-prompt.js';
 import { workflowSelectPrompt, type WorkflowSelectChoice } from './workflow-select-prompt.js';
 import {
   PLATFORMS,
+  getPlatformConfigDir,
   getPlatformSkillsDir,
   resolveOpenSpecMirrorPlatformIds,
   type Platform,
@@ -30,7 +31,11 @@ import {
   copyCometRulesForPlatform,
   createWorkingDirs,
   prepareNativeSkillInstallTarget,
+  inspectZcodeProjectConfigPath,
+  preflightZcodeProjectSkillSymlinkRuntime,
+  type HookInstallResult,
 } from '../../domains/skill/platform-install.js';
+import { preflightProjectHookRuntime } from '../../domains/skill/project-hook-projection.js';
 import {
   reconcileCometHooksForPlatform,
   reconcileProjectCometHooksForPlatform,
@@ -85,7 +90,7 @@ import { printVersionInfo } from '../../platform/version/version.js';
 import { printCometBanner } from '../cli/comet-banner.js';
 import { t, type TranslationKey } from './i18n.js';
 import { detectInstalledCometTargets } from './update.js';
-import type { CommandExecutionResult } from './command-result.js';
+import { throwPlatformPreflightError, type CommandExecutionResult } from './command-result.js';
 
 type InitOptions = {
   yes?: boolean;
@@ -199,6 +204,7 @@ interface PlatformResult {
   superpowers: InstallStatus;
   comet: InstallStatus;
   codegraph: InstallStatus;
+  hook?: HookInstallResult;
   failures: InitFailureDetail[];
 }
 
@@ -772,6 +778,33 @@ export async function initCommand(
   }
 
   await assertBundledAssetsComplete();
+  for (const { platform, cmAction, osAction, spAction } of plans) {
+    const retryHint =
+      platform.hookFormat === 'zcode' && plans.length > 1
+        ? 'From the project directory, retry for another platform with `comet init --platform <id> --scope project`.'
+        : undefined;
+    const installsComponents = cmAction !== 'skip' || osAction !== 'skip' || spAction !== 'skip';
+    if (installsComponents) {
+      await inspectZcodeProjectConfigPath(baseDir, platform, scope).catch((error) => {
+        throwPlatformPreflightError(
+          error,
+          platform.name,
+          retryHint,
+          path.join(baseDir, getPlatformConfigDir(platform, scope), 'config.json'),
+        );
+      });
+    }
+    if (cmAction === 'skip') continue;
+    try {
+      if (installMode === 'symlink') {
+        await preflightZcodeProjectSkillSymlinkRuntime(baseDir, platform, scope);
+      } else {
+        await preflightProjectHookRuntime(baseDir, platform, scope);
+      }
+    } catch (error) {
+      throwPlatformPreflightError(error, platform.name, retryHint);
+    }
+  }
 
   if (includesWorkflow(workflowSelection, 'native')) {
     for (const plan of plans) {
@@ -918,7 +951,7 @@ export async function initCommand(
   }
 
   const results: PlatformResult[] = [];
-  let projectRouterInstalled = false;
+  let projectRouterReady = false;
 
   for (const plan of plans) {
     const { platform, cmAction } = plan;
@@ -929,6 +962,7 @@ export async function initCommand(
         : `${scope === 'global' ? '~/' : ''}${platformSkillsDir}/skills/`;
 
     let cmStatus: InstallStatus = 'skipped';
+    let hook: HookInstallResult | undefined;
     const platformFailures: InitFailureDetail[] = [];
     let cometComponentInstalled = false;
     let skillFailed = false;
@@ -1006,18 +1040,19 @@ export async function initCommand(
 
     if (cmAction !== 'skip' && !skillFailed) {
       try {
-        const {
-          status,
-          reason,
-          cleanupFailed = 0,
-        } = scope === 'project'
-          ? await reconcileProjectCometHooksForPlatform(baseDir, platform, workflowSelection, {
-              globalBaseDir: os.homedir(),
-            })
-          : await reconcileCometHooksForPlatform(baseDir, platform, scope, workflowSelection);
+        hook =
+          scope === 'project'
+            ? await reconcileProjectCometHooksForPlatform(baseDir, platform, workflowSelection, {
+                globalBaseDir: os.homedir(),
+              })
+            : await reconcileCometHooksForPlatform(baseDir, platform, scope, workflowSelection);
+        const { status, reason, notice, cleanupFailed = 0 } = hook;
+        if (notice) console.error(notice);
         cometComponentInstalled ||= status === 'installed';
         if (status === 'installed') {
-          if (scope === 'project') projectRouterInstalled = true;
+          if (scope === 'project' && !platform.projectHookTrustMessage) {
+            projectRouterReady = true;
+          }
           log(`  Comet hooks -> ${platform.name}: ${t(lang, 'hooksInstalled')}`);
           if (reason) {
             log(`  Comet hooks -> ${platform.name}: ${reason}`);
@@ -1071,6 +1106,7 @@ export async function initCommand(
       superpowers: plan.spAction !== 'skip' ? spGlobalStatus : 'skipped',
       comet: cmStatus,
       codegraph: 'skipped',
+      hook,
       failures: [
         ...((osToolIds.includes(platform.openspecToolId) || requiresClassicArtifactRoot) &&
         osGlobalStatus === 'failed'
@@ -1201,7 +1237,7 @@ export async function initCommand(
 
   if (
     scope === 'project' &&
-    projectRouterInstalled &&
+    projectRouterReady &&
     projectInitializationComplete &&
     includesWorkflow(workflowSelection, 'classic')
   ) {
@@ -1438,6 +1474,7 @@ export async function initCommand(
             superpowers: result.superpowers,
             comet: result.comet,
             codegraph: result.codegraph,
+            hook: result.hook,
           })),
           workingDirsCreated,
         },

@@ -63,7 +63,7 @@ describe('repository layout registry', () => {
     const layout = readRepositoryLayout();
 
     expect(layout.sourceRoots).toEqual(['app', 'domains', 'platform', 'plugin']);
-    expect(layout.pluginModules).toEqual(['codex', 'dsh']);
+    expect(layout.pluginModules).toEqual(['claude', 'codex', 'dsh', 'zcode']);
     expect(layout.codexPlugin.templateRoot).toBe('plugin/codex');
     expect(layout.dshPlugin.templateRoot).toBe('plugin/dsh');
     expect(layout.appModules).toEqual(['cli', 'commands']);

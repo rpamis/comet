@@ -35,14 +35,17 @@ afterEach(async () => {
   }
 });
 
-async function supervisor(config = defaultProjectConfig('docs', 'en')) {
+async function supervisor(
+  config = defaultProjectConfig('docs', 'en'),
+  { linkedPlanning = false } = {},
+) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-sdk-build-revision-'));
   roots.push(root);
-  const project = path.join(root, 'project');
+  let project = path.join(root, 'project');
   await fs.mkdir(project);
   await writeProjectConfig(project, config);
   const name = 'build-revision';
-  const change = path.join(project, 'docs/comet/changes', name);
+  let change = path.join(project, 'docs/comet/changes', name);
   await fs.mkdir(path.join(change, 'specs/workflow'), { recursive: true });
   await fs.writeFile(
     path.join(change, 'brief.md'),
@@ -72,6 +75,13 @@ async function supervisor(config = defaultProjectConfig('docs', 'en')) {
   const targetCommit = git(project, ['rev-parse', 'HEAD']);
   git(project, ['config', 'user.name', 'Comet Test']);
   git(project, ['config', 'user.email', 'comet-test@example.com']);
+  const planningBranch = linkedPlanning ? 'linked-planning' : 'main';
+  if (linkedPlanning) {
+    const planning = path.join(root, 'planning');
+    git(project, ['worktree', 'add', '-b', planningBranch, planning]);
+    project = planning;
+    change = path.join(project, 'docs/comet/changes', name);
+  }
   const candidateCli =
     process.env.COMET_NATIVE_CANDIDATE_CLI ?? path.resolve('dist/app/cli/index.js');
   const baselineCli = process.env.COMET_NATIVE_BASELINE_CLI ?? candidateCli;
@@ -141,8 +151,8 @@ async function supervisor(config = defaultProjectConfig('docs', 'en')) {
         language: 'en',
         workspace: {
           isolation: 'current',
-          change_branch: 'main',
-          target_branch: 'main',
+          change_branch: planningBranch,
+          target_branch: planningBranch,
           finish: null,
         },
       }),
@@ -469,6 +479,32 @@ async function supervisor(config = defaultProjectConfig('docs', 'en')) {
     expectArchiveHistory,
   };
 }
+
+it('revises a Supervisor from a linked planning worktree without changing prepared Git worktrees', async () => {
+  const f = await supervisor(defaultProjectConfig('docs', 'en'), { linkedPlanning: true });
+  const prepared = f.pending(f.run, 'supervisor.child.builder');
+  const { worktree } = (prepared.input as { activation: { worktree: string } }).activation;
+  const head = f.git(worktree, ['rev-parse', 'HEAD']);
+  const worktrees = f.git(f.project, ['worktree', 'list', '--porcelain']);
+
+  const result = f.revise(f.run);
+  const run = await f.inspect();
+
+  expect(
+    result.exitCode,
+    JSON.stringify({ summary: result.response.summary, runReason: run.actions.at(-1)?.reason }),
+  ).toBe(0);
+  expect(run.state).toMatchObject({ phase: 'shape', status: 'active' });
+  const revision = run.actions.find((action) => action.stepId === 'shape.revise');
+  expect(revision).toMatchObject({
+    status: 'succeeded',
+    outcome: {
+      output: { workspaces: expect.arrayContaining([expect.objectContaining({ worktree, head })]) },
+    },
+  });
+  expect(f.git(f.project, ['worktree', 'list', '--porcelain'])).toBe(worktrees);
+  expect(f.git(worktree, ['rev-parse', 'HEAD'])).toBe(head);
+}, 180000);
 
 it('revises the original Supervisor Build after an independent Child reports blocked through the public CLI', async () => {
   const f = await supervisor();

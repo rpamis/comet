@@ -147,7 +147,7 @@ pnpm test           # 仅在满足“测试”章节的全量条件时
 - `platform/`：文件系统、进程、安装平台、版本、路径等平台适配能力。domain 不应直接散落平台差异逻辑。
 - `scripts/`：构建、发布、benchmark、lint 等仓库自动化脚本。可调用源码模块，但不要成为运行时业务入口。
 - `assets/`：发布资产和内置 Skill 内容。修改 runtime 源码后必须通过构建同步生成资产，不要把业务逻辑只写在生成物里。
-- `plugin/codex/`、`plugin/dsh/`：平台插件的清单、适配入口、界面包装、图标与说明。构建脚本位于 `scripts/build/`，共享 Skills、Runtime、Dashboard 与安装能力分别由 `assets/`、`domains/`、`platform/` 提供。插件依赖共享层，共享层不反向依赖插件；插件不承载 Native/Classic 状态机业务逻辑。
+- `plugin/`：平台插件的清单、适配入口、界面包装、图标与说明。平台目录登记在 `config/repository-layout.json` 的 `pluginModules` 中。构建脚本位于 `scripts/build/`，共享 Skills、Runtime、Dashboard 与安装能力分别由 `assets/`、`domains/`、`platform/` 提供。插件依赖共享层，共享层不反向依赖插件；插件不承载 Native/Classic 状态机业务逻辑。
 - `domains/workflow-application/`：完整 SDK 应用加载、Skill 适配审查、固定依赖、宿主执行契约和 Run 归属。基础流程种类与应用身份分别表达；Native/Classic 领域可通过 `wrapStore` 同步投影，SDK Run 保持推进权威。
 - `domains/workflow-generation/`：确认方案的确定性装配、本地样板入口与隔离阶段产物验收；可调用 Native 和 Classic 的公开应用工厂准备样板，通过 `workflow-contract` 的受保护路径检查仅在临时项目创建验收样例，不能接管真实领域审批、验收或 Archive。应用安装预览、不可变版本与本地导出位于 `workflow-application`；平台路径和 Runtime 依赖安装位于 `platform/`。
 - `domains/workflow-creation/`：Creator 的固定 SDK 创作流程，关联自然语言目标、具体方案、用户决定、固定依赖、编译验证与安装预览；复用 `workflow-generation` 组合器和 SDK Run，不保存第二套推进状态。

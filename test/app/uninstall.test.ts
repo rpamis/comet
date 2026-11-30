@@ -4,10 +4,12 @@ import {
 } from '../../domains/workflow-contract/workspace-runtime.js';
 import { describe, it, expect, beforeEach, afterEach, vi, type MockInstance } from 'vitest';
 import { promises as fs } from 'fs';
-import { execFileSync } from 'child_process';
+import { execFileSync, spawnSync } from 'child_process';
 import path from 'path';
 import os from 'os';
+import { isolatedBenchmarkEnvironment } from '../../scripts/benchmark/runtime-coldstart-benchmark.mjs';
 import * as updateCommands from '../../app/commands/update.js';
+import * as platformInstall from '../../domains/skill/platform-install.js';
 
 const { rmdirMock, writeFileMock } = vi.hoisted(() => ({
   rmdirMock: vi.fn(),
@@ -21,7 +23,8 @@ vi.mock('fs/promises', async (importOriginal) => {
   return { ...actual, rmdir: rmdirMock, writeFile: writeFileMock };
 });
 
-vi.mock('child_process', () => ({
+vi.mock('child_process', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('child_process')>()),
   execFileSync: vi.fn(),
 }));
 
@@ -1875,6 +1878,198 @@ describe('uninstallCommand interactive selection', () => {
         ).resolves.toBeUndefined();
       } finally {
         log.mockRestore();
+      }
+    },
+  );
+
+  it('reports a rejected ZCode Hook config preflight and continues the same project cleanup in JSON', async () => {
+    const skillPath = (platform: string) =>
+      path.join(tmpDir, platform, 'skills', 'comet-native', 'SKILL.md');
+    const rulePath = (platform: string) =>
+      path.join(tmpDir, platform, 'rules', 'comet-workflow-guard.md');
+    const config = path.join(tmpDir, '.zcode', 'config.json');
+    const marker = path.join(config, 'keep.txt');
+    for (const file of [
+      skillPath('.zcode'),
+      rulePath('.zcode'),
+      skillPath('.claude'),
+      rulePath('.claude'),
+      marker,
+    ]) {
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await fs.writeFile(file, 'keep until successfully removed\n');
+    }
+    await upsertProjectInstallation(
+      tmpDir,
+      [
+        { platform: 'zcode', language: 'en' },
+        { platform: 'claude', language: 'en' },
+      ],
+      'init',
+    );
+    const registryPath = getProjectRegistryPath(os.homedir());
+    const registryBefore = await fs.readFile(registryPath, 'utf8');
+    const cli = spawnSync(
+      process.execPath,
+      [path.resolve('bin/comet.js'), 'uninstall', tmpDir, '--current-project', '--force', '--json'],
+      {
+        cwd: tmpDir,
+        encoding: 'utf8',
+        env: { ...isolatedBenchmarkEnvironment(os.homedir()), COMET_DATA_DIR: '' },
+        timeout: 15_000,
+      },
+    );
+    expect(cli.error).toBeUndefined();
+    const result = JSON.parse(cli.stdout);
+    expect(cli.status).toBe(1);
+    expect(result.summary).toEqual({
+      targetsProcessed: 2,
+      totalSkillsRemoved: 1,
+      totalRulesRemoved: 1,
+      totalHooksRemoved: 0,
+      totalFailures: 1,
+    });
+    const reason = 'ZCode project Hook configuration must be a real file';
+    expect(cli.stderr).toContain(reason);
+    expect(result.targets).toHaveLength(2);
+    expect(
+      result.targets.find((target: { platform: string }) => target.platform === 'zcode'),
+    ).toMatchObject({
+      hooksRemoved: 0,
+      hooksFailed: 1,
+      hooksFailureReason: reason,
+      skillsRemoved: 0,
+      rulesRemoved: 0,
+    });
+    expect(
+      result.targets.find((target: { platform: string }) => target.platform === 'claude'),
+    ).toMatchObject({
+      hooksFailed: 0,
+      skillsFailed: 0,
+      rulesFailed: 0,
+      skillsRemoved: 1,
+      rulesRemoved: 1,
+    });
+    for (const file of [skillPath('.zcode'), rulePath('.zcode'), marker]) {
+      await expect(fs.readFile(file, 'utf8')).resolves.toBe('keep until successfully removed\n');
+    }
+    for (const file of [skillPath('.claude'), rulePath('.claude')]) {
+      await expect(fs.access(file)).rejects.toMatchObject({ code: 'ENOENT' });
+    }
+    await expect(fs.readFile(registryPath, 'utf8')).resolves.toBe(registryBefore);
+  });
+
+  it('removes one ZCode workflow without inspecting the retained Hook config', async () => {
+    const skills = path.join(tmpDir, '.zcode', 'skills');
+    const nativeSkill = path.join(skills, 'comet-native', 'SKILL.md');
+    const classicSkill = path.join(skills, 'comet-classic', 'SKILL.md');
+    for (const skill of [nativeSkill, classicSkill]) {
+      await fs.mkdir(path.dirname(skill), { recursive: true });
+      await fs.writeFile(skill, '# Installed skill\n');
+    }
+    const config = path.join(tmpDir, '.zcode', 'config.json');
+    const originalConfig = '{"hooks":{"enabled":false}}\n';
+    await fs.writeFile(config, originalConfig);
+    const inspect = vi
+      .spyOn(platformInstall, 'inspectZcodeProjectConfigPath')
+      .mockRejectedValue(new Error('simulated Hook config rejection'));
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      await uninstallCommand(tmpDir, {
+        scope: 'project',
+        currentProject: true,
+        force: true,
+        json: true,
+        workflows: ['native'],
+      });
+      expect(inspect).not.toHaveBeenCalled();
+      expect(JSON.parse(log.mock.calls[0][0]).summary).toMatchObject({
+        targetsProcessed: 1,
+        totalSkillsRemoved: 1,
+        totalHooksRemoved: 0,
+        totalFailures: 0,
+      });
+      await expect(fs.access(nativeSkill)).rejects.toMatchObject({ code: 'ENOENT' });
+      await expect(fs.readFile(classicSkill, 'utf8')).resolves.toBe('# Installed skill\n');
+      await expect(fs.readFile(config, 'utf8')).resolves.toBe(originalConfig);
+    } finally {
+      inspect.mockRestore();
+      log.mockRestore();
+    }
+  });
+
+  it.each(['directory sync', 'temporary open'] as const)(
+    'reports ZCode Hook publication correctly when %s fails',
+    async (failure) => {
+      const zcode = PLATFORMS.find((platform) => platform.id === 'zcode')!;
+      const config = path.join(tmpDir, '.zcode', 'config.json');
+      const skill = path.join(tmpDir, '.zcode', 'skills', 'comet-native', 'SKILL.md');
+      await fs.mkdir(path.dirname(skill), { recursive: true });
+      await fs.writeFile(skill, '# Installed skill\n');
+      expect(await installCometHooksForPlatform(tmpDir, zcode, 'project')).toMatchObject({
+        status: 'installed',
+      });
+      const settings = JSON.parse(await fs.readFile(config, 'utf8'));
+      const userHook = { type: 'process', command: 'node', args: ['my-user-hook.mjs'] };
+      settings.hooks.events.PreToolUse[0].hooks.push(userHook);
+      await fs.writeFile(config, JSON.stringify(settings));
+
+      const published = failure === 'directory sync';
+      const physicalConfigDir = await fs.realpath(path.dirname(config));
+      const originalOpen = fs.open.bind(fs);
+      const open = vi.spyOn(fs, 'open').mockImplementation(async (...args) => {
+        if (published && args[0] === physicalConfigDir && args[1] === 'r') {
+          // Replace just this directory handle to inject a sync error on Windows too.
+          return {
+            sync: async () => {
+              throw Object.assign(new Error('simulated Hook directory sync failure'), {
+                code: 'EIO',
+              });
+            },
+            close: async () => undefined,
+          } as Awaited<ReturnType<typeof fs.open>>;
+        }
+        if (
+          !published &&
+          args[1] === 'wx' &&
+          typeof args[0] === 'string' &&
+          path.dirname(args[0]) === physicalConfigDir
+        ) {
+          throw Object.assign(new Error('simulated Hook temporary open failure'), { code: 'EIO' });
+        }
+        return originalOpen(...args);
+      });
+      const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      const stderr = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      try {
+        await uninstallCommand(tmpDir, { currentProject: true, force: true, json: true });
+        const result = JSON.parse(log.mock.calls[0][0]);
+        expect(process.exitCode).toBe(1);
+        expect(result.targets[0]).toMatchObject({
+          hooksRemoved: published ? 1 : 0,
+          hooksFailed: 1,
+        });
+        expect(result.summary).toMatchObject({
+          totalHooksRemoved: published ? 1 : 0,
+          totalFailures: 1,
+        });
+        expect(stderr).toHaveBeenCalledWith(
+          expect.stringContaining(`simulated Hook ${failure} failure`),
+        );
+        if (published) {
+          expect(stderr).toHaveBeenCalledWith(platformInstall.ZCODE_PROJECT_HOOK_TRUST_NOTICE);
+          expect(
+            JSON.parse(await fs.readFile(config, 'utf8')).hooks.events.PreToolUse[0].hooks,
+          ).toEqual([userHook]);
+        } else {
+          expect(stderr).not.toHaveBeenCalledWith(platformInstall.ZCODE_PROJECT_HOOK_TRUST_NOTICE);
+          expect(JSON.parse(await fs.readFile(config, 'utf8'))).toEqual(settings);
+        }
+        await expect(fs.access(skill)).resolves.toBeUndefined();
+      } finally {
+        open.mockRestore();
+        log.mockRestore();
+        stderr.mockRestore();
       }
     },
   );

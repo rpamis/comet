@@ -679,5 +679,5 @@
     "bin/fast-runtime-router.js"
   ],
   "testRoots": ["test"],
-  "pluginModules": ["codex", "dsh"]
+  "pluginModules": ["claude", "codex", "dsh", "zcode"]
 }

@@ -20,7 +20,10 @@ import {
   getManifestSkills,
   mergeProjectConfig,
   prepareManagedSkillCopyTarget,
+  inspectZcodeProjectConfigPath,
+  preflightZcodeProjectSkillSymlinkRuntime,
 } from '../../domains/skill/platform-install.js';
+import { preflightProjectHookRuntime } from '../../domains/skill/project-hook-projection.js';
 import {
   reconcileCometHooksForPlatform,
   reconcileProjectCometHooksForPlatform,
@@ -34,6 +37,7 @@ import {
   type SkillLanguageId,
 } from '../../domains/skill/languages.js';
 import {
+  getPlatformConfigDir,
   getPlatformSkillsDir,
   getPlatformSkillsDirs,
   resolveOpenSpecMirrorPlatformIds,
@@ -83,8 +87,12 @@ import {
   printVersionInfo,
 } from '../../platform/version/version.js';
 import { t, type TranslationKey } from './i18n.js';
-import { assertProjectScopeOptions, resolveProjectScopeMode } from './project-scope-selection.js';
-import type { CommandExecutionResult } from './command-result.js';
+import {
+  assertProjectScopeOptions,
+  resolveProjectScopeMode,
+  type ProjectScopeMode,
+} from './project-scope-selection.js';
+import { throwPlatformPreflightError, type CommandExecutionResult } from './command-result.js';
 
 const PACKAGE_NAME = '@rpamis/comet';
 const OFFICIAL_REGISTRY = 'https://registry.npmjs.org';
@@ -454,6 +462,17 @@ async function detectInstalledCometLanguage(
   return 'en';
 }
 
+async function* detectInstalledCometPlatforms(
+  baseDir: string,
+  scope: InstallScope,
+  respectDetectionPaths?: boolean,
+): AsyncGenerator<Platform> {
+  const owners = await resolveCanonicalSkillRootOwners(baseDir, scope, { respectDetectionPaths });
+  for (const { platform } of owners) {
+    if (await hasLocalCometSkills(baseDir, platform, scope)) yield platform;
+  }
+}
+
 async function detectInstalledCometTargets(
   projectPath: string,
   options: DetectTargetsOptions = {},
@@ -463,13 +482,11 @@ async function detectInstalledCometTargets(
 
   for (const scope of scopes) {
     const baseDir = getScopedBaseDir(scope, projectPath, options.globalBaseDir);
-
-    const owners = await resolveCanonicalSkillRootOwners(baseDir, scope, {
-      respectDetectionPaths: options.respectDetectionPaths,
-    });
-    for (const { platform } of owners) {
-      if (!(await hasLocalCometSkills(baseDir, platform, scope))) continue;
-
+    for await (const platform of detectInstalledCometPlatforms(
+      baseDir,
+      scope,
+      options.respectDetectionPaths,
+    )) {
       targets.push({
         scope,
         platform,
@@ -1244,6 +1261,7 @@ async function updateSingleProject(
   startPath: string,
   options: UpdateOptions,
   log: (message: string) => void,
+  scopeMode: ProjectScopeMode = 'current-project',
 ): Promise<SingleProjectUpdateResult> {
   const lang = options.language ?? 'en';
   const includesProjectScope = options.targetScopes
@@ -1257,13 +1275,6 @@ async function updateSingleProject(
       })
     : null;
   const projectConfigDocument = projectConfigSnapshot?.document ?? null;
-  if (includesProjectScope && projectConfigDocument) {
-    const { importLegacyProjectRuntimeData } =
-      await import('../../domains/comet-entry/legacy-runtime-import.js');
-    const result = await importLegacyProjectRuntimeData(projectPath);
-    if (result.imported.length)
-      log(`  Imported ${result.imported.length} legacy business records; source files preserved.`);
-  }
   const projectConfig = projectConfigDocument?.config ?? null;
   const configuredWorkflows =
     projectConfig?.workflows ?? (projectConfig ? [projectConfig.default_workflow] : null);
@@ -1273,6 +1284,65 @@ async function updateSingleProject(
   const classicProject = configuredWorkflows ? configuredWorkflows.includes('classic') : true;
   const projectWorkflowSelection: InitWorkflowSelection =
     nativeProject && classicProject ? 'both' : nativeProject ? 'native' : 'classic';
+  const targetScopes: InstallScope[] =
+    options.targetScopes ??
+    (options.scope ? [options.scope] : options.platform ? ['project'] : ['project', 'global']);
+  const respectDetectionPaths = options.scope === undefined;
+  const zcode = resolvePlatformTarget('zcode', 'project').platform;
+  const targetsProjectZcode =
+    targetScopes.includes('project') &&
+    (options.platform
+      ? resolvePlatformTarget(options.platform, 'project', { allowCustom: options.customPlatform })
+          .platform.id === zcode.id
+      : await hasLocalCometSkills(projectPath, zcode, 'project'));
+  let preselectedInstallMode: InstallMode | undefined;
+  if (targetsProjectZcode) {
+    const getRetryHint = async (): Promise<string | undefined> => {
+      if (options.platform) return;
+      for (const scope of ['project', 'global'] as const) {
+        if (!targetScopes.includes(scope)) continue;
+        const baseDir = getBaseDir(scope, projectPath);
+        for await (const platform of detectInstalledCometPlatforms(
+          baseDir,
+          scope,
+          respectDetectionPaths,
+        )) {
+          if (platform.id === zcode.id) continue;
+          const command = `comet update --current-project --platform <id> --scope ${scope} --skip-self-update`;
+          return `From the project directory, retry for another platform with \`${command}\`${scopeMode === 'all-projects' ? ' without --all-projects' : ''}.`;
+        }
+      }
+    };
+    try {
+      await inspectZcodeProjectConfigPath(projectPath, zcode, 'project');
+    } catch (error) {
+      throwPlatformPreflightError(
+        error,
+        zcode.name,
+        await getRetryHint().catch(() => undefined),
+        path.join(projectPath, getPlatformConfigDir(zcode, 'project'), 'config.json'),
+      );
+    }
+    // Resolve the mode early only when the project can write ZCode's central Skill store.
+    if (classicProject && !nativeProject)
+      preselectedInstallMode = await selectInstallMode(options, lang);
+    try {
+      if (preselectedInstallMode === 'symlink') {
+        await preflightZcodeProjectSkillSymlinkRuntime(projectPath, zcode, 'project');
+      } else {
+        await preflightProjectHookRuntime(projectPath, zcode, 'project');
+      }
+    } catch (error) {
+      throwPlatformPreflightError(error, zcode.name, await getRetryHint().catch(() => undefined));
+    }
+  }
+  if (includesProjectScope && projectConfigDocument) {
+    const { importLegacyProjectRuntimeData } =
+      await import('../../domains/comet-entry/legacy-runtime-import.js');
+    const result = await importLegacyProjectRuntimeData(projectPath);
+    if (result.imported.length)
+      log(`  Imported ${result.imported.length} legacy business records; source files preserved.`);
+  }
   const packageScope =
     options.scope && !options.targetScopes
       ? options.scope
@@ -1351,17 +1421,24 @@ async function updateSingleProject(
 
   const targets = options.platform
     ? await Promise.all(
-        (options.targetScopes ?? [options.scope ?? 'project']).map(async (scope) => {
-          const existing = options.language
-            ? null
-            : (
-                await detectInstalledCometTargets(projectPath, {
-                  scopes: [scope],
-                  respectDetectionPaths: scope === 'project' && options.scope === undefined,
+        targetScopes.map(async (scope) => {
+          const { platform, native } = resolvePlatformTarget(options.platform!, scope, {
+            allowCustom: options.customPlatform,
+          });
+          const baseDir = getBaseDir(scope, projectPath);
+          const owners =
+            !options.language && native
+              ? await resolveCanonicalSkillRootOwners(baseDir, scope, {
+                  respectDetectionPaths: scope === 'project' && respectDetectionPaths,
                 })
-              ).find((candidate) => candidate.platform.id === options.platform);
+              : [];
+          const existingLanguage =
+            owners.some((owner) => owner.platform.id === platform.id) &&
+            (await hasLocalCometSkills(baseDir, platform, scope))
+              ? await detectInstalledCometLanguage(baseDir, platform, scope)
+              : null;
           const fallbackLanguage =
-            existing?.language ??
+            existingLanguage ??
             (scope === 'project'
               ? artifactLanguageToSkillLanguage(
                   projectConfig?.native?.language ??
@@ -1370,19 +1447,16 @@ async function updateSingleProject(
                     projectConfigDocument?.classic?.language,
                 )
               : 'en');
-          const target = resolvePlatformTarget(options.platform!, scope, {
-            allowCustom: options.customPlatform,
-          });
           return {
             scope,
-            platform: target.platform,
+            platform,
             language: resolveTargetLanguage(options.language, fallbackLanguage),
           };
         }),
       )
     : await detectInstalledCometTargets(projectPath, {
-        scopes: options.targetScopes ?? (options.scope ? [options.scope] : undefined),
-        respectDetectionPaths: options.scope === undefined,
+        scopes: targetScopes,
+        respectDetectionPaths,
       });
 
   const rawClassic = projectConfigDocument?.value.classic;
@@ -1470,7 +1544,7 @@ async function updateSingleProject(
     (target) => target.scope === 'global' || classicProject,
   );
   const selectedInstallMode = hasClassicCompatibleTarget
-    ? await selectInstallMode(options, lang)
+    ? (preselectedInstallMode ?? (await selectInstallMode(options, lang)))
     : 'copy';
   const installModeFor = (target: InstalledCometTarget): InstallMode =>
     nativeProject && target.scope === 'project' ? 'copy' : selectedInstallMode;
@@ -1600,6 +1674,7 @@ async function updateSingleProject(
   const targetResults: SingleProjectUpdateResult['skills']['targets'] = [];
   const ruleTargetResults: SingleProjectUpdateResult['rules']['targets'] = [];
   const hookTargetResults: SingleProjectUpdateResult['hooks']['targets'] = [];
+  let projectRouterReady = false;
   for (const target of targets) {
     const baseDir = getBaseDir(target.scope, projectPath);
     const languageId = resolveTargetLanguage(options.language, target.language);
@@ -1747,6 +1822,7 @@ async function updateSingleProject(
       const {
         status,
         reason,
+        notice,
         cleanupFailed = 0,
       } = target.scope === 'project'
         ? await reconcileProjectCometHooksForPlatform(
@@ -1756,6 +1832,7 @@ async function updateSingleProject(
             { globalBaseDir: os.homedir() },
           )
         : await reconcileCometHooksForPlatform(baseDir, target.platform, target.scope, 'classic');
+      if (notice) console.error(notice);
       const hookFailed = status === 'failed' ? 1 : cleanupFailed;
       totalHooksFailed += hookFailed;
       hookTargetResults.push({
@@ -1767,6 +1844,9 @@ async function updateSingleProject(
         reason,
       });
       if (status === 'installed') {
+        if (target.scope === 'project' && !target.platform.projectHookTrustMessage) {
+          projectRouterReady = true;
+        }
         totalHooksInstalled++;
         log(`  Comet hooks -> ${target.platform.name}: ${t(lang, 'hooksUpdated')}`);
         if (reason) {
@@ -1795,15 +1875,12 @@ async function updateSingleProject(
     }
   }
 
-  const projectRouterInstalled = hookTargetResults.some(
-    (target) => target.scope === 'project' && target.status === 'installed',
-  );
   const projectHookFailed = hookTargetResults.some(
     (target) => target.scope === 'project' && target.status === 'failed',
   );
   if (
     includesProjectScope &&
-    projectRouterInstalled &&
+    projectRouterReady &&
     !projectHookFailed &&
     (projectWorkflowSelection === 'classic' || projectWorkflowSelection === 'both')
   ) {
@@ -2218,6 +2295,7 @@ async function updateAllIndexedProjects(
         projectPath,
         { ...runOptions, skipGlobalNpmUpdate: globalNpmAttempted },
         log,
+        'all-projects',
       );
       if (result.npm.scope === 'global' && result.npm.status !== 'skipped') {
         globalNpmAttempted = true;
