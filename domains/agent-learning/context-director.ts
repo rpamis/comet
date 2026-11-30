@@ -929,7 +929,6 @@ export function candidateCanBeConsidered(
   // The provider has already retrieved project knowledge for this task. Unknown
   // selectors should not prevent discovery, but explicit mismatches still do.
   const allowUnknown =
-    !isUserProvidedContext(candidate) &&
     candidate.scope === 'project' &&
     (candidate.memoryType === 'project-model' || candidate.memoryType === 'project-policy');
   return candidateSelectorsMatch(candidate, request, allowUnknown);
