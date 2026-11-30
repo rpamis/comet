@@ -64,7 +64,7 @@ This project is supported by sponsors including [PackyCode](https://www.packyapi
 
 </details>
 
-## What is Comet ?
+## What is Comet?
 
 ```
  ██████╗ ██████╗ ███╗   ███╗███████╗████████╗
