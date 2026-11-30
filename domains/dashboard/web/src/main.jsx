@@ -306,8 +306,8 @@ const PROJECT_KNOWLEDGE_TYPE_OPTIONS = localized([
   },
   {
     value: 'constraint',
-    label: '强制约束',
-    description: '修改项目时必须满足并可验证的要求',
+    label: '项目约束',
+    description: 'Agent 在适用任务中应遵守的项目要求',
     example: '例如：提交前必须运行的检查。',
   },
   {
@@ -396,8 +396,9 @@ function personalMemoryFilterMeta(key) {
   return PERSONAL_MEMORY_FILTERS.find((item) => item.key === key) ?? PERSONAL_MEMORY_FILTERS[0];
 }
 
-function projectKnowledgeStateLabel(state) {
-  return PROJECT_KNOWLEDGE_STATE_LABELS[state] ?? t('待确认');
+function projectKnowledgeStateLabel(record) {
+  if (record.authority === 'user' && record.state !== 'superseded') return t('已启用');
+  return PROJECT_KNOWLEDGE_STATE_LABELS[record.state] ?? t('状态未知');
 }
 
 function projectKnowledgeStateMatches(record, filter) {
@@ -3957,7 +3958,7 @@ function ProjectKnowledgeSourcePreviewModal({
                             <strong>{current.title}</strong>
                             <span>
                               {projectKnowledgeTypeLabel(current.type)} ·{' '}
-                              {projectKnowledgeStateLabel(current.state)} ·{' '}
+                              {projectKnowledgeStateLabel(current)} ·{' '}
                               {projectKnowledgeRecordVersionLabel(current, group.records)}
                             </span>
                           </button>
@@ -3974,7 +3975,7 @@ function ProjectKnowledgeSourcePreviewModal({
                                       {projectKnowledgeRecordVersionLabel(record, group.records)}
                                     </strong>
                                     <span>
-                                      {projectKnowledgeStateLabel(record.state)} ·{' '}
+                                      {projectKnowledgeStateLabel(record)} ·{' '}
                                       {formatTimestamp(record.updatedAt)}
                                     </span>
                                   </div>
@@ -4727,6 +4728,7 @@ function isActiveMemoryRecord(record) {
 
 function personalMemoryStateLabel(record) {
   const state = record.status ?? record.state;
+  if (state === 'proven' && isUserProvidedMemory(record)) return t('已启用');
   if (state === 'trial') return t('试用中');
   if (state === 'proven') return t('已验证');
   if (state === 'conflict') return t('存在冲突');
@@ -4740,16 +4742,17 @@ function personalMemoryTypeLabel(record) {
   return t('任务经验');
 }
 
+function isUserProvidedMemory(record) {
+  return record.authority === 'explicit' || record.kind === 'explicit';
+}
+
 function personalMemoryOriginLabel(record) {
-  return record.authority === 'explicit' ||
-    record.kind === 'explicit' ||
-    record.memoryType === 'core-profile'
-    ? t('用户确认')
-    : t('经验推断');
+  if (isUserProvidedMemory(record)) return t('手动添加');
+  return record.memoryType === 'core-profile' ? t('用户确认') : t('经验推断');
 }
 
 function projectKnowledgeOriginLabel(record) {
-  if (record.authority === 'user') return t('用户确认');
+  if (record.authority === 'user') return t('手动添加');
   if (record.authority === 'repository') return t('仓库生成');
   return t('自动整理');
 }
@@ -6144,16 +6147,13 @@ function PersonalMemorySettings({ page, data, readOnly = false, onInvoke }) {
   const [providerTokenEnv, setProviderTokenEnv] = useState('');
   const [providerProfile, setProviderProfile] = useState('default');
   const [providerTimeoutMs, setProviderTimeoutMs] = useState('5000');
-  const [showPending, setShowPending] = useState(false);
+  const [showConflicts, setShowConflicts] = useState(false);
   const status = data?.status ?? {};
   const retrieval = data?.retrieval ?? {};
   const management = data?.management ?? {};
   const policy = data?.policy ?? {};
   const records = management.records ?? retrieval.records ?? [];
-  const pendingRecords = records.filter(
-    (record) =>
-      record.status === 'conflict' || (record.kind === 'inferred' && record.status === 'trial'),
-  );
+  const conflictingRecords = records.filter((record) => record.status === 'conflict');
   const projectKey = data?.projectKey;
   const learningAllowed = policy.learning !== false;
   const retrievalAllowed = policy.retrieval !== false;
@@ -6341,10 +6341,9 @@ function PersonalMemorySettings({ page, data, readOnly = false, onInvoke }) {
                 <h4 id="memory-provider-settings">{t('记忆注入')}</h4>
                 <p>{t('控制哪些个人记忆会提供给 Agent，以及一次最多提供多少文字')}</p>
               </div>
-              {pendingRecords.length > 0 && (
-                <Button size="small" onClick={() => setShowPending(true)}>
-                  {pendingRecords.length}
-                  {t(' 条待确认')}
+              {conflictingRecords.length > 0 && (
+                <Button size="small" onClick={() => setShowConflicts(true)}>
+                  {t('{0} 条记忆有冲突', [conflictingRecords.length])}
                 </Button>
               )}
             </div>
@@ -6553,43 +6552,24 @@ function PersonalMemorySettings({ page, data, readOnly = false, onInvoke }) {
         </div>
       </section>
       <DashboardModal
-        open={showPending}
-        title={t('待确认记忆')}
+        open={showConflicts}
+        title={t('记忆冲突')}
         footer={null}
-        onClose={() => setShowPending(false)}
+        onClose={() => setShowConflicts(false)}
       >
-        {pendingRecords.length === 0 ? (
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('没有待确认内容')} />
+        {conflictingRecords.length === 0 ? (
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('没有记忆冲突')} />
         ) : (
           <div className="dashboard-memory-records">
-            {pendingRecords.map((record) => (
+            {conflictingRecords.map((record) => (
               <div key={record.id} className="dashboard-memory-record">
                 <div className="dashboard-memory-record-content">
                   <div className="dashboard-memory-record-kicker">
-                    <Tag color="warning">{record.status ?? 'candidate'}</Tag>
+                    <Tag color="warning">{t('存在冲突')}</Tag>
                     <span>{record.category}</span>
                   </div>
                   <p className="dashboard-memory-record-text">{record.text}</p>
                 </div>
-                {record.kind === 'inferred' && record.status === 'trial' && (
-                  <Button
-                    size="small"
-                    disabled={readOnly}
-                    onClick={() =>
-                      onInvoke('remember', {
-                        scope: record.scope,
-                        ...(record.projectKey === undefined
-                          ? {}
-                          : { projectKey: record.projectKey }),
-                        memoryClass: record.memoryClass,
-                        category: record.category,
-                        text: record.text,
-                      })
-                    }
-                  >
-                    {t('确认保存')}
-                  </Button>
-                )}
               </div>
             ))}
           </div>
@@ -7188,7 +7168,7 @@ function ProjectKnowledgeRegistry({
         <div className="dashboard-knowledge-ledger-head" aria-hidden="true">
           <span>{t('知识标题与摘要')}</span>
           <span>{t('来源路径')}</span>
-          <span>{t('验证状态')}</span>
+          <span>{t('状态')}</span>
           <span>{t('更新时间')}</span>
         </div>
         {visibleRecords.length === 0 ? (
@@ -7209,9 +7189,6 @@ function ProjectKnowledgeRegistry({
           >
             {visibleRecords.slice(0, 100).map((record) => {
               const sources = projectKnowledgeRecordSources(record);
-              const verification = projectKnowledgeVerificationLines(record);
-              const needsEvidence =
-                record.authority === 'user' && (sources.length === 0 || verification.length === 0);
               return (
                 <button
                   type="button"
@@ -7228,18 +7205,13 @@ function ProjectKnowledgeRegistry({
                       </span>
                     </span>
                     <span>{knowledgeText(record, record.summary)}</span>
-                    {needsEvidence && (
-                      <span className="dashboard-knowledge-row-warning">
-                        {t('缺少来源或验证记录')}
-                      </span>
-                    )}
                   </span>
                   <span className="dashboard-knowledge-record-source">
                     {sources[0] ?? t('无来源')}
                   </span>
                   <span className={`dashboard-knowledge-record-state is-${record.state}`}>
                     <span aria-hidden="true" />
-                    {projectKnowledgeStateLabel(record.state)}
+                    {projectKnowledgeStateLabel(record)}
                   </span>
                   <time dateTime={record.updatedAt}>{formatTimestamp(record.updatedAt)}</time>
                 </button>
@@ -7394,8 +7366,6 @@ function ProjectKnowledgeInspector({
   const verification = projectKnowledgeVerificationLines(record);
   const applicablePaths = record.applicablePaths ?? [];
   const operations = record.operations ?? [];
-  const needsEvidence =
-    record.authority === 'user' && (sources.length === 0 || verification.length === 0);
 
   return (
     <aside
@@ -7410,19 +7380,11 @@ function ProjectKnowledgeInspector({
           <h3>{knowledgeText(record, record.title)}</h3>
           <span className={`dashboard-knowledge-record-state is-${record.state}`}>
             <span aria-hidden="true" />
-            {projectKnowledgeStateLabel(record.state)}
+            {projectKnowledgeStateLabel(record)}
           </span>
         </div>
         <p>{knowledgeText(record, record.summary)}</p>
       </header>
-      {needsEvidence && (
-        <div className="dashboard-knowledge-inspector-warning" role="status">
-          <SafetyCertificateOutlined aria-hidden="true" />
-          <span>
-            {t('这条知识由用户手动确认，当前缺少来源或验证记录；建议补充证据，方便后续维护。')}
-          </span>
-        </div>
-      )}
       {record.state === 'trial' && (
         <div className="dashboard-knowledge-inspector-warning" role="status">
           <ReloadOutlined aria-hidden="true" />
@@ -8909,7 +8871,7 @@ function ProjectKnowledgeCenter({ page, data, readOnly = false, onInvoke, viewSc
             label={t('摘要')}
             required
             htmlFor="dashboard-new-project-knowledge-summary"
-            extra={t('这段内容会作为项目知识提供给当前项目的 Agent。')}
+            extra={t('保存后立即启用，在匹配的任务上下文中提供给 Agent。')}
           >
             <Input.TextArea
               id="dashboard-new-project-knowledge-summary"
@@ -8973,7 +8935,7 @@ function ProjectKnowledgeCenter({ page, data, readOnly = false, onInvoke, viewSc
           <Form.Item
             label={t('来源（可选）')}
             htmlFor="dashboard-new-project-knowledge-sources"
-            extra={t('每行一个项目相对文件路径；没有来源的记录会标记为未验证。')}
+            extra={t('每行一个项目相对文件路径。')}
           >
             <Input.TextArea
               id="dashboard-new-project-knowledge-sources"
@@ -8990,7 +8952,7 @@ function ProjectKnowledgeCenter({ page, data, readOnly = false, onInvoke, viewSc
             className="mb-0"
             label={t('验证命令（可选）')}
             htmlFor="dashboard-new-project-knowledge-verification"
-            extra={t('每行一个命令，用来说明如何验证这条知识。')}
+            extra={t('每行一个可供 Agent 使用的验证命令。')}
           >
             <Input.TextArea
               id="dashboard-new-project-knowledge-verification"

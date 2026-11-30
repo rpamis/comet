@@ -633,7 +633,8 @@ export class ContextDirector {
       const { candidate, whyApplied } = entry;
       const fullDelivery =
         candidate.memoryType === 'core-profile' ||
-        ((candidate.memoryType === 'collaboration-policy' ||
+        ((isUserProvidedContext(candidate) ||
+          candidate.memoryType === 'collaboration-policy' ||
           candidate.memoryType === 'project-policy') &&
           (candidate.state === 'proven' || candidate.state === 'enforced') &&
           candidateSelectorsMatch(candidate, request));
@@ -845,7 +846,7 @@ export function renderAgentContext(
     )
   ) {
     sections.push(
-      '<knowledge_usage>Project knowledge is reference. Expand relevant candidates and check current sources before using them. Delivery is not adoption. Report used-successfully only for knowledge actually used and verified, with --application, --decision, --verification and --verification-result passed. Task completion alone is not evidence of benefit.</knowledge_usage>',
+      '<knowledge_usage>Follow user-provided project rules when they apply. Treat retrieved project knowledge as reference and check current sources before using it. Delivery is not adoption. Report used-successfully only for knowledge actually used and verified, with --application, --decision, --verification and --verification-result passed. Task completion alone is not evidence of benefit.</knowledge_usage>',
     );
   }
   return `<agent_context>\n${sections.join('\n')}\n</agent_context>`;
@@ -928,6 +929,7 @@ export function candidateCanBeConsidered(
   // The provider has already retrieved project knowledge for this task. Unknown
   // selectors should not prevent discovery, but explicit mismatches still do.
   const allowUnknown =
+    !isUserProvidedContext(candidate) &&
     candidate.scope === 'project' &&
     (candidate.memoryType === 'project-model' || candidate.memoryType === 'project-policy');
   return candidateSelectorsMatch(candidate, request, allowUnknown);
@@ -962,18 +964,19 @@ function selectorSpecificity(
 function contextDeliveryPriority(candidate: AgentContextCandidate): number {
   if (candidate.state === 'trial') return 0;
   if (candidate.memoryType === 'project-policy' && candidate.state === 'enforced') return 6;
-  const explicitPersonal = candidate.authority === 'explicit' || candidate.authority === 'user';
   if (
-    explicitPersonal &&
-    (candidate.memoryType === 'core-profile' ||
-      (candidate.memoryType === 'collaboration-policy' &&
-        (candidate.selectors.projectId !== undefined ||
-          [
-            candidate.selectors.paths,
-            candidate.selectors.phases,
-            candidate.selectors.operations,
-            candidate.selectors.tasks,
-          ].some((values) => values?.length))))
+    isUserProvidedContext(candidate) &&
+    (candidate.memoryType === 'project-policy' ||
+      candidate.memoryType === 'project-model' ||
+      candidate.memoryType === 'core-profile' ||
+      candidate.memoryType === 'personal-episode' ||
+      candidate.selectors.projectId !== undefined ||
+      [
+        candidate.selectors.paths,
+        candidate.selectors.phases,
+        candidate.selectors.operations,
+        candidate.selectors.tasks,
+      ].some((values) => values?.length))
   )
     return 5;
   if (candidate.memoryType === 'project-policy') return 4;
@@ -981,6 +984,10 @@ function contextDeliveryPriority(candidate: AgentContextCandidate): number {
   if (candidate.memoryType === 'core-profile' || candidate.memoryType === 'collaboration-policy')
     return 2;
   return 1;
+}
+
+function isUserProvidedContext(candidate: AgentContextCandidate): boolean {
+  return candidate.authority === 'explicit' || candidate.authority === 'user';
 }
 
 function applicationKey(owner: string, candidateId: string): string {
@@ -1045,13 +1052,14 @@ function contextApplication(options: {
 }
 
 function renderPolicy(candidate: AgentContextCandidate, application: string): string {
+  const authority = isUserProvidedContext(candidate) ? ` authority="${candidate.authority}"` : '';
   const verification = candidate.verification
     .map(
       (entry) =>
         `<verification command="${escapeXml(entry.command)}"${entry.expected === undefined ? '' : ` expected="${escapeXml(entry.expected)}"`} />`,
     )
     .join('');
-  return `<policy id="${escapeXml(contextExpansionId(candidate.owner, candidate.id))}"${application}><content>${escapeXml(candidate.content ?? candidate.summary)}</content>${verification}</policy>`;
+  return `<policy id="${escapeXml(contextExpansionId(candidate.owner, candidate.id))}"${application}${authority}><content>${escapeXml(candidate.content ?? candidate.summary)}</content>${verification}</policy>`;
 }
 
 function manifestApplicationAttribute(

@@ -2968,10 +2968,6 @@ body {
   line-height: 1.4;
 }
 
-.dashboard-knowledge-record-copy .dashboard-knowledge-row-warning {
-  color: var(--knowledge-warning);
-}
-
 .dashboard-knowledge-record-source,
 .dashboard-knowledge-ledger-row time {
   min-width: 0;

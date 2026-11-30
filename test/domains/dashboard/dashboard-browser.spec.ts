@@ -3270,7 +3270,7 @@ test('shows Project Knowledge status and project pause transitions', async ({ pa
           id: 'manual-undocumented-convention',
           projectId: 'fixture-project',
           type: 'constraint',
-          state: 'enforced',
+          state: 'proven',
           authority: 'user',
           title: '未文档化约定',
           summary: '修改后先运行定向测试。',
@@ -3313,7 +3313,7 @@ test('shows Project Knowledge status and project pause transitions', async ({ pa
         expect(body.input?.restore).toBe(true);
         manualRecords[recordIndex] = {
           ...manualRecords[recordIndex],
-          state: 'enforced',
+          state: 'proven',
           authority: 'user',
           summary: String(body.input?.text ?? ''),
           updatedAt: '2026-08-23T12:45:00.000Z',
@@ -3789,24 +3789,21 @@ test('shows Project Knowledge status and project pause transitions', async ({ pa
   await createDialog.getByLabel('项目知识验证命令').fill('pnpm test --filter project-knowledge');
   await page.getByRole('button', { name: /保\s*存/u }).click();
   await page.getByRole('tab', { name: '项目规范' }).click();
-  await page.getByLabel('项目知识记录状态').click();
-  await page.locator('.ant-select-item-option').filter({ hasText: '强制执行' }).click();
   const manualRecordButton = page
     .getByLabel('项目知识记录列表')
     .getByRole('button', { name: /未文档化约定/u });
   await expect(manualRecordButton).toBeVisible();
+  await expect(manualRecordButton).toContainText('已启用');
   await manualRecordButton.click();
-  await expect(page.getByText('用户确认', { exact: true }).last()).toBeVisible();
-  await expect(
-    page.getByRole('complementary', { name: '记录详情' }).getByRole('status'),
-  ).toContainText('缺少来源或验证记录');
+  const manualInspector = page.getByRole('complementary', { name: '记录详情' });
+  await expect(manualInspector).toContainText('手动添加');
+  await expect(manualInspector).toContainText('尚未关联来源文件');
+  await expect(manualInspector).not.toContainText('缺少来源或验证记录');
   await page.getByRole('button', { name: '标记已替代' }).click();
   const archiveDialog = page.getByRole('dialog');
   await expect(archiveDialog).toContainText('将这条项目知识标记为已替代？');
   await archiveDialog.getByRole('button', { name: /标记已替代/u }).click();
-  await expect(
-    page.locator('.dashboard-knowledge-empty').getByText('项目规范回答“在项目中应该怎么做”'),
-  ).toBeVisible();
+  await expect(manualRecordButton).toHaveCount(0);
   await page.getByLabel('项目知识记录状态').click();
   await page.locator('.ant-select-item-option').filter({ hasText: '已替代' }).click();
   await expect(page.getByLabel('项目知识记录列表')).toContainText('未文档化约定');
@@ -3819,11 +3816,9 @@ test('shows Project Knowledge status and project pause transitions', async ({ pa
   await restoreDialog.getByRole('textbox').fill('修改后先运行定向测试，并记录验证结果。');
   await restoreDialog.getByRole('button', { name: /保存\s*并\s*恢复/u }).click();
   await expect(page.getByText('项目知识已更新并恢复使用')).toBeVisible();
-  await expect(
-    page.locator('.dashboard-knowledge-empty').getByText('项目规范回答“在项目中应该怎么做”'),
-  ).toBeVisible();
+  await expect(manualRecordButton).toHaveCount(0);
   await page.getByLabel('项目知识记录状态').click();
-  await page.locator('.ant-select-item-option').filter({ hasText: '强制执行' }).click();
+  await page.locator('.ant-select-item-option').filter({ hasText: '当前有效' }).click();
   await expect(page.getByLabel('项目知识记录列表')).toContainText('未文档化约定');
   await expect(page.getByLabel('项目知识记录列表')).toContainText(
     '修改后先运行定向测试，并记录验证结果。',
@@ -4108,6 +4103,7 @@ test('adds global or project memory, explains application, and permanently delet
         ...body.input,
         memoryType: body.input.scope === 'project' ? 'collaboration-policy' : 'core-profile',
         status: 'proven',
+        authority: 'explicit',
         evidenceCount: 1,
         updatedAt: '2026-08-23T00:00:00.000Z',
       };
@@ -4287,8 +4283,9 @@ test('adds global or project memory, explains application, and permanently delet
   await expect(
     page
       .getByRole('region', { name: '个人记忆列表' })
-      .getByText('提交前先运行最小相关测试', { exact: true }),
-  ).toBeVisible();
+      .locator('.dashboard-memory-table-row')
+      .filter({ hasText: '提交前先运行最小相关测试' }),
+  ).toContainText('已启用');
 
   await page.getByRole('button', { name: '新增项目记忆' }).click();
   const projectDialog = page.getByRole('dialog').last();
@@ -4367,6 +4364,26 @@ test('adds global or project memory, explains application, and permanently delet
     '当前没有有效个人记忆；已有记忆文件中暂无可复用的内容',
   );
   await expect(page.locator('.dashboard-tool-page-memory')).not.toContainText('投影');
+
+  managedRecords.push({
+    id: 'learned-memory',
+    scope: 'global',
+    category: '协作习惯',
+    kind: 'inferred',
+    status: 'trial',
+    memoryType: 'collaboration-policy',
+    text: '先复查之前失败的步骤。',
+    updatedAt: '2026-08-23T00:00:00.000Z',
+  });
+  await page.reload();
+  await page.getByRole('menuitem', { name: '个人记忆' }).click();
+  await expect(page.getByRole('region', { name: '个人记忆列表' })).toContainText(
+    '先复查之前失败的步骤。',
+  );
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  const settings = page.getByLabel('个人记忆设置');
+  await expect(settings).toBeVisible();
+  await expect(settings.getByRole('button', { name: /待确认/u })).toHaveCount(0);
 });
 
 test('collapses long personal memory records until the user expands them', async ({ page }) => {

@@ -13,6 +13,7 @@ All notable changes to @rpamis/comet will be documented in this file.
 
 ### Changed
 
+- **Manually saved memory and project knowledge**: New entries take effect in the next matching task context. Dashboard shows them as enabled even when no source or verification command is supplied, and learned memories no longer appear as items awaiting confirmation.
 - **Dashboard Git changes**: See the file count, paths, and Git statuses in a compact list that wraps long paths on narrow screens.
 - **Dashboard startup**: Load the current workspace first, then fill in Classic archive counts. Open Any, Eval, and plugin pages independently and load settings when needed ([#601](https://github.com/rpamis/comet/issues/601)).
 - **Native Shape confirmation**: Confirm an ordinary Native SDK Shape without waiting for automatic context retrieval or completion learning based on the approval note. Explicit task context remains available.

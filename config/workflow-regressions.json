@@ -2,6 +2,62 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "manual-personal-memory-next-context",
+      "behavior": "手动保存的个人记忆立即启用，并在同一会话下次匹配的上下文刷新中提供正文。",
+      "sources": ["report:2026-11-30-manual-memory-knowledge-activation"],
+      "coverageLevel": "runtime",
+      "reproduction": "在隔离项目中先读取 Verify 会话的上下文，再手动保存一条限于 Verify 的个人经验。0.5.7 和 616386c8 均只返回可展开的摘要项。616386c8 的 Dashboard 手动保存后把偏好显示为已验证。",
+      "expected": "匹配的上下文刷新直接提供正文并记录送达，Dashboard 保存后显示已启用。",
+      "forbidden": "仅提供摘要目录、在不匹配的阶段提供内容，或在会话未变化时重复提供同一条记录。",
+      "rootCause": "正文交付按记忆类型判断，遗漏了用户明确保存的任务经验；Dashboard 将持久化记录状态统一解释为已验证。",
+      "tests": [
+        {
+          "file": "test/domains/comet-plugin/context-retrieval.test.ts",
+          "namePattern": "^task context retrieval delivers explicitly remembered task experience in the next matching context refresh$",
+          "requiredNames": [
+            "task context retrieval delivers explicitly remembered task experience in the next matching context refresh"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "Windows Playwright Chromium，dashboard-browser.spec.ts > adds global or project memory, explains application, and permanently deletes records，手动保存的新偏好在本次页面会话显示已启用。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "manual-project-knowledge-next-context",
+      "behavior": "手动保存的项目知识按作用域启用，无需来源、验证命令或任务关键词即可在匹配的上下文中提供正文。",
+      "sources": ["report:2026-11-30-manual-memory-knowledge-activation"],
+      "coverageLevel": "runtime",
+      "reproduction": "在隔离项目的 Verify 会话中保存三条适用的项目约束并刷新上下文。0.5.7 和 616386c8 均只提供两条。616386c8 的 Dashboard 对无来源的手动规则额外给出证据不足警告。",
+      "expected": "上下文预算足够时三条规则均随下次匹配的上下文提供，Dashboard 显示已启用并在详情单独列出来源。",
+      "forbidden": "因普通检索结果条数限制丢失手动规则，或向阶段缺失、不匹配的请求提供该阶段限定规则，或继续提供已替代规则。",
+      "rootCause": "手动项目知识与普通搜索共享关键词、排序和结果条数限制；Dashboard 将可选证据作为行和详情警告展示。",
+      "tests": [
+        {
+          "file": "test/domains/comet-plugin/context-retrieval.test.ts",
+          "namePattern": "^task context retrieval delivers newly saved project rules by scope without task keywords$",
+          "requiredNames": [
+            "task context retrieval delivers newly saved project rules by scope without task keywords"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "Windows Playwright Chromium，dashboard-browser.spec.ts > shows Project Knowledge status and project pause transitions，保存无来源的约束后显示已启用，详情显示来源留空且没有证据不足提示。"
+          ]
+        }
+      ]
+    },
+    {
       "id": "claude-desktop-dashboard-mcp-root-discovery-retry",
       "behavior": "Claude 插件的 MCP 会话目录查询失败后，下次打开 Dashboard 时重新查询。",
       "sources": ["https://github.com/rpamis/comet/pull/606#discussion_r4736479439"],
