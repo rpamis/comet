@@ -36,7 +36,12 @@ interface UpdateJob {
   truncated: boolean;
 }
 
-export function createDashboardUpdateService(cwd: string) {
+export type DashboardUpdateCommand = typeof spawnCometCommand;
+
+export function createDashboardUpdateService(
+  cwd: string,
+  spawnUpdateCommand: DashboardUpdateCommand = spawnCometCommand,
+) {
   let version: VersionCheckResult | null = null;
   let checkedAt = 0;
   let checking: Promise<VersionCheckResult> | null = null;
@@ -154,7 +159,7 @@ export function createDashboardUpdateService(cwd: string) {
       };
       append(`$ ${current.command}\n`, 'stdout');
       try {
-        const child = spawnCometCommand(args, cwd);
+        const child = spawnUpdateCommand(args, cwd);
         const flushers: Array<() => void> = [];
         for (const stream of ['stdout', 'stderr'] as const) {
           const decoder = new StringDecoder('utf8');

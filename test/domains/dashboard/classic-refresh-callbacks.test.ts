@@ -91,6 +91,35 @@ function refreshContext(tab = 'active') {
 }
 
 describe('Classic refresh callbacks', () => {
+  it('applies the newer Classic archive total even while a stale count is in flight', async () => {
+    const snapshot = {
+      overviewProjectId: 'project',
+      overviewWorkflow: 'classic',
+      summary: { archivedChanges: null as number | null },
+    };
+    let current = snapshot;
+    let release!: (page: { total: number }) => void;
+    const fetchDashboardChangePage = vi.fn(
+      () =>
+        new Promise<{ total: number }>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const refreshCount = await dashboardCallback('refreshClassicArchiveCount', {
+      classicArchiveRequestRef: { current: null },
+      fetchDashboardChangePage,
+      setSnapshot: (update: (previous: typeof snapshot) => typeof snapshot) => {
+        current = update(current);
+      },
+    });
+    const stale = refreshCount('project');
+    await refreshCount('project', 5);
+    expect(current.summary.archivedChanges).toBe(5);
+    release({ total: 3 });
+    await stale;
+    expect(current.summary.archivedChanges).toBe(5);
+  });
+
   it.each([0, 1, 2, 3, 4])(
     'uses a complete overview page with %i rows without a summary request',
     async (count) => {

@@ -2,6 +2,92 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "openspec-legacy-codex-global-mirror-root",
+      "behavior": "旧版 OpenSpec 生成 .codex Skills 时，Codex 与 Grok 的全局镜像安装写入各自配置的目录。",
+      "sources": ["https://github.com/rpamis/comet/pull/606#discussion_r4736323407"],
+      "coverageLevel": "runtime",
+      "reproduction": "让 OpenSpec 1.6.0 的进程夹具只在 staging 中生成 .codex/skills，以 global 作用域调用 installOpenSpec 并选择 Codex 与 Grok。09343b21 将 Codex 文件复制到 ~/.codex，~/.agents 中缺少该文件。",
+      "expected": "Codex 文件位于 ~/.agents/skills，Grok 文件位于 ~/.grok/skills。",
+      "forbidden": "在全局镜像安装时把 Codex 文件写入 ~/.codex/skills 或不复制 Grok Skills。",
+      "rootCause": "依据生成目录保留单平台旧全局路径的分支同时影响了镜像安装。",
+      "tests": [
+        {
+          "file": "test/domains/integrations/openspec.test.ts",
+          "namePattern": "^openspec installOpenSpec keeps selected Codex and Grok in their configured global roots with legacy Codex output$",
+          "requiredNames": [
+            "openspec installOpenSpec keeps selected Codex and Grok in their configured global roots with legacy Codex output"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-classic-archive-count-supersedes-stale-refresh",
+      "behavior": "Classic 新鲜的归档总数立即生效，旧的未完成请求无法覆盖它。",
+      "sources": ["https://github.com/rpamis/comet/pull/606#discussion_r4736323385"],
+      "coverageLevel": "unit",
+      "reproduction": "在已有 Classic 项目中挂起归档计数请求，再发起带归档页最新总数的刷新。09343b21 丢弃较新的总数，计数仍待定或保留过时值。",
+      "expected": "即使较早的计数请求仍在等待，最新归档页总数也立即显示。过期响应随后返回时界面保留最新总数。",
+      "forbidden": "因旧请求正在执行而丢弃新结果，或使用随后返回的旧总数覆盖新值。",
+      "rootCause": "刷新回调在存在未完成请求时直接返回，没有替换旧请求。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/classic-refresh-callbacks.test.ts",
+          "namePattern": "^Classic refresh callbacks applies the newer Classic archive total even while a stale count is in flight$",
+          "requiredNames": [
+            "Classic refresh callbacks applies the newer Classic archive total even while a stale count is in flight"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "Windows Playwright Chromium，test/domains/dashboard/dashboard-browser.spec.ts > shows Classic details while the archive count loads and then opens archive history。先确认待定计数和活跃详情，挂起后续旧计数响应后打开归档页并刷新，浏览器在旧请求未返回时显示最新总数。回调测试继续释放旧响应并断言新值保留。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "claude-desktop-dashboard-mcp-launch-worktree",
+      "behavior": "Claude 配置根目录与 MCP 会话启动 worktree 不同时，Dashboard 打开会话启动 worktree。",
+      "sources": ["https://github.com/rpamis/comet/pull/606#discussion_r4736323426"],
+      "coverageLevel": "runtime",
+      "reproduction": "用独立构建的 Claude 插件连接 stdio MCP 客户端，CLAUDE_PROJECT_DIR 和进程 cwd 指向主检出，首个 MCP root 指向会话启动 worktree。09343b21 返回主检出的 Dashboard。",
+      "expected": "从客户端提供的第一个 MCP root 启动对应 worktree 的 Dashboard。客户端未提供 roots 时使用原项目目录。",
+      "forbidden": "有可用会话启动目录时仍使用主检出，或将其他已授权目录选为会话启动目录。",
+      "rootCause": "插件只读取稳定的 CLAUDE_PROJECT_DIR，而该变量用于读取配置，可以和会话启动 worktree 不同。",
+      "tests": [
+        {
+          "file": "test/scripts/claude-plugin-build.test.ts",
+          "namePattern": "^Claude Code plugin marketplace (?:opens the MCP launch worktree when Claude uses the main checkout configuration|opens and reuses the full dashboard for the project passed by Claude, with one server per project)$",
+          "requiredNames": [
+            "Claude Code plugin marketplace opens the MCP launch worktree when Claude uses the main checkout configuration",
+            "Claude Code plugin marketplace opens and reuses the full dashboard for the project passed by Claude, with one server per project"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "claude-desktop-dashboard-update-installed-cli",
+      "behavior": "从独立安装的 Claude Code 插件打开 Dashboard，确认更新后使用桌面进程 PATH 中已安装的 Comet CLI。",
+      "sources": ["https://github.com/rpamis/comet/pull/606#discussion_r4736240707"],
+      "coverageLevel": "runtime",
+      "reproduction": "将 09343b21 构建的 Claude 插件包移到源码树之外，在隔离项目内通过 MCP 工具打开 Dashboard。用确定性的 npm 最新版本响应和带调用记录的 PATH CLI 提交确认，任务失败并报告无法找到当前 Comet 的 CLI 入口。",
+      "expected": "确认前无 CLI 调用。确认后从当前项目启动 PATH 中的 CLI，传入已确认的目标版本，HTTP 日志报告任务完成。",
+      "forbidden": "从插件包上级目录寻找 npm 包入口，或在缺少确认时执行更新。",
+      "rootCause": "Dashboard 更新服务只按 npm 安装布局定位 bin/comet.js，Claude MCP bundle 则独立打包并依靠已安装的 CLI。",
+      "tests": [
+        {
+          "file": "test/scripts/claude-plugin-build.test.ts",
+          "namePattern": "^Claude Code plugin marketplace runs a confirmed Dashboard update through the Comet CLI on PATH from the relocated plugin$",
+          "requiredNames": [
+            "Claude Code plugin marketplace runs a confirmed Dashboard update through the Comet CLI on PATH from the relocated plugin"
+          ]
+        }
+      ]
+    },
+    {
       "id": "native-supervisor-linked-planning-revision",
       "behavior": "从 linked planning worktree 修订 Native Supervisor 时保留已准备的工作区并回到 Shape。",
       "sources": ["report:2026-11-30-desktop-plugins-supervisor-shape-revision"],
@@ -197,6 +283,15 @@
           "namePattern": "^DeepSeek Harness plugin package mounts and disposes its hook bridge without rewriting a profile or initializing projects$",
           "requiredNames": [
             "DeepSeek Harness plugin package mounts and disposes its hook bridge without rewriting a profile or initializing projects"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "platform-hook",
+          "status": "verified",
+          "evidence": [
+            "docs/research/2026-11-27-dsh-plugin-compatibility.zh.md 的 058 候选记录：Windows 上用官方 npm DSH 0.2.2-rc.1、0.2.2-rc.5 和 0.2.3-alpha.2 的隔离 Web profile 安装候选 0.5.8 插件，并在 rc.5 上覆盖从 0.5.7 升级。四组均注入一份会话规则，通过实际工具执行链拒绝跨 change 写入且不落盘，允许合法写入落盘。实测使用已发布的 Comet CLI 0.5.7。"
           ]
         }
       ]

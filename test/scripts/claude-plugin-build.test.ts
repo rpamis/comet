@@ -1,15 +1,30 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import {
+  access,
+  mkdtemp,
+  mkdir,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import {
+  getDefaultEnvironment,
+  StdioClientTransport,
+} from '@modelcontextprotocol/sdk/client/stdio.js';
+import { ListRootsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   defaultProjectConfig,
   writeProjectConfig,
 } from '../../domains/comet-native/native-config.js';
 import { nativeProjectPaths } from '../../domains/comet-native/native-paths.js';
+import { upsertProjectInstallation } from '../../platform/install/project-registry.js';
 import { storedNativeChangeFixture } from '../helpers/native-change-document.js';
 
 const repository = path.resolve('.');
@@ -218,6 +233,139 @@ describe('Claude Code plugin marketplace', () => {
       }
     } finally {
       await Promise.all(clients.map((client) => client.close()));
+    }
+  }, 20000);
+
+  it('opens the MCP launch worktree when Claude uses the main checkout configuration', async () => {
+    const repositoryRoot = path.join(temp, 'main checkout');
+    const worktree = path.join(repositoryRoot, '.claude', 'worktrees', 'task');
+    await mkdir(path.join(repositoryRoot, '.git'), { recursive: true });
+    await mkdir(worktree, { recursive: true });
+    await writeFile(path.join(worktree, '.git'), 'gitdir: unused by project discovery\n');
+    const client = new Client(
+      { name: 'claude-worktree-test', version: '1.0.0' },
+      { capabilities: { roots: {} } },
+    );
+    client.setRequestHandler(ListRootsRequestSchema, async () => ({
+      roots: [{ uri: pathToFileURL(worktree).href }, { uri: pathToFileURL(repositoryRoot).href }],
+    }));
+    try {
+      await client.connect(
+        new StdioClientTransport({
+          command: process.execPath,
+          args: [path.join(pluginRoot, 'server/dashboard.mjs')],
+          cwd: repositoryRoot,
+          env: {
+            ...getDefaultEnvironment(),
+            CLAUDE_PROJECT_DIR: repositoryRoot,
+            USERPROFILE: isolatedHome,
+            HOME: isolatedHome,
+            COMET_DATA_DIR: path.join(temp, 'data'),
+          },
+        }),
+      );
+      const opened = await client.callTool({ name: 'open_dashboard', arguments: {} });
+      expect(opened.isError).not.toBe(true);
+      expect(opened.structuredContent?.projectPath).toBe(worktree);
+    } finally {
+      await client.close();
+    }
+  }, 20000);
+
+  it('runs a confirmed Dashboard update through the Comet CLI on PATH from the relocated plugin', async () => {
+    const project = await mkdtemp(path.join(temp, 'update project '));
+    await mkdir(path.join(project, '.git'));
+    const cliPath = await mkdtemp(path.join(temp, 'installed CLI '));
+    const home = await mkdtemp(path.join(temp, 'update home '));
+    const invocation = path.join(temp, 'update.json');
+    const npmFixture = path.join(temp, 'npm-registry.cjs');
+    const latestVersion = '99.0.0';
+    await upsertProjectInstallation(project, [{ platform: 'claude', language: 'en' }], 'init', {
+      homeDir: home,
+    });
+    await writeFile(
+      npmFixture,
+      `const https = require('node:https');
+      const { EventEmitter } = require('node:events');
+      https.get = (url, _options, callback) => {
+        if (url !== 'https://registry.npmjs.org/@rpamis/comet/latest') throw new Error(url);
+        queueMicrotask(() => {
+          const response = Object.assign(new EventEmitter(), { statusCode: 200 });
+          callback(response);
+          response.emit('data', JSON.stringify({ version: ${JSON.stringify(latestVersion)} }));
+          response.emit('end');
+        });
+        return new EventEmitter();
+      };`,
+    );
+    const cli = `require('node:fs').writeFileSync(${JSON.stringify(invocation)}, JSON.stringify({
+      args: process.argv.slice(2),
+      cwd: require('node:fs').realpathSync(process.cwd())
+    }));`;
+    if (process.platform === 'win32') {
+      await writeFile(path.join(cliPath, 'comet.cjs'), cli);
+      await writeFile(
+        path.join(cliPath, 'comet.cmd'),
+        `@"${process.execPath}" "%~dp0comet.cjs" %*\n`,
+      );
+    } else {
+      await writeFile(path.join(cliPath, 'comet'), `#!${process.execPath}\n${cli}`, {
+        mode: 0o755,
+      });
+    }
+    const mcp = await readJson(path.join(pluginRoot, '.mcp.json'));
+    const client = new Client({ name: 'claude-plugin-update-test', version: '1.0.0' });
+    try {
+      await client.connect(
+        new StdioClientTransport({
+          command: process.execPath,
+          args: [
+            '--require',
+            npmFixture,
+            ...mcp.mcpServers.dashboard.args.map((arg: string) =>
+              arg.replace('${CLAUDE_PLUGIN_ROOT}', pluginRoot),
+            ),
+          ],
+          cwd: pluginRoot,
+          env: {
+            ...getDefaultEnvironment(),
+            PATH: cliPath,
+            CLAUDE_PROJECT_DIR: project,
+            USERPROFILE: home,
+            HOME: home,
+            COMET_DATA_DIR: path.join(home, 'data'),
+          },
+        }),
+      );
+      const opened = await client.callTool({ name: 'open_dashboard', arguments: {} });
+      expect(opened.isError).not.toBe(true);
+      const endpoint = String(opened.structuredContent?.url) + '/api/dashboard/update';
+      const state = await fetch(endpoint).then((response) => response.json());
+      expect(state).toMatchObject({ latestVersion, hasUpdate: true, job: null });
+      const submit = (confirmed: boolean) =>
+        fetch(endpoint, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            confirmed,
+            version: latestVersion,
+            projectRevision: state.projectRevision,
+          }),
+        });
+      expect((await submit(false)).status).toBe(400);
+      await expect(access(invocation)).rejects.toMatchObject({ code: 'ENOENT' });
+      expect((await submit(true)).status).toBe(202);
+      const readJob = () => fetch(endpoint + '/job').then((response) => response.json());
+      await expect.poll(async () => (await readJob()).status).not.toBe('running');
+      const job = await readJob();
+      expect(job.status, JSON.stringify(job.entries)).toBe('completed');
+      expect(job.exitCode).toBe(0);
+      expect(await readJson(invocation)).toEqual({
+        args: ['update', '--all-projects', '--yes', '--target-version', latestVersion],
+        cwd: await realpath(project),
+      });
+    } finally {
+      await client.close();
     }
   }, 20000);
 });

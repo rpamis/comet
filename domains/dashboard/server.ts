@@ -45,13 +45,18 @@ import {
   evalEnvironmentChecks,
 } from '../eval/index.js';
 import { EvalRunError } from '../eval/index.js';
-import { createDashboardUpdateService, DashboardUpdateError } from './update-service.js';
+import {
+  createDashboardUpdateService,
+  DashboardUpdateError,
+  type DashboardUpdateCommand,
+} from './update-service.js';
 
 export interface DashboardServerOptions {
   projectPath: string;
   port?: number;
   webRoot?: string;
   pluginHost?: DashboardPluginHostFactory;
+  spawnUpdateCommand?: DashboardUpdateCommand;
   /** 每个 MCP 进程生成的临时入口令牌，仅允许跨来源 iframe 首次导航。 */
   embedToken?: string;
 }
@@ -152,7 +157,7 @@ export async function startDashboardServer(
   const requestedPort = options.port ?? DEFAULT_PORT;
   const port = requestedPort === 0 ? 0 : await findAvailablePort(requestedPort);
   const pluginHostAccess = createDashboardPluginHostAccess(options.pluginHost);
-  const updates = createDashboardUpdateService(options.projectPath);
+  const updates = createDashboardUpdateService(options.projectPath, options.spawnUpdateCommand);
   const currentProjectPath = await fs
     .realpath(options.projectPath)
     .catch(() => path.resolve(options.projectPath));

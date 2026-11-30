@@ -491,6 +491,39 @@ describe('openspec', () => {
       }
     });
 
+    it('keeps selected Codex and Grok in their configured global roots with legacy Codex output', async () => {
+      const home = fs.mkdtempSync(path.join(os.tmpdir(), 'comet-openspec-legacy-mirror-'));
+      const project = fs.mkdtempSync(path.join(os.tmpdir(), 'comet-openspec-legacy-project-'));
+      vi.spyOn(os, 'homedir').mockReturnValue(home);
+      const staged = createStagedOpenSpecCliMock();
+      mockedExecFileSync.mockImplementation((command, args) => {
+        const result = staged(command, args);
+        if (command === 'openspec' && args[0] === 'init') {
+          const stage = unquoteWindowsArg(args[1]);
+          fs.renameSync(path.join(stage, '.agents'), path.join(stage, '.codex'));
+        }
+        return result;
+      });
+      try {
+        const { installOpenSpec } = await import('../../../domains/integrations/openspec.js');
+        await expect(
+          installOpenSpec(project, ['codex'], 'global', {
+            shouldInstallCli: false,
+            mirrorPlatformIds: ['grok'],
+            selectedPlatformIds: ['codex', 'grok'],
+          }),
+        ).resolves.toBe('installed');
+        for (const root of ['.agents', '.grok']) {
+          const skill = path.join(home, root, 'skills', 'openspec-propose', 'SKILL.md');
+          expect(fs.readFileSync(skill, 'utf8')).toBe('# staged\n');
+        }
+        expect(fs.existsSync(path.join(home, '.codex', 'skills'))).toBe(false);
+      } finally {
+        fs.rmSync(project, { recursive: true, force: true });
+        fs.rmSync(home, { recursive: true, force: true });
+      }
+    });
+
     it('reports a failed global OpenSpec mirror copy as failed', async () => {
       const globalDir = fs.mkdtempSync(path.join(os.tmpdir(), 'comet-openspec-grok-copy-fail-'));
       const homedirSpy = vi.spyOn(os, 'homedir').mockReturnValue(globalDir);

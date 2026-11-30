@@ -731,7 +731,7 @@ function DashboardApp({
   }, [pages]);
 
   const refreshClassicArchiveCount = useCallback(async (projectId, knownTotal) => {
-    if (classicArchiveRequestRef.current) return;
+    classicArchiveRequestRef.current?.abort();
     const controller = new AbortController();
     classicArchiveRequestRef.current = controller;
     const total =

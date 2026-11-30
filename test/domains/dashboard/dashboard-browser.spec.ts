@@ -26,6 +26,16 @@ test('shows Classic details while the archive count loads and then opens archive
   const pendingArchiveCount = new Promise<void>((resolve) => {
     finishArchiveCount = resolve;
   });
+  let finishStaleCount!: () => void;
+  const staleCount = new Promise<void>((resolve) => {
+    finishStaleCount = resolve;
+  });
+  let markStaleCountRequested!: () => void;
+  const staleCountRequested = new Promise<void>((resolve) => {
+    markStaleCountRequested = resolve;
+  });
+  let countRequests = 0;
+  let archivedPageTotal = 3;
   await page.route('**/api/dashboard/**', async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname.endsWith('/projects'))
@@ -54,11 +64,22 @@ test('shows Classic details while the archive count loads and then opens archive
         },
       });
     if (url.pathname.endsWith('/change-summary') && url.searchParams.get('status') === 'archived') {
-      await pendingArchiveCount;
-      return route.fulfill({ json: { items: [history], total: 3, nextCursor: null } });
+      if (url.searchParams.get('limit') === '1') {
+        if (++countRequests === 1) await pendingArchiveCount;
+        else {
+          markStaleCountRequested();
+          await staleCount;
+        }
+        return route.fulfill({ json: { items: [history], total: 3, nextCursor: null } });
+      }
+      return route.fulfill({
+        json: { items: [history], total: archivedPageTotal, nextCursor: null },
+      });
     }
     if (url.pathname.endsWith('/changes') && url.searchParams.get('status') === 'archived')
-      return route.fulfill({ json: { items: [history], total: 3, nextCursor: null } });
+      return route.fulfill({
+        json: { items: [history], total: archivedPageTotal, nextCursor: null },
+      });
     if (url.pathname.endsWith('/change-summary'))
       return route.fulfill({ json: { items: [active], total: 1, nextCursor: null } });
     if (url.pathname.endsWith('/change'))
@@ -77,10 +98,16 @@ test('shows Classic details while the archive count loads and then opens archive
     finishArchiveCount();
     await counted;
     await expect(metric).toHaveText('3');
+    await page.getByRole('button', { name: '立即刷新', exact: true }).click();
+    await staleCountRequested;
     await page.getByRole('tab', { name: '已归档', exact: true }).click();
     await expect(page.locator('.classic-changes-explorer')).toContainText(history.displayName);
+    archivedPageTotal = 5;
+    await page.getByRole('button', { name: '立即刷新', exact: true }).click();
+    await expect(metric).toHaveText('5');
   } finally {
     finishArchiveCount();
+    finishStaleCount();
   }
 });
 

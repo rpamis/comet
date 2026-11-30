@@ -649,8 +649,9 @@ describe('startDashboardServer', () => {
     await writeProjectConfig(projectDir, defaultProjectConfig('docs'));
     const native = await nativeProjectPaths(projectDir, 'docs');
     await storedNativeChangeFixture({ paths: native, name: 'native-first', language: 'en' });
-    const changes = path.join(projectDir, 'openspec', 'changes');
-    await fs.mkdir(path.join(changes, 'archive', '2026-08-12-classic-history'), {
+    const changes = path.join(await fs.realpath(projectDir), 'openspec', 'changes');
+    const archive = path.join(changes, 'archive');
+    await fs.mkdir(path.join(archive, '2026-08-12-classic-history'), {
       recursive: true,
     });
     const readdir = vi.spyOn(fs, 'readdir');
@@ -666,7 +667,9 @@ describe('startDashboardServer', () => {
     const overview = await request(handle.port, base + '/overview?workflow=native');
     expect(overview.status).toBe(200);
     expect(JSON.parse(overview.body).native).toMatchObject({ activeChangeCount: 1 });
-    expect(readdir.mock.calls.map(([target]) => target)).not.toContain(changes);
+    const enumerated = readdir.mock.calls.map(([target]) => target);
+    expect(enumerated).not.toContain(changes);
+    expect(enumerated).not.toContain(archive);
     expect((await request(handle.port, base + '/overview?workflow=any')).status).toBe(400);
   });
 

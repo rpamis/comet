@@ -4,13 +4,25 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { createDefaultDashboardPluginHostFactory } from '../../domains/dashboard/default-plugin-host.js';
 import { discoverDashboardProjectRoot } from '../../domains/dashboard/project-root.js';
 import { startDashboardServer } from '../../domains/dashboard/server.js';
+import { spawnInstalledCometCommand } from '../../platform/process/comet-command.js';
 import { getCurrentVersion } from '../../platform/version/version.js';
 
-const projectPath = await discoverDashboardProjectRoot(
-  process.env.CLAUDE_PROJECT_DIR ?? process.cwd(),
-);
 const server = new McpServer({ name: 'comet-dashboard', version: getCurrentVersion() });
-let dashboard: ReturnType<typeof startDashboardServer> | undefined;
+let dashboard:
+  Promise<Awaited<ReturnType<typeof startDashboardServer>> & { projectPath: string }> | undefined;
+
+async function resolveProjectPath(): Promise<string> {
+  const fallback = process.env.CLAUDE_PROJECT_DIR ?? process.cwd();
+  if (server.server.getClientCapabilities()?.roots) {
+    // Claude lists the session launch directory before any additional directories.
+    const launchDirectory = await server.server
+      .listRoots(undefined, { timeout: 5_000 })
+      .then(({ roots }) => (roots[0] ? fileURLToPath(roots[0].uri) : undefined))
+      .catch(() => undefined);
+    if (launchDirectory) return discoverDashboardProjectRoot(launchDirectory);
+  }
+  return discoverDashboardProjectRoot(fallback);
+}
 
 server.registerTool(
   'open_dashboard',
@@ -21,16 +33,22 @@ server.registerTool(
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   },
   async () => {
-    dashboard ??= startDashboardServer({
-      projectPath,
-      webRoot: fileURLToPath(new URL('./web/', import.meta.url)),
-      port: 0,
-      pluginHost: createDefaultDashboardPluginHostFactory(),
-    }).catch((error: unknown) => {
-      dashboard = undefined;
-      throw error;
-    });
-    const { url } = await dashboard;
+    dashboard ??= resolveProjectPath()
+      .then(async (projectPath) => ({
+        ...(await startDashboardServer({
+          projectPath,
+          webRoot: fileURLToPath(new URL('./web/', import.meta.url)),
+          port: 0,
+          pluginHost: createDefaultDashboardPluginHostFactory(),
+          spawnUpdateCommand: spawnInstalledCometCommand,
+        })),
+        projectPath,
+      }))
+      .catch((error: unknown) => {
+        dashboard = undefined;
+        throw error;
+      });
+    const { url, projectPath } = await dashboard;
     return {
       content: [{ type: 'text', text: url }],
       structuredContent: { url, projectPath },

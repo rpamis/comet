@@ -356,9 +356,10 @@ async function resolveGeneratedToolCopies(
       selectedPlatformIds.length > 0
         ? selectedPlatformIds.includes(generator.id)
         : mirrors.length === 0;
-    // Older OpenSpec versions can still generate under a platform's legacy root.
+    // A standalone global install preserves the legacy OpenSpec destination. Mirrored
+    // installs use each selected platform's configured root.
     const generatorDestination =
-      scope === 'global' && generator.legacySkillsDirs?.includes(sourceDir)
+      scope === 'global' && mirrors.length === 0 && generator.legacySkillsDirs?.includes(sourceDir)
         ? sourceDir
         : getPlatformSkillsDir(generator, scope);
     const destinations = [
