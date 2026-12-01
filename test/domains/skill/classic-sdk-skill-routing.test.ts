@@ -227,6 +227,24 @@ describe('Classic Chinese Skill SDK routing', () => {
     expect(entry).not.toContain('已初始化（`.comet.yaml` 已存在）');
   });
 
+  it.each([
+    ['skills-zh', '已知绑定工作区', '仅在缺少续行时'],
+    ['skills', 'the bound directory is known', 'only when continuation is missing'],
+  ])(
+    'exposes public Classic help and selects directly in a known workspace in %s',
+    async (language, knownWorkspace, missingContinuation) => {
+      const root = path.resolve('assets', language, 'comet-classic');
+      const entry = await readFile(path.join(root, 'SKILL.md'), 'utf8');
+      const commands = await readFile(path.join(root, 'reference/scripts.md'), 'utf8');
+      expect(entry).toContain(knownWorkspace);
+      expect(entry).toContain('comet state select <change-name> --json');
+      expect(entry).toContain(missingContinuation);
+      expect(commands).toContain('comet classic --help');
+      expect(commands).toContain('comet state --help');
+      expect(commands).toContain('comet state next --help');
+    },
+  );
+
   it('creates new full changes as SDK Runs and binds Open approval to its preview', async () => {
     const open = await chineseSkill('comet-open');
     expect(open).toContain('comet state init <name> full --isolation <selected-isolation>');

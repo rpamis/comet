@@ -884,6 +884,91 @@
       ]
     },
     {
+      "id": "workflow-offers-walkthrough-during-existing-confirmation",
+      "sources": ["report:2026-12-01-walkthrough-and-supervisor-sessions"],
+      "behavior": "Native 和 Classic 在已有确认中露出本次 HTML 讲解或摘要的选项，并在 Native 自动归档前处理已选的讲解。",
+      "coverageLevel": "unit",
+      "reproduction": "上一轮归档的 improve-workflow-agent-guidance 直到用户追问都未提示讲解选项。旧版 Skill 契约检查重现了确认入口缺少讲解选择、Native Verify 缺少自动归档前生成指引。",
+      "expected": "项目允许时在同轮确认中提供讲解和摘要，未选则只给摘要。已选的讲解在最终验收结果触发自动归档前生成。",
+      "forbidden": "只在用户已经知道功能时才暴露选项，或为可选讲解额外阻塞范围确认与归档。",
+      "rootCause": "Skill 仅把生成讲解写在按需参考里，既有确认和 Native 验收入口缺少可达的选择与生成规则。",
+      "tests": [
+        {
+          "file": "test/domains/skill/change-walkthrough-contract.test.ts",
+          "namePattern": "^optional walkthrough Skill contract (?:offers the (?:Chinese|English) walkthrough choice during existing workflow confirmations|generates a chosen Native walkthrough before Verify can archive the change)$",
+          "requiredNames": [
+            "optional walkthrough Skill contract offers the Chinese walkthrough choice during existing workflow confirmations",
+            "optional walkthrough Skill contract offers the English walkthrough choice during existing workflow confirmations",
+            "optional walkthrough Skill contract generates a chosen Native walkthrough before Verify can archive the change"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "model-eval",
+          "status": "pending",
+          "evidence": [
+            "静态 Skill 契约的修订前后证据只覆盖指引是否可达。用户未授权启动真实模型 Eval。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "native-sdk-supervisor-honors-codex-independent-chats",
+      "sources": ["report:2026-12-01-walkthrough-and-supervisor-sessions"],
+      "behavior": "Native SDK Supervisor 在 Codex 按用户确认的多会话方式派发独立聊天，回退子 Agent 需要授权。",
+      "coverageLevel": "unit",
+      "reproduction": "0.5.8 安装 Skill 与当前基线都仅在 Compat Supervisor 协作段写具体 Codex 派发方式；SDK 高层任务说明没有可达的创建与跟踪独立聊天指引。静态 Skill 测试重现入口缺失。用户会话中的实际工具调用未取得。",
+      "expected": "SDK 与 Compat 在派发前都核对用户选择。Codex 工具可用且已授权时创建独立聊天并复用 Runtime 子任务 worktree。创建不可用或被拒绝时只按已授权的回退方式继续。",
+      "forbidden": "把当前聊天内的子 Agent 当成独立聊天，未经授权改变会话类型，或在原执行尚未核对时重新派发。",
+      "rootCause": "独立聊天平台指引落在仅用于 Compat 的章节，且旧降级规则允许直接改用子 Agent。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-skill.test.ts",
+          "namePattern": "^Comet Native Skills routes (?:Chinese|English) SDK Supervisor dispatch through the Codex independent-chat policy$",
+          "requiredNames": [
+            "Comet Native Skills routes Chinese SDK Supervisor dispatch through the Codex independent-chat policy",
+            "Comet Native Skills routes English SDK Supervisor dispatch through the Codex independent-chat policy"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "codex-desktop-supervisor-dispatch",
+          "status": "pending",
+          "evidence": [
+            "当前 Codex 可发现 create_thread 与 wait_threads。本次未创建真实子聊天，也未用模拟派发替代真实 Codex 验收。"
+          ]
+        },
+        {
+          "layer": "model-eval",
+          "status": "pending",
+          "evidence": [
+            "静态 Skill 契约覆盖 SDK 入口、工具名和回退授权要求。用户未授权启动真实模型 Eval。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-group-help-describes-check-run-guidance",
+      "behavior": "Classic 命令组和 check run 的帮助都说明旧命令只返回平台执行指引。",
+      "sources": ["report:2026-12-01-comet-workflow-guidance-review"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在 1d72f1abc 执行 comet classic --help 和 comet check run --help，命令组将 check run 描述为会执行检查，子命令帮助说明只返回指引。",
+      "expected": "通过两个公开入口查询时，都能得知 check run 只返回平台执行指引。",
+      "forbidden": "命令组帮助宣称 check run 会执行或重跑检查。",
+      "rootCause": "Classic 命令组帮助仍使用旧检查执行器的描述。",
+      "tests": [
+        {
+          "file": "test/app/cli-help.test.ts",
+          "namePattern": "^CLI help text describes Classic check run as platform guidance in both command help entries$",
+          "requiredNames": [
+            "CLI help text describes Classic check run as platform guidance in both command help entries"
+          ]
+        }
+      ]
+    },
+    {
       "id": "issue-584-project-memory-source-edits",
       "behavior": "项目记忆在来源文件无关章节编辑后仍可从任务索引定位并展开。",
       "sources": ["https://github.com/rpamis/comet/issues/584"],

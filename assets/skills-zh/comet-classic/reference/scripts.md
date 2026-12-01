@@ -6,6 +6,8 @@ Classic Skill 调用 Comet Runtime 的方式以本文件为准。Skill 只使用
 
 ## CLI 引导
 
+Agent 可用 `comet classic --help` 查看命令组，用 `comet state --help` 查看状态操作，用 `comet state next --help` 或 `comet classic <command> --help` 查参数和副作用。已拿到 Runtime 返回的完整命令时直接使用。
+
 进入工作流时，直接运行下方需要的公开 `comet` 命令。若返回 `command not found`、`executable not found` 或 `ENOENT`，停止并说明 Comet CLI 安装不完整；不得通过搜索 Skill 文件、遍历平台目录或调用内部 bundle 绕过该问题。CLI 已启动但返回非零退出码时，报告原错误，不得改用内部脚本重试。
 
 ## 公开工作流协议
@@ -15,7 +17,7 @@ Classic Skill 调用 Comet Runtime 的方式以本文件为准。Skill 只使用
 ```bash
 comet classic workspace prepare <change-name> --isolation <current|branch|worktree> --json
 comet classic workspace resolve <change-name> --json
-comet state select <change-name>
+comet state select <change-name> --json
 comet state current
 comet state clear-selection
 comet state check <change-name> <phase> --json
@@ -38,7 +40,13 @@ comet resume-probe . --stdin --json
 comet classic intent route --stdin
 ```
 
-在 Open 阶段先运行 workspace prepare。工作区未知、发生切换或之前的选择已失效时，运行 workspace resolve，进入返回的 projectRoot 后再执行 select。正常进入下一阶段时，沿用仍有效的选择，不重复扫描 Worktree；源码写入应属于当前选定的 change。
+## 工作区定位与恢复
+
+- 新 change 先执行 `workspace prepare`，再在返回的 `projectRoot` 初始化并选择。
+- 已绑定且选择仍有效时，复用当前续行。需要重新选择且绑定目录已知时，在该目录直接执行 `comet state select <change-name> --json`，从返回的续行继续。只有缺少有效续行才在同一目录执行 `comet state next <change-name> --json`。
+- 不知道绑定目录时，先使用先前的 `agent.workspace.cwd`、恢复指引或已核对的 Git worktree 记录。SDK change 需要显式进入其绑定目录。Compat 需要定位时可运行 `comet classic workspace resolve <change-name> --json`，进入返回的 `projectRoot` 再选择。归属有歧义时先确定目标。
+
+## 查询与回报
 
 入口 check --json 会返回 layout、configuration、nextAction、任务摘要、coordination 和 delivery；已经返回的字段不再单独查询。恢复会话时若缺少上下文，先用 --recover 取得恢复摘要；需要全部任务、检查点或证据时才加 --details，具体见 context-recovery.md。
 

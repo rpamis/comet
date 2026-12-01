@@ -2,6 +2,20 @@
 
 All notable changes to @rpamis/comet will be documented in this file.
 
+## What's Changed [0.5.9] - 2026-12-01
+
+### Changed
+
+- **Workflow command discovery**: Classic Skills point Agents to public command help. Native `next --help` starts with claiming and reporting a regular SDK task.
+- **Change walkthrough choices**: Choose an HTML walkthrough or a short summary in the existing Native Shape or Classic Open confirmation. Walkthroughs use the actual Verify results. Classic Build previews are available on request.
+- **Classic resume**: Select a change directly when its bound workspace is known and continue from the returned action.
+
+### Fixed
+
+- **Native verification capabilities**: Check for a separate session when independent verification is required or selected. Eligible tasks can continue in the current session on platforms without delegation.
+- **Classic check help**: The command group explains that legacy `check run` returns platform execution guidance.
+- **Codex Supervisor dispatch**: Native SDK Supervisor follows the selected independent-chat path when the tools are available. Switching to subagents requires the user's authorization.
+
 ## What's Changed [0.5.8] - 2026-12-01
 
 ### Added

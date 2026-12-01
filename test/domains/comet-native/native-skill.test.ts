@@ -132,6 +132,30 @@ describe('Comet Native Skills', () => {
     }
   });
 
+  it.each([
+    ['zh', '开始或恢复', '允许且选择当前会话验收时', '允许当前会话验收且选择该方式时'],
+    [
+      'en',
+      'start-or-resume',
+      'If current-session verification is allowed',
+      'When current-session verification is allowed',
+    ],
+  ] as const)(
+    'checks for an independent session at Native Verify in %s',
+    async (language, startAnchor, skillFallback, sharedFallback) => {
+      const skill = await read(language, 'SKILL.md');
+      const capabilityCheck = '../comet/reference/host-check.md';
+      expect(markdownLinks(section(skill, startAnchor))).not.toContain(capabilityCheck);
+      const verify = section(skill, 'verify');
+      expect(markdownLinks(verify)).toContain(capabilityCheck);
+      expect(verify).toContain('`sessionRequirements.independent`');
+      expect(verify).toContain(skillFallback);
+      const reference = await read(language, capabilityCheck);
+      expect(reference).toContain('`sessionRequirements.independent`');
+      expect(reference).toContain(sharedFallback);
+    },
+  );
+
   it('routes ordinary Chinese Verify to its protocol without unrelated execution branches', async () => {
     const skill = await read('zh', 'SKILL.md');
     const verifyTarget = 'reference/commands.md#verify-协议';
@@ -698,6 +722,46 @@ describe('Comet Native Skills', () => {
     ])
       expect(format, term).toContain(term);
   });
+
+  it.each([
+    [
+      'Chinese',
+      'zh',
+      'sdk-run-路径',
+      'supervisor-派发方式',
+      '适用于 SDK 与 Compat',
+      'Runtime 创建的子任务 worktree',
+      '用户授权改用子 Agent 后才派发',
+      '沿用原会话和领取身份',
+    ],
+    [
+      'English',
+      'en',
+      'sdk-run-path',
+      'supervisor-dispatch',
+      'Applies to SDK and Compat',
+      "Runtime's existing child worktree",
+      'dispatch subagents only after the user authorizes the change',
+      'use the original session and claim identity',
+    ],
+  ] as const)(
+    'routes %s SDK Supervisor dispatch through the Codex independent-chat policy',
+    async (_label, language, sdkAnchor, dispatchAnchor, formats, worktree, fallback, resume) => {
+      const sdk = section(await read(language, 'SKILL.md'), sdkAnchor);
+      expect(markdownLinks(sdk)).toContain('reference/commands.md#' + dispatchAnchor);
+      const dispatch = section(await read(language, 'reference/commands.md'), dispatchAnchor);
+      for (const term of [
+        formats,
+        '`list_projects`',
+        '`create_thread`',
+        '`wait_threads`',
+        worktree,
+        fallback,
+        resume,
+      ])
+        expect(dispatch).toContain(term);
+    },
+  );
 
   it('presents both Supervisor modes as intact three-column choices with an explicit decision boundary', async () => {
     const clarification = await read('zh', 'reference/clarification.md');

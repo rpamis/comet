@@ -6,6 +6,8 @@ This file defines how Classic Skills call Comet Runtime. Use only the public `co
 
 ## CLI Bootstrap
 
+Use `comet classic --help` to list the command group, `comet state --help` to list state operations, and `comet state next --help` or `comet classic <command> --help` for arguments and side effects. When Runtime supplies a complete command, use it directly.
+
 At workflow entry, run the public `comet` command needed below. For `command not found`, `executable not found`, or `ENOENT`, stop and explain that the Comet CLI installation is incomplete. Do not bypass it by searching Skill files, walking platform directories, or invoking internal bundles. If the CLI starts but returns a nonzero exit code, report the original error instead of retrying with an internal script.
 
 ## Public Workflow Commands
@@ -15,7 +17,7 @@ Use the public CLI for everyday workflow operations:
 ```bash
 comet classic workspace prepare <change-name> --isolation <current|branch|worktree> --json
 comet classic workspace resolve <change-name> --json
-comet state select <change-name>
+comet state select <change-name> --json
 comet state current
 comet state clear-selection
 comet state check <change-name> <phase> --json
@@ -38,7 +40,13 @@ comet resume-probe . --stdin --json
 comet classic intent route --stdin
 ```
 
-Run workspace prepare during Open. If the workspace is unknown, changes, or its previous selection is invalid, run workspace resolve, enter the returned projectRoot, then select. For normal phase handoffs, reuse valid selection without rescanning Worktrees. Source writes must belong to the selected change.
+## Workspace location and recovery
+
+- Run `workspace prepare` for a new change, then initialize and select in the returned `projectRoot`.
+- Reuse the current continuation when the workspace and selection are valid. If selection is needed and the bound directory is known, run `comet state select <change-name> --json` there and continue from the response. Run `comet state next <change-name> --json` in the same directory only when a valid continuation is missing.
+- If the bound directory is unknown, consult the previous `agent.workspace.cwd`, recovery guidance, or a verified Git worktree record. Enter the bound directory explicitly for an SDK change. Use `comet classic workspace resolve <change-name> --json` to locate a Compat change when needed, then enter the returned `projectRoot` before selecting it. Resolve ambiguous ownership before selection.
+
+## Queries and results
 
 Entry check --json returns layout, configuration, nextAction, task summaries, coordination, and delivery. Do not separately query fields already returned. If session recovery lacks context, start with --recover for a summary; add --details only for complete tasks, checkpoints, or evidence. See context-recovery.md.
 

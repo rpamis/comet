@@ -219,9 +219,18 @@ Verifier 无法完成任务时，区分以下情况：
 
 按[普通命令与检查](../../comet/reference/platform-execution.md)使用平台工具执行普通命令、核对原任务与副作用、判断结果是否适用，并提交实际报告。Comet 不重复执行检查，不维护普通命令的内容快照、进程监管或恢复机制。 旧 `retry-checks` 不再执行命令。失败、超时、未执行和未知结果不能算通过。完成标准是 Runtime 已接受完整结果，返回实际的 Build、Archive、等待、阻塞或完成状态。
 
+## Supervisor 派发方式
+
+适用于 SDK 与 Compat。以确认的推进方式和 Runtime 返回的任务包为准。`single-session` 由当前会话依次处理；`multi-session` 由主 Agent 统筹，只派发 Runtime 允许开始的子任务。
+
+- Codex 多会话指为子任务创建用户可见的独立聊天。先发现并核对当前平台允许使用的创建和监控工具。Codex 桌面有相应工具时，先用 `list_projects` 确定现有项目，再按用户选择用 `create_thread` 在现有项目创建本地聊天。提示词要求新会话进入 Runtime 创建的子任务 worktree，后续文件和 Git 操作都在该目录。主 Agent 保存返回的真实会话标识，用 `wait_threads` 查看进度，必要时发送后续指令。创建结果处于准备中时先等可用标识。会话内的子 Agent 只在已获准的回退路径使用。
+- Claude Code 在交互式会话使用 Agent Teams 时，主 Agent 创建一个团队，为可开始的子任务分配有明确名称的成员。成员进入 Runtime 创建的子任务 worktree，主 Agent 监控进度并负责集成。
+- 独立聊天或 Agent Teams 确实不可用、创建被拒绝时，说明具体原因。已有回退授权则沿用；否则让用户选择保留原安排等待或改用子 Agent，用户授权改用子 Agent 后才派发。已确认的 `coordination_mode` 沿用，子任务的 worktree、Action 和验收规则继续由 Runtime 管理。
+- 恢复时沿用原会话和领取身份，先核对原任务。会话暂时不可访问时，保留原 Action 和 worktree，先核对原任务及其后代是否停止。由当前 Runtime 协议核对结果未知的任务。确认停止后才按原流程准备可重新派发的任务。
+
 ## Supervisor 协作
 
-仅用于 Compat 的 `childSummary`、`readyChildren` 和 Runner 任务包。SDK 的 Child、集成与恢复使用 [SDK Run](#sdk-run) 的 Action 协议。
+下面的 Runner 操作用于 Compat。SDK 的 Child、集成与恢复使用 [SDK Run](#sdk-run) 的 Action 协议。两条路径都按[Supervisor 派发方式](#supervisor-派发方式)使用用户选定的会话类型。
 
 分配任务、接收结果或集成前必须读取本节；首次填写输入或执行 `returnAction` 前必须读取[填写命令输入](#填写命令输入)。
 
@@ -240,9 +249,7 @@ Runtime 为每个子任务返回 worktree、集成分支的当前提交、角色
 分配任务时必须说明子任务角色、任务包、worktree、基线提交、`runId`、验收项的编号与引用、依赖关系和停止条件，并明确结果返回主 Agent，由主 Agent 顺序提交。主 Agent 使用实际接收者的会话身份领取，保留原 Action、领取身份和结果模板；子任务只写自己的 worktree，不直接推进父 Run。只启动 `readyChildren` 中列出的任务；不得让独立会话中的 Agent 或团队成员自行领取尚未满足启动条件的子任务。执行期间持续查看各会话的进度。发现实现偏离需求、权限或环境阻塞、需求范围不明确，或出现会改变用户可见结果的新决定时，立即反馈并处理，不等全部任务结束后再检查。
 
 - 等待外部输入时，必须读取恢复参考中的[等待外部输入与监控](recovery.md#等待外部输入与监控)：停止回复消息不等于暂停监控。只保留仍有任务可推进或外部状态需检查的监控，并及时告知用户阻塞原因和恢复条件。
-- 在 Codex 中，如果可以管理用户可见的独立会话，就为每个当前可执行子任务新建一个独立会话，不要只启动当前会话内的 subagent。创建会话时沿用现有项目，不要让 Codex 另外创建 worktree；新会话必须先进入 Runtime 为该子任务创建的 worktree，后续所有文件和 Git 操作只在该目录执行。当前会话保存会话信息，通过等待或读取会话检查进度，并在需要修正或补充信息时发送后续指令。
-- 在 Claude Code 中，如果可以使用 Claude Code Agent Team 且当前为交互式会话，就创建一个 Claude Code Agent Team。当前会话负责统筹，每个当前可执行子任务分配给一个有明确名称的团队成员。团队成员进入 Runtime 为该子任务创建的 worktree；团队任务列表只加入 Runtime 已允许开始的子任务。子任务是否可以开始、是否已经完成，最终以 Runtime 为准。团队成员不得创建新的 Claude Code Agent Team、直接集成父分支或自行扩大范围；当前会话持续读取消息和任务状态并及时引导。
-- 如果 Codex 独立会话或 Claude Code Agent Team 不可用，或者恢复后已经找不到原来的会话或团队，先重新读取 Runtime 状态并说明原因，然后在 `multi-session` 下改用 subagent，不再询问推进方式。尚未分配的任务直接按最新 `readyChildren` 创建任务包。已分配任务的会话丢失时，先运行 `next --summary` 取得全部在途任务的完整任务包（含 `runId`、worktree 和基线提交），再通过原平台核对原执行及其后代是否已停止；会话不可访问和迟到结果被拒收都不能证明执行已停止。只有平台确认原执行及其后代已停止后，才用当前 `runId` 提交 `supervisor-cancel`，按最新 `continuation` 取得新任务包和新 `runId`，交给 subagent 执行。无法确认停止时，保留原 `runId` 和 worktree，报告阻塞原因及所需停止证据，等待核对；不得取消或重新派发，也不得继续修改该 worktree。subagent 也不可用时，如实报告任务无法执行的原因；不得自动改为单会话推进。
+- 尚未分配的任务按最新 `readyChildren` 创建任务包。已分配任务的会话丢失时，运行 `next --summary` 取得全部在途任务的完整任务包（含 `runId`、worktree 和基线提交）。通过原平台核对原执行及其后代是否已停止，会话不可访问和迟到结果被拒收都不能证明执行已停止。只有平台确认原执行及其后代已停止后，才用当前 `runId` 提交 `supervisor-cancel`，按最新 `continuation` 取得新任务包和新 `runId`，再按用户已授权的方式重新派发。无法确认停止时，保留原 `runId` 和 worktree，报告阻塞原因及所需停止证据，等待核对；不得取消或重新派发，也不得继续修改该 worktree。
 
 ### Supervisor 主任务最终验收
 

@@ -93,6 +93,14 @@ Native Supervisor 的 SDK 路径沿用同一个父 change 的 Run。`children.ya
 
 冷恢复由 Native 应用函数实现，公开 `native archive <change> --recover` 已能在确认原宿主停止后处理唯一的 `unknown` Supervisor 交付、归档或清理 Action。交付恢复只在目标分支仍精确指向已验证集成提交时提交原 Action 的结果；目标分支漂移或尚未交付时拒绝，绝不重新执行快进。若目标分支引用锁使快进未提交、但 Git 已暂存候选树，`--recover` 仍拒绝将其当作已交付。解除锁并核对原尝试未执行后，可按 SDK reconciliation 协议重试；只有索引精确匹配已验证集成提交且工作区没有额外改动时，Git 才继续快进，无关文件会阻止交付并保留现场。交付和部分清理后的 CLI 恢复已在临时 Git 项目的完整 Supervisor 路径验证；真实平台宿主是否正确判断原执行已停止，仍需平台层验收。
 
+## Classic 具名冷恢复
+
+已知 Classic change 的绑定目录且需要重新选择时，在该目录执行 `comet state select <change-name> --json`。SDK 返回当前 Run 和续行。只有响应缺少有效续行时才在同一目录执行 `comet state next <change-name> --json`。已选且上下文仍有效时直接复用续行。SDK 的目录来自当前续行、恢复指引或已核对的工作区记录。Compat 绑定目录未知时仍可用 `comet classic workspace resolve <change-name> --json` 定位。
+
+2026-12-01 在 Windows 上用 `1d72f1abc` 的公开 CLI，在隔离数据目录和临时 Git linked worktree 中对 SDK、Compat 各执行 5 轮。每轮清除临时选择，执行 `workspace resolve`、`state select` 和用于对比的 `state next`。SDK 的三条命令每轮给出相同续行。已知绑定目录时省掉一次 `workspace resolve`，该调用的本机中位耗时为 5.33 秒、输出 12,690 字节。`state select` 输出 12,523 字节。现有 linked-worktree 回归验证选择只写入目标工作区，主工作区没有被选中；从主工作区自动查找 SDK change 仍被拒绝。Compat 的 `select` 可能缺少续行，按返回结果补查。
+
+`comet classic context-cost` 对当时 SDK 的 `state next` 输出估计为 12,529 字节。测量包含本机进程启动时间，使用临时项目且关闭 daemon。没有真实会话 trace，因此模型输入 token、平台工具往返和端到端会话耗时没有实测。现有入口已经覆盖已知目录的单次选择，改动落在 Skill 入口指引。
+
 ## 实施顺序与验收
 
 1. 固定两套现有流程的行为基线：阶段推进、确认漂移、候选失效、检查收据、冷恢复、Archive，以及旧格式读取。写两套从公开 SDK 入口运行的契约测试，先暴露缺失的接口。

@@ -21,6 +21,8 @@ description: '使用 Classic 预设流程修复局部缺陷。在用户明确调
 
 个人记忆只保存可复用用户信息，不写入任务摘要、进展、命令输出或测试结果。
 
+展示 Open 确认时，按[选择输出](../comet/reference/change-walkthrough.md#选择输出)在同一轮提供 HTML 讲解或摘要选项。
+
 ## SDK Run 路径
 
 先读取并执行[普通命令与检查](../comet/reference/platform-execution.md)。新旧 Run 均使用平台工具执行普通命令，在原 Run 提交实际检查报告；自动升级不恢复旧检查执行器。阶段准备、用户选择、任务完成和验收要求继续有效。
@@ -43,4 +45,4 @@ SDK Build 使用真实的 `--session <builder-execution-ref>` 关联执行；已
 
 ## 可选变更说明
 
-Build 收尾和 Verify 展示结果前，先核对项目 `.comet/config.yaml` 的 `change_walkthrough`（默认开启；仅显式 `false` 关闭）。开启时读取并执行[变更说明](../comet/reference/change-walkthrough.md)，用共享模板生成或更新同一 `walkthrough.html` 并给出打开链接；关闭时跳过额外讲解、详细指引和渲染，保留原有摘要。Archive 只随现有材料保存已有页面并提供实际归档链接，不补生成、不新增确认、不为页面更新重跑代码检查。
+普通 Build 收尾给出摘要。只有用户明确要求在 Build 预览，且项目 `change_walkthrough` 开启（默认开启），才按[变更说明](../comet/reference/change-walkthrough.md)生成 `walkthrough.html` 并提供链接。
