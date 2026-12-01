@@ -4,6 +4,7 @@ import { ReloadOutlined, SyncOutlined } from '@ant-design/icons';
 import { t } from './dashboard-i18n.js';
 import { useDashboardLanguage } from './dashboard-language.jsx';
 import { DashboardModal } from './dashboard-modal.jsx';
+import { renderMarkdown } from './markdown-preview.js';
 import './dashboard-update.css';
 
 const { Title, Text, Paragraph } = Typography;
@@ -185,13 +186,67 @@ export function DashboardUpdateModal({ open, update, onClose }) {
         ) : null
       }
     >
-      <DashboardUpdatePanel update={update} />
+      <DashboardUpdatePanel update={update} open={open} />
     </DashboardModal>
   );
 }
 
-function DashboardUpdatePanel({ update }) {
-  useDashboardLanguage();
+function UpdateReleaseNotes({ currentVersion, latestVersion, language }) {
+  const [html, setHtml] = useState(undefined);
+  useEffect(() => {
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const notes = await request(`/api/dashboard/update/release-notes?language=${language}`, {
+          signal: controller.signal,
+        });
+        const matches =
+          notes.currentVersion === currentVersion &&
+          notes.latestVersion === latestVersion &&
+          notes.language === language;
+        const rendered = matches && notes.markdown ? await renderMarkdown(notes.markdown) : null;
+        if (!controller.signal.aborted) setHtml(rendered);
+      } catch {
+        if (!controller.signal.aborted) setHtml(null);
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [currentVersion, latestVersion, language]);
+
+  const title = t('更新内容');
+  return (
+    <Card title={title} size="small">
+      {html === undefined ? (
+        <Text type="secondary" role="status">
+          {t('正在加载更新说明…')}
+        </Text>
+      ) : html ? (
+        <div
+          className="dashboard-update-release-notes markdown-body md-github"
+          role="region"
+          aria-label={title}
+          tabIndex={0}
+          dangerouslySetInnerHTML={{ __html: html }}
+        />
+      ) : (
+        <Space wrap>
+          <Text type="secondary">{t('暂时无法加载更新说明。')}</Text>
+          <Typography.Link
+            href={`https://docs.comet.rpamis.com/${language}/changelog`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {t('查看官网更新日志')}
+          </Typography.Link>
+        </Space>
+      )}
+    </Card>
+  );
+}
+
+function DashboardUpdatePanel({ update, open }) {
+  const language = useDashboardLanguage();
   const { info, job, error, checking, starting, refresh } = update;
   const [follow, setFollow] = useState(true);
   const log = useRef(null);
@@ -231,6 +286,14 @@ function DashboardUpdatePanel({ update }) {
               )}
             </Tag>
           </div>
+          {open && info.hasUpdate && info.latestVersion && (
+            <UpdateReleaseNotes
+              key={`${info.currentVersion}:${info.latestVersion}:${info.checkedAt}:${language}`}
+              currentVersion={info.currentVersion}
+              latestVersion={info.latestVersion}
+              language={language}
+            />
+          )}
           <Card title={t('更新范围')} size="small">
             <Paragraph>
               {t(

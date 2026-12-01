@@ -10,6 +10,7 @@ import type {
 import {
   compileProjectPolicy,
   contextOutcomeTargetIds,
+  contextSelectorsMatch,
   reflectionEvents,
   pageContextApplications,
   type AgentContextCandidate,
@@ -891,17 +892,67 @@ async function createProjectKnowledgeModule(
         const query = createProjectKnowledgeQuery(request);
         activeProvider = await createProvider();
         await ensureProjectModel(activeProvider, true);
-        const response = await searchProjectKnowledge({
-          projectRoot: options.projectRoot,
-          cacheRoot: options.cacheRoot,
-          provider: activeProvider,
-          request: { kind: 'search', query, limit: 8 },
-          allowProviderFailure: true,
-        });
+        const projectId = request.projectId ?? resolveStableProjectId(options.projectRoot);
+        const provider = activeProvider;
+        const [response, userRecords] = await Promise.all([
+          searchProjectKnowledge({
+            projectRoot: options.projectRoot,
+            cacheRoot: options.cacheRoot,
+            provider,
+            request: { kind: 'search', query, limit: 8 },
+            allowProviderFailure: true,
+          }),
+          Promise.resolve()
+            .then(async () => {
+              if (provider instanceof LocalProjectKnowledgeProvider)
+                return provider.userContextRecords(projectId);
+              const result = await provider.query({
+                kind: 'list',
+                projectId,
+                authority: 'user',
+                limit: 500,
+              });
+              for (const diagnostic of result.diagnostics) reportDiagnostic(diagnostic);
+              return result.kind === 'list'
+                ? result.records.filter(
+                    (record) => record.authority === 'user' && record.state !== 'superseded',
+                  )
+                : [];
+            })
+            .catch((error: unknown) => {
+              request.reportRetrievalIssue?.();
+              reportDiagnostic({
+                code: 'context-provider-unavailable',
+                message: `项目知识读取失败：${error instanceof Error ? error.message : String(error)}`,
+              });
+              return [];
+            }),
+        ]);
         if (response.diagnostics.length > 0) request.reportRetrievalIssue?.();
         for (const diagnostic of response.diagnostics) reportDiagnostic(diagnostic);
         clearRecoveredLocalSearchDiagnostic(response);
-        const results = response.kind === 'search' ? response.results : [];
+        const applicableUserRecords = userRecords.filter((record) =>
+          contextSelectorsMatch(
+            {
+              projectId: record.projectId,
+              paths: record.applicablePaths,
+              operations: record.operations,
+              phases: record.phases,
+            },
+            { ...query, projectId },
+          ),
+        );
+        const userRecordIds = new Set(applicableUserRecords.map((record) => record.id));
+        const results = [
+          ...applicableUserRecords.map((record) => ({
+            source: `record:${record.id}`,
+            content: record.summary,
+            record,
+          })),
+          ...response.results.filter(
+            (result) => result.record === undefined || !userRecordIds.has(result.record.id),
+          ),
+        ];
         candidates.push(
           ...results.map((result, rank) =>
             projectKnowledgeContextCandidate(result, request.projectId, options.language, rank),

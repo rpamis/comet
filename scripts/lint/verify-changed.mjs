@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readRepositoryLayout } from '../lib/repository-layout.mjs';
 
 const SOURCE_PATTERN =
   /^(?:app|domains|platform|plugin|scripts|test)\/.*\.(?:cjs|js|jsx|mjs|ts|tsx)$/u;
@@ -89,7 +90,7 @@ export function planChangedVerification(changedFiles) {
     );
   }
 
-  for (const platform of ['codex', 'dsh']) {
+  for (const platform of readRepositoryLayout().pluginModules) {
     if (files.some((file) => file.startsWith(`plugin/${platform}/`)))
       add(
         `plugin:${platform}`,

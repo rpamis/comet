@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { chromium, expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,6 +14,104 @@ type DashboardTestWindow = typeof window & {
   nativeBadgeRolled: boolean;
   summaryRefreshValues: (string | null)[];
 };
+
+test('shows Classic details while the archive count loads and then opens archive history', async ({
+  page,
+}) => {
+  const { DEMO_SNAPSHOT } = await import('../../../domains/dashboard/web/demo.js');
+  const active = DEMO_SNAPSHOT.changes.active[0];
+  const history = DEMO_SNAPSHOT.changes.archived[0];
+  const { changes: _changes, ...overview } = DEMO_SNAPSHOT;
+  let finishArchiveCount!: () => void;
+  const pendingArchiveCount = new Promise<void>((resolve) => {
+    finishArchiveCount = resolve;
+  });
+  let finishStaleCount!: () => void;
+  const staleCount = new Promise<void>((resolve) => {
+    finishStaleCount = resolve;
+  });
+  let markStaleCountRequested!: () => void;
+  const staleCountRequested = new Promise<void>((resolve) => {
+    markStaleCountRequested = resolve;
+  });
+  let countRequests = 0;
+  let archivedPageTotal = 3;
+  await page.route('**/api/dashboard/**', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/projects'))
+      return route.fulfill({
+        json: {
+          currentProjectId: 'fixture',
+          projects: [
+            {
+              id: 'fixture',
+              name: 'Cold project',
+              path: '/cold-project',
+              availability: 'available',
+              defaultWorkflow: 'classic',
+              workflowSource: 'configured',
+              isCurrent: true,
+            },
+          ],
+        },
+      });
+    if (url.pathname.endsWith('/overview'))
+      return route.fulfill({
+        json: {
+          ...overview,
+          summary: { ...overview.summary, activeChanges: 1, archivedChanges: null },
+          initialChanges: { status: 'active', items: [active], total: 1, nextCursor: null },
+        },
+      });
+    if (url.pathname.endsWith('/change-summary') && url.searchParams.get('status') === 'archived') {
+      if (url.searchParams.get('limit') === '1') {
+        if (++countRequests === 1) await pendingArchiveCount;
+        else {
+          markStaleCountRequested();
+          await staleCount;
+        }
+        return route.fulfill({ json: { items: [history], total: 3, nextCursor: null } });
+      }
+      return route.fulfill({
+        json: { items: [history], total: archivedPageTotal, nextCursor: null },
+      });
+    }
+    if (url.pathname.endsWith('/changes') && url.searchParams.get('status') === 'archived')
+      return route.fulfill({
+        json: { items: [history], total: archivedPageTotal, nextCursor: null },
+      });
+    if (url.pathname.endsWith('/change-summary'))
+      return route.fulfill({ json: { items: [active], total: 1, nextCursor: null } });
+    if (url.pathname.endsWith('/change'))
+      return route.fulfill({
+        json: url.searchParams.get('changeLocator') === history.id ? history : active,
+      });
+    return route.fulfill({ json: { pages: [] } });
+  });
+  try {
+    await page.goto('/');
+    const card = page.getByRole('button', { name: /已归档变更/u });
+    const metric = card.locator('.dashboard-summary-metric');
+    await expect(page.locator('.classic-change-detail')).toContainText(active.displayName);
+    await expect(metric).toHaveText('—');
+    const counted = page.waitForResponse('**/change-summary?status=archived&limit=1');
+    await page.getByRole('button', { name: '立即刷新', exact: true }).click();
+    await expect(page.getByText('状态已刷新', { exact: true })).toBeVisible();
+    finishArchiveCount();
+    await counted;
+    await expect(metric).toHaveText('3');
+    await page.getByRole('button', { name: '立即刷新', exact: true }).click();
+    await staleCountRequested;
+    await page.getByRole('tab', { name: '已归档', exact: true }).click();
+    await expect(page.locator('.classic-changes-explorer')).toContainText(history.displayName);
+    archivedPageTotal = 5;
+    await page.getByRole('button', { name: '立即刷新', exact: true }).click();
+    await expect(metric).toHaveText('5');
+  } finally {
+    finishArchiveCount();
+    finishStaleCount();
+  }
+});
 
 test('opens current-project attention, follows a Supervisor child evidence link, and restores it on reload', async ({
   page,
@@ -2817,9 +2915,19 @@ test('keeps cached settings visible when fresh revalidation fails', async ({ pag
   await expect(page.locator('.dashboard-workflow-menu .ant-menu-item-selected')).toContainText(
     'Native 工作流',
   );
-  await expect.poll(() => configLoads).toBe(1);
+  expect(configLoads).toBe(0);
   const settingsDialog = page.getByRole('dialog', { name: /Comet 设置/u });
-  await page.getByRole('button', { name: '设置' }).click();
+  const openSettings = page.getByRole('button', { name: '设置', exact: true });
+  const defaultWorkflow = settingsDialog
+    .locator('.dashboard-config-control')
+    .first()
+    .getByText('Native', { exact: true });
+  await openSettings.click();
+  await expect(defaultWorkflow).toBeVisible();
+  await expect.poll(() => configLoads).toBe(1);
+  await page.keyboard.press('Escape');
+  await expect(settingsDialog).not.toBeVisible();
+  await openSettings.click();
   await expect(
     settingsDialog
       .locator('.dashboard-config-control')
@@ -3162,7 +3270,7 @@ test('shows Project Knowledge status and project pause transitions', async ({ pa
           id: 'manual-undocumented-convention',
           projectId: 'fixture-project',
           type: 'constraint',
-          state: 'enforced',
+          state: 'proven',
           authority: 'user',
           title: '未文档化约定',
           summary: '修改后先运行定向测试。',
@@ -3205,7 +3313,7 @@ test('shows Project Knowledge status and project pause transitions', async ({ pa
         expect(body.input?.restore).toBe(true);
         manualRecords[recordIndex] = {
           ...manualRecords[recordIndex],
-          state: 'enforced',
+          state: 'proven',
           authority: 'user',
           summary: String(body.input?.text ?? ''),
           updatedAt: '2026-08-23T12:45:00.000Z',
@@ -3681,24 +3789,21 @@ test('shows Project Knowledge status and project pause transitions', async ({ pa
   await createDialog.getByLabel('项目知识验证命令').fill('pnpm test --filter project-knowledge');
   await page.getByRole('button', { name: /保\s*存/u }).click();
   await page.getByRole('tab', { name: '项目规范' }).click();
-  await page.getByLabel('项目知识记录状态').click();
-  await page.locator('.ant-select-item-option').filter({ hasText: '强制执行' }).click();
   const manualRecordButton = page
     .getByLabel('项目知识记录列表')
     .getByRole('button', { name: /未文档化约定/u });
   await expect(manualRecordButton).toBeVisible();
+  await expect(manualRecordButton).toContainText('已启用');
   await manualRecordButton.click();
-  await expect(page.getByText('用户确认', { exact: true }).last()).toBeVisible();
-  await expect(
-    page.getByRole('complementary', { name: '记录详情' }).getByRole('status'),
-  ).toContainText('缺少来源或验证记录');
+  const manualInspector = page.getByRole('complementary', { name: '记录详情' });
+  await expect(manualInspector).toContainText('手动添加');
+  await expect(manualInspector).toContainText('尚未关联来源文件');
+  await expect(manualInspector).not.toContainText('缺少来源或验证记录');
   await page.getByRole('button', { name: '标记已替代' }).click();
   const archiveDialog = page.getByRole('dialog');
   await expect(archiveDialog).toContainText('将这条项目知识标记为已替代？');
   await archiveDialog.getByRole('button', { name: /标记已替代/u }).click();
-  await expect(
-    page.locator('.dashboard-knowledge-empty').getByText('项目规范回答“在项目中应该怎么做”'),
-  ).toBeVisible();
+  await expect(manualRecordButton).toHaveCount(0);
   await page.getByLabel('项目知识记录状态').click();
   await page.locator('.ant-select-item-option').filter({ hasText: '已替代' }).click();
   await expect(page.getByLabel('项目知识记录列表')).toContainText('未文档化约定');
@@ -3711,11 +3816,9 @@ test('shows Project Knowledge status and project pause transitions', async ({ pa
   await restoreDialog.getByRole('textbox').fill('修改后先运行定向测试，并记录验证结果。');
   await restoreDialog.getByRole('button', { name: /保存\s*并\s*恢复/u }).click();
   await expect(page.getByText('项目知识已更新并恢复使用')).toBeVisible();
-  await expect(
-    page.locator('.dashboard-knowledge-empty').getByText('项目规范回答“在项目中应该怎么做”'),
-  ).toBeVisible();
+  await expect(manualRecordButton).toHaveCount(0);
   await page.getByLabel('项目知识记录状态').click();
-  await page.locator('.ant-select-item-option').filter({ hasText: '强制执行' }).click();
+  await page.locator('.ant-select-item-option').filter({ hasText: '当前有效' }).click();
   await expect(page.getByLabel('项目知识记录列表')).toContainText('未文档化约定');
   await expect(page.getByLabel('项目知识记录列表')).toContainText(
     '修改后先运行定向测试，并记录验证结果。',
@@ -4000,6 +4103,7 @@ test('adds global or project memory, explains application, and permanently delet
         ...body.input,
         memoryType: body.input.scope === 'project' ? 'collaboration-policy' : 'core-profile',
         status: 'proven',
+        authority: 'explicit',
         evidenceCount: 1,
         updatedAt: '2026-08-23T00:00:00.000Z',
       };
@@ -4179,8 +4283,9 @@ test('adds global or project memory, explains application, and permanently delet
   await expect(
     page
       .getByRole('region', { name: '个人记忆列表' })
-      .getByText('提交前先运行最小相关测试', { exact: true }),
-  ).toBeVisible();
+      .locator('.dashboard-memory-table-row')
+      .filter({ hasText: '提交前先运行最小相关测试' }),
+  ).toContainText('已启用');
 
   await page.getByRole('button', { name: '新增项目记忆' }).click();
   const projectDialog = page.getByRole('dialog').last();
@@ -4259,6 +4364,26 @@ test('adds global or project memory, explains application, and permanently delet
     '当前没有有效个人记忆；已有记忆文件中暂无可复用的内容',
   );
   await expect(page.locator('.dashboard-tool-page-memory')).not.toContainText('投影');
+
+  managedRecords.push({
+    id: 'learned-memory',
+    scope: 'global',
+    category: '协作习惯',
+    kind: 'inferred',
+    status: 'trial',
+    memoryType: 'collaboration-policy',
+    text: '先复查之前失败的步骤。',
+    updatedAt: '2026-08-23T00:00:00.000Z',
+  });
+  await page.reload();
+  await page.getByRole('menuitem', { name: '个人记忆' }).click();
+  await expect(page.getByRole('region', { name: '个人记忆列表' })).toContainText(
+    '先复查之前失败的步骤。',
+  );
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  const settings = page.getByLabel('个人记忆设置');
+  await expect(settings).toBeVisible();
+  await expect(settings.getByRole('button', { name: /待确认/u })).toHaveCount(0);
 });
 
 test('collapses long personal memory records until the user expands them', async ({ page }) => {
@@ -5839,7 +5964,7 @@ test('keeps Classic and Native overview metrics visually aligned and selectable'
   await classicCards.nth(3).click();
   await expect(classicCards.nth(3)).toHaveClass(/dashboard-summary-primary/);
   await expect(classicCards.first()).not.toHaveClass(/dashboard-summary-primary/);
-  const pendingDialog = page.getByRole('dialog', { name: '未完成任务', exact: true });
+  const pendingDialog = page.getByRole('dialog', { name: /^未完成任务/u });
   await expect(pendingDialog).toBeVisible();
   await pendingDialog.getByRole('button', { name: /关.*闭/ }).click();
   await expect(pendingDialog).toBeHidden();
@@ -8342,6 +8467,148 @@ test('explains external memory and knowledge service fields before saving', asyn
   }
 });
 
+for (const width of [1600, 1280, 390]) {
+  test(`Git file details keep paths readable at ${width}px`, async ({ page }, testInfo) => {
+    const { DEMO_SNAPSHOT } = await import('../../../domains/dashboard/web/demo.js');
+    const mobile = width === 390;
+    const firstPath = mobile
+      ? 'domains/dashboard/web/src/' + 'workspace-settings-'.repeat(5) + 'collector.ts'
+      : 'domains/dashboard/web/src/workflow-summary.jsx';
+    const dirtyEntries = [
+      { path: firstPath, status: ' M' },
+      { path: 'test/domains/dashboard/dashboard-browser.spec.ts', status: '??' },
+      { path: 'domains/dashboard/web/styles.css', status: ' D' },
+      ...(mobile
+        ? Array.from({ length: 16 }, (_, index) => ({
+            path: 'docs/architecture/change-' + (index + 1) + '.md',
+            status: 'R ',
+          }))
+        : []),
+    ];
+    const dirtyFiles = dirtyEntries.length + (mobile ? 4 : 0);
+    await page.setViewportSize({ width, height: mobile ? 780 : 960 });
+    if (mobile) {
+      await page.addInitScript(() => {
+        localStorage.setItem('comet-theme', 'dark');
+        localStorage.setItem('comet-dashboard-language', 'en');
+        localStorage.setItem('comet-dashboard-font-scale', '125');
+      });
+    }
+    const { changes, ...overview } = DEMO_SNAPSHOT;
+    await page.route('**/api/dashboard/**', async (route) => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname.endsWith('/projects'))
+        return route.fulfill({
+          json: {
+            currentProjectId: 'fixture',
+            projects: [
+              {
+                id: 'fixture',
+                name: 'Comet',
+                path: '/fixture/comet',
+                availability: 'available',
+                isCurrent: true,
+                workflowSource: 'configured',
+                defaultWorkflow: 'classic',
+              },
+            ],
+          },
+        });
+      if (pathname.endsWith('/overview'))
+        return route.fulfill({
+          json: {
+            ...overview,
+            summary: { ...overview.summary, activeChanges: 0, dirtyFiles },
+            git: { ...overview.git, dirtyFiles, dirtyEntries, dirtyEntriesTruncated: mobile },
+            initialChanges: { items: [], total: 0, status: 'active', nextCursor: null },
+          },
+        });
+      if (pathname.endsWith('/changes') || pathname.endsWith('/change-summary'))
+        return route.fulfill({ json: { items: changes.active, total: changes.active.length } });
+      return route.fulfill({ json: { pages: [] } });
+    });
+    await page.goto('/');
+    await page
+      .getByRole('button', { name: mobile ? /Uncommitted Git changes/i : /^Git 未提交/ })
+      .click();
+    const dialog = page.getByRole('dialog', {
+      name: mobile ? /^Uncommitted Git changes/i : /^Git 未提交/,
+    });
+    await expect(dialog.getByText(mobile ? '23 files' : '3 个文件', { exact: true })).toBeVisible();
+    const rows = dialog.getByRole('listitem');
+    await expect(rows).toHaveCount(dirtyEntries.length);
+    const path = rows.first().locator('code');
+    await expect(path).toHaveText(firstPath);
+    await expect(path).toHaveCSS('font-size', mobile ? '17.5px' : '14px');
+    await expect(path.locator('strong')).toHaveText(firstPath.split('/').at(-1)!);
+    await expect(rows.first()).toContainText(mobile ? 'Modified' : '修改');
+    await expect(rows.nth(1)).toContainText(mobile ? 'Added' : '新增');
+    await expect(rows.nth(2)).toContainText(mobile ? 'Deleted' : '删除');
+    expect(await path.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(
+      true,
+    );
+    if (mobile) {
+      expect((await path.boundingBox())?.width ?? 0).toBeGreaterThan(200);
+      await expect(dialog.getByText('Showing the first 19 of 23 uncommitted files')).toBeVisible();
+      await rows.last().scrollIntoViewIfNeeded();
+      await expect(rows.last()).toBeInViewport();
+      await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeInViewport();
+      await rows.first().scrollIntoViewIfNeeded();
+    }
+    await dialog.screenshot({
+      path: testInfo.outputPath('git-file-details.png'),
+      animations: 'disabled',
+    });
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+  });
+}
+
+test('keeps the task list and Dashboard width stable when expansion adds scrolling', async ({
+  baseURL,
+}, testInfo) => {
+  const browser = await chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] });
+  try {
+    const page = await browser.newPage({ baseURL });
+    await page.setViewportSize({ width: 1600, height: 1000 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/?demo');
+    await page.getByRole('button', { name: /^未完成任务/u }).click();
+    const dialog = page.getByRole('dialog', { name: /^未完成任务/u });
+    const list = dialog.locator('.dashboard-summary-details');
+    const groups = dialog.locator('.ant-collapse-header');
+    const readLayout = () =>
+      list.evaluate((region) => ({
+        availableWidth: region.clientWidth,
+        headingWidth: region.querySelector<HTMLElement>('.ant-collapse-header')!.offsetWidth,
+        workbenchWidth: document.querySelector<HTMLElement>('.dashboard-workbench')!.offsetWidth,
+        overflowing: region.scrollHeight > region.clientHeight,
+      }));
+
+    await expect(groups).toHaveCount(12);
+    const collapsed = await readLayout();
+    expect(collapsed.overflowing).toBe(false);
+    await groups.first().click();
+    await expect(dialog.locator('.dashboard-summary-item-link').first()).toBeVisible();
+    await expect.poll(async () => (await readLayout()).overflowing).toBe(true);
+    const expanded = await readLayout();
+    expect(expanded.availableWidth).toBe(collapsed.availableWidth);
+    expect(expanded.headingWidth).toBe(collapsed.headingWidth);
+    expect(expanded.workbenchWidth).toBe(collapsed.workbenchWidth);
+    await expect(dialog.getByRole('button', { name: /关.*闭/u })).toBeInViewport();
+    await dialog.screenshot({
+      path: testInfo.outputPath('workflow-summary-expanded.png'),
+      animations: 'disabled',
+    });
+
+    await groups.first().click();
+    await expect.poll(async () => (await readLayout()).overflowing).toBe(false);
+    expect((await readLayout()).availableWidth).toBe(collapsed.availableWidth);
+  } finally {
+    await browser.close();
+  }
+});
+
 test('workflow summary cards filter changes, open pending items and respect dark hover', async ({
   page,
 }) => {
@@ -8363,14 +8630,14 @@ test('workflow summary cards filter changes, open pending items and respect dark
   await page.getByRole('button', { name: '清除筛选', exact: true }).click();
   await expect(page.locator('.dashboard-summary-filter')).toHaveCount(0);
   await cards.getByRole('button', { name: /未完成任务/ }).click();
-  let dialog = page.getByRole('dialog', { name: '未完成任务', exact: true });
+  let dialog = page.getByRole('dialog', { name: /^未完成任务/u });
   await expect(dialog).toBeVisible();
   await dialog.locator('.ant-collapse-header').first().click();
   await expect(dialog.locator('.dashboard-summary-items li').first()).toBeVisible();
   await dialog.locator('.dashboard-summary-item-link').first().click();
   await expect(dialog).toBeHidden();
   await cards.getByRole('button', { name: /Git 未提交/ }).click();
-  dialog = page.getByRole('dialog', { name: 'Git 未提交', exact: true });
+  dialog = page.getByRole('dialog', { name: /^Git 未提交/u });
   await expect(dialog.locator('.dashboard-summary-git li')).toHaveCount(3);
   await dialog.getByRole('button', { name: /关.*闭/ }).click();
   await page.getByRole('menuitem', { name: 'Native 工作流' }).click();
@@ -8379,7 +8646,7 @@ test('workflow summary cards filter changes, open pending items and respect dark
   await cards.getByRole('button', { name: /正在执行/ }).click();
   await expect(page.locator('.dashboard-summary-filter')).toHaveCount(0);
   await cards.getByRole('button', { name: /待验收项/ }).click();
-  dialog = page.getByRole('dialog', { name: '待验收项', exact: true });
+  dialog = page.getByRole('dialog', { name: /^待验收项/u });
   await expect(dialog).toBeVisible();
   const pendingGroup = dialog.locator('.ant-collapse-header').last();
   const targetName = await pendingGroup.evaluate((element) => {

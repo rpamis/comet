@@ -1,0 +1,21 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/skills/comet/scripts/comet-hook-router.mjs",
+              "--platform",
+              "claude"
+            ],
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "comet",
+  "description": "Start and resume Comet workflows in Claude Code and open the current project's Dashboard.",
+  "author": { "name": "benym" },
+  "homepage": "https://github.com/rpamis/comet",
+  "repository": "https://github.com/rpamis/comet",
+  "license": "MIT",
+  "icon": "./assets/comet-logo.png"
+}

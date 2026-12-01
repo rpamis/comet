@@ -549,6 +549,15 @@ export class LocalProjectKnowledgeProvider implements ProjectKnowledgeProvider {
     this.localStore = null;
   }
 
+  public userContextRecords(projectId: string): readonly ProjectKnowledgeRecord[] {
+    const store = this.recordStore();
+    return (
+      store
+        ?.list({ projectId, authority: 'user' })
+        .filter((record) => store.canDeliverRecord(record)) ?? []
+    );
+  }
+
   private async readCurrentSections(
     sections: readonly ProjectKnowledgeResult[],
     query: ProjectKnowledgeQuery,

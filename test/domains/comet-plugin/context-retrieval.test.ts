@@ -11,6 +11,7 @@ import {
 import { createDefaultCometPluginBridge } from '../../../domains/comet-plugin/integration.js';
 import { writeProjectMemory } from '../../../domains/project-knowledge/project-memory.js';
 import { JsonFilePluginStorageStore } from '../../../platform/fs/plugin-store.js';
+import { resolveStableProjectId } from '../../../platform/paths/project-identity.js';
 import {
   ContextDirector,
   MemoryAgentContextApplicationStore,
@@ -21,9 +22,11 @@ async function withProject(
   run: (fixture: {
     root: string;
     cacheRoot: string;
+    projectId: string;
     memories: PersonalMemoryService;
     bridge: Awaited<ReturnType<typeof createDefaultCometPluginBridge>>;
   }) => Promise<void>,
+  useStableProjectId = false,
 ): Promise<void> {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-context-retrieval-'));
   const root = path.join(directory, 'project');
@@ -37,22 +40,105 @@ async function withProject(
     'schema: comet.project.v1\ndefault_workflow: native\nworkflows: [native]\nnative:\n  artifact_root: docs\nknowledge:\n  provider: local\n  local:\n    include: ["docs/**/*.md"]\n',
   );
   const memories = new PersonalMemoryService({ repository: new FileMemoryRepository(memoryRoot) });
+  const projectId = useStableProjectId ? resolveStableProjectId(root) : 'context-retrieval-project';
   const bridge = await createDefaultCometPluginBridge({
     projectRoot: root,
-    projectId: 'context-retrieval-project',
+    projectId,
     homeDirectory,
     memoryRoot,
     knowledgeCacheRoot: cacheRoot,
     scheduleLearning: (task) => task(),
   });
   try {
-    await run({ root, cacheRoot, memories, bridge });
+    await run({ root, cacheRoot, projectId, memories, bridge });
   } finally {
     await fs.rm(directory, { recursive: true, force: true });
   }
 }
 
 describe('task context retrieval', () => {
+  test('delivers explicitly remembered task experience in the next matching context refresh', async () => {
+    await withProject(async ({ bridge, memories, projectId }) => {
+      const request = { task: 'Finish the login change', phase: 'verify', sessionId: 'review' };
+      await bridge.collectContext(request);
+      const remembered = await memories.remember({
+        scope: 'project',
+        projectKey: projectId,
+        category: 'Verification experience',
+        memoryType: 'personal-episode',
+        text: 'Run the quality script against the candidate worktree.',
+        phases: ['verify'],
+      });
+      expect(remembered).toMatchObject({
+        state: 'proven',
+        authority: 'explicit',
+        memoryType: 'personal-episode',
+      });
+      const refreshed = await bridge.collectContext(request);
+      expect(refreshed.flatMap((entry) => entry.applications)).toContainEqual(
+        expect.objectContaining({ candidateId: remembered!.id, delivery: 'full' }),
+      );
+      expect(refreshed.map((entry) => entry.text).join('\n')).toContain(
+        'Run the quality script against the candidate worktree.',
+      );
+      for (const context of [
+        await bridge.collectContext(request),
+        await bridge.collectContext({ ...request, phase: 'build' }),
+      ]) {
+        expect(context.flatMap((entry) => entry.applications)).not.toContainEqual(
+          expect.objectContaining({ candidateId: remembered!.id }),
+        );
+      }
+    });
+  });
+
+  test('delivers newly saved project rules by scope without task keywords', async () => {
+    await withProject(async ({ bridge, projectId }) => {
+      const scope = { scope: 'project' as const, projectId };
+      const plugin = 'comet.project-knowledge';
+      const request = { task: 'Cobalt nebula', phase: 'verify', sessionId: 'review' };
+      await bridge.collectContext(request);
+      const records: string[] = [];
+      for (const [title, summary] of [
+        ['Static analysis', 'Run pnpm lint and report its exit status.'],
+        ['Readability', 'Review newly introduced public names.'],
+        ['Formatting', 'Report any file with incorrect indentation.'],
+      ]) {
+        const { record } = (await bridge.pluginRuntime.invoke(
+          plugin,
+          'create',
+          { type: 'constraint', title, summary, phases: ['verify'] },
+          scope,
+        )) as { record: { id: string; state: string } };
+        expect(record.state).toBe('proven');
+        records.push(record.id);
+      }
+      for (const phase of ['shape', undefined]) {
+        const context = await bridge.collectContext({ ...request, phase });
+        expect(
+          context
+            .flatMap((entry) => entry.applications)
+            .filter((entry) => records.includes(entry.candidateId)),
+        ).toEqual([]);
+      }
+      const refreshed = await bridge.collectContext(request);
+      expect(refreshed.flatMap((entry) => entry.applications)).toEqual(
+        expect.arrayContaining(
+          records.map((candidateId) => expect.objectContaining({ candidateId, delivery: 'full' })),
+        ),
+      );
+      const text = refreshed.map((entry) => entry.text).join('\n');
+      expect(text).toMatch(
+        /<policy\b[^>]*authority="user"[^>]*><content>Run pnpm lint and report its exit status\./u,
+      );
+      await bridge.pluginRuntime.invoke(plugin, 'forget', { id: records[0] }, scope);
+      const afterForget = await bridge.collectContext({ ...request, contextMode: 'snapshot' });
+      expect(afterForget.flatMap((entry) => entry.applications)).not.toContainEqual(
+        expect.objectContaining({ candidateId: records[0] }),
+      );
+    }, true);
+  });
+
   test('delivers context promptly while the optional usage file is locked', async () => {
     await withProject(async ({ root, memories, bridge }) => {
       await memories.remember({

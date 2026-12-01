@@ -45,13 +45,18 @@ import {
   evalEnvironmentChecks,
 } from '../eval/index.js';
 import { EvalRunError } from '../eval/index.js';
-import { createDashboardUpdateService, DashboardUpdateError } from './update-service.js';
+import {
+  createDashboardUpdateService,
+  DashboardUpdateError,
+  type DashboardUpdateCommand,
+} from './update-service.js';
 
 export interface DashboardServerOptions {
   projectPath: string;
   port?: number;
   webRoot?: string;
   pluginHost?: DashboardPluginHostFactory;
+  spawnUpdateCommand?: DashboardUpdateCommand;
   /** 每个 MCP 进程生成的临时入口令牌，仅允许跨来源 iframe 首次导航。 */
   embedToken?: string;
 }
@@ -152,7 +157,7 @@ export async function startDashboardServer(
   const requestedPort = options.port ?? DEFAULT_PORT;
   const port = requestedPort === 0 ? 0 : await findAvailablePort(requestedPort);
   const pluginHostAccess = createDashboardPluginHostAccess(options.pluginHost);
-  const updates = createDashboardUpdateService(options.projectPath);
+  const updates = createDashboardUpdateService(options.projectPath, options.spawnUpdateCommand);
   const currentProjectPath = await fs
     .realpath(options.projectPath)
     .catch(() => path.resolve(options.projectPath));
@@ -310,6 +315,14 @@ async function handleRequest(
         ? await updates.start(await readJsonBody(req))
         : await updates.status(url.searchParams.get('refresh') === '1');
     respondJson(res, req.method, req.method === 'POST' ? 202 : 200, result);
+    return;
+  }
+  if (pathname === '/api/dashboard/update/release-notes' && updates) {
+    const language = url.searchParams.get('language');
+    if (language !== 'zh' && language !== 'en') {
+      throw new DashboardUpdateError('无效的更新说明语言', 400);
+    }
+    respondJson(res, req.method, 200, await updates.releaseNotes(language));
     return;
   }
   if (pathname === '/api/dashboard/update/job' && updates) {
@@ -487,9 +500,13 @@ async function handleRequest(
       return;
     }
     if (subpath === '/overview') {
+      const workflow = url.searchParams.get('workflow');
+      if (workflow !== null && workflow !== 'native' && workflow !== 'classic')
+        throw new DashboardChangeQueryError('Invalid dashboard overview workflow');
       const overview = await collectDashboardOverview(project.path, {
         projectName: project.name,
         query: url.searchParams.get('q') ?? undefined,
+        workflow: workflow ?? undefined,
       });
       respondJson(res, req.method, 200, overview);
       return;

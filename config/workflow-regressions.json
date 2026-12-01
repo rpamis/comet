@@ -2,6 +2,517 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "manual-personal-memory-next-context",
+      "behavior": "手动保存的个人记忆立即启用，并在同一会话下次匹配的上下文刷新中提供正文。",
+      "sources": ["report:2026-11-30-manual-memory-knowledge-activation"],
+      "coverageLevel": "runtime",
+      "reproduction": "在隔离项目中先读取 Verify 会话的上下文，再手动保存一条限于 Verify 的个人经验。0.5.7 和 616386c8 均只返回可展开的摘要项。616386c8 的 Dashboard 手动保存后把偏好显示为已验证。",
+      "expected": "匹配的上下文刷新直接提供正文并记录送达，Dashboard 保存后显示已启用。",
+      "forbidden": "仅提供摘要目录、在不匹配的阶段提供内容，或在会话未变化时重复提供同一条记录。",
+      "rootCause": "正文交付按记忆类型判断，遗漏了用户明确保存的任务经验；Dashboard 将持久化记录状态统一解释为已验证。",
+      "tests": [
+        {
+          "file": "test/domains/comet-plugin/context-retrieval.test.ts",
+          "namePattern": "^task context retrieval delivers explicitly remembered task experience in the next matching context refresh$",
+          "requiredNames": [
+            "task context retrieval delivers explicitly remembered task experience in the next matching context refresh"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "Windows Playwright Chromium，dashboard-browser.spec.ts > adds global or project memory, explains application, and permanently deletes records，手动保存的新偏好在本次页面会话显示已启用。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "manual-project-knowledge-next-context",
+      "behavior": "手动保存的项目知识按作用域启用，无需来源、验证命令或任务关键词即可在匹配的上下文中提供正文。",
+      "sources": ["report:2026-11-30-manual-memory-knowledge-activation"],
+      "coverageLevel": "runtime",
+      "reproduction": "在隔离项目的 Verify 会话中保存三条适用的项目约束并刷新上下文。0.5.7 和 616386c8 均只提供两条。616386c8 的 Dashboard 对无来源的手动规则额外给出证据不足警告。",
+      "expected": "上下文预算足够时三条规则均随下次匹配的上下文提供，Dashboard 显示已启用并在详情单独列出来源。",
+      "forbidden": "因普通检索结果条数限制丢失手动规则，或在阶段缺失、不匹配时自动提供该阶段限定规则的正文，或继续提供已替代规则。",
+      "rootCause": "手动项目知识与普通搜索共享关键词、排序和结果条数限制；Dashboard 将可选证据作为行和详情警告展示。",
+      "tests": [
+        {
+          "file": "test/domains/comet-plugin/context-retrieval.test.ts",
+          "namePattern": "^task context retrieval delivers newly saved project rules by scope without task keywords$",
+          "requiredNames": [
+            "task context retrieval delivers newly saved project rules by scope without task keywords"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "Windows Playwright Chromium，dashboard-browser.spec.ts > shows Project Knowledge status and project pause transitions，保存无来源的约束后显示已启用，详情显示来源留空且没有证据不足提示。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "native-claim-discloses-project-policy-before-path-is-known",
+      "behavior": "Native 领取任务时，目标路径未知则保留相关项目规则的可展开摘要，路径匹配后提供正文。",
+      "sources": ["report:2026-11-30-manual-memory-knowledge-activation"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在临时项目手动保存限定 src/storage/、Build 和 edit 的规则，使用公开 runtime dispatch 领取 Native Builder 任务。616386c8 的 Ubuntu SDK 检查通过，6524d112 中省略路径时丢失规则摘要，本地使用同一测试复现。",
+      "expected": "缺少目标路径时相关规则仍有可展开的摘要。提供匹配路径时，领取和恢复均交付正文，并保留扩展所需的选择条件。",
+      "forbidden": "丢失缺少路径时的摘要，或向已明确不匹配的路径或操作交付规则。",
+      "rootCause": "优先提供手动记录时，把仅适用于正文的严格作用域判断也用在了相关摘要的选择上。",
+      "tests": [
+        {
+          "file": "test/app/native-runtime-dispatch.test.ts",
+          "namePattern": "^Claim context delivery delivers a scoped policy on claim and keeps its selectors for expansion and restoration$",
+          "requiredNames": [
+            "Claim context delivery delivers a scoped policy on claim and keeps its selectors for expansion and restoration"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "claude-desktop-dashboard-mcp-root-discovery-retry",
+      "behavior": "Claude 插件的 MCP 会话目录查询失败后，下次打开 Dashboard 时重新查询。",
+      "sources": ["https://github.com/rpamis/comet/pull/606#discussion_r4736479439"],
+      "coverageLevel": "runtime",
+      "reproduction": "9a9ec76c 构建的独立 Claude 插件连接宣告 roots 能力的 MCP 客户端。第一次 roots/list 抛错，第二次可返回会话 worktree。第一次工具调用成功缓存主检出，第二次无法重试。",
+      "expected": "第一次调用返回目录查询错误且不创建 Dashboard，第二次查询恢复后打开会话 worktree。",
+      "forbidden": "把可恢复的 MCP 查询失败当作客户端不支持 roots，然后缓存主检出的 Dashboard。",
+      "rootCause": "根目录查询将所有错误转换成缺少目录的正常结果。",
+      "tests": [
+        {
+          "file": "test/scripts/claude-plugin-build.test.ts",
+          "namePattern": "^Claude Code plugin marketplace retries Claude MCP roots discovery after the first request fails$",
+          "requiredNames": [
+            "Claude Code plugin marketplace retries Claude MCP roots discovery after the first request fails"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-classic-archive-count-keeps-slow-request",
+      "behavior": "Classic 在刷新没有返回更新归档总数时，保留尚未完成的计数请求。",
+      "sources": ["https://github.com/rpamis/comet/pull/606#discussion_r4736479400"],
+      "coverageLevel": "unit",
+      "reproduction": "保持首次归档请求未完成，再刷新不含归档总数的 Classic 活跃页。9a9ec76c 中每次刷新都中断并替换之前的计数请求。",
+      "expected": "同一个计数请求继续执行，计数返回后更新界面。刷新已经拿到更新总数时按原用例替换旧结果。",
+      "forbidden": "因缺少新总数的刷新使长期耗时的计数持续被取消。",
+      "rootCause": "归档刷新无条件替换请求，未区分现成的新总数和重复计数。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/classic-refresh-callbacks.test.ts",
+          "namePattern": "^Classic refresh callbacks lets an in-flight Classic archive count finish across refreshes without a newer total$",
+          "requiredNames": [
+            "Classic refresh callbacks lets an in-flight Classic archive count finish across refreshes without a newer total"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "Windows Playwright Chromium，test/domains/dashboard/dashboard-browser.spec.ts > shows Classic details while the archive count loads and then opens archive history。归档计数请求挂起时刷新 Classic 活跃页，刷新完成后释放原请求，归档统计正常显示。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "openspec-legacy-codex-global-mirror-root",
+      "behavior": "旧版 OpenSpec 生成 .codex Skills 时，Codex 与 Grok 的全局镜像安装写入各自配置的目录。",
+      "sources": ["https://github.com/rpamis/comet/pull/606#discussion_r4736323407"],
+      "coverageLevel": "runtime",
+      "reproduction": "让 OpenSpec 1.6.0 的进程夹具只在 staging 中生成 .codex/skills，以 global 作用域调用 installOpenSpec 并选择 Codex 与 Grok。09343b21 将 Codex 文件复制到 ~/.codex，~/.agents 中缺少该文件。",
+      "expected": "Codex 文件位于 ~/.agents/skills，Grok 文件位于 ~/.grok/skills。",
+      "forbidden": "在全局镜像安装时把 Codex 文件写入 ~/.codex/skills 或不复制 Grok Skills。",
+      "rootCause": "依据生成目录保留单平台旧全局路径的分支同时影响了镜像安装。",
+      "tests": [
+        {
+          "file": "test/domains/integrations/openspec.test.ts",
+          "namePattern": "^openspec installOpenSpec keeps selected Codex and Grok in their configured global roots with legacy Codex output$",
+          "requiredNames": [
+            "openspec installOpenSpec keeps selected Codex and Grok in their configured global roots with legacy Codex output"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-classic-archive-count-supersedes-stale-refresh",
+      "behavior": "Classic 新鲜的归档总数立即生效，旧的未完成请求无法覆盖它。",
+      "sources": ["https://github.com/rpamis/comet/pull/606#discussion_r4736323385"],
+      "coverageLevel": "unit",
+      "reproduction": "在已有 Classic 项目中挂起归档计数请求，再发起带归档页最新总数的刷新。09343b21 丢弃较新的总数，计数仍待定或保留过时值。",
+      "expected": "即使较早的计数请求仍在等待，最新归档页总数也立即显示。过期响应随后返回时界面保留最新总数。",
+      "forbidden": "因旧请求正在执行而丢弃新结果，或使用随后返回的旧总数覆盖新值。",
+      "rootCause": "刷新回调在存在未完成请求时直接返回，没有替换旧请求。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/classic-refresh-callbacks.test.ts",
+          "namePattern": "^Classic refresh callbacks applies the newer Classic archive total even while a stale count is in flight$",
+          "requiredNames": [
+            "Classic refresh callbacks applies the newer Classic archive total even while a stale count is in flight"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "Windows Playwright Chromium，test/domains/dashboard/dashboard-browser.spec.ts > shows Classic details while the archive count loads and then opens archive history。先确认待定计数和活跃详情，挂起后续旧计数响应后打开归档页并刷新，浏览器在旧请求未返回时显示最新总数。回调测试继续释放旧响应并断言新值保留。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "claude-desktop-dashboard-mcp-launch-worktree",
+      "behavior": "Claude 配置根目录与 MCP 会话启动 worktree 不同时，Dashboard 打开会话启动 worktree。",
+      "sources": ["https://github.com/rpamis/comet/pull/606#discussion_r4736323426"],
+      "coverageLevel": "runtime",
+      "reproduction": "用独立构建的 Claude 插件连接 stdio MCP 客户端，CLAUDE_PROJECT_DIR 和进程 cwd 指向主检出，首个 MCP root 指向会话启动 worktree。09343b21 返回主检出的 Dashboard。",
+      "expected": "从客户端提供的第一个 MCP root 启动对应 worktree 的 Dashboard。客户端未提供 roots 时使用原项目目录。",
+      "forbidden": "有可用会话启动目录时仍使用主检出，或将其他已授权目录选为会话启动目录。",
+      "rootCause": "插件只读取稳定的 CLAUDE_PROJECT_DIR，而该变量用于读取配置，可以和会话启动 worktree 不同。",
+      "tests": [
+        {
+          "file": "test/scripts/claude-plugin-build.test.ts",
+          "namePattern": "^Claude Code plugin marketplace (?:opens the MCP launch worktree when Claude uses the main checkout configuration|opens and reuses the full dashboard for the project passed by Claude, with one server per project)$",
+          "requiredNames": [
+            "Claude Code plugin marketplace opens the MCP launch worktree when Claude uses the main checkout configuration",
+            "Claude Code plugin marketplace opens and reuses the full dashboard for the project passed by Claude, with one server per project"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "claude-desktop-dashboard-update-installed-cli",
+      "behavior": "从独立安装的 Claude Code 插件打开 Dashboard，确认更新后使用桌面进程 PATH 中已安装的 Comet CLI。",
+      "sources": ["https://github.com/rpamis/comet/pull/606#discussion_r4736240707"],
+      "coverageLevel": "runtime",
+      "reproduction": "将 09343b21 构建的 Claude 插件包移到源码树之外，在隔离项目内通过 MCP 工具打开 Dashboard。用确定性的 npm 最新版本响应和带调用记录的 PATH CLI 提交确认，任务失败并报告无法找到当前 Comet 的 CLI 入口。",
+      "expected": "确认前无 CLI 调用。确认后从当前项目启动 PATH 中的 CLI，传入已确认的目标版本，HTTP 日志报告任务完成。",
+      "forbidden": "从插件包上级目录寻找 npm 包入口，或在缺少确认时执行更新。",
+      "rootCause": "Dashboard 更新服务只按 npm 安装布局定位 bin/comet.js，Claude MCP bundle 则独立打包并依靠已安装的 CLI。",
+      "tests": [
+        {
+          "file": "test/scripts/claude-plugin-build.test.ts",
+          "namePattern": "^Claude Code plugin marketplace runs a confirmed Dashboard update through the Comet CLI on PATH from the relocated plugin$",
+          "requiredNames": [
+            "Claude Code plugin marketplace runs a confirmed Dashboard update through the Comet CLI on PATH from the relocated plugin"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "native-supervisor-linked-planning-revision",
+      "behavior": "从 linked planning worktree 修订 Native Supervisor 时保留已准备的工作区并回到 Shape。",
+      "sources": ["report:2026-11-30-desktop-plugins-supervisor-shape-revision"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在 linked planning worktree 确认有两个子任务的 Native Supervisor，准备子任务后调用 comet native next --revise-requirements。d54f44b0 返回 EXECUTION_UNKNOWN 并记录工作区身份已变化。",
+      "expected": "原 Run 回到 Shape，修订结果保留已准备工作区的真实路径、分支和提交。",
+      "forbidden": "把 linked planning worktree 当作 Git 主检出拒绝修订，或在修订时创建、移动或重置已有工作区。",
+      "rootCause": "修订检查把子任务所在仓库的 Git 主检出与当前规划目录比较，规划位于 linked worktree 时两个路径不同。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-sdk-supervisor-revise.test.ts",
+          "namePattern": "^revises a Supervisor from a linked planning worktree without changing prepared Git worktrees$",
+          "requiredNames": [
+            "revises a Supervisor from a linked planning worktree without changing prepared Git worktrees"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "native-supervisor-linked-planning-worktree",
+      "behavior": "从 linked worktree 确认 Native Supervisor 后正确准备集成及子任务工作区。",
+      "sources": ["report:2026-11-29-aevomi-linked-supervisor-preparation"],
+      "coverageLevel": "public-cli",
+      "reproduction": "Windows 上使用 Comet 0.5.7 为 Aevomi 创建 worktree 隔离的 Native SDK change，写入两个或更多子任务并确认多会话。集成 worktree 已创建，回报因路径不匹配被拒绝，原准备 Action 保持运行。",
+      "expected": "确认后原 Run 接收集成和子任务准备结果，进入 Build 并给出可领取的子任务。",
+      "forbidden": "将集成或子任务路径错误解析为规划 worktree 的子目录，拒绝实际创建结果。",
+      "rootCause": "准备按 Git 主检出计算相对 worktree 路径，校验及后续模块曾按 linked 规划检出计算同一路径。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-cli-v4-surface.test.ts",
+          "namePattern": "^Native v4 public CLI surface prepares Supervisor integration and children beside a linked planning worktree$",
+          "requiredNames": [
+            "Native v4 public CLI surface prepares Supervisor integration and children beside a linked planning worktree"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zcode-desktop-plugin-hook-runtime-diagnostic",
+      "behavior": "ZCode 插件报告项目 Router 已启用但 Guard 运行文件缺失，并提供修复命令。",
+      "sources": ["https://github.com/rpamis/comet/issues/605"],
+      "coverageLevel": "runtime",
+      "reproduction": "用插件候选 a045b402 连接合并 #602 后的 CLI，在临时项目启用 Router 配置并移走 Guard 文件，再调用安装包的 check_comet 工具。CLI 对运行文件告警，插件仍返回 configured。",
+      "expected": "插件返回 attention 并显示 Doctor 提供的项目运行文件修复命令。",
+      "forbidden": "仅根据项目 Router 已启用就报告 configured，丢弃 Guard 缺失告警。",
+      "rootCause": "插件只消费 Doctor 的项目 Hook 配置检查，没有处理独立的 Hook 运行文件告警。",
+      "tests": [
+        {
+          "file": "test/scripts/zcode-plugin-build.test.ts",
+          "namePattern": "^ZCode plugin build reports a missing project Hook Guard even when the ZCode Router is enabled$",
+          "requiredNames": [
+            "ZCode plugin build reports a missing project Hook Guard even when the ZCode Router is enabled"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-summary-expansion-stable-width",
+      "behavior": "展开未完成任务或待验收项分组后，新增的纵向滚动条不改变列表行的可用宽度。",
+      "sources": ["report:2026-11-28-dashboard-summary-scrollbar-shift"],
+      "coverageLevel": "unit",
+      "reproduction": "Windows Chromium 1600×1000，启用可见滚动条。在 npm 0.5.7 和当前 058 修改前的 Dashboard 演示打开未完成任务，再展开第一组，列表可用宽度从 712px 变为 704px。同一行为在 comet-introduce 首页演示复现。",
+      "expected": "展开或收起使列表跨过可滚动阈值时，列表行和外层工作台的宽度保持稳定。展开项仍可以滚动并定位到变更详情。",
+      "forbidden": "随着纵向滚动条出现临时挤窄列表，或隐藏容器溢出的任务和关闭按钮。",
+      "rootCause": "弹窗列表用 overflow:auto，展开跨过最大高度时滚动条首次占用横向空间。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/web-source.test.ts",
+          "namePattern": "^dashboard web source contracts reserves the workflow summary scrollbar gutter while allowing vertical scrolling$",
+          "requiredNames": [
+            "dashboard web source contracts reserves the workflow summary scrollbar gutter while allowing vertical scrolling"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-browser.spec.ts > keeps the task list and Dashboard width stable when expansion adds scrolling. Windows Chromium with visible scrollbars reproduced 712px → 704px before the fix. The updated build asserts unchanged list and workbench widths through expand and collapse, vertical scrolling, and a visible close action.",
+            "test/domains/dashboard/dashboard-browser.spec.ts > workflow summary cards filter changes, open pending items and respect dark hover. Verified the Classic task link and Native acceptance detail action still locate the selected change."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-601-native-scoped-overview",
+      "behavior": "首次打开 Native 工作台时，Native 总览不读取同一项目的 Classic 变更目录。",
+      "sources": ["https://github.com/rpamis/comet/issues/601"],
+      "coverageLevel": "runtime",
+      "reproduction": "在 Windows 临时 Git 项目混合 Native 与 Classic 记录，从 Dashboard HTTP 请求带 workflow=native 的项目总览。修复前 058 忽略该选项并读取 Classic 变更目录。0.5.7 发布包的浏览器总览也复现了混合项目的冷启动等待。",
+      "expected": "返回正确的 Native 数量和分页入口，跳过 Classic 变更目录。",
+      "forbidden": "因为同一项目的 Classic 活跃或归档扫描而阻塞 Native 工作台。",
+      "rootCause": "浏览器总览无条件并行启动两种工作流采集，并等待两者完成。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/server.test.ts",
+          "namePattern": "^startDashboardServer opens the Native overview without scanning Classic changes$",
+          "requiredNames": [
+            "startDashboardServer opens the Native overview without scanning Classic changes"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "Windows Playwright Chromium: dashboard-browser.spec.ts > uses each project default workflow during startup and project switching.",
+            "Windows Edge, three cold navigations per build via comet dashboard in one isolated Git project with 300 Classic and 150 Native archives. Native first detail median: 7.15 s at 058 baseline 8c8055bf and 1.84 s with this change."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-601-classic-active-before-archive",
+      "behavior": "首次打开 Classic 工作台时，活跃内容可在归档统计完成前查看。",
+      "sources": ["https://github.com/rpamis/comet/issues/601"],
+      "coverageLevel": "runtime",
+      "reproduction": "在 Windows 临时项目放入活跃 Classic 记录、两条历史归档和 Native 记录。修复前 058 的 Classic 总览、活跃列表和摘要共用全量采集，必须等待历史归档。",
+      "expected": "先返回活跃列表与详情，归档总数待定时显示占位。稍后显示准确归档总数，归档和全部列表仍支持原有分页。",
+      "forbidden": "在活跃列表或活跃摘要请求中遍历归档目录，或将尚未读取的归档总数显示为零。",
+      "rootCause": "Classic 采集的缓存与刷新粒度是整个项目，每个列表状态都读取活跃与归档。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/server.test.ts",
+          "namePattern": "^startDashboardServer loads Classic active summaries before visiting archive or Native directories$",
+          "requiredNames": [
+            "startDashboardServer loads Classic active summaries before visiting archive or Native directories"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "Windows Playwright Chromium: dashboard-browser.spec.ts > shows Classic details while the archive count loads and then opens archive history. Held the archive summary response, verified visible active detail and an unresolved count, then released it and opened the archive tab. In the same Windows Edge CLI comparison, Classic first detail median decreased from 4.26 s to 1.08 s."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-601-page-local-loading",
+      "behavior": "Any、应用、Eval 和插件页只请求各自的数据，项目设置和插件详情按需读取。",
+      "sources": ["https://github.com/rpamis/comet/issues/601"],
+      "coverageLevel": "unit",
+      "reproduction": "在修复前 058 的浏览器中挂起 Native 总览，切换到 Comet Any。即使 Any 列表接口可用，界面仍卡在总览加载占位，同时发出未打开的设置和插件详情请求。",
+      "expected": "Any 可在总览挂起时打开独立列表。进入项目只读取插件导航目录，在打开设置或插件后读取相应详情。",
+      "forbidden": "以其他工作流总览作为独立页面的前置条件，或在进入项目时预取未打开的设置和插件详情。",
+      "rootCause": "独立页面复用了工作流总览的加载条件，项目启动与插件目录刷新还预取配置和所有插件详情。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/dashboard-data.test.ts",
+          "namePattern": "^Dashboard data coordination only requests a workflow overview for the visible Native or Classic workspace$",
+          "requiredNames": [
+            "Dashboard data coordination only requests a workflow overview for the visible Native or Classic workspace"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "Windows Playwright Chromium: dashboard-any-browser.spec.ts > loads Any before an unfinished workflow overview and reads settings only on demand. Baseline fails while the overview is held. The updated build opens Any, requests neither configuration nor plugin details before opening settings, and then requests the selected plugin. In the same Windows Edge CLI comparison, the median Any list response decreased from 3.62 s to 1.20 s."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dsh-600-plugin-update-above-minimum-version",
+      "sources": [
+        "https://github.com/rpamis/comet/issues/600",
+        "https://github.com/rpamis/comet/issues/514#issuecomment-7207299899"
+      ],
+      "behavior": "在最低支持版本 0.2.2-rc.1 及更新的 DSH 上，Comet 插件清单允许安装或更新，打包后的插件能注册会话规则与写入检查。",
+      "coverageLevel": "runtime",
+      "reproduction": "用 DSH Market 1.82.0 的兼容判定读取 npm 0.5.7 或修复前 058 构建包的清单，传入 DSH 0.2.2-rc.5，结果为 >=0.2.2-rc.1 与精确 0.2.2-rc.1 的交集并拒绝更新。",
+      "expected": "打包清单保留 DSH 0.2.2-rc.1 的最低版本。插件启用后注入会话规则，拦截跨 change 写入，并让合法工具继续执行。",
+      "forbidden": "通过普通 DSH 依赖锁死发布清单的有效版本范围，或在没有独立桥接依赖时丢失会话规则及写入检查。",
+      "rootCause": "旧插件加载固定 rc.1 的 Hook 桥并直接声明同版本 DSH 核心依赖，DSH Market 把核心依赖与 engines.dsh 一并检查。",
+      "tests": [
+        {
+          "file": "test/scripts/dsh-plugin-build.test.ts",
+          "namePattern": "^DeepSeek Harness plugin package keeps the published manifest compatible with DSH versions above rc\\.1$",
+          "requiredNames": [
+            "DeepSeek Harness plugin package keeps the published manifest compatible with DSH versions above rc.1"
+          ]
+        },
+        {
+          "file": "test/scripts/dsh-plugin-build.test.ts",
+          "namePattern": "^DeepSeek Harness plugin package mounts and disposes its hook bridge without rewriting a profile or initializing projects$",
+          "requiredNames": [
+            "DeepSeek Harness plugin package mounts and disposes its hook bridge without rewriting a profile or initializing projects"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "platform-hook",
+          "status": "verified",
+          "evidence": [
+            "docs/research/2026-11-27-dsh-plugin-compatibility.zh.md 的 058 候选记录：Windows 上用官方 npm DSH 0.2.2-rc.1、0.2.2-rc.5 和 0.2.3-alpha.2 的隔离 Web profile 安装候选 0.5.8 插件，并在 rc.5 上覆盖从 0.5.7 升级。四组均注入一份会话规则，通过实际工具执行链拒绝跨 change 写入且不落盘，允许合法写入落盘。实测使用已发布的 Comet CLI 0.5.7。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "openspec-594-init-global-skill-scope",
+      "behavior": "通过 comet init 为 Cursor 全局安装 OpenSpec Skill 时，用户主目录只作为 Skill 安装位置。",
+      "sources": ["https://github.com/rpamis/comet/issues/594"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在 Windows 用 OpenSpec 2.2.0 运行 comet init --platform cursor --scope global --workflow classic。npm 0.5.7 和修复前的 058 均报告主目录不能作为项目初始化。",
+      "expected": "初始化成功，Cursor 的 OpenSpec Skill 安装到用户目录中的 .cursor/skills。",
+      "forbidden": "在用户主目录或当前项目生成 OpenSpec 项目目录，或写入项目级 Cursor Skill 或全局共享 .agents 目录。",
+      "rootCause": "Comet 将 Global 安装的用户主目录用作 OpenSpec 的项目初始化目标，OpenSpec 2.1 起在全局 Skill 模式下拒绝该目标。",
+      "tests": [
+        {
+          "file": "test/app/openspec-2-init-cli.test.ts",
+          "namePattern": "^comet init with OpenSpec 2 shared \\.agents output installs Cursor OpenSpec 2\\.2 Skills only in the requested global scope$",
+          "requiredNames": [
+            "comet init with OpenSpec 2 shared .agents output installs Cursor OpenSpec 2.2 Skills only in the requested global scope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "openspec-594-init-project-skill-scope",
+      "behavior": "通过 comet init 在项目中安装 Cursor 的 OpenSpec Skill 时，临时生成的 Skill 最终只安装到该项目。",
+      "sources": ["report:2026-11-25-openspec-project-scope"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在 Windows 用 OpenSpec 2.2.0 运行 comet init --platform cursor --scope project --workflow classic。npm 0.5.7 和修复前的 058 都向用户目录写入共享 Skill，随后报告临时项目中没有 Cursor 产物。",
+      "expected": "初始化成功，Cursor 的 OpenSpec Skill 安装到项目的 .cursor/skills，OpenSpec 配置按项目布局创建。",
+      "forbidden": "项目安装写入用户级 Cursor Skill、共享 .agents 目录或 OpenSpec 项目目录。",
+      "rootCause": "Comet 未限制临时项目中的 OpenSpec Skill 生成范围，OpenSpec 2.1 起默认写到全局目录。",
+      "tests": [
+        {
+          "file": "test/app/openspec-2-init-cli.test.ts",
+          "namePattern": "^comet init with OpenSpec 2 shared \\.agents output installs Cursor OpenSpec 2\\.2 Skills only in the requested project scope$",
+          "requiredNames": [
+            "comet init with OpenSpec 2 shared .agents output installs Cursor OpenSpec 2.2 Skills only in the requested project scope"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-591-codex-embedded-narrow-wheel-scroll",
+      "behavior": "Codex 插件的内嵌工作台在窄窗口下可用鼠标滚轮访问 Native 变更详情和关键产物。",
+      "sources": ["https://github.com/rpamis/comet/issues/591"],
+      "coverageLevel": "runtime",
+      "reproduction": "将 Codex 插件通过 MCP 返回的工作台放入固定高度 920 CSS 像素的 iframe，在有 Native 变更的临时仓库向下滚动正文。npm 0.5.7 和修复前 058 在 1024 像素下可滚动，到 908 像素时滚动位置保持在 0。",
+      "expected": "908 和 1023 像素下滚轮能滚动 iframe 文档并显示关键产物，1024 像素下仍由工作台正文滚动，外层页面保持原位。",
+      "forbidden": "嵌入模板覆盖窄屏文档的滚动能力，或导致桌面滚动时 iframe 文档与工作台正文一起移动。",
+      "rootCause": "MCP 模板在 Dashboard 样式之后对 html 和 body 统一设置 overflow: hidden，窄屏下锁住了原本负责纵向滚动的文档。",
+      "tests": [
+        {
+          "file": "test/scripts/codex-dashboard-mcp-template.test.ts",
+          "namePattern": "^Codex plugin package lets the Dashboard stylesheet control document overflow in the MCP resource$",
+          "requiredNames": [
+            "Codex plugin package lets the Dashboard stylesheet control document overflow in the MCP resource"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/mcp-dashboard-browser.spec.ts: renders the packaged Dashboard without frames or browser network access under desktop CSP > scrolls the embedded Native workbench with the wheel across the desktop breakpoint",
+            "Playwright Chromium on Windows, with the packaged MCP resource at 920 CSS pixels high. The npm 0.5.7 package and unmodified 058 package both failed at 908 pixels. The rebuilt package passed at 908, 1023, and 1024 pixels."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-593-resume-excludes-completed-sdk-archives",
+      "behavior": "Classic 自动恢复跳过 Run 已确认完成但没有现代交付记录的历史 SDK 归档。",
+      "sources": [
+        "https://github.com/rpamis/comet/issues/593",
+        "https://github.com/rpamis/comet/issues/587#issuecomment-7128863498"
+      ],
+      "coverageLevel": "public-cli",
+      "reproduction": "启用 ambient_resume 并采用旧目录布局，放入一个活跃 Classic 变更，再放入一个 archived: true、branch_status: handled、Run 已完成但没有 delivery.json 的历史归档。向公开 resume-probe 传入“继续”，npm 0.5.7 和修复前 master 都提示有多个变更且候选为空。master 在本地 Run 及可移植 checkpoint 两种场景均复现。",
+      "expected": "通过匹配的已完成 Run 确认已处理的历史归档后将其排除。仅有一个活跃变更时提示确认该变更，没有其他候选时返回 action: none。",
+      "forbidden": "让已完成归档阻塞唯一活跃变更，修改归档状态，或用归档文件中的 handled 标记掩盖未完成的 Run、待交付或失效的交付授权。",
+      "rootCause": "探针读取受管 Run 后丢弃终态所提供的交付证据，只允许没有受管 Run 的归档使用历史交付兼容逻辑。",
+      "tests": [
+        {
+          "file": "test/app/resume-probe.test.ts",
+          "namePattern": "^Classic resume-probe discovery (?:excludes a completed handled SDK archive without delivery authorization \\((?:portable checkpoint|local Run store)\\)|retains a handled SDK archive when (?:the Run failed|the Run still records pending delivery)|retains (?:pending|invalidated) delivery authorization for a completed handled SDK archive)$",
+          "requiredNames": [
+            "Classic resume-probe discovery excludes a completed handled SDK archive without delivery authorization (portable checkpoint)",
+            "Classic resume-probe discovery excludes a completed handled SDK archive without delivery authorization (local Run store)",
+            "Classic resume-probe discovery retains a handled SDK archive when the Run failed",
+            "Classic resume-probe discovery retains a handled SDK archive when the Run still records pending delivery",
+            "Classic resume-probe discovery retains pending delivery authorization for a completed handled SDK archive",
+            "Classic resume-probe discovery retains invalidated delivery authorization for a completed handled SDK archive"
+          ]
+        }
+      ]
+    },
+    {
       "id": "classic-587-resume-skips-archives-without-state",
       "behavior": "Classic 自动恢复跳过不含 Comet 状态的旧 OpenSpec 归档。",
       "sources": ["https://github.com/rpamis/comet/issues/587"],

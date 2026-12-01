@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { resolveNodeCliCommand } from './node-cli-command.js';
 import { spawnCommand } from './spawn-command.js';
 
 export function spawnCometCommand(args: readonly string[], cwd: string) {
@@ -13,4 +14,10 @@ export function spawnCometCommand(args: readonly string[], cwd: string) {
     cwd,
     env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' },
   });
+}
+
+export function spawnInstalledCometCommand(args: readonly string[], cwd: string) {
+  const env = { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' };
+  const invocation = resolveNodeCliCommand('comet', args, { cwd, env });
+  return spawnCommand(invocation.command, invocation.args, { cwd, env: invocation.env ?? env });
 }

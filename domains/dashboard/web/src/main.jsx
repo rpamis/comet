@@ -132,6 +132,7 @@ import {
 import {
   createDashboardRequestCoordinator,
   mergePartialPluginPage,
+  resolveDashboardOverviewWorkflow,
   resolveDashboardProjectWorkflow,
 } from './dashboard-data.js';
 import './styles.css';
@@ -305,8 +306,8 @@ const PROJECT_KNOWLEDGE_TYPE_OPTIONS = localized([
   },
   {
     value: 'constraint',
-    label: '强制约束',
-    description: '修改项目时必须满足并可验证的要求',
+    label: '项目约束',
+    description: 'Agent 在适用任务中应遵守的项目要求',
     example: '例如：提交前必须运行的检查。',
   },
   {
@@ -395,8 +396,9 @@ function personalMemoryFilterMeta(key) {
   return PERSONAL_MEMORY_FILTERS.find((item) => item.key === key) ?? PERSONAL_MEMORY_FILTERS[0];
 }
 
-function projectKnowledgeStateLabel(state) {
-  return PROJECT_KNOWLEDGE_STATE_LABELS[state] ?? t('待确认');
+function projectKnowledgeStateLabel(record) {
+  if (record.authority === 'user' && record.state !== 'superseded') return t('已启用');
+  return PROJECT_KNOWLEDGE_STATE_LABELS[record.state] ?? t('状态未知');
 }
 
 function projectKnowledgeStateMatches(record, filter) {
@@ -536,7 +538,7 @@ function DashboardApp({
   const useDemo = forceDemo || new URLSearchParams(window.location.search).has('demo');
   const cometUpdate = useDashboardUpdate(!embedded && !useDemo);
   const [updateOpen, setUpdateOpen] = useState(false);
-  const [snapshot, setSnapshot] = useState(null);
+  const [storedSnapshot, setSnapshot] = useState(null);
   const [activeProjectId, setActiveProjectId] = useState(null);
   const [workflow, setWorkflow] = useState(() => (useDemo ? 'classic' : null));
   const [attentionOpen, setAttentionOpen] = useState(false);
@@ -572,6 +574,20 @@ function DashboardApp({
   const [contextUsageOpen, setContextUsageOpen] = useState(
     () => !embedded && navigation.view === 'context-usage',
   );
+  const overviewWorkflow = resolveDashboardOverviewWorkflow({
+    workflow,
+    evalOpen,
+    contextUsageOpen,
+    pluginSelection,
+  });
+  const snapshot =
+    useDemo ||
+    (storedSnapshot?.overviewWorkflow === overviewWorkflow &&
+      storedSnapshot?.overviewProjectId === activeProjectId)
+      ? storedSnapshot
+      : null;
+  const overviewWorkflowRef = useRef(overviewWorkflow);
+  overviewWorkflowRef.current = overviewWorkflow;
   const contextUsageOpenRef = useRef(contextUsageOpen);
   contextUsageOpenRef.current = contextUsageOpen;
   const [evalRefreshToken, setEvalRefreshToken] = useState(0);
@@ -626,11 +642,7 @@ function DashboardApp({
     workflow,
     snapshot,
     demo: useDemo,
-    enabled:
-      !evalOpen &&
-      !contextUsageOpen &&
-      !pluginSelection &&
-      ['classic', 'native'].includes(workflow),
+    enabled: Boolean(overviewWorkflow),
   });
   useEffect(() => {
     setSummaryFilter(null);
@@ -686,6 +698,7 @@ function DashboardApp({
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [artifact, setArtifact] = useState(null);
   const snapshotRequestRef = useRef(null);
+  const classicArchiveRequestRef = useRef(null);
   const pageRequestRef = useRef(null);
   const nativePageRequestRef = useRef(null);
   const nativeDetailRequestRef = useRef(null);
@@ -701,11 +714,9 @@ function DashboardApp({
 
   const queryRef = useRef(query);
   const tabRef = useRef(tab);
-  const workflowRef = useRef(workflow);
   const activePluginPageId = pluginSelection;
   queryRef.current = query;
   tabRef.current = tab;
-  workflowRef.current = workflow;
   nativeSelectedDetailRef.current = nativeSelectedDetail;
   pluginSelectionRef.current = pluginSelection;
   settingsSectionRef.current = settingsSection;
@@ -720,9 +731,40 @@ function DashboardApp({
     pagesRef.current = pages;
   }, [pages]);
 
+  const refreshClassicArchiveCount = useCallback(async (projectId, knownTotal) => {
+    if (knownTotal === undefined && classicArchiveRequestRef.current) return;
+    classicArchiveRequestRef.current?.abort();
+    const controller = new AbortController();
+    classicArchiveRequestRef.current = controller;
+    const total =
+      knownTotal ??
+      (await fetchDashboardChangePage(projectId, 'archived', {
+        summaryLimit: 1,
+        signal: controller.signal,
+      }).then(
+        (page) => page.total,
+        () => null,
+      ));
+    if (classicArchiveRequestRef.current !== controller) return;
+    classicArchiveRequestRef.current = null;
+    if (controller.signal.aborted) return;
+    setSnapshot((previous) => {
+      if (previous?.overviewProjectId !== projectId || previous.overviewWorkflow !== 'classic')
+        return previous;
+      return {
+        ...previous,
+        summary: {
+          ...previous.summary,
+          archivedChanges: total ?? previous.summary.archivedChanges,
+        },
+        classicArchiveCountError: total === null,
+      };
+    });
+  }, []);
+
   const refresh = useCallback(
     async (manual = false) => {
-      if (!useDemo && !activeProjectId) return;
+      if (!useDemo && (!activeProjectId || !overviewWorkflow)) return;
       snapshotRequestRef.current?.abort();
       const controller = new AbortController();
       snapshotRequestRef.current = controller;
@@ -732,8 +774,18 @@ function DashboardApp({
       try {
         const next = useDemo
           ? await loadDemoSnapshot()
-          : await fetchDashboardOverview(activeProjectId, controller.signal, refreshQuery);
-        if (snapshotRequestRef.current !== controller || controller.signal.aborted) return;
+          : await fetchDashboardOverview(
+              activeProjectId,
+              controller.signal,
+              refreshQuery,
+              overviewWorkflow,
+            );
+        if (
+          snapshotRequestRef.current !== controller ||
+          controller.signal.aborted ||
+          overviewWorkflowRef.current !== overviewWorkflow
+        )
+          return;
 
         if (useDemo) {
           setSnapshot(next);
@@ -747,12 +799,25 @@ function DashboardApp({
           const currentQuery = queryRef.current;
           const queryChanged = currentQuery !== lastLoadedQueryRef.current;
           if (queryRef.current !== refreshQuery || tabRef.current !== refreshTab) return;
-          // overview 已成功，补齐已展开的 Classic 页不能阻断其他面板。
-          setSnapshot(materializeOverview(next, initialPage));
+          setSnapshot((previous) => {
+            const overview = materializeOverview(next, initialPage);
+            if (
+              overviewWorkflow === 'classic' &&
+              next.summary.archivedChanges === null &&
+              previous?.overviewWorkflow === overviewWorkflow &&
+              previous.overviewProjectId === activeProjectId
+            ) {
+              overview.summary = {
+                ...next.summary,
+                archivedChanges: previous.summary.archivedChanges,
+              };
+            }
+            return { ...overview, overviewWorkflow, overviewProjectId: activeProjectId };
+          });
           const loadedCount = queryChanged
             ? 5
             : Math.max(5, pagesRef.current[currentTab]?.items.length ?? 0);
-          const refreshingClassic = workflowRef.current === 'classic';
+          const refreshingClassic = overviewWorkflow === 'classic';
           const freshPage =
             !refreshingClassic ||
             (currentTab === 'active' &&
@@ -787,7 +852,7 @@ function DashboardApp({
             : nativePagesRef.current;
           nativePagesRef.current = nextNativePages;
           setNativePages(nextNativePages);
-          if (!queryChanged && workflowRef.current === 'native' && next.native) {
+          if (!queryChanged && overviewWorkflow === 'native' && next.native) {
             const selectedNative = nativeSelectedDetailRef.current;
             const selectedNativeKey = selectedNative
               ? nativeDashboardChangeKey(selectedNative)
@@ -894,6 +959,16 @@ function DashboardApp({
             }
           }
           lastLoadedQueryRef.current = currentQuery;
+          if (
+            refreshingClassic &&
+            next.summary.archivedChanges === null &&
+            !controller.signal.aborted
+          ) {
+            void refreshClassicArchiveCount(
+              activeProjectId,
+              currentTab === 'archived' && !currentQuery.trim() ? freshPage.total : undefined,
+            );
+          }
         }
         if (manual) toast(t('状态已刷新'));
       } catch (error) {
@@ -902,11 +977,11 @@ function DashboardApp({
       } finally {
         if (snapshotRequestRef.current === controller) {
           snapshotRequestRef.current = null;
-          if (manual) setLoading(false);
+          setLoading(false);
         }
       }
     },
-    [activeProjectId, toast, useDemo],
+    [activeProjectId, overviewWorkflow, refreshClassicArchiveCount, toast, useDemo],
   );
 
   useEffect(() => {
@@ -923,7 +998,14 @@ function DashboardApp({
       }
     }, AUTO_REFRESH_MS);
 
-    return () => window.clearInterval(timer);
+    return () => {
+      window.clearInterval(timer);
+      snapshotRequestRef.current?.abort();
+      pageRequestRef.current?.abort();
+      nativePageRequestRef.current?.abort();
+      classicArchiveRequestRef.current?.abort();
+      classicArchiveRequestRef.current = null;
+    };
   }, [activeProjectId, projectsReady, refresh, useDemo]);
 
   useEffect(
@@ -1034,17 +1116,6 @@ function DashboardApp({
     );
   }, []);
 
-  const preloadDashboardSettings = useCallback(
-    (projectId, pages) => {
-      const requests = pages
-        .filter((page) => !page.pending)
-        .map((page) => loadCachedPluginPage(projectId, page.pluginId));
-      requests.push(loadCachedProjectConfig(projectId));
-      return Promise.allSettled(requests);
-    },
-    [loadCachedPluginPage, loadCachedProjectConfig],
-  );
-
   const reloadPluginPages = useCallback(async () => {
     if (useDemo || !activeProjectId) return;
     const requestedProjectId = activeProjectId;
@@ -1053,23 +1124,16 @@ function DashboardApp({
       if (pluginProjectRef.current !== requestedProjectId) return;
       const availablePages = nextPages.pages ?? [];
       setPluginPages(availablePages);
-      void preloadDashboardSettings(requestedProjectId, availablePages);
       return availablePages;
     } catch (error) {
       toast(t('插件页面加载失败：{0}', [error.message]), 'error');
       return undefined;
     }
-  }, [activeProjectId, preloadDashboardSettings, toast, useDemo]);
-
-  useEffect(() => {
-    if (useDemo || !activeProjectId) return;
-    void loadCachedProjectConfig(activeProjectId).catch(() => undefined);
-  }, [activeProjectId, loadCachedProjectConfig, useDemo]);
+  }, [activeProjectId, toast, useDemo]);
 
   useEffect(() => {
     if (useDemo || !activeProjectId) return undefined;
     let cancelled = false;
-    setPluginSelection(null);
     setSettingsOpen(false);
     setSettingsPage(null);
     setSettingsError(null);
@@ -1077,11 +1141,8 @@ function DashboardApp({
     setPluginPage(null);
     setPluginError(null);
     void fetchDashboardPluginPages(activeProjectId)
-      .then(async (response) => {
-        if (cancelled) return;
-        const availablePages = response.pages ?? [];
-        setPluginPages(availablePages);
-        void preloadDashboardSettings(activeProjectId, availablePages);
+      .then((response) => {
+        if (!cancelled) setPluginPages(response.pages ?? []);
       })
       .catch((error) => {
         if (!cancelled) toast(t('插件页面加载失败：{0}', [error.message]), 'error');
@@ -1089,7 +1150,7 @@ function DashboardApp({
     return () => {
       cancelled = true;
     };
-  }, [activeProjectId, preloadDashboardSettings, toast, useDemo]);
+  }, [activeProjectId, toast, useDemo]);
 
   useEffect(() => {
     if (useDemo || !activeProjectId || !pluginSelection) return undefined;
@@ -1493,7 +1554,12 @@ function DashboardApp({
           query,
           signal: controller.signal,
         });
-        if (pageRequestRef.current !== controller || controller.signal.aborted) return;
+        if (
+          pageRequestRef.current !== controller ||
+          controller.signal.aborted ||
+          overviewWorkflowRef.current !== 'classic'
+        )
+          return;
         const merged =
           append && existing ? { ...page, items: [...existing.items, ...page.items] } : page;
         setPages((previous) => ({ ...previous, [nextTab]: merged }));
@@ -1515,9 +1581,10 @@ function DashboardApp({
   );
 
   useEffect(() => {
-    if (useDemo || workflow !== 'classic' || !snapshot || !activeProjectId || pages[tab]) return;
+    if (useDemo || overviewWorkflow !== 'classic' || !snapshot || !activeProjectId || pages[tab])
+      return;
     void loadPage(tab);
-  }, [activeProjectId, loadPage, pages, snapshot, tab, useDemo, workflow]);
+  }, [activeProjectId, loadPage, pages, snapshot, tab, useDemo, overviewWorkflow]);
 
   const loadNativePage = useCallback(
     async (nextTab, append = false) => {
@@ -1769,6 +1836,8 @@ function DashboardApp({
   const resetSelectedProject = useCallback((nextProjectId) => {
     requestedSearchRef.current = null;
     snapshotRequestRef.current?.abort();
+    classicArchiveRequestRef.current?.abort();
+    classicArchiveRequestRef.current = null;
     pageRequestRef.current?.abort();
     nativePageRequestRef.current?.abort();
     nativeDetailRequestRef.current?.abort();
@@ -1926,7 +1995,7 @@ function DashboardApp({
         className={`min-w-0${pluginSelection ? ' dashboard-main-section-plugin-center' : ''}`}
       >
         <Topbar
-          project={snapshot?.project}
+          project={snapshot?.project ?? activeProject}
           projects={projects}
           activeProjectId={activeProjectId}
           onProjectForget={async (entry) => {
@@ -1990,9 +2059,7 @@ function DashboardApp({
           }
           onMenu={() => setRailOpen(true)}
           onAttention={
-            !embedded && !useDemo && activeProjectId && snapshot
-              ? () => setAttentionOpen(true)
-              : undefined
+            !embedded && !useDemo && activeProjectId ? () => setAttentionOpen(true) : undefined
           }
           onRefresh={async () => {
             if (contextUsageOpen) {
@@ -2061,9 +2128,7 @@ function DashboardApp({
               />
             ) : !useDemo && projectsReady && !activeProjectId ? (
               <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('暂无可用项目')} />
-            ) : !snapshot ? (
-              <LoadingState />
-            ) : pluginSelection ? (
+            ) : pluginSelection && (activeProjectId || useDemo) ? (
               <PluginCenterPage
                 key={`${activeProjectId}:${pluginSelection}`}
                 viewScope={workspaceScope}
@@ -2080,7 +2145,7 @@ function DashboardApp({
                   invokeActivePlugin(pluginSelection, capability, input)
                 }
               />
-            ) : ['any', 'application'].includes(workflow) ? (
+            ) : ['any', 'application'].includes(workflow) && (activeProjectId || useDemo) ? (
               <AnyWorkflowPanel
                 key={`${activeProjectId ?? 'demo'}:${workflow}`}
                 workspace={workflow}
@@ -2109,7 +2174,7 @@ function DashboardApp({
                     );
                 }}
                 projectId={activeProjectId}
-                projectPath={activeProject?.path ?? snapshot.project.path}
+                projectPath={activeProject?.path ?? snapshot?.project.path}
                 query={query}
                 onQuery={setQuery}
                 refreshToken={applicationRefreshToken}
@@ -2132,6 +2197,8 @@ function DashboardApp({
                   else await selectChange(related.locator);
                 }}
               />
+            ) : !snapshot ? (
+              <LoadingState />
             ) : workflow === 'native' ? (
               <NativeWorkflowPanel
                 native={snapshot.native}
@@ -2601,7 +2668,8 @@ function Dashboard({
     });
     return () => cancelAnimationFrame(frame);
   }, [linkedChange, summaryTarget, selected]);
-  const hasClassicChanges = snapshot.summary.activeChanges + snapshot.summary.archivedChanges > 0;
+  const hasClassicChanges =
+    snapshot.summary.activeChanges > 0 || snapshot.summary.archivedChanges > 0;
   const classicWarning = snapshot.classicError && hasClassicChanges;
   const detailPending = shouldShowDashboardDetailLoading({
     detailLoading,
@@ -3890,7 +3958,7 @@ function ProjectKnowledgeSourcePreviewModal({
                             <strong>{current.title}</strong>
                             <span>
                               {projectKnowledgeTypeLabel(current.type)} ·{' '}
-                              {projectKnowledgeStateLabel(current.state)} ·{' '}
+                              {projectKnowledgeStateLabel(current)} ·{' '}
                               {projectKnowledgeRecordVersionLabel(current, group.records)}
                             </span>
                           </button>
@@ -3907,7 +3975,7 @@ function ProjectKnowledgeSourcePreviewModal({
                                       {projectKnowledgeRecordVersionLabel(record, group.records)}
                                     </strong>
                                     <span>
-                                      {projectKnowledgeStateLabel(record.state)} ·{' '}
+                                      {projectKnowledgeStateLabel(record)} ·{' '}
                                       {formatTimestamp(record.updatedAt)}
                                     </span>
                                   </div>
@@ -4057,19 +4125,20 @@ function ClassicErrorState({ error }) {
 
 function ClassicWorkspaceEmptyDetail({ snapshot, tab, onTab }) {
   useDashboardLanguage();
-  const hasClassicChanges = snapshot.summary.activeChanges + snapshot.summary.archivedChanges > 0;
   const hasArchivedChanges = snapshot.summary.archivedChanges > 0;
   const hasActiveChanges = snapshot.summary.activeChanges > 0;
-  const showArchiveShortcut = tab === 'active' && hasArchivedChanges;
+  const archiveCountPending = snapshot.summary.archivedChanges === null;
+  const showArchiveShortcut = tab === 'active' && (hasArchivedChanges || archiveCountPending);
   const showActiveShortcut = tab === 'archived' && hasActiveChanges;
-  const title = !hasClassicChanges
+  const projectEmpty = !hasActiveChanges && !hasArchivedChanges && !archiveCountPending;
+  const title = projectEmpty
     ? t('当前没有 Classic change')
     : showArchiveShortcut
       ? t('当前没有活跃的 Classic change')
       : showActiveShortcut
         ? t('还没有已归档的 Classic change')
         : t('当前范围没有可展示的 Classic change');
-  const description = !hasClassicChanges
+  const description = projectEmpty
     ? t('Classic 变更出现后会在这里展示。')
     : showArchiveShortcut
       ? t('当前工作区没有进行中的变更，你可以继续查看已归档的历史记录。')
@@ -4424,12 +4493,11 @@ async function lifecycleDashboardPlugin(projectId, pluginId, action) {
   return res.json();
 }
 
-async function fetchDashboardOverview(projectId, signal, query = '') {
-  const params = new URLSearchParams();
+async function fetchDashboardOverview(projectId, signal, query, workflow) {
+  const params = new URLSearchParams({ workflow });
   if (query.trim()) params.set('q', query.trim());
-  const suffix = params.toString() ? `?${params.toString()}` : '';
   const res = await fetch(
-    `/api/dashboard/projects/${encodeURIComponent(projectId)}/overview${suffix}`,
+    `/api/dashboard/projects/${encodeURIComponent(projectId)}/overview?${params}`,
     { cache: 'no-store', signal },
   );
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -4660,6 +4728,7 @@ function isActiveMemoryRecord(record) {
 
 function personalMemoryStateLabel(record) {
   const state = record.status ?? record.state;
+  if (state === 'proven' && isUserProvidedMemory(record)) return t('已启用');
   if (state === 'trial') return t('试用中');
   if (state === 'proven') return t('已验证');
   if (state === 'conflict') return t('存在冲突');
@@ -4673,16 +4742,17 @@ function personalMemoryTypeLabel(record) {
   return t('任务经验');
 }
 
+function isUserProvidedMemory(record) {
+  return record.authority === 'explicit' || record.kind === 'explicit';
+}
+
 function personalMemoryOriginLabel(record) {
-  return record.authority === 'explicit' ||
-    record.kind === 'explicit' ||
-    record.memoryType === 'core-profile'
-    ? t('用户确认')
-    : t('经验推断');
+  if (isUserProvidedMemory(record)) return t('手动添加');
+  return record.memoryType === 'core-profile' ? t('用户确认') : t('经验推断');
 }
 
 function projectKnowledgeOriginLabel(record) {
-  if (record.authority === 'user') return t('用户确认');
+  if (record.authority === 'user') return t('手动添加');
   if (record.authority === 'repository') return t('仓库生成');
   return t('自动整理');
 }
@@ -6077,16 +6147,13 @@ function PersonalMemorySettings({ page, data, readOnly = false, onInvoke }) {
   const [providerTokenEnv, setProviderTokenEnv] = useState('');
   const [providerProfile, setProviderProfile] = useState('default');
   const [providerTimeoutMs, setProviderTimeoutMs] = useState('5000');
-  const [showPending, setShowPending] = useState(false);
+  const [showConflicts, setShowConflicts] = useState(false);
   const status = data?.status ?? {};
   const retrieval = data?.retrieval ?? {};
   const management = data?.management ?? {};
   const policy = data?.policy ?? {};
   const records = management.records ?? retrieval.records ?? [];
-  const pendingRecords = records.filter(
-    (record) =>
-      record.status === 'conflict' || (record.kind === 'inferred' && record.status === 'trial'),
-  );
+  const conflictingRecords = records.filter((record) => record.status === 'conflict');
   const projectKey = data?.projectKey;
   const learningAllowed = policy.learning !== false;
   const retrievalAllowed = policy.retrieval !== false;
@@ -6274,10 +6341,9 @@ function PersonalMemorySettings({ page, data, readOnly = false, onInvoke }) {
                 <h4 id="memory-provider-settings">{t('记忆注入')}</h4>
                 <p>{t('控制哪些个人记忆会提供给 Agent，以及一次最多提供多少文字')}</p>
               </div>
-              {pendingRecords.length > 0 && (
-                <Button size="small" onClick={() => setShowPending(true)}>
-                  {pendingRecords.length}
-                  {t(' 条待确认')}
+              {conflictingRecords.length > 0 && (
+                <Button size="small" onClick={() => setShowConflicts(true)}>
+                  {t('{0} 条记忆有冲突', [conflictingRecords.length])}
                 </Button>
               )}
             </div>
@@ -6486,43 +6552,24 @@ function PersonalMemorySettings({ page, data, readOnly = false, onInvoke }) {
         </div>
       </section>
       <DashboardModal
-        open={showPending}
-        title={t('待确认记忆')}
+        open={showConflicts}
+        title={t('记忆冲突')}
         footer={null}
-        onClose={() => setShowPending(false)}
+        onClose={() => setShowConflicts(false)}
       >
-        {pendingRecords.length === 0 ? (
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('没有待确认内容')} />
+        {conflictingRecords.length === 0 ? (
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('没有记忆冲突')} />
         ) : (
           <div className="dashboard-memory-records">
-            {pendingRecords.map((record) => (
+            {conflictingRecords.map((record) => (
               <div key={record.id} className="dashboard-memory-record">
                 <div className="dashboard-memory-record-content">
                   <div className="dashboard-memory-record-kicker">
-                    <Tag color="warning">{record.status ?? 'candidate'}</Tag>
+                    <Tag color="warning">{t('存在冲突')}</Tag>
                     <span>{record.category}</span>
                   </div>
                   <p className="dashboard-memory-record-text">{record.text}</p>
                 </div>
-                {record.kind === 'inferred' && record.status === 'trial' && (
-                  <Button
-                    size="small"
-                    disabled={readOnly}
-                    onClick={() =>
-                      onInvoke('remember', {
-                        scope: record.scope,
-                        ...(record.projectKey === undefined
-                          ? {}
-                          : { projectKey: record.projectKey }),
-                        memoryClass: record.memoryClass,
-                        category: record.category,
-                        text: record.text,
-                      })
-                    }
-                  >
-                    {t('确认保存')}
-                  </Button>
-                )}
               </div>
             ))}
           </div>
@@ -7121,7 +7168,7 @@ function ProjectKnowledgeRegistry({
         <div className="dashboard-knowledge-ledger-head" aria-hidden="true">
           <span>{t('知识标题与摘要')}</span>
           <span>{t('来源路径')}</span>
-          <span>{t('验证状态')}</span>
+          <span>{t('状态')}</span>
           <span>{t('更新时间')}</span>
         </div>
         {visibleRecords.length === 0 ? (
@@ -7142,9 +7189,6 @@ function ProjectKnowledgeRegistry({
           >
             {visibleRecords.slice(0, 100).map((record) => {
               const sources = projectKnowledgeRecordSources(record);
-              const verification = projectKnowledgeVerificationLines(record);
-              const needsEvidence =
-                record.authority === 'user' && (sources.length === 0 || verification.length === 0);
               return (
                 <button
                   type="button"
@@ -7161,18 +7205,13 @@ function ProjectKnowledgeRegistry({
                       </span>
                     </span>
                     <span>{knowledgeText(record, record.summary)}</span>
-                    {needsEvidence && (
-                      <span className="dashboard-knowledge-row-warning">
-                        {t('缺少来源或验证记录')}
-                      </span>
-                    )}
                   </span>
                   <span className="dashboard-knowledge-record-source">
                     {sources[0] ?? t('无来源')}
                   </span>
                   <span className={`dashboard-knowledge-record-state is-${record.state}`}>
                     <span aria-hidden="true" />
-                    {projectKnowledgeStateLabel(record.state)}
+                    {projectKnowledgeStateLabel(record)}
                   </span>
                   <time dateTime={record.updatedAt}>{formatTimestamp(record.updatedAt)}</time>
                 </button>
@@ -7327,8 +7366,6 @@ function ProjectKnowledgeInspector({
   const verification = projectKnowledgeVerificationLines(record);
   const applicablePaths = record.applicablePaths ?? [];
   const operations = record.operations ?? [];
-  const needsEvidence =
-    record.authority === 'user' && (sources.length === 0 || verification.length === 0);
 
   return (
     <aside
@@ -7343,19 +7380,11 @@ function ProjectKnowledgeInspector({
           <h3>{knowledgeText(record, record.title)}</h3>
           <span className={`dashboard-knowledge-record-state is-${record.state}`}>
             <span aria-hidden="true" />
-            {projectKnowledgeStateLabel(record.state)}
+            {projectKnowledgeStateLabel(record)}
           </span>
         </div>
         <p>{knowledgeText(record, record.summary)}</p>
       </header>
-      {needsEvidence && (
-        <div className="dashboard-knowledge-inspector-warning" role="status">
-          <SafetyCertificateOutlined aria-hidden="true" />
-          <span>
-            {t('这条知识由用户手动确认，当前缺少来源或验证记录；建议补充证据，方便后续维护。')}
-          </span>
-        </div>
-      )}
       {record.state === 'trial' && (
         <div className="dashboard-knowledge-inspector-warning" role="status">
           <ReloadOutlined aria-hidden="true" />
@@ -8842,7 +8871,7 @@ function ProjectKnowledgeCenter({ page, data, readOnly = false, onInvoke, viewSc
             label={t('摘要')}
             required
             htmlFor="dashboard-new-project-knowledge-summary"
-            extra={t('这段内容会作为项目知识提供给当前项目的 Agent。')}
+            extra={t('保存后立即启用，在匹配的任务上下文中提供给 Agent。')}
           >
             <Input.TextArea
               id="dashboard-new-project-knowledge-summary"
@@ -8906,7 +8935,7 @@ function ProjectKnowledgeCenter({ page, data, readOnly = false, onInvoke, viewSc
           <Form.Item
             label={t('来源（可选）')}
             htmlFor="dashboard-new-project-knowledge-sources"
-            extra={t('每行一个项目相对文件路径；没有来源的记录会标记为未验证。')}
+            extra={t('每行一个项目相对文件路径。')}
           >
             <Input.TextArea
               id="dashboard-new-project-knowledge-sources"
@@ -8923,7 +8952,7 @@ function ProjectKnowledgeCenter({ page, data, readOnly = false, onInvoke, viewSc
             className="mb-0"
             label={t('验证命令（可选）')}
             htmlFor="dashboard-new-project-knowledge-verification"
-            extra={t('每行一个命令，用来说明如何验证这条知识。')}
+            extra={t('每行一个可供 Agent 使用的验证命令。')}
           >
             <Input.TextArea
               id="dashboard-new-project-knowledge-verification"
@@ -10013,7 +10042,11 @@ function AntSummaryCards({ snapshot, summaryData, selectedKey, onAction }) {
       t('已归档变更'),
       snapshot.summary.archivedChanges,
       t('历史变更已归档'),
-      t('已完成'),
+      snapshot.classicArchiveCountError
+        ? t('统计读取失败')
+        : snapshot.summary.archivedChanges === null
+          ? t('正在读取记录')
+          : t('已完成'),
       CheckCircleOutlined,
     ],
     [

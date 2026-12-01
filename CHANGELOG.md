@@ -2,20 +2,25 @@
 
 All notable changes to @rpamis/comet will be documented in this file.
 
-## What's Changed [0.5.8] - 2026-11-25
+## What's Changed [0.5.8] - 2026-12-01
 
 ### Added
 
+- **Claude Code desktop plugin**: Install Comet from a marketplace in the local Code tab, start or resume a workflow, and open the current project's Dashboard. The package includes the Comet logo for Anthropic directory listings ([#604](https://github.com/rpamis/comet/issues/604)).
+- **ZCode desktop plugin**: Find Comet by its logo in the marketplace, open a workflow from the current project, and view changes and artifacts in a read-only status pane ([#605](https://github.com/rpamis/comet/issues/605)).
 - **ZCode project Hooks**: Project-scoped `comet init` and `comet update` install and update the Comet Hook. New Hooks are disabled until you review, trust, and enable them in ZCode's workspace settings ([#599](https://github.com/rpamis/comet/issues/599)).
+- **Dashboard release notes**: Review changes from your installed version through the latest npm release before confirming an update. The update dialog shows the Comet website's changelog in the Dashboard's Chinese or English interface language.
 
 ### Changed
 
+- **Manually saved memory and project knowledge**: New entries take effect in the next matching task context. Dashboard shows them as enabled even when no source or verification command is supplied, and learned memories no longer appear as items awaiting confirmation.
 - **Dashboard Git changes**: See the file count, paths, and Git statuses in a compact list that wraps long paths on narrow screens.
 - **Dashboard startup**: Load the current workspace first, then fill in Classic archive counts. Open Any, Eval, and plugin pages independently and load settings when needed ([#601](https://github.com/rpamis/comet/issues/601)).
 - **Native Shape confirmation**: Confirm an ordinary Native SDK Shape without waiting for automatic context retrieval or completion learning based on the approval note. Explicit task context remains available.
 
 ### Fixed
 
+- **Native Supervisor worktrees**: Confirm or revise a Supervisor Shape from a linked worktree while keeping its integration and child worktrees under the main checkout.
 - **Dashboard task summaries**: Keep the task and acceptance lists aligned when expanding a change makes the dialog scroll. The dialog shows a total and a clearer breakdown by change.
 - **DSH plugin updates**: Install and update Comet on DSH 0.2.2-rc.1 and later without exact DSH dependency pins. Session rules and write checks run through the installed DSH's plugin events ([#600](https://github.com/rpamis/comet/issues/600)).
 - **OpenSpec installation**: Install Classic Skills in the selected global or project directory with OpenSpec 2.1 and later. Project installs keep their Skills local, and global installs no longer try to initialize the home directory as a project ([#594](https://github.com/rpamis/comet/issues/594)).

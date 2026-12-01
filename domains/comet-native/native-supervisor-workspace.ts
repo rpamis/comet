@@ -29,7 +29,8 @@ export function nativeSupervisorIntegrationWorktree(projectRoot: string, parent:
   if (!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u.test(parent)) {
     throw new Error(`Invalid Native Supervisor parent name: ${parent}`);
   }
-  return resolvePortablePath(projectRoot, '.worktrees', `${parent}-integration`);
+  const primaryRoot = inspectGitWorktree(projectRoot).primaryWorktreeRoot ?? projectRoot;
+  return resolvePortablePath(primaryRoot, '.worktrees', `${parent}-integration`);
 }
 export function nativeSupervisorChildWorktree(
   projectRoot: string,
@@ -42,7 +43,8 @@ export function nativeSupervisorChildWorktree(
   ) {
     throw new Error('Native Supervisor parent and child names are invalid');
   }
-  return resolvePortablePath(projectRoot, '.worktrees', `${parent}-${child}`);
+  const primaryRoot = inspectGitWorktree(projectRoot).primaryWorktreeRoot ?? projectRoot;
+  return resolvePortablePath(primaryRoot, '.worktrees', `${parent}-${child}`);
 }
 export async function prepareNativeSupervisorIntegrationWorkspace(options: {
   projectRoot: string;

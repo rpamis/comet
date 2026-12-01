@@ -8,6 +8,7 @@ import {
   parseSemver,
   type VersionCheckResult,
 } from '../../platform/version/version.js';
+import { loadUpdateReleaseNotes, type ReleaseNotesLanguage } from './update-release-notes.js';
 
 export class DashboardUpdateError extends Error {
   constructor(
@@ -35,11 +36,17 @@ interface UpdateJob {
   truncated: boolean;
 }
 
-export function createDashboardUpdateService(cwd: string) {
+export type DashboardUpdateCommand = typeof spawnCometCommand;
+
+export function createDashboardUpdateService(
+  cwd: string,
+  spawnUpdateCommand: DashboardUpdateCommand = spawnCometCommand,
+) {
   let version: VersionCheckResult | null = null;
   let checkedAt = 0;
   let checking: Promise<VersionCheckResult> | null = null;
   let job: UpdateJob | null = null;
+  const releaseNotesCache = new Map<ReleaseNotesLanguage, { key: string; markdown: string }>();
   const isRunning = () => job?.status === 'running';
   const check = async (refresh: boolean) => {
     if (!checking && (refresh || !version || Date.now() - checkedAt > 60 * 60_000)) {
@@ -77,6 +84,22 @@ export function createDashboardUpdateService(cwd: string) {
         projectRevision: indexed.revision,
         job: readJob(),
       };
+    },
+    async releaseNotes(language: ReleaseNotesLanguage) {
+      const { currentVersion, latestVersion, hasUpdate } = await check(false);
+      const result = { currentVersion, latestVersion, language };
+      if (!hasUpdate || !latestVersion || !parseSemver(latestVersion)) {
+        return { ...result, markdown: null };
+      }
+      const key = `${currentVersion}:${latestVersion}:${checkedAt}`;
+      const cached = releaseNotesCache.get(language);
+      if (cached?.key === key) return { ...result, markdown: cached.markdown };
+
+      const markdown = await loadUpdateReleaseNotes(currentVersion, latestVersion, language).catch(
+        () => null,
+      );
+      if (markdown) releaseNotesCache.set(language, { key, markdown });
+      return { ...result, markdown };
     },
     readJob,
     async start(input: unknown) {
@@ -136,7 +159,7 @@ export function createDashboardUpdateService(cwd: string) {
       };
       append(`$ ${current.command}\n`, 'stdout');
       try {
-        const child = spawnCometCommand(args, cwd);
+        const child = spawnUpdateCommand(args, cwd);
         const flushers: Array<() => void> = [];
         for (const stream of ['stdout', 'stderr'] as const) {
           const decoder = new StringDecoder('utf8');
