@@ -4,6 +4,7 @@ import { promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';
 import { statusCommand } from '../../app/commands/status.js';
+import { ensureCliBuilt } from '../helpers/ensure-cli-built.js';
 import { ensureClassicRuntimeRun } from '../../domains/comet-classic/classic-runtime-run.js';
 import { resolveClassicRunDirectory } from '../../domains/comet-classic/classic-runtime-paths.js';
 import {
@@ -386,6 +387,38 @@ describe('status command', () => {
       expect.objectContaining({ name: 'comet-star', tasksCompleted: 1, tasksTotal: 3 }),
     ]);
   });
+
+  it('bin/comet.js status keeps a plain OpenSpec change with an empty open checkbox out of archive', async () => {
+    const repositoryRoot = path.resolve('.');
+    await ensureCliBuilt(repositoryRoot);
+    const changeDir = path.join(classicChangesDir(tmpDir), 'empty-box');
+    await fs.mkdir(changeDir, { recursive: true });
+    await fs.writeFile(path.join(changeDir, 'tasks.md'), '- [x] Update the login form\n- [ ]\n');
+    const cli = (...args: string[]) =>
+      spawnSync(
+        process.execPath,
+        [path.join(repositoryRoot, 'bin', 'comet.js'), 'status', ...args],
+        {
+          cwd: tmpDir,
+          encoding: 'utf8',
+        },
+      );
+
+    const json = cli('--json');
+    expect(json.status, json.stderr).toBe(0);
+    expect(JSON.parse(json.stdout).unmanagedOpenSpec).toEqual([
+      expect.objectContaining({
+        name: 'empty-box',
+        archiveReady: false,
+        tasksCompleted: 1,
+        tasksTotal: 2,
+      }),
+    ]);
+    const text = cli();
+    expect(text.status, text.stderr).toBe(0);
+    expect(text.stdout).toContain('[1/2 tasks]');
+    expect(text.stdout).not.toContain('recommended archive');
+  }, 180_000);
 
   it('prints the next command for active changes', async () => {
     const changeDir = path.join(classicChangesDir(tmpDir), 'next-build');

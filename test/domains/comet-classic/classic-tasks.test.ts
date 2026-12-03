@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   assignClassicTaskIds,
   completeClassicTask,
+  countClassicTasks,
   inspectClassicPlanTasks,
   parseClassicTasks,
   synchronizeClassicPlanTasks,
@@ -48,6 +49,24 @@ describe('Classic canonical tasks', () => {
       { id: null, text: 'child', completed: true, line: 5 },
     ]);
     expect(parseClassicTasks('+ [ ] plus marker\n* [x]no space\n')).toEqual([]);
+  });
+  it('counts progress over the same lines as parseClassicTasks, skipping fenced examples and bad IDs', () => {
+    const source = [
+      '- [x] 1.1 Done step',
+      '```md',
+      '* [ ] example only',
+      '- [x] example only',
+      '```',
+      '+ [ ] plus marker',
+      '* [x]no space',
+      '* [ ] 1.2 Star item',
+      '- [ ] 1.3 Dup id <!-- comet-task:dup -->',
+      '- [ ] 1.4 Dup id <!-- comet-task:dup -->',
+      '',
+    ].join('\n');
+    expect(countClassicTasks(source)).toEqual({ done: 1, total: 4 });
+    expect(() => parseClassicTasks(source)).toThrow();
+    expect(countClassicTasks('- [x] a\n* [ ] b\n')).toEqual({ done: 1, total: 2 });
   });
   it.each(['\n', '\r\n'])('preserves line endings %j and assigns persistent unique IDs', (eol) => {
     const source = `- [ ] same${eol}- [x] same${eol}`;

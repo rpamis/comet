@@ -58312,15 +58312,25 @@
       ]
     },
     {
-      "id": "status-star-task-items-counted",
-      "behavior": "comet status 把 `* [ ]` / `* [x]` 任务项与 `- [ ]` 一样计数；仍有未完成 `*` 任务的普通 OpenSpec change 不显示为可归档。",
-      "sources": ["https://github.com/rpamis/comet/issues/596"],
+      "id": "status-plain-openspec-archive-ready-openspec-task-count",
+      "behavior": "comet status 对普通 OpenSpec change 按 OpenSpec archive 的任务行规则计数（`-` 或 `*` 列表标记、`[ ]` / `[x]`，空任务行与围栏内的行也计入）；仍有 OpenSpec 视为未完成的任务时不显示为可归档。",
+      "sources": [
+        "https://github.com/rpamis/comet/issues/596",
+        "https://github.com/rpamis/comet/pull/597"
+      ],
       "coverageLevel": "public-cli",
-      "reproduction": "临时项目中普通 OpenSpec change 的 tasks.md 为 `- [x] 1.1` 与 `* [ ] 1.2`；master 上 comet status --json 返回 archiveReady true、tasksCompleted 1、tasksTotal 1，文本输出推荐 comet classic openspec -- archive <name> -y。",
-      "expected": "普通 OpenSpec change 显示 1/2 tasks、archiveReady 为 false 且不输出推荐归档命令；Classic change 的 tasksCompleted / tasksTotal 同时计入 `-` 与 `*` 任务项。",
-      "forbidden": "忽略 `*` 任务项，使仍有未完成任务的 change 显示为 archiveReady 或输出推荐归档命令。",
-      "rootCause": "project-status.ts 的 countTasks 只匹配 `- [` 且不跳过围栏代码块，而 parseClassicTasks 接受 `-` 和 `*` 列表标记并忽略围栏示例；现在两者共用同一套任务行规则。",
+      "reproduction": "临时项目中普通 OpenSpec change 的 tasks.md 为 `- [x] 1.1` 与 `* [ ] 1.2`，或 `- [x] Update the login form` 与空的 `- [ ]`；comet status --json 返回 archiveReady true、tasksTotal 1，文本输出推荐 comet classic openspec -- archive <name> -y，而 OpenSpec 认为仍有未完成任务。",
+      "expected": "普通 OpenSpec change 显示 1/2 tasks、archiveReady 为 false 且不输出推荐归档命令。",
+      "forbidden": "跳过 OpenSpec 计为任务的行（`*` 列表项、空任务行、围栏内的任务行），使仍有未完成任务的普通 change 显示为 archiveReady 或输出推荐归档命令。",
+      "rootCause": "project-status.ts 的 countTasks 只匹配 `- [`；改用 Classic 解析规则后又要求 `]` 后有空白并跳过围栏，与 OpenSpec archive 的计数不同。普通 OpenSpec change 现在单独按 OpenSpec 规则计数。",
       "tests": [
+        {
+          "file": "test/app/status.test.ts",
+          "namePattern": "bin/comet.js status keeps a plain OpenSpec change with an empty open checkbox out of archive",
+          "requiredNames": [
+            "status command bin/comet.js status keeps a plain OpenSpec change with an empty open checkbox out of archive"
+          ]
+        },
         {
           "file": "test/app/status.test.ts",
           "namePattern": "counts `\\*` task items and does not recommend archiving a change with an open one",
@@ -58337,9 +58347,35 @@
         },
         {
           "file": "test/domains/comet-entry/project-status.test.ts",
-          "namePattern": "counts task items with the Classic task parser rules, skipping fenced examples",
+          "namePattern": "counts plain OpenSpec task items the way OpenSpec archive does, empty and fenced boxes included",
           "requiredNames": [
-            "Comet project status counts task items with the Classic task parser rules, skipping fenced examples"
+            "Comet project status counts plain OpenSpec task items the way OpenSpec archive does, empty and fenced boxes included"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "status-classic-progress-uses-classic-task-parser",
+      "behavior": "comet status 对 Classic change 的 tasksCompleted / tasksTotal 与 parseClassicTasks 读取的任务行一致：计入 `-` 与 `*` 任务项，跳过围栏示例，重复 ID 不报错。",
+      "sources": ["https://github.com/rpamis/comet/issues/596"],
+      "coverageLevel": "public-cli",
+      "reproduction": "Classic change 的 tasks.md 含 `* [x] first`、`* [ ] second`、`- [ ] third`；master 上 comet status 显示 0/1 tasks，而 Classic 读取 3 个任务。",
+      "expected": "Classic change 显示 1/3 tasks；围栏内的示例任务行不计入。",
+      "forbidden": "Classic 进度与 parseClassicTasks 使用不同的任务行规则。",
+      "rootCause": "project-status.ts 的 countTasks 自带只认 `- [` 的正则；现在 Classic 进度复用 classic-tasks.ts 的 countClassicTasks。",
+      "tests": [
+        {
+          "file": "test/app/status.test.ts",
+          "namePattern": "counts `\\*` task items and does not recommend archiving a change with an open one",
+          "requiredNames": [
+            "status command counts `*` task items and does not recommend archiving a change with an open one"
+          ]
+        },
+        {
+          "file": "test/domains/comet-classic/classic-tasks.test.ts",
+          "namePattern": "counts progress over the same lines as parseClassicTasks, skipping fenced examples and bad IDs",
+          "requiredNames": [
+            "Classic canonical tasks counts progress over the same lines as parseClassicTasks, skipping fenced examples and bad IDs"
           ]
         }
       ]
