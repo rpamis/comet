@@ -9,11 +9,14 @@ export function spawnCometCommand(args: readonly string[], cwd: string) {
   const cli = ['../../bin/comet.js', '../../../bin/comet.js']
     .map((relative) => path.resolve(here, relative))
     .find((candidate) => existsSync(candidate));
-  if (!cli) throw new Error('无法找到当前 Comet 的 CLI 入口');
-  return spawnCommand(process.execPath, [cli, ...args], {
-    cwd,
-    env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' },
-  });
+  if (cli)
+    return spawnCommand(process.execPath, [cli, ...args], {
+      cwd,
+      env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' },
+    });
+  // Plugin or bundled context: relative entry doesn't exist; fall back to the
+  // globally installed CLI so the update job doesn't fail with an empty exit code.
+  return spawnInstalledCometCommand(args, cwd);
 }
 
 export function spawnInstalledCometCommand(args: readonly string[], cwd: string) {

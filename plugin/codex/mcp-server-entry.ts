@@ -11,11 +11,13 @@ import {
   type PluginMigrationResult,
 } from '../../domains/skill/plugin-migration.js';
 
+let resolvedCliVersion: string | undefined;
 const application = createDashboardMcpServer({
   projectPath: await discoverDashboardProjectRoot(process.cwd()),
   webRoot: fileURLToPath(new URL('./web/', import.meta.url)),
   appHtml: await fs.readFile(new URL('./dashboard-app.html', import.meta.url), 'utf8'),
   icon: `data:image/png;base64,${await fs.readFile(new URL('../assets/icon.png', import.meta.url), 'base64')}`,
+  cliVersionProvider: () => resolvedCliVersion,
 });
 let cliPreparation: ReturnType<typeof ensureCodexPluginCli> | undefined;
 let migration: PluginMigrationResult | undefined;
@@ -24,6 +26,7 @@ function prepareCli() {
     pluginRoot: fileURLToPath(new URL('../', import.meta.url)),
   })
     .then(async (cli) => {
+      resolvedCliVersion = cli.version;
       if (process.env.COMET_PLUGIN_SKIP_INTEGRATION !== '1') {
         const prepared = await preparePluginIntegration({
           platform: 'codex',
