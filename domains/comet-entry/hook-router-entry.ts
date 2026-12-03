@@ -133,7 +133,8 @@ export async function runCometHookRouter(args: readonly string[]): Promise<numbe
 
   let decision: CometHookDecision;
   try {
-    decision = await inspectCometHookRequest(parsed, await readCometHookRequest());
+    const request = await readCometHookRequest({ platformId: parsed.platformId });
+    decision = await inspectCometHookRequest(parsed, request);
   } catch (error) {
     decision = {
       allowed: false,

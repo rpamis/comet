@@ -97,6 +97,27 @@ export async function isCometHookTargetWithin(root: string, target: string): Pro
   return physicalRoot !== null && physicalTarget !== null && isWithin(physicalRoot, physicalTarget);
 }
 
+/** Match workspaces/<workspace-id>/runtime when a checkout identity is unavailable. */
+export async function isCometHookWorkspaceRuntimeTarget(
+  workspacesRoot: string,
+  target: string,
+): Promise<boolean> {
+  const matches = (root: string, candidate: string) => {
+    if (!isWithin(root, candidate)) return false;
+    const [, directory] = path.relative(root, candidate).split(path.sep);
+    return (
+      directory === 'runtime' ||
+      (process.platform === 'win32' && directory?.toLowerCase() === 'runtime')
+    );
+  };
+  if (matches(path.resolve(workspacesRoot), path.resolve(target))) return true;
+  const [physicalRoot, physicalTarget] = await Promise.all([
+    physicalPathForPossiblyMissingTarget(workspacesRoot),
+    physicalPathForPossiblyMissingTarget(target),
+  ]);
+  return matches(physicalRoot, physicalTarget);
+}
+
 /** Resolve distinct, in-project runtime files before any destination is written. */
 export async function resolveProjectHookDestinations(
   projectRoot: string,

@@ -39,6 +39,8 @@ import {
   getPlatformRuleDestinations,
   getLegacyPlatformRuleDestinations,
   inspectCometHooksForPlatform,
+  inspectZcodeFileHookSources,
+  type ZcodeHookSource,
 } from '../../domains/skill/platform-inspect.js';
 import {
   PLATFORMS,
@@ -98,11 +100,14 @@ interface CheckResult {
   check: string;
   status: 'pass' | 'warn' | 'fail';
   message: string;
+  fileHook?: 'enabled' | 'unknown';
+  hookSource?: ZcodeHookSource & { localProjectRouter?: boolean };
 }
 
 type DoctorScope = InstallScope | 'auto';
 interface DoctorContext {
   homeDir: string;
+  zcodeHookMigration?: boolean;
 }
 
 type ManagedInstallAvailability = 'ready' | 'partial' | 'missing';
@@ -754,12 +759,16 @@ function globalHookCheckResult(
     status:
       globalHookPresent || inspection.error || inspection.activationRequired ? 'warn' : 'pass',
     message: inspection.error
-      ? `${inspection.error} — run: comet doctor --repair --scope global`
+      ? platform.hookFormat === 'zcode'
+        ? inspection.error
+        : `${inspection.error} — run: comet doctor --repair --scope global`
       : inspection.activationRequired
         ? (inspection.activationMessage ??
           'Hook config and Cordis patch are present; the active dsh profile must load the official bridge')
         : globalHookPresent
-          ? 'global blocking Hook remains — run: comet doctor --repair --scope global'
+          ? platform.hookFormat === 'zcode'
+            ? 'A legacy ZCode user Hook remains configured. To remove it from a file-based Comet installation, run: comet doctor --repair --scope global'
+            : 'global blocking Hook remains — run: comet doctor --repair --scope global'
           : 'no global blocking Hook present',
   };
 }
@@ -875,7 +884,7 @@ async function checkHookRouterRuntime(
     status: problems.length > 0 ? 'warn' : 'pass',
     message:
       problems.length > 0
-        ? `${problems.join(', ')} — run: comet doctor --repair --scope ${scope}`
+        ? `${problems.join(', ')} — ${platform.hookFormat === 'zcode' ? 'to continue using the file-based Hook, run' : 'run'}: comet doctor --repair --scope ${scope}`
         : 'current',
   };
 }
@@ -925,6 +934,8 @@ async function checkHookComponents(
     results.push(globalHookCheckResult(platform, scope, inspection));
     return results;
   }
+  const run =
+    platform.hookFormat === 'zcode' ? 'to continue using the file-based Hook, run' : 'run';
   const configurationReady =
     !legacyZcodeUserCleanupPending &&
     inspection.present &&
@@ -937,6 +948,7 @@ async function checkHookComponents(
     status: configurationReady ? 'pass' : 'warn',
     message: legacyZcodeUserCleanupPending
       ? [
+          'To continue using the file-based ZCode Hook:',
           legacyZcodeUserInspection?.error
             ? `Cannot verify whether a legacy ZCode user Hook is configured: ${legacyZcodeUserInspection.error}.`
             : 'A legacy ZCode user Hook remains configured.',
@@ -962,12 +974,12 @@ async function checkHookComponents(
             ? 'The Comet Router is enabled in the ZCode workspace configuration.'
             : (platform.projectHookTrustMessage ?? 'exactly one managed Router Hook present')
           : inspection.duplicatePresent && !inspection.error
-            ? `duplicate managed Router Hooks remain — run: comet doctor --repair --scope ${scope}`
+            ? `duplicate managed Router Hooks remain — ${run}: comet doctor --repair --scope ${scope}`
             : inspection.present && inspection.legacyPresent
-              ? `Router Hook and legacy managed Hook coexist — run: comet doctor --repair --scope ${scope}`
+              ? `Router Hook and legacy managed Hook coexist — ${run}: comet doctor --repair --scope ${scope}`
               : inspection.present && inspection.activationRequired
                 ? 'Hook config and Cordis patch are present; load the official bridge and run dsh with the project patch'
-                : `${inspection.error ?? 'managed Hook missing'} — run: comet update --scope ${scope}`,
+                : `${inspection.error ?? 'managed Hook missing'} — ${run}: comet update --scope ${scope}`,
   });
   if (configurationReady && platform.hookFormat === 'zcode') {
     results.push({
@@ -1024,6 +1036,41 @@ async function getHookOnlyInspections(
     }
   }
   return results;
+}
+
+async function checkZcodeFileHookMigration(
+  projectPath: string,
+  scope: DoctorScope,
+  context: DoctorContext,
+): Promise<CheckResult[]> {
+  const platform = PLATFORMS.find(({ id }) => id === 'zcode')!;
+  const sources = await inspectZcodeFileHookSources(projectPath, context.homeDir, platform, scope);
+  return sources.map((source) => {
+    const { path: configPath, scope, editableInSettings } = source;
+    const settingsScope = scope === 'global' ? 'User' : 'Workspace';
+    const disableInFile = 'Set enabled to false for only the old Comet entries in the source file';
+    const disable = editableInSettings
+      ? `Disable only the old Comet entries in ZCode Settings → Hooks → ${settingsScope} or set their enabled field to false in the source file`
+      : disableInFile;
+    return {
+      check: 'hooks: ZCode (file migration)',
+      status: 'warn',
+      fileHook: source.status,
+      hookSource: {
+        path: configPath,
+        scope,
+        editableInSettings,
+        ...(source.status === 'enabled' && source.sourceFileOnly ? { sourceFileOnly: true } : {}),
+        ...(source.status === 'enabled' && source.localProjectRouter
+          ? { localProjectRouter: true }
+          : {}),
+      },
+      message:
+        source.status === 'unknown'
+          ? source.error
+          : `File-based Comet Hook enabled at ${configPath}. If you use the plugin Guard, follow these steps. ${source.sourceFileOnly ? disableInFile : disable}. Then start a new session or run /reload.`,
+    };
+  });
 }
 
 async function checkSkillCompleteness(
@@ -1454,12 +1501,7 @@ function worktreeRuntimeCheck(runtime: DoctorRuntimeDiagnostic): CheckResult | n
   };
 }
 
-async function collectResults(projectPath: string, scope: DoctorScope): Promise<DoctorReport> {
-  const context = { homeDir: os.homedir() };
-  return collectResultsWithContext(projectPath, scope, context);
-}
-
-async function collectResultsWithContext(
+async function collectResults(
   projectPath: string,
   scope: DoctorScope,
   context: DoctorContext,
@@ -1555,6 +1597,9 @@ async function collectResultsWithContext(
     }
   }
   results.push(...skillResults);
+  if (context.zcodeHookMigration) {
+    results.push(...(await checkZcodeFileHookMigration(projectPath, scope, context)));
+  }
   results.push(await checkScriptsPresent());
   const codegraph = inspectCodegraphIntegration(
     projectPath,
@@ -1900,6 +1945,7 @@ function icon(status: string): string {
 
 interface DoctorOptions {
   json?: boolean;
+  zcodeHookMigration?: boolean;
   repair?: boolean;
   yes?: boolean;
   strategy?: 'continue' | 'rollback';
@@ -1970,7 +2016,10 @@ export async function doctorCommand(
   if (options.lockToken !== undefined || options.confirmed)
     throw new Error('--lock-token and --confirmed require --lock-file');
   const scope = options.scope ?? 'auto';
-  const context = { homeDir: path.resolve(options.homeDir ?? os.homedir()) };
+  const context = {
+    homeDir: path.resolve(options.homeDir ?? os.homedir()),
+    zcodeHookMigration: options.zcodeHookMigration,
+  };
   if (options.strategy && !options.repair) {
     throw new Error('--strategy requires --repair');
   }
@@ -1988,10 +2037,7 @@ export async function doctorCommand(
         options.json === true,
       )
     : [];
-  const report =
-    options.homeDir === undefined
-      ? await collectResults(projectPath, scope)
-      : await collectResultsWithContext(projectPath, scope, context);
+  const report = await collectResults(projectPath, scope, context);
   const { results, runtime, codegraph } = report;
   const healthy = results.every((result) => result.status !== 'fail');
   const status = healthy ? 'passed' : 'failed';
