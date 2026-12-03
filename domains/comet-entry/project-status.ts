@@ -57,10 +57,32 @@ async function inspectChanges<T, R>(items: T[], inspect: (item: T) => Promise<R>
   return results;
 }
 
+interface TaskCounts {
+  done: number;
+  total: number;
+}
+
+/**
+ * Task lines as OpenSpec's archive counts them (`[-*]`, then whitespace, then
+ * `[ ]`/`[x]`), fenced lines included. Leading whitespace is allowed so nested
+ * open items count too. This decides archive readiness for plain changes, so a
+ * line OpenSpec reads as an open task must never be skipped here.
+ */
+function countOpenSpecTasks(source: string): TaskCounts {
+  let done = 0;
+  let total = 0;
+  for (const line of source.split('\n')) {
+    if (!/^\s*[-*]\s+\[[\sx]\]/iu.test(line)) continue;
+    total++;
+    if (/^\s*[-*]\s+\[x\]/iu.test(line)) done++;
+  }
+  return { done, total };
+}
+
 async function countTasks(
   projectRoot: string,
   tasksPath: string,
-): Promise<{ done: number; total: number }> {
+): Promise<{ classic: TaskCounts; openSpec: TaskCounts }> {
   let content: string;
   try {
     content = await readClassicProjectFile(projectRoot, tasksPath, {
@@ -68,10 +90,12 @@ async function countTasks(
     });
   } catch (error) {
     const code = (error as NodeJS.ErrnoException | undefined)?.code;
-    if (code === 'ENOENT' || code === 'ENOTDIR') return { done: 0, total: 0 };
+    if (code === 'ENOENT' || code === 'ENOTDIR') {
+      return { classic: { done: 0, total: 0 }, openSpec: { done: 0, total: 0 } };
+    }
     throw error;
   }
-  return countClassicTasks(content);
+  return { classic: countClassicTasks(content), openSpec: countOpenSpecTasks(content) };
 }
 
 function unmanagedChange(name: string, done: number, total: number): ChangeStatus {
@@ -306,8 +330,11 @@ async function inspectOpenSpecChanges(
     const changeDir = change.directory;
     let done: number;
     let total: number;
+    let openSpecTasks: TaskCounts;
     try {
-      ({ done, total } = await countTasks(projectRoot, path.join(changeDir, 'tasks.md')));
+      const counts = await countTasks(projectRoot, path.join(changeDir, 'tasks.md'));
+      ({ done, total } = counts.classic);
+      openSpecTasks = counts.openSpec;
     } catch (error) {
       classic.push(invalidClassicChange(name, error));
       return;
@@ -322,7 +349,7 @@ async function inspectOpenSpecChanges(
         return;
       }
       if (!change.stateExists) {
-        unmanaged.push(unmanagedChange(name, done, total));
+        unmanaged.push(unmanagedChange(name, openSpecTasks.done, openSpecTasks.total));
         return;
       }
       await inspectClassicProjectTarget(projectRoot, path.join(changeDir, '.comet'), {
