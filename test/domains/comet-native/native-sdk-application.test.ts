@@ -1796,6 +1796,7 @@ children:
 
   it.each([
     'normal',
+    'post-archive-delivery',
     'merged-archive-inspection',
     'partial-recovery',
     'branch-lock-recovery',
@@ -1808,7 +1809,9 @@ children:
     'handles parent repair, delivery, and cleanup after Supervisor DAG restart (%s)',
     async (scenario) => {
       const inspectMergedArchive = scenario === 'merged-archive-inspection';
+      const postArchive = scenario === 'post-archive-delivery';
       const { root, paths, changeDir } = await fixture();
+      if (postArchive) await writeProjectConfig(root, defaultProjectConfig('docs', 'en'));
       await fs.writeFile(
         path.join(changeDir, 'children.yaml'),
         `schema: comet.native.children.v2
@@ -1821,7 +1824,10 @@ children:
     depends_on: [api]
 `,
       );
-      execFileSync('git', ['init'], { cwd: root, stdio: 'ignore' });
+      execFileSync('git', ['init', ...(postArchive ? ['-b', 'delivery-target'] : [])], {
+        cwd: root,
+        stdio: 'ignore',
+      });
       execFileSync('git', ['config', 'user.name', 'Comet Test'], {
         cwd: root,
         stdio: 'ignore',
@@ -1844,6 +1850,8 @@ children:
         ],
         { cwd: root, stdio: 'ignore' },
       );
+      if (postArchive)
+        execFileSync('git', ['switch', '-c', 'change/delivery'], { cwd: root, stdio: 'ignore' });
       const branch = execFileSync('git', ['branch', '--show-current'], {
         cwd: root,
         encoding: 'utf8',
@@ -1852,14 +1860,14 @@ children:
         name: 'sdk-shape',
         language: 'en',
         workspace: {
-          isolation: 'current',
+          isolation: postArchive ? 'branch' : 'current',
           change_branch: branch,
-          target_branch: branch,
+          target_branch: postArchive ? 'delivery-target' : branch,
           finish: null,
         },
       });
       const application = nativeApplication();
-      if (inspectMergedArchive)
+      if (inspectMergedArchive || postArchive)
         await registerSdkChangeOwner(root, {
           schema: COMET_CHANGE_OWNER_SCHEMA,
           workflow: 'native',
@@ -1870,11 +1878,12 @@ children:
         });
       const createSupervisorRuntime = () =>
         createRuntime({
-          store: inspectMergedArchive
-            ? createNativeSdkStateStore(root)
-            : createFileRuntimeStore<WorkflowRun>({
-                rootDir: path.join(resolveWorkspaceRuntimeRootSync(root), 'sdk-runs', 'native'),
-              }),
+          store:
+            inspectMergedArchive || postArchive
+              ? createNativeSdkStateStore(root)
+              : createFileRuntimeStore<WorkflowRun>({
+                  rootDir: path.join(resolveWorkspaceRuntimeRootSync(root), 'sdk-runs', 'native'),
+                }),
           workflows: [application.workflow],
           transitionHandlers: [application.transitionHandler],
           validators: application.validators,
@@ -2608,6 +2617,10 @@ children:
       );
       await refreshNativeSdkVerificationReport(root, run);
       const parentConfirmation = run.waits.at(-1)!;
+      if (postArchive) {
+        await expectSupervisorDeliveryChoices(root, branch, run.runId);
+        return;
+      }
       run = await runtime.resolveWait({
         runId: run.runId,
         waitId: parentConfirmation.id,
@@ -5487,6 +5500,80 @@ async function expectArchivePrewriteFilesAbsent(
   await expect(fs.access(path.join(f.paths.specsDir, 'workflow/spec.md'))).rejects.toMatchObject({
     code: 'ENOENT',
   });
+}
+
+async function expectSupervisorDeliveryChoices(root: string, branch: string, name: string) {
+  const git = (...args: string[]) =>
+    execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+  const cli = (command: string, ...args: string[]) => {
+    const bundle = path.resolve(
+      process.env.COMET_TEST_PACKAGE_ROOT ?? '.',
+      'assets/skills/comet-native/scripts',
+      `comet-native-${command}.mjs`,
+    );
+    return execFileSync(process.execPath, [bundle, name, '--project-root', root, ...args], {
+      cwd: root,
+      encoding: 'utf8',
+      maxBuffer: 8 * 1024 * 1024,
+    });
+  };
+  const before = git('rev-parse', 'delivery-target');
+  const waiting = JSON.parse(cli('status', '--json')).data;
+  expect(waiting.continuation.action).toBe('archive');
+  expect(waiting.continuation.gitDelivery).toBeUndefined();
+  const completed = JSON.parse(cli('next', '--json')).data;
+  expect(completed.run.status).toBe('completed');
+  const commit = git('rev-parse', branch);
+  expect(commit).not.toBe(before);
+  expect(git('rev-parse', 'delivery-target')).toBe(before);
+  const delivery = completed.continuation.gitDelivery;
+  expect(delivery).toMatchObject({
+    changeBranch: branch,
+    targetBranch: 'delivery-target',
+    integrationCommit: commit,
+    temporaryWorktreesCleaned: true,
+    options: [
+      { action: 'keep', available: true },
+      { action: 'merge', available: true },
+      { action: 'push', available: false },
+      { action: 'pull-request', available: false },
+    ],
+  });
+  expect(path.resolve(delivery.worktree)).toBe(path.resolve(root));
+  const recovered = JSON.parse(cli('status', '--json')).data;
+  expect(recovered.continuation.gitDelivery).toEqual(delivery);
+  expect(recovered.run.revision).toBe(completed.run.revision);
+  const task = JSON.parse(cli('next', '--session', 'returning-agent', '--json')).data;
+  expect(task.gitDelivery).toEqual(delivery);
+  expect(task.next.instruction).toContain('without asking again');
+  for (const human of [cli('status'), cli('next', '--session', 'returning-agent')]) {
+    expect(human).toContain('Keep');
+    expect(human).toContain('delivery-target');
+    expect(human).toContain(commit);
+    expect(human).toContain('remote');
+  }
+  expect(git('rev-parse', 'delivery-target')).toBe(before);
+  git('remote', 'add', 'review', 'https://example.invalid/fixture.git');
+  const withRemote = JSON.parse(cli('status', '--json')).data.continuation.gitDelivery;
+  expect(
+    withRemote.options.filter((option: { available: boolean }) => option.available),
+  ).toHaveLength(4);
+  git('add', '-A');
+  git('commit', '-m', 'Archive the fixture change');
+  const linked = path.join(path.dirname(root), path.basename(root) + '-delivery');
+  roots.push(linked);
+  git('worktree', 'add', linked, 'delivery-target');
+  git('-C', linked, 'merge', '--ff-only', branch);
+  const afterMerge = JSON.parse(cli('status', '--json')).data;
+  expect(afterMerge.continuation.gitDelivery.options).toContainEqual(
+    expect.objectContaining({
+      action: 'merge',
+      available: false,
+      reason: expect.stringContaining('already'),
+    }),
+  );
+  expect(afterMerge.run.revision).toBe(completed.run.revision);
+  expect(git('rev-parse', branch)).toBe(git('rev-parse', 'delivery-target'));
 }
 
 async function expectMergedSupervisorArchive(

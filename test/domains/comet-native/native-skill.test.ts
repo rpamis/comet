@@ -1071,6 +1071,32 @@ describe('Comet Native Skills', () => {
     }
   });
 
+  it('uses an existing Supervisor delivery instruction or offers one choice and verifies authorized branch deletion', async () => {
+    for (const language of ['zh', 'en'] as const) {
+      const instructions = await readAction(language, 'reference/workspace.md#archive-收尾');
+      for (const term of [
+        'gitDelivery',
+        'comet native status <change-name> --json',
+        'git merge-base --is-ancestor',
+      ]) {
+        expect(instructions).toContain(term);
+      }
+      const requirements =
+        language === 'zh'
+          ? [
+              '用户已指定交付方式时直接执行并核对',
+              '无单选工具时用简短文字菜单',
+              '推送、创建 PR、删除 change 分支分别需要用户明确授权',
+            ]
+          : [
+              "Carry out and verify the user's existing delivery instruction",
+              'selection UI or a short text menu',
+              'Pushing, opening a PR, and deleting the change branch each require explicit authorization',
+            ];
+      for (const term of requirements) expect(instructions).toContain(term);
+    }
+  });
+
   it('asks about workspace isolation only when it changes the user workflow', async () => {
     const variants = [
       {

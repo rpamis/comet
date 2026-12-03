@@ -16,6 +16,16 @@
 
 ## 目标与现状
 
+Supervisor 归档后的 Git 交付由 Agent 按用户指令执行。完成响应和后续 `comet native status <change-name>` 均从原 Run 的交付收据、工作区绑定及当前仓库读取分支、工作区与可用操作。用户可以稍后再决定，Run 保持已完成。[交付选项与 Git 检查](../../domains/comet-native/native-sdk-supervisor-git-delivery.ts)
+
+```mermaid
+flowchart LR
+    Receipt[Supervisor 交付与清理收据] --> Status[归档结果与后续 status]
+    Git[当前分支与 worktree] --> Status
+    Status --> Agent[Agent 核对已有授权或展示交付选择]
+    Agent --> Delivery[执行并验证用户指定的 Git 操作]
+```
+
 Native 和 Classic 应成为两种完整的 Workflow Application：都通过公开 SDK 创建、推进、确认、恢复和结束 Run，分别展示自主的 Native 流程与依赖外部 Skill 的 Classic 流程。SDK 统一承担持久化编排机制；两套流程保留各自的阶段、验收和交互规则。
 
 当前工作分支的新 change 已默认走 SDK；已存在的旧 change 仍由原 Runtime 管理。两套流程已有模型运行证据，但最终候选的完整验收仍须逐层核对。流程完成、业务检查、提示评分、执行效率和异常恢复是不同结论；报告的检查全部通过不代表所有质量维度满分。[实施计划](./runtime-sdk-plan.md)记录的是先前局部接入阶段，不能作为当前验收结果。

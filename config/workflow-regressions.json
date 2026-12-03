@@ -2,6 +2,72 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "native-supervisor-archive-delivery-choice",
+      "behavior": "Supervisor 自动归档后展示实际交付位置与选项",
+      "sources": ["https://github.com/rpamis/comet/issues/614"],
+      "coverageLevel": "public-cli",
+      "reproduction": "运行双 Child Supervisor，验收通过后以 automatic 策略调用 next。报告版本的公开命令完成了归档，未返回交付选项。",
+      "expected": "JSON、普通文本和会话任务响应展示分支、提交、目录及可用选项；缺少远端时解释原因。",
+      "forbidden": "归档前展示交付菜单，或将内部集成误报为合入最终目标。",
+      "rootCause": "SDK 终态只给通用指引，高层任务 CLI 还丢弃了终态提示。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-sdk-application.test.ts",
+          "namePattern": "^Native SDK Workflow Application handles parent repair, delivery, and cleanup after Supervisor DAG restart \\(post-archive-delivery\\)$",
+          "requiredNames": [
+            "Native SDK Workflow Application handles parent repair, delivery, and cleanup after Supervisor DAG restart (post-archive-delivery)"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "native-supervisor-archive-delivery-resume",
+      "behavior": "新会话读取已归档 Supervisor 的交付状态并识别已有本地合并",
+      "sources": ["https://github.com/rpamis/comet/issues/614"],
+      "coverageLevel": "public-cli",
+      "reproduction": "对同一归档从新进程查询 status，保留后再实际合并到目标并再次查询。旧版无可恢复的交付选项。",
+      "expected": "复用原收据和 Run，目标已包含 change 分支当前提交时显示原因。",
+      "forbidden": "自动改变目标分支、重复归档或在已合并后再次要求相同的合并。",
+      "rootCause": "终态响应没有把原收据与当前 Git 引用一起展示。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-sdk-application.test.ts",
+          "namePattern": "^Native SDK Workflow Application handles parent repair, delivery, and cleanup after Supervisor DAG restart \\(post-archive-delivery\\)$",
+          "requiredNames": [
+            "Native SDK Workflow Application handles parent repair, delivery, and cleanup after Supervisor DAG restart (post-archive-delivery)"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "native-supervisor-archive-delivery-authorization",
+      "behavior": "Agent 沿用明确的交付选择，按真实 Git 结果核对各项操作",
+      "sources": ["https://github.com/rpamis/comet/issues/614"],
+      "coverageLevel": "unit",
+      "reproduction": "已指定本地合并，或没有指定交付方式时，读取归档完成指引。旧 Skill 对未指定的情况仅要求报告位置。",
+      "expected": "已有授权时执行并核对，其他情况展示一次选择。推送、PR 和删分支分别取得授权，删除前核对目标可达性。",
+      "forbidden": "把归档当成交付许可、反复询问已有选择，或删掉未完全合并的分支。",
+      "rootCause": "Skill 未要求交付选择，缺少合并后删除分支的验收条件。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-skill.test.ts",
+          "namePattern": "^Comet Native Skills uses an existing Supervisor delivery instruction or offers one choice and verifies authorized branch deletion$",
+          "requiredNames": [
+            "Comet Native Skills uses an existing Supervisor delivery instruction or offers one choice and verifies authorized branch deletion"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "真实模型 Supervisor 归档交付",
+          "status": "pending",
+          "evidence": [
+            "双语言 Skill 契约覆盖授权和核对规则。真实 Agent 遵循已有授权、不重复提问及使用平台选择器尚待模型验证。"
+          ]
+        }
+      ]
+    },
+    {
       "id": "native-child-builder-saved-report-recovery",
       "behavior": "Supervisor 换平台后接收已保存的 Child Builder 报告",
       "sources": ["https://github.com/rpamis/comet/issues/613"],

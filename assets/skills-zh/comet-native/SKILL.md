@@ -119,7 +119,7 @@ Verifier 独立判断全部验收项，同时核对 brief 中登记的产物位�
 
 ## Archive
 
-SDK 接受结果后由 Runtime 连续完成归档。响应已说明归档完成时直接核对用户授权的 Git 交付；返回 Archive 命令时执行该命令。只有 Compat 收尾、工作区交付选择或具体恢复要求不清时，才读取[Archive 收尾](reference/workspace.md#archive-收尾)。只处理当前响应列出的阻塞。
+SDK 接受结果后由 Runtime 连续完成归档。返回 Archive 命令时执行该命令，有阻塞时先按响应恢复。Supervisor 归档完成后，按 `gitDelivery` 报告分支、工作区和已完成的操作。用户已指定交付方式时直接执行并核对；尚未指定时，用平台单选工具展示可用选项及效果，无单选工具时用简短文字菜单。用户选择保留或稍后决定即可结束。交付和恢复细节见[Archive 收尾](reference/workspace.md#archive-收尾)。
 
 只提交本 change 的实现和正式产物，保留无关修改。Compat 检查 `workspaceFinishResult`，阻塞时按 `recoveryArgs` 保留现场并恢复；SDK 以 Run 与实际 Git 结果分别核对归档和交付。已有授权足以处理的提交说明和本地阻塞由 Agent 修复后继续，不要求用户再次说“重试”；需要新增授权或外部信息时才询问。
 

@@ -119,7 +119,7 @@ Complete when Runtime accepts each verdict and supplies the next action. Continu
 
 ## Archive
 
-After SDK result acceptance, Runtime advances through Archive. If the response already reports completion, proceed to Git delivery under its existing authorization. Otherwise execute the returned Archive command. Read [Archive completion](reference/workspace.md#archive-completion) only for Compat finishing, workspace delivery choices, or an unclear recovery requirement. Address the blockers in the current response.
+After SDK result acceptance, Runtime advances through Archive. Execute a returned Archive command and resolve any reported blockers first. Once Supervisor Archive completes, report the branches, worktree and completed operations from `gitDelivery`. Carry out and verify the user's existing delivery instruction. If they have not chosen, present the available options and their effects once using the platform's selection UI or a short text menu. Keep or defer ends the task. See [Archive completion](reference/workspace.md#archive-completion) for delivery and recovery details.
 
 Commit only this change's implementation and formal artifacts; preserve unrelated edits. For Compat, inspect `workspaceFinishResult`, preserving the workspace and following `recoveryArgs` if blocked; for SDK, verify Run archival and actual Git delivery separately. Fix commit messages and local blockers under existing authorization and continue; ask only for new authorization or external information.
 

@@ -44,6 +44,7 @@ import {
   nativeSdkStoppedBuilderWait,
 } from './native-sdk-revise.js';
 import { nativeSdkChildVerifierRetryWaits } from './native-sdk-supervisor-verifier-recovery.js';
+import { projectSupervisorGitDelivery } from './native-sdk-supervisor-git-delivery.js';
 import {
   nativeSdkArchiveApprovalWait,
   nativeSdkVerifyDecisions,
@@ -1014,6 +1015,7 @@ async function projectNativeSdkContinuationValue(options: {
             : 'Run 已结束，但 Native change 尚未完成。核对保留的结果并按 Doctor 恢复，不能宣告完成。',
         ),
       ),
+      ...(state.status === 'done' ? projectSupervisorGitDelivery(run, state, projectRoot) : {}),
     };
   } else if (childVerifierWaits.length > 0) {
     continuation = {

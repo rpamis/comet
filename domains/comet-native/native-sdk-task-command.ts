@@ -389,6 +389,7 @@ async function projectTaskResult(
     : undefined;
   const data = {
     schema: 'comet.native.task-result.v1',
+    ...(continuation.gitDelivery ? { gitDelivery: continuation.gitDelivery } : {}),
     change: options.name,
     phase: state.phase,
     status: run.status === 'completed' ? 'completed' : state.status,
@@ -480,11 +481,20 @@ async function projectTaskResult(
     ...(advanced?.error ? { exitCode: advanced.exitCode, error: advanced.error } : {}),
     envelope: {
       summary,
-      ...(awaitingUser
-        ? { next: { ask_user: continuation.userCommunication.message ?? '是否接受当前验收结果？' } }
-        : commandArgs
-          ? { next: { command: formatCliCommandArgs(commandArgs) } }
-          : {}),
+      ...(continuation.gitDelivery
+        ? {
+            next: { instruction: continuation.userCommunication.agentInstruction },
+            user_message: continuation.userCommunication.message!,
+          }
+        : awaitingUser
+          ? {
+              next: {
+                ask_user: continuation.userCommunication.message ?? '是否接受当前验收结果？',
+              },
+            }
+          : commandArgs
+            ? { next: { command: formatCliCommandArgs(commandArgs) } }
+            : {}),
     },
   };
 }
