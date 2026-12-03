@@ -337,16 +337,24 @@ it('installs, repairs, updates and uninstalls a ZCode project Router through the
       await fs.writeFile(configFile, JSON.stringify(edited, null, 2) + '\n');
       const original = await fs.readFile(configFile, 'utf8');
       const enabled = workspaceEnabled && routerEnabled;
-      const results = doctorResults('--repair');
-      expect(results).toContainEqual(
-        expect.objectContaining({
-          check: 'hooks: ZCode (project)',
-          status: enabled ? 'pass' : 'warn',
-          message: expect.stringContaining(
-            enabled ? 'enabled in the ZCode workspace configuration' : 'Manually enable the Router',
-          ),
-        }),
-      );
+      const routerStatus = expect.objectContaining({
+        check: 'hooks: ZCode (project)',
+        status: enabled ? 'pass' : 'warn',
+        message: expect.stringContaining(
+          enabled ? 'enabled in the ZCode workspace configuration' : 'Manually enable the Router',
+        ),
+      });
+      const results = doctorResults('--repair', '--zcode-hook-migration');
+      expect(results).toContainEqual(routerStatus);
+      if (enabled) {
+        for (const args of [[], ['--repair']]) {
+          const plainResults = doctorResults(...args);
+          expect(plainResults).toContainEqual(routerStatus);
+          expect(plainResults).not.toContainEqual(
+            expect.objectContaining({ check: 'hooks: ZCode (file migration)' }),
+          );
+        }
+      }
       expect(
         results.filter((item: { check: string }) => item.check === 'hooks: ZCode (file migration)'),
       ).toEqual(

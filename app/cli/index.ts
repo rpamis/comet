@@ -554,6 +554,10 @@ program
     'Repair managed Hook, Rule, and selection state; back up and replace a corrupt project registry',
   )
   .option('--lock-file <file>', 'Inspect one Runtime lock without loading project integrations')
+  .option(
+    '--zcode-hook-migration',
+    'Check for file-based Hooks before using the ZCode plugin Guard',
+  )
   .option('--lock-token <token>', 'Repair only the inspected lock record')
   .option(
     '--import-legacy-runtime',

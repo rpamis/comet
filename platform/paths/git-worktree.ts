@@ -19,7 +19,6 @@ export interface GitWorktreeEntry {
   root: string;
   branch: string | null;
   detached: boolean;
-  prunable?: true;
 }
 
 const readScope = new AsyncLocalStorage<Map<string, GitWorktreeEntry[]>>();
@@ -311,23 +310,14 @@ function parseGitWorktrees(output: string): GitWorktreeEntry[] {
       current.branch = line.slice('branch refs/heads/'.length);
     } else if (current && line === 'detached') {
       current.detached = true;
-    } else if (current && (line === 'prunable' || line.startsWith('prunable '))) {
-      current.prunable = true;
     }
   }
   if (current) entries.push(current);
   return entries;
 }
 
-function listGitWorktreeRoots(
-  projectPath: string,
-  options: { excludeMissing?: boolean } = {},
-): string[] {
-  return listGitWorktrees(projectPath)
-    .filter(
-      (entry) => !options.excludeMissing || fs.lstatSync(entry.root, { throwIfNoEntry: false }),
-    )
-    .map((entry) => entry.root);
+function listGitWorktreeRoots(projectPath: string): string[] {
+  return listGitWorktrees(projectPath).map((entry) => entry.root);
 }
 
 /** A read-only projection of one already observed worktree list. */

@@ -9,8 +9,8 @@ flowchart LR
     Assets --> Desktop[桌面插件构建]
     Desktop --> Host
     Desktop -->|Claude Code 和 ZCode 插件 Hook| HookInput[平台 Hook 输入适配]
-    Desktop -->|ZCode 文件式 Hook 诊断| Doctor[Comet Doctor]
-    Doctor --> HookConfig[ZCode 用户级及会话配置]
+    Desktop -->|ZCode check_comet| Doctor[Comet Doctor]
+    Doctor -->|--zcode-hook-migration| HookConfig[ZCode 用户级及会话配置]
     HookConfig -->|启用状态、来源与读取错误| Doctor
     Host --> HookInput
     HookInput --> Entry[Comet 入口与 Hook Router]

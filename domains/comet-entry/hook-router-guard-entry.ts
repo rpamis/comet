@@ -17,11 +17,12 @@ export interface ParsedArgs {
 export async function projectRootFrom(
   parsed: ParsedArgs,
   request?: CometHookRequest,
-): Promise<string | null> {
+): Promise<string | CometHookDecision | null> {
   if (parsed.projectRoot) {
     const candidate = request
       ? await resolveCometHookProjectRoot(parsed.projectRoot, request)
       : parsed.projectRoot;
+    if (typeof candidate !== 'string') return candidate;
     if (request && (await inspectCometRuntimeWriteTargets(candidate, request, parsed.projectRoot)))
       return candidate;
     return configuredProjectFrom(candidate);
@@ -31,6 +32,7 @@ export async function projectRootFrom(
 
   const discoveryStart = request.cwd;
   const discovered = await discoverCachedNativeProject(discoveryStart);
+  // ZCode's plugin Hook has no explicit root and can target a sibling checkout.
   const candidate =
     parsed.platformId === 'zcode'
       ? await resolveCometHookProjectRoot(discovered, request, { allowUninitialized: true })
@@ -70,17 +72,9 @@ export async function runCometHookRouterGuard(
   request: CometHookRequest,
 ): Promise<CometHookDecision> {
   return runWithHookReadCache(async () => {
-    const cwd = request.cwd;
-    if (parsed.platformId === 'zcode' && cwd && /^(?:write|edit)$/iu.test(request.toolName ?? '')) {
-      // ZCode resolves Write and Edit paths against the session cwd, which can be a project subdirectory.
-      request = {
-        ...request,
-        targets: request.targets.map((target) => path.resolve(cwd, target)),
-        writes: request.writes?.map((write) => ({ ...write, path: path.resolve(cwd, write.path) })),
-      };
-    }
     const projectRoot = await projectRootFrom(parsed, request);
     if (!projectRoot) return { allowed: true, reason: 'No Comet project discovered' };
+    if (typeof projectRoot !== 'string') return projectRoot;
     if (parsed.projectRoot && projectRoot !== parsed.projectRoot) {
       const runtimeDecision = await inspectCometRuntimeWriteTargets(
         projectRoot,

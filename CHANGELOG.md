@@ -6,7 +6,7 @@ All notable changes to @rpamis/comet will be documented in this file.
 
 ### Added
 
-- **ZCode plugin Guard**: The market-installed Comet plugin protects workflow writes from the project root and its subdirectories. It checks large `Write` and `Edit` requests that include ZCode's duplicate tool fields, and blocks the write if the Guard process fails. Start a new project with `/comet` without registering a separate project Hook. The migration diagnostic identifies old file-based hooks that also match `Write` or `Edit` and points to the right place to disable them ([#605](https://github.com/rpamis/comet/issues/605)).
+- **ZCode plugin Guard**: The market-installed Comet plugin protects workflow writes from the project root and its subdirectories. It checks large `Write` and `Edit` requests that include ZCode's duplicate tool fields, and blocks the write if the Guard process fails. Start a new project with `/comet` without registering a separate project Hook. The plugin's `check_comet` tool identifies old file-based hooks that also match `Write` or `Edit` and points to the right place to disable them when switching to the plugin Guard ([#605](https://github.com/rpamis/comet/issues/605)).
 
 ### Fixed
 

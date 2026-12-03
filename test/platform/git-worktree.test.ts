@@ -102,20 +102,12 @@ describe('Git worktree inspection', () => {
     ).toBeNull();
   });
 
-  it('excludes only missing prunable roots when requested', async () => {
+  it('returns registered worktree roots even when the checkout directory is missing', async () => {
     await fs.rm(path.join(secondary, '.git'));
-    const entry = listGitWorktrees(primary).find(({ root }) => samePath(root, secondary));
-    expect(entry?.prunable).toBe(true);
-    expect(
-      listGitWorktreeRoots(primary, { excludeMissing: true }).some((root) =>
-        samePath(root, secondary),
-      ),
-    ).toBe(true);
-
-    await fs.rm(secondary, { recursive: true });
     const roots = listGitWorktreeRoots(primary);
-    expect(roots).toEqual([expect.any(String), entry?.root]);
-    expect(listGitWorktreeRoots(primary, { excludeMissing: true })).toEqual([roots[0]]);
+    expect(roots.some((root) => samePath(root, secondary))).toBe(true);
+    await fs.rm(secondary, { recursive: true });
+    expect(listGitWorktreeRoots(primary)).toEqual(roots);
   });
 
   it('inspects an exact checkout root once and rereads later branch changes', () => {

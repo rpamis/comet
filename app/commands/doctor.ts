@@ -107,6 +107,7 @@ interface CheckResult {
 type DoctorScope = InstallScope | 'auto';
 interface DoctorContext {
   homeDir: string;
+  zcodeHookMigration?: boolean;
 }
 
 type ManagedInstallAvailability = 'ready' | 'partial' | 'missing';
@@ -1500,12 +1501,7 @@ function worktreeRuntimeCheck(runtime: DoctorRuntimeDiagnostic): CheckResult | n
   };
 }
 
-async function collectResults(projectPath: string, scope: DoctorScope): Promise<DoctorReport> {
-  const context = { homeDir: os.homedir() };
-  return collectResultsWithContext(projectPath, scope, context);
-}
-
-async function collectResultsWithContext(
+async function collectResults(
   projectPath: string,
   scope: DoctorScope,
   context: DoctorContext,
@@ -1601,7 +1597,9 @@ async function collectResultsWithContext(
     }
   }
   results.push(...skillResults);
-  results.push(...(await checkZcodeFileHookMigration(projectPath, scope, context)));
+  if (context.zcodeHookMigration) {
+    results.push(...(await checkZcodeFileHookMigration(projectPath, scope, context)));
+  }
   results.push(await checkScriptsPresent());
   const codegraph = inspectCodegraphIntegration(
     projectPath,
@@ -1947,6 +1945,7 @@ function icon(status: string): string {
 
 interface DoctorOptions {
   json?: boolean;
+  zcodeHookMigration?: boolean;
   repair?: boolean;
   yes?: boolean;
   strategy?: 'continue' | 'rollback';
@@ -2017,7 +2016,10 @@ export async function doctorCommand(
   if (options.lockToken !== undefined || options.confirmed)
     throw new Error('--lock-token and --confirmed require --lock-file');
   const scope = options.scope ?? 'auto';
-  const context = { homeDir: path.resolve(options.homeDir ?? os.homedir()) };
+  const context = {
+    homeDir: path.resolve(options.homeDir ?? os.homedir()),
+    zcodeHookMigration: options.zcodeHookMigration,
+  };
   if (options.strategy && !options.repair) {
     throw new Error('--strategy requires --repair');
   }
@@ -2035,10 +2037,7 @@ export async function doctorCommand(
         options.json === true,
       )
     : [];
-  const report =
-    options.homeDir === undefined
-      ? await collectResults(projectPath, scope)
-      : await collectResultsWithContext(projectPath, scope, context);
+  const report = await collectResults(projectPath, scope, context);
   const { results, runtime, codegraph } = report;
   const healthy = results.every((result) => result.status !== 'fail');
   const status = healthy ? 'passed' : 'failed';

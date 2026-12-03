@@ -119,10 +119,11 @@ async function collectDoctorPayload(
   targetPath: string,
   scope: 'project' | 'global' | 'auto' = 'project',
   homeDir = targetPath,
+  options: { zcodeHookMigration?: boolean } = {},
 ): Promise<DoctorPayload> {
   const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
   try {
-    const exitCode = await doctorCommand(targetPath, { json: true, scope, homeDir });
+    const exitCode = await doctorCommand(targetPath, { json: true, scope, homeDir, ...options });
     const output = log.mock.calls.map((call) => call.join(' ')).join('\n');
     const payload = JSON.parse(output) as DoctorPayload;
     expect(exitCode).toBe(payload.healthy ? 0 : 1);
@@ -1936,7 +1937,9 @@ describe('doctor command', () => {
         },
       });
     const migration = async () => {
-      const { results, repaired } = await collectDoctorPayload(workspace, 'auto', home);
+      const { results, repaired } = await collectDoctorPayload(workspace, 'auto', home, {
+        zcodeHookMigration: true,
+      });
       expect(repaired).toEqual([]);
       return results.filter(({ check }) => check === 'hooks: ZCode (file migration)');
     };
@@ -1993,13 +1996,8 @@ describe('doctor command', () => {
     await expect(fs.readFile(alternate, 'utf8')).resolves.toBe(zcodeConfig(workspace, true));
   });
 
-  it('matches only file Hooks that run for Write or Edit', async () => {
-    const project = path.join(tmpDir, 'repo');
-    const home = path.join(tmpDir, 'home');
-    const user = path.join(home, '.zcode/cli/config.json');
-    await fs.mkdir(path.join(project, '.git'), { recursive: true });
-    await fs.mkdir(path.dirname(user), { recursive: true });
-    const hooks = (matcher: string) => ({
+  function zcodeUserRouter(home: string, matcher: string, handlerEnabled: boolean | string = true) {
+    return {
       enabled: true,
       events: {
         PreToolUse: [
@@ -2014,23 +2012,35 @@ describe('doctor command', () => {
                   '--platform',
                   'zcode',
                 ],
-                enabled: true,
+                enabled: handlerEnabled,
               },
             ],
           },
         ],
       },
-    });
+    };
+  }
+
+  it('matches only file Hooks that run for Write or Edit', async () => {
+    const project = path.join(tmpDir, 'repo');
+    const home = path.join(tmpDir, 'home');
+    const user = path.join(home, '.zcode/cli/config.json');
+    await fs.mkdir(path.join(project, '.git'), { recursive: true });
+    await fs.mkdir(path.dirname(user), { recursive: true });
 
     for (const matcher of ['^Read$', 'Read']) {
-      await fs.writeFile(user, JSON.stringify({ hooks: hooks(matcher) }));
-      const { results } = await collectDoctorPayload(project, 'project', home);
+      await fs.writeFile(user, JSON.stringify({ hooks: zcodeUserRouter(home, matcher) }));
+      const { results } = await collectDoctorPayload(project, 'project', home, {
+        zcodeHookMigration: true,
+      });
       expect(results.filter(({ check }) => check === 'hooks: ZCode (file migration)')).toEqual([]);
     }
 
     for (const matcher of ['Write', '^Edit$', 'Write|Edit']) {
-      await fs.writeFile(user, JSON.stringify({ hooks: hooks(matcher) }));
-      const { results } = await collectDoctorPayload(project, 'project', home);
+      await fs.writeFile(user, JSON.stringify({ hooks: zcodeUserRouter(home, matcher) }));
+      const { results } = await collectDoctorPayload(project, 'project', home, {
+        zcodeHookMigration: true,
+      });
       expect(results.filter(({ check }) => check === 'hooks: ZCode (file migration)')).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
@@ -2040,20 +2050,30 @@ describe('doctor command', () => {
         ]),
       );
     }
+  });
 
-    await fs.writeFile(user, JSON.stringify({ hooks: { ...hooks('Write'), enabled: 'yes' } }));
-    const { results } = await collectDoctorPayload(project, 'project', home);
+  it('reports invalid enabled values in ZCode file Hooks', async () => {
+    const project = path.join(tmpDir, 'repo');
+    const home = path.join(tmpDir, 'home');
+    const user = path.join(home, '.zcode/cli/config.json');
+    await fs.mkdir(path.join(project, '.git'), { recursive: true });
+    await fs.mkdir(path.dirname(user), { recursive: true });
+    const hooks = zcodeUserRouter(home, 'Write');
+    await fs.writeFile(user, JSON.stringify({ hooks: { ...hooks, enabled: 'yes' } }));
+    const { results } = await collectDoctorPayload(project, 'project', home, {
+      zcodeHookMigration: true,
+    });
     expect(results.filter(({ check }) => check === 'hooks: ZCode (file migration)')).toEqual([
       expect.objectContaining({
         fileHook: 'unknown',
         message: expect.stringContaining('enabled must be a boolean'),
       }),
     ]);
-    await fs.writeFile(user, JSON.stringify({ hooks: hooks('Write') }));
-    const config = JSON.parse(await fs.readFile(user, 'utf8'));
-    config.hooks.events.PreToolUse[0].hooks[0].enabled = 'yes';
+    const config = { hooks: zcodeUserRouter(home, 'Write', 'yes') };
     await fs.writeFile(user, JSON.stringify(config));
-    const malformedHandler = await collectDoctorPayload(project, 'project', home);
+    const malformedHandler = await collectDoctorPayload(project, 'project', home, {
+      zcodeHookMigration: true,
+    });
     expect(
       malformedHandler.results.filter(({ check }) => check === 'hooks: ZCode (file migration)'),
     ).toEqual([
@@ -2086,7 +2106,9 @@ describe('doctor command', () => {
     await fs.writeFile(user, JSON.stringify({ hooks: legacySettings.hooks }));
 
     const migration = async () => {
-      const { results, repaired } = await collectDoctorPayload(project, 'project', home);
+      const { results, repaired } = await collectDoctorPayload(project, 'project', home, {
+        zcodeHookMigration: true,
+      });
       expect(repaired).toEqual([]);
       return results.filter(({ check }) => check === 'hooks: ZCode (file migration)');
     };
@@ -2136,7 +2158,9 @@ describe('doctor command', () => {
     await fs.writeFile(ancestor, '{broken');
     await fs.writeFile(user, '{invalid');
 
-    const { results, repaired } = await collectDoctorPayload(workspace, 'auto', home);
+    const { results, repaired } = await collectDoctorPayload(workspace, 'auto', home, {
+      zcodeHookMigration: true,
+    });
     const migration = results.filter(({ check }) => check === 'hooks: ZCode (file migration)');
     expect(migration).toHaveLength(3);
     expect(migration).toEqual(
@@ -2587,10 +2611,10 @@ describe('doctor command', () => {
     const original = `${JSON.stringify(config, null, 2)}\n`;
     await fs.writeFile(configPath, original);
 
-    const inspect = () => {
+    const inspect = (...args: string[]) => {
       const result = spawnSync(
         process.execPath,
-        [path.resolve('bin/comet.js'), 'doctor', '--scope', 'project', '--json'],
+        [path.resolve('bin/comet.js'), 'doctor', '--scope', 'project', '--json', ...args],
         {
           cwd: project,
           encoding: 'utf8',
@@ -2623,7 +2647,7 @@ describe('doctor command', () => {
     config.hooks.events.PreToolUse[0].hooks[0].enabled = 'yes';
     const malformed = JSON.stringify(config);
     await fs.writeFile(configPath, malformed);
-    const malformedResults = inspect();
+    const malformedResults = inspect('--zcode-hook-migration');
     expect(malformedResults).not.toContainEqual(
       expect.objectContaining({ check: 'hooks: ZCode (project)', status: 'pass' }),
     );

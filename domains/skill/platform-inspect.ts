@@ -219,7 +219,6 @@ function inspectZcodeHookConfig(
 ): {
   installation: HookInspectionResult;
   sourceEnabled: unknown;
-  managedHandlerEnabled: boolean;
   managedWriteEditEnabled: boolean;
   routerEnabled: boolean;
   malformedEnabled: boolean;
@@ -227,112 +226,60 @@ function inspectZcodeHookConfig(
   const hooks = config.hooks as Record<string, unknown> | undefined;
   const events = hooks?.events as Record<string, unknown> | undefined;
   const groups = Array.isArray(events?.PreToolUse) ? events.PreToolUse : [];
-  const handlers: Array<{ matcher: unknown; hook: unknown }> = groups.flatMap((group) =>
-    Array.isArray(group?.hooks)
-      ? group.hooks.map((hook: unknown) => ({ matcher: group.matcher, hook }))
-      : [],
-  );
+  const handlers = groups.flatMap((group) => {
+    if (!Array.isArray(group?.hooks)) return [];
+    const matcher: unknown = group.matcher;
+    const matchesWriteOrEdit = zcodeMatcherMatchesWriteOrEdit(matcher);
+    return group.hooks.map((hook: unknown) => ({ matcher, matchesWriteOrEdit, hook }));
+  });
   const isEnabled = (hook: Record<string, unknown>) =>
     hook.enabled === true || hook.enabled === undefined;
   const isMalformedEnabled = (value: unknown) => value !== undefined && typeof value !== 'boolean';
   const skillsDir = getPlatformSkillsDir(platform, scope);
-  const legacyPresent = handlers.some(({ hook }) => matchesZcodeHookInvocation(hook, legacyGuard));
-  const legacyEnabled = handlers.some(
-    ({ hook }) => matchesZcodeHookInvocation(hook, legacyGuard) && isEnabled(hook),
-  );
-  const legacyWriteEditEnabled = handlers.some(
-    ({ matcher, hook }) =>
-      zcodeMatcherMatchesWriteOrEdit(matcher) &&
-      matchesZcodeHookInvocation(hook, legacyGuard) &&
-      isEnabled(hook),
-  );
-  const malformedLegacyEnabled =
-    legacyPresent &&
-    handlers.some(
-      ({ matcher, hook }) =>
-        zcodeMatcherMatchesWriteOrEdit(matcher) &&
-        hook &&
-        typeof hook === 'object' &&
-        !Array.isArray(hook) &&
-        matchesZcodeHookInvocation(hook, legacyGuard) &&
-        isMalformedEnabled((hook as Record<string, unknown>).enabled),
-    );
-  const malformedRootSwitch =
+  const recordedProjectRoot = scope === 'project' ? config[ZCODE_ROUTER_PROJECT_ROOT] : undefined;
+  let malformedEnabled =
     config.hooks !== undefined &&
     (!config.hooks ||
       typeof config.hooks !== 'object' ||
       Array.isArray(config.hooks) ||
       isMalformedEnabled((config.hooks as Record<string, unknown>).enabled));
+  let legacyPresent = false;
+  let managedWriteEditEnabled = false;
+  for (const { hook, matchesWriteOrEdit } of handlers) {
+    if (!matchesZcodeHookInvocation(hook, legacyGuard)) continue;
+    legacyPresent = true;
+    if (matchesWriteOrEdit) {
+      managedWriteEditEnabled ||= isEnabled(hook);
+      malformedEnabled ||= isMalformedEnabled(hook.enabled);
+    }
+  }
   const routers = expectedHooks.map((expected) => {
     const invocation = { command: expected.command, args: expected.args ?? [] };
     const matcher = resolveInstalledHookMatcher(platform, expected.matcher);
     let owned = 0;
     let configured = false;
     let enabled = false;
-    let ownedEnabled = false;
     for (const entry of handlers) {
-      if (
-        !matchesZcodeRouterInvocation(
-          entry.hook,
-          invocation,
-          skillsDir,
-          scope === 'project' ? config[ZCODE_ROUTER_PROJECT_ROOT] : undefined,
-        )
-      )
-        continue;
+      const { hook } = entry;
+      if (!matchesZcodeRouterInvocation(hook, invocation, skillsDir, recordedProjectRoot)) continue;
       owned++;
-      ownedEnabled ||= isEnabled(entry.hook);
+      const handlerEnabled = isEnabled(hook);
+      if (entry.matchesWriteOrEdit) {
+        managedWriteEditEnabled ||= handlerEnabled;
+        malformedEnabled ||= isMalformedEnabled(hook.enabled);
+      }
       if (
         !zcodeMatcherCoversRouter(entry.matcher, matcher) ||
-        !matchesZcodeHookInvocation(entry.hook, invocation)
+        !matchesZcodeHookInvocation(hook, invocation)
       )
         continue;
       configured = true;
-      enabled ||= isEnabled(entry.hook);
+      enabled ||= handlerEnabled;
     }
-    return { owned, configured, enabled, ownedEnabled };
+    return { owned, configured, enabled };
   });
-  const malformedRouterEnabled = handlers.some(
-    ({ matcher, hook }) =>
-      zcodeMatcherMatchesWriteOrEdit(matcher) &&
-      hook &&
-      typeof hook === 'object' &&
-      !Array.isArray(hook) &&
-      routers.some((router, index) => {
-        const expected = expectedHooks[index]!;
-        const invocation = { command: expected.command, args: expected.args ?? [] };
-        return (
-          matchesZcodeRouterInvocation(
-            hook,
-            invocation,
-            skillsDir,
-            scope === 'project' ? config[ZCODE_ROUTER_PROJECT_ROOT] : undefined,
-          ) && isMalformedEnabled((hook as Record<string, unknown>).enabled)
-        );
-      }),
-  );
-  const malformedEnabled = malformedRootSwitch || malformedLegacyEnabled || malformedRouterEnabled;
   const routerEnabled =
     routers.length > 0 && routers.every((router) => router.configured && router.enabled);
-  const managedWriteEditEnabled =
-    legacyWriteEditEnabled ||
-    handlers.some(({ matcher, hook }) => {
-      if (!zcodeMatcherMatchesWriteOrEdit(matcher)) return false;
-      const record = hook && typeof hook === 'object' ? (hook as Record<string, unknown>) : null;
-      if (!record) return false;
-      return expectedHooks.some((expected) => {
-        const invocation = { command: expected.command, args: expected.args ?? [] };
-        return (
-          isEnabled(record) &&
-          matchesZcodeRouterInvocation(
-            hook,
-            invocation,
-            skillsDir,
-            scope === 'project' ? config[ZCODE_ROUTER_PROJECT_ROOT] : undefined,
-          )
-        );
-      });
-    });
   const present = hooks?.enabled === true && routerEnabled;
   const managedPresent = legacyPresent || routers.some((router) => router.owned > 0);
   const duplicatePresent = routers.some((router) => router.owned > 1);
@@ -345,7 +292,6 @@ function inspectZcodeHookConfig(
       : undefined;
   return {
     sourceEnabled: hooks?.enabled,
-    managedHandlerEnabled: legacyEnabled || routers.some((router) => router.ownedEnabled),
     managedWriteEditEnabled,
     routerEnabled,
     malformedEnabled,

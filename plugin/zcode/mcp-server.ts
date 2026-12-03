@@ -23,7 +23,8 @@ export function createZCodeMcpServer({
   const mimeType = 'text/html;profile=mcp-app';
   const server = new McpServer({ name: 'Comet', version });
   const installCommand = `npm install -g @rpamis/comet@${version}`;
-  const doctorCommand = 'comet doctor . --json';
+  const doctorOptions = ['--json', '--zcode-hook-migration'];
+  const doctorCommand = ['comet', 'doctor', '.', ...doctorOptions].join(' ');
 
   function cometCommand(args: string[]) {
     const cliEnv = { ...env, COMET_NO_HINTS: '1' };
@@ -93,7 +94,7 @@ export function createZCodeMcpServer({
           `此 ZCode 会话需要 Comet CLI ${version} 或更高版本。请运行 ${installCommand}，然后重启 ZCode。`,
         );
       }
-      const stdout = await runComet(['doctor', projectRoot, '--json']).then(
+      const stdout = await runComet(['doctor', projectRoot, ...doctorOptions]).then(
         (result) => result.stdout,
         (error: { stdout?: string }) => error.stdout ?? '',
       );

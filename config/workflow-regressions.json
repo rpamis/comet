@@ -487,6 +487,34 @@
       ]
     },
     {
+      "id": "hook-router-offline-runtime-denial-reason",
+      "behavior": "关联 worktree 离线时，写入其 Runtime 会收到正常的 Runtime 保护说明。",
+      "sources": ["https://github.com/rpamis/comet/pull/608#issuecomment-7372568019"],
+      "coverageLevel": "runtime",
+      "reproduction": "在锁定且离线的 worktree 仍有 Git 登记时，用 0eec6331 打包 Router 请求写入其用户级 Runtime，拒绝消息带有项目发现失败前缀。",
+      "expected": "返回 Runtime 文件由 Runtime 命令维护的说明，普通写入仍放行。",
+      "forbidden": "把正常 Runtime 保护拒绝报告为项目发现失败，或允许直接写入 Runtime。",
+      "rootCause": "项目归属解析将正常拒绝转成异常，Router 入口将该异常解释为项目发现失败。",
+      "tests": [
+        {
+          "file": "test/domains/comet-entry/hook-router-runtime.test.ts",
+          "namePattern": "^packaged Hook Router worktree isolation protects the persisted Runtime of a still-registered offline worktree$",
+          "requiredNames": [
+            "packaged Hook Router worktree isolation protects the persisted Runtime of a still-registered offline worktree"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Windows ZCode 0.18.3 desktop app-server",
+          "status": "verified",
+          "evidence": [
+            "2026-12-03，使用隔离市场安装本轮 0.5.9 候选，由回环固定响应发起真实 Write。锁定并移走已初始化 worktree 后，插件对其用户级 Runtime 返回 Runtime-owned files，不含项目发现失败前缀；Runtime 文件字节和 Git worktree 登记保持原样。日志场景：offline-runtime-write。"
+          ]
+        }
+      ]
+    },
+    {
       "id": "hook-router-peer-worktree-comet-file",
       "behavior": "关联 worktree 中的普通 .comet 文件不阻断当前检出的普通写入。",
       "sources": ["report:2026-12-03-zcode-plugin-hook-peer-review"],
@@ -701,6 +729,32 @@
       ]
     },
     {
+      "id": "zcode-doctor-file-hook-migration-opt-in",
+      "behavior": "普通 Doctor 继续检查文件式 ZCode Router，显式选择迁移时才报告旧 Hook 停用步骤。",
+      "sources": ["https://github.com/rpamis/comet/pull/608#issuecomment-7372568019"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在临时项目用公开 CLI 安装并启用文件式 Router，候选 0eec6331 的 Doctor 将正常的项目 Hook 同时列为迁移告警。",
+      "expected": "普通 Doctor 和常规修复保留安装诊断，显式启用迁移检查后仍报告已启用的旧 Router。",
+      "forbidden": "在普通 Doctor 中提示停用文件式 Router，或在显式诊断过程中写回配置。",
+      "rootCause": "Doctor 每次运行都扫描旧 Hook，并假定调用者正在使用插件 Guard。",
+      "tests": [
+        {
+          "file": "test/app/zcode-project-hooks.test.ts",
+          "namePattern": "^installs, repairs, updates and uninstalls a ZCode project Router through the public CLI$",
+          "requiredNames": [
+            "installs, repairs, updates and uninstalls a ZCode project Router through the public CLI"
+          ]
+        },
+        {
+          "file": "test/scripts/zcode-plugin-build.test.ts",
+          "namePattern": "^ZCode plugin build warns about an enabled ancestor ZCode Hook through the installed MCP server$",
+          "requiredNames": [
+            "ZCode plugin build warns about an enabled ancestor ZCode Hook through the installed MCP server"
+          ]
+        }
+      ]
+    },
+    {
       "id": "zcode-plugin-migration-invalid-enabled",
       "behavior": "迁移诊断报告无效的 ZCode Hook enabled 值，而不猜测其生效状态。",
       "sources": ["report:2026-12-03-zcode-plugin-hook-review"],
@@ -712,8 +766,8 @@
       "tests": [
         {
           "file": "test/app/doctor.test.ts",
-          "namePattern": "^doctor command matches only file Hooks that run for Write or Edit$",
-          "requiredNames": ["doctor command matches only file Hooks that run for Write or Edit"]
+          "namePattern": "^doctor command reports invalid enabled values in ZCode file Hooks$",
+          "requiredNames": ["doctor command reports invalid enabled values in ZCode file Hooks"]
         }
       ]
     },

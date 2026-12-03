@@ -429,7 +429,21 @@ export async function readCometHookRequest(
     process.exit(1);
   }
   try {
-    return parseCometHookRequest(stdin.text, filePath);
+    const request = parseCometHookRequest(stdin.text, filePath);
+    const { cwd } = request;
+    if (
+      options.platformId !== 'zcode' ||
+      !cwd ||
+      !/^(?:write|edit)$/iu.test(request.toolName ?? '')
+    ) {
+      return request;
+    }
+    // ZCode resolves Write and Edit paths against the session directory.
+    return {
+      ...request,
+      targets: request.targets.map((target) => path.resolve(cwd, target)),
+      writes: request.writes?.map((write) => ({ ...write, path: path.resolve(cwd, write.path) })),
+    };
   } catch {
     return parseCometHookRequest('', filePath);
   }

@@ -8,6 +8,7 @@ import path from 'path';
 import { listGitWorktreeRoots } from '../../platform/paths/git-worktree.js';
 import type { CometHookRequest } from './hook-types.js';
 import { readHookCurrentSelection } from '../workflow-contract/current-selection.js';
+import type { CometHookDecision } from '../workflow-contract/hook.js';
 
 function samePath(left: string, right: string): boolean {
   const normalizedLeft = path.resolve(left);
@@ -60,7 +61,7 @@ export async function resolveCometHookProjectRoot(
   explicitProjectRoot: string,
   request: CometHookRequest,
   options: { allowUninitialized?: boolean } = {},
-): Promise<string> {
+): Promise<string | CometHookDecision> {
   const explicitRoot = path.resolve(explicitProjectRoot);
   if (request.targets.length === 0) return explicitRoot;
   const registeredRoots = listGitWorktreeRoots(explicitRoot);
@@ -69,7 +70,7 @@ export async function resolveCometHookProjectRoot(
   if (roots.length < registeredRoots.length) {
     // An offline checkout has no readable identity, but its Runtime may still be on disk.
     const decision = await inspectCometUserRuntimeWriteTargets(explicitRoot, request);
-    if (decision) throw new Error(decision.reason);
+    if (decision) return decision;
   }
   if (roots.length < 2) return explicitRoot;
 

@@ -265,6 +265,10 @@ describe('packaged Hook Router worktree isolation', () => {
       spawnSync('git', ['-C', primary, ...args], { encoding: 'utf8', timeout: 20_000 });
     const added = git('worktree', 'add', '--detach', active);
     expect(added.status, added.stderr).toBe(0);
+    const missingRuntimeTarget = path.join(
+      await resolveWorkspaceRuntimeRoot(secondary),
+      'native/state.json',
+    );
     await fs.rm(secondary, { recursive: true });
     const worktrees = git('worktree', 'list', '--porcelain');
     expect(worktrees.status, worktrees.stderr).toBe(0);
@@ -291,9 +295,11 @@ describe('packaged Hook Router worktree isolation', () => {
       };
       const allowed = run('README.md');
       expect(allowed.status, allowed.stderr).toBe(0);
-      const denied = run(runtimeTarget);
-      expect(denied.status, denied.stderr).toBe(2);
-      expect(denied.stderr).toContain('Comet Runtime-owned files');
+      for (const target of [runtimeTarget, missingRuntimeTarget]) {
+        const denied = run(target);
+        expect(denied.status, denied.stderr).toBe(2);
+        expect(denied.stderr).toContain('Comet Runtime-owned files');
+      }
     }
     expect(git('worktree', 'list', '--porcelain').stdout).toBe(worktrees.stdout);
   });
@@ -370,6 +376,7 @@ describe('packaged Hook Router worktree isolation', () => {
         const denied = runZcodeWrite(primary, state, root);
         expect(denied.status, denied.stderr).toBe(2);
         expect(denied.stderr).toContain('Runtime-owned');
+        expect(denied.stderr).not.toContain('failed closed during project discovery');
       }
       expect(git('worktree', 'list', '--porcelain').stdout).toBe(registration);
       await expect(fs.readFile(state, 'utf8')).resolves.toBe('{}');
