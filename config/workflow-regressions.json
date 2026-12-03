@@ -465,6 +465,28 @@
       ]
     },
     {
+      "id": "hook-router-offline-worktree-runtime",
+      "behavior": "关联 worktree 离线但仍在 Git 登记中时，保留其用户级 Runtime 的写入保护。",
+      "sources": [
+        "https://github.com/rpamis/comet/pull/608#discussion_r4779329192",
+        "https://github.com/rpamis/comet/pull/608#discussion_r4779329208"
+      ],
+      "coverageLevel": "runtime",
+      "reproduction": "在临时仓库的关联 worktree 准备用户级 Runtime，再锁定并移走检出目录，不移除 Git 登记。PR 候选 121d76a7 的打包 Router 放行了对该 Runtime 的写入请求。",
+      "expected": "仍拒绝对用户级 Runtime 的直接写入，主检出和用户数据目录中的非 Runtime 文件可正常写入。",
+      "forbidden": "放行仍登记的离线 worktree 的 Runtime 写入、拦截普通写入或修改 Git 登记和 Runtime 文件。",
+      "rootCause": "筛掉缺失目录后，Router 只检查可用检出的 Runtime，将离线检出的用户级 Runtime 当作普通外部路径。",
+      "tests": [
+        {
+          "file": "test/domains/comet-entry/hook-router-runtime.test.ts",
+          "namePattern": "^packaged Hook Router worktree isolation protects the persisted Runtime of a still-registered offline worktree$",
+          "requiredNames": [
+            "packaged Hook Router worktree isolation protects the persisted Runtime of a still-registered offline worktree"
+          ]
+        }
+      ]
+    },
+    {
       "id": "hook-router-peer-worktree-comet-file",
       "behavior": "关联 worktree 中的普通 .comet 文件不阻断当前检出的普通写入。",
       "sources": ["report:2026-12-03-zcode-plugin-hook-peer-review"],
@@ -563,6 +585,25 @@
           "status": "verified",
           "evidence": [
             "2026-12-03，固定回环响应。不设置 COMET_DATA_DIR 从隔离 HOME 发起原生 Edit，README 成功且只执行一个插件 Hook；用户级工作区数据及旧 Runtime 的原生 Write 均被拒绝，文件字节不变。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hook-router-home-non-runtime-write",
+      "behavior": "从 HOME 启动时，用户数据目录中不属于 Runtime 的文件可正常写入。",
+      "sources": ["report:2026-12-03-zcode-plugin-hook-scope-review"],
+      "coverageLevel": "runtime",
+      "reproduction": "不设置 COMET_DATA_DIR，从隔离 HOME 请求写入 .comet/workspaces/linked/notes.md。PR 候选 121d76a7 的打包 Router 返回 2。",
+      "expected": "允许非 Runtime 文件和 README 写入，继续拒绝用户级 Runtime 和旧 .comet/runtime 写入。",
+      "forbidden": "把整棵 workspaces 当作 Runtime 禁写，或放行对实际 Runtime 的直接写入。",
+      "rootCause": "Router 用 workspaces 根代替具体 Runtime 根来保护从 HOME 发起的写入。",
+      "tests": [
+        {
+          "file": "test/domains/comet-entry/hook-router-runtime.test.ts",
+          "namePattern": "^packaged Hook Router worktree isolation allows ordinary ZCode writes from HOME with the default Runtime data root$",
+          "requiredNames": [
+            "packaged Hook Router worktree isolation allows ordinary ZCode writes from HOME with the default Runtime data root"
           ]
         }
       ]
@@ -726,6 +767,63 @@
           "namePattern": "^ZCode plugin build reports installed CLI and Hook health through the ZCode MCP tools$",
           "requiredNames": [
             "ZCode plugin build reports installed CLI and Hook health through the ZCode MCP tools"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zcode-doctor-malformed-handler-installation-status",
+      "behavior": "非法的 ZCode Hook 条目开关不能使 Doctor 报告项目 Router 已启用。",
+      "sources": ["https://github.com/rpamis/comet/pull/608#discussion_r4779329176"],
+      "coverageLevel": "public-cli",
+      "reproduction": "用公开 Doctor 检查已安装的项目 Router，保留总开关为 true，将条目 enabled 改为字符串。PR 候选 121d76a7 同时报安装通过和迁移状态未知。",
+      "expected": "安装检查不报通过，迁移检查报告状态未知，配置内容保持不变。",
+      "forbidden": "把字符串当作启用状态或改写配置。",
+      "rootCause": "安装检查复用了任何不等于 false 都算启用的谓词。",
+      "tests": [
+        {
+          "file": "test/app/doctor.test.ts",
+          "namePattern": "^doctor command reports enabled ZCode Router configuration separately from unverified workspace trust through public Doctor$",
+          "requiredNames": [
+            "doctor command reports enabled ZCode Router configuration separately from unverified workspace trust through public Doctor"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zcode-doctor-null-hook-group",
+      "behavior": "一个空 Hook 分组不会阻止 Doctor 诊断同一配置中的有效 Router。",
+      "sources": ["https://github.com/rpamis/comet/pull/608#discussion_r4779329183"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在公开 Doctor 的临时项目中，在有效 PreToolUse 分组前加入 null。PR 候选 121d76a7 读取 matcher 时抛出异常，未输出 JSON。",
+      "expected": "忽略空分组，输出包含有效 Router 检查结果的 JSON，保持配置不变。",
+      "forbidden": "因空分组退出或丢掉有效 Router 的检查结果。",
+      "rootCause": "迁移检查重复扫描原始分组，绕过了原有遍历对空分组的跳过逻辑。",
+      "tests": [
+        {
+          "file": "test/app/doctor.test.ts",
+          "namePattern": "^doctor command reports enabled ZCode Router configuration separately from unverified workspace trust through public Doctor$",
+          "requiredNames": [
+            "doctor command reports enabled ZCode Router configuration separately from unverified workspace trust through public Doctor"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zcode-plugin-hook-saved-config-guidance",
+      "behavior": "插件 Hook 诊断说明只检查已保存配置，并在用户停用旧 Hook 后继续提示重载。",
+      "sources": ["https://github.com/rpamis/comet/pull/608#discussion_r4779329201"],
+      "coverageLevel": "runtime",
+      "reproduction": "通过安装包的 check_comet 检查一个启用的旧 Hook，在源文件中关闭它后立即再次检查。PR 候选 121d76a7 返回 bundled，但这条提示未区分当前会话与磁盘配置，也未提醒重载。",
+      "expected": "仍返回 bundled，文字说明从已保存配置未发现启用的旧 Hook，并提示新开会话或运行 /reload。",
+      "forbidden": "将磁盘配置的检查结果当作当前会话已完成切换的证据，或改写用户配置。",
+      "rootCause": "MCP 在没有确认启用的旧条目时切换到 bundled 文案，丢失了来源边界和重载提示。",
+      "tests": [
+        {
+          "file": "test/scripts/zcode-plugin-build.test.ts",
+          "namePattern": "^ZCode plugin build warns about an enabled ancestor ZCode Hook through the installed MCP server$",
+          "requiredNames": [
+            "ZCode plugin build warns about an enabled ancestor ZCode Hook through the installed MCP server"
           ]
         }
       ]

@@ -348,6 +348,37 @@ describe('packaged Hook Router worktree isolation', () => {
     }
   });
 
+  it('protects the persisted Runtime of a still-registered offline worktree', async () => {
+    const runtime = await resolveWorkspaceRuntimeRoot(secondary);
+    const state = path.join(runtime, 'native/state.json');
+    await fs.mkdir(path.dirname(state), { recursive: true });
+    await fs.writeFile(state, '{}');
+    const git = (...args: string[]) =>
+      spawnSync('git', ['-C', primary, ...args], { encoding: 'utf8', timeout: 20_000 });
+    expect(git('worktree', 'lock', secondary).status).toBe(0);
+    const offline = `${secondary}-offline`;
+    await fs.rename(secondary, offline);
+    try {
+      const registration = git('worktree', 'list', '--porcelain').stdout;
+      expect(registration).toContain('locked');
+      expect(registration).not.toMatch(/^prunable/mu);
+      for (const root of [undefined, primary]) {
+        for (const target of ['README.md', path.join(path.dirname(runtime), 'notes.md')]) {
+          const allowed = runZcodeWrite(primary, target, root);
+          expect(allowed.status, allowed.stderr).toBe(0);
+        }
+        const denied = runZcodeWrite(primary, state, root);
+        expect(denied.status, denied.stderr).toBe(2);
+        expect(denied.stderr).toContain('Runtime-owned');
+      }
+      expect(git('worktree', 'list', '--porcelain').stdout).toBe(registration);
+      await expect(fs.readFile(state, 'utf8')).resolves.toBe('{}');
+    } finally {
+      await fs.rename(offline, secondary);
+      expect(git('worktree', 'unlock', secondary).status).toBe(0);
+    }
+  });
+
   it('keeps ordinary writes independent of a peer worktree without a Comet directory', async () => {
     const peerCometFile = path.join(secondary, '.comet');
     await fs.writeFile(peerCometFile, 'not a directory\n');
@@ -415,8 +446,10 @@ describe('packaged Hook Router worktree isolation', () => {
     try {
       const env = { ...process.env, HOME: home, USERPROFILE: home };
       delete env.COMET_DATA_DIR;
-      const allowed = runZcodeWrite(home, 'README.md', undefined, env);
-      expect(allowed.status, allowed.stderr).toBe(0);
+      for (const target of ['README.md', '.comet/workspaces/linked/notes.md']) {
+        const allowed = runZcodeWrite(home, target, undefined, env);
+        expect(allowed.status, allowed.stderr).toBe(0);
+      }
       for (const target of [
         '.comet/runtime/native/state.json',
         '.comet/workspaces/linked/runtime/native/state.json',

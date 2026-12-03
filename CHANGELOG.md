@@ -10,7 +10,7 @@ All notable changes to @rpamis/comet will be documented in this file.
 
 ### Fixed
 
-- **Hook Router project discovery**: Keep ordinary writes working when a registered checkout is offline or when a session starts from the user home directory with the default Runtime data location. Active worktree Runtime files remain protected.
+- **Hook Router project discovery**: Keep ordinary writes working when a registered checkout is offline or when a session starts from the user home directory. Runtime files remain protected even while the checkout is offline.
 
 ## What's Changed [0.5.8] - 2026-12-01
 

@@ -1,5 +1,8 @@
-import { inspectCometRuntimeWriteTargets } from './hook-router.js';
-import { promises as fs } from 'fs';
+import {
+  inspectCometRuntimeWriteTargets,
+  inspectCometUserRuntimeWriteTargets,
+} from './hook-router.js';
+import { lstatSync, promises as fs } from 'fs';
 import path from 'path';
 
 import { listGitWorktreeRoots } from '../../platform/paths/git-worktree.js';
@@ -60,7 +63,14 @@ export async function resolveCometHookProjectRoot(
 ): Promise<string> {
   const explicitRoot = path.resolve(explicitProjectRoot);
   if (request.targets.length === 0) return explicitRoot;
-  const roots = listGitWorktreeRoots(explicitRoot, { excludeMissing: true });
+  const registeredRoots = listGitWorktreeRoots(explicitRoot);
+  if (registeredRoots.length < 2) return explicitRoot;
+  const roots = registeredRoots.filter((root) => lstatSync(root, { throwIfNoEntry: false }));
+  if (roots.length < registeredRoots.length) {
+    // An offline checkout has no readable identity, but its Runtime may still be on disk.
+    const decision = await inspectCometUserRuntimeWriteTargets(explicitRoot, request);
+    if (decision) throw new Error(decision.reason);
+  }
   if (roots.length < 2) return explicitRoot;
 
   const cwdOwner = request.cwd ? owningWorktree(path.resolve(request.cwd), roots) : null;

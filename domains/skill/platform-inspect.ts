@@ -232,7 +232,8 @@ function inspectZcodeHookConfig(
       ? group.hooks.map((hook: unknown) => ({ matcher: group.matcher, hook }))
       : [],
   );
-  const isEnabled = (hook: Record<string, unknown>) => hook.enabled !== false;
+  const isEnabled = (hook: Record<string, unknown>) =>
+    hook.enabled === true || hook.enabled === undefined;
   const isMalformedEnabled = (value: unknown) => value !== undefined && typeof value !== 'boolean';
   const skillsDir = getPlatformSkillsDir(platform, scope);
   const legacyPresent = handlers.some(({ hook }) => matchesZcodeHookInvocation(hook, legacyGuard));
@@ -312,9 +313,7 @@ function inspectZcodeHookConfig(
   );
   const malformedEnabled = malformedRootSwitch || malformedLegacyEnabled || malformedRouterEnabled;
   const routerEnabled =
-    groups.some((group) => zcodeMatcherMatchesWriteOrEdit(group.matcher)) &&
-    routers.length > 0 &&
-    routers.every((router) => router.configured && router.enabled);
+    routers.length > 0 && routers.every((router) => router.configured && router.enabled);
   const managedWriteEditEnabled =
     legacyWriteEditEnabled ||
     handlers.some(({ matcher, hook }) => {

@@ -2587,23 +2587,26 @@ describe('doctor command', () => {
     const original = `${JSON.stringify(config, null, 2)}\n`;
     await fs.writeFile(configPath, original);
 
-    const result = spawnSync(
-      process.execPath,
-      [path.resolve('bin/comet.js'), 'doctor', '--scope', 'project', '--json'],
-      {
-        cwd: project,
-        encoding: 'utf8',
-        timeout: 30_000,
-        env: {
-          ...process.env,
-          HOME: homeDir,
-          USERPROFILE: homeDir,
-          COMET_DATA_DIR: path.join(homeDir, 'data'),
+    const inspect = () => {
+      const result = spawnSync(
+        process.execPath,
+        [path.resolve('bin/comet.js'), 'doctor', '--scope', 'project', '--json'],
+        {
+          cwd: project,
+          encoding: 'utf8',
+          timeout: 30_000,
+          env: {
+            ...process.env,
+            HOME: homeDir,
+            USERPROFILE: homeDir,
+            COMET_DATA_DIR: path.join(homeDir, 'data'),
+          },
         },
-      },
-    );
-    expect(result.status, result.stderr + result.stdout).toBe(0);
-    const { results } = JSON.parse(result.stdout) as DoctorPayload;
+      );
+      expect(result.status, result.stderr + result.stdout).toBe(0);
+      return (JSON.parse(result.stdout) as DoctorPayload).results;
+    };
+    const results = inspect();
     expect(results).toContainEqual({
       check: 'hooks: ZCode (project)',
       status: 'pass',
@@ -2616,6 +2619,27 @@ describe('doctor command', () => {
     });
     await expect(fs.readFile(configPath, 'utf8')).resolves.toBe(original);
     await expect(fs.access(path.join(homeDir, '.zcode'))).rejects.toMatchObject({ code: 'ENOENT' });
+
+    config.hooks.events.PreToolUse[0].hooks[0].enabled = 'yes';
+    const malformed = JSON.stringify(config);
+    await fs.writeFile(configPath, malformed);
+    const malformedResults = inspect();
+    expect(malformedResults).not.toContainEqual(
+      expect.objectContaining({ check: 'hooks: ZCode (project)', status: 'pass' }),
+    );
+    expect(malformedResults).toContainEqual(
+      expect.objectContaining({ check: 'hooks: ZCode (file migration)', fileHook: 'unknown' }),
+    );
+    await expect(fs.readFile(configPath, 'utf8')).resolves.toBe(malformed);
+
+    config.hooks.events.PreToolUse[0].hooks[0].enabled = true;
+    config.hooks.events.PreToolUse.unshift(null);
+    const withNullGroup = JSON.stringify(config);
+    await fs.writeFile(configPath, withNullGroup);
+    expect(inspect()).toContainEqual(
+      expect.objectContaining({ check: 'hooks: ZCode (project)', status: 'pass' }),
+    );
+    await expect(fs.readFile(configPath, 'utf8')).resolves.toBe(withNullGroup);
   });
 
   it('repairs the ZCode project Router without clearing selection while trust is unverified', async () => {

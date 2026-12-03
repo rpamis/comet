@@ -323,7 +323,16 @@ describe('ZCode plugin build', () => {
         await expect(fs.readFile(configPath, 'utf8')).resolves.toBe(enabled);
         const disabled = config(directory, false);
         await fs.writeFile(configPath, disabled);
-        expect((await check()).structuredContent).toMatchObject({ hook: 'bundled' });
+        const saved = await check();
+        expect(saved.structuredContent).toMatchObject({ hook: 'bundled' });
+        expect(saved.content).toContainEqual({
+          type: 'text',
+          text: expect.stringContaining('已保存的配置中未发现启用的旧 Comet Hook'),
+        });
+        expect(saved.content).toContainEqual({
+          type: 'text',
+          text: expect.stringContaining('新开会话或运行 /reload'),
+        });
         await expect(fs.readFile(configPath, 'utf8')).resolves.toBe(disabled);
       }
       const pluginOnlyHook = path.join(home, '.zcode/cli/config.json');

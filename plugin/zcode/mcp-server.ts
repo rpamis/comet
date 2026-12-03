@@ -165,7 +165,7 @@ export function createZCodeMcpServer({
       }
       return response(
         { cli: 'ready', installed, hook: 'bundled', doctorCommand },
-        'Comet Guard 随插件启用。可在 ZCode「设置 → 钩子」的插件来源中核对它。',
+        '已保存的配置中未发现启用的旧 Comet Hook。此检查不确认当前会话已加载哪些 Hook。修改设置后，请新开会话或运行 /reload，再到 ZCode「设置 → 钩子」核对插件来源。',
       );
     },
   );

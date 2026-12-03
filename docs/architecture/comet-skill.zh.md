@@ -15,7 +15,8 @@ flowchart LR
     Host --> HookInput
     HookInput --> Entry[Comet 入口与 Hook Router]
     Entry -->|检查用户级 Runtime 和可存在的旧 Runtime| Worktrees[当前及关联 worktree]
-    Git[Git worktree 清单] -->|Hook 归属仅检查目录存在的记录| Worktrees
+    Git[Git worktree 清单] -->|项目归属只考虑可用检出| Worktrees
+    Git -->|有仍登记的离线检出时，按 Runtime 目录结构保护| Entry
     Entry --> Native[Native Runtime]
     Entry --> Classic[Classic Runtime]
     CLI[comet skill] --> Pool[结构化 Skill Package]
