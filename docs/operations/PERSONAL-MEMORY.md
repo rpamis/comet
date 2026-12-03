@@ -1,65 +1,41 @@
 # Comet Personal Memory
 
-Comet Personal Memory keeps genuinely reusable user preferences and collaboration experience across tasks. It is not a chat transcript or activity log, and it does not store complete conversations, tool output, diffs, hidden reasoning, or facts that are easy to rediscover in the repository.
+Personal Memory carries confirmed preferences for language, output and collaboration across tasks. Use global scope for preferences that apply across projects and project scope for repository-specific habits. Save reusable information only.
 
-## Three memory layers
+## Save and manage memories
 
-- **Core Profile**: stable language, role, technical background, communication, and output preferences.
-- **Collaboration Policy**: personal working practices selected by project, path, task type, operation, or phase.
-- **Personal Episode**: a compact successful, corrected, or failed situation with a situation, action summary, outcome, and lesson, used for background reflection or on-demand expansion.
-
-An explicit “remember”, “always do this”, or correction is stored immediately as `proven` and can affect the next task. A request limited to “this time” or “this task” is not persisted. Reusable experience inferred from real feedback starts as low-priority `trial`; it is promoted to `proven` only after evidence from two independent successful changes, while rejection, correction, or a contributed failure can rewrite it or mark it `superseded`. Forgetting writes a separate tombstone, so replaying old events cannot restore forgotten content.
-
-## Automatic learning and task use
-
-Classic, Native, Hotfix, and Tweak write structured user signals, task outcomes, verification, Review, and Archive results to the same Experience Journal. Journal capture is the fast path; semantic Reflection runs in bounded background batches, never rejects valid content because of Review Packet size, and does not block the primary workflow. Explicit user signals still use a deterministic immediate path when semantic services are unavailable.
-
-At task start, the Context Director keeps only the full Core Profile and a small set of directly relevant `proven` collaboration policies resident. Other relevant memories enter the Context Manifest with a stable ID, title, summary, source type, and actual `whyApplied`. The Agent expands an ID only when it needs full content, sources, or verification:
-
-```text
-comet task . --task "implement a new CLI command" --phase build --session <stable-session-id> --json
-comet task . --task "implement a new CLI command" --phase build --session <same-id> --expand-context <id> --json
-```
-
-When the path, operation, or phase changes, the same session selects again without redelivering unchanged content. After actually using a memory, the Agent records its application outcome. `used-successfully` can strengthen or promote it; `ignored`, `overridden`, `corrected`, and `contributed-to-failure` affect later ranking, rewriting, or supersession.
-
-The current user request and system constraints always outrank Personal Memory, and Project Policy outranks a personal project habit. Memory never grants authority to commit, push, delete, or publish and never becomes a team rule automatically.
-
-## Dashboard experience
-
-The Personal Memory workspace directly provides Core Profile, Collaboration Policy, Personal Episode, and history/forgotten views without repeating the same large title shown in the sidebar. Each record shows `trial`, `proven`, or `superseded`, its scope, evidence summary, recent outcome, and why it was applied. Users can add, correct, forget, roll back, and expand records. The current Context Manifest is previewable and the full application history is expandable.
-
-The page renders its cached snapshot first and refreshes in the background; Reflection does not block first paint. The unified settings panel configures only Provider, learning, retrieval, synchronization, and per-injection context budgets. It does not present storage size or Review Packet size as a user capacity limit.
-
-## View and manage
-
-CLI, Dashboard, Skill, and Hook use the same authoritative state:
+Search before saving. Use `remember` to create an entry, `correct` to revise one, or `forget` to remove outdated information. The next matching task can use saved entries immediately. Existing trial records are read as active.
 
 ```text
 comet memory list .
-comet memory retrieve . --task "implement a new CLI command"
-comet memory remember . --text "Answer in Chinese by default" --scope global
-comet memory correct . --id <memory-id> --text "Use concise Chinese answers"
-comet memory forget . --id <memory-id>
-comet memory rollback . --id <memory-id>
-comet memory pause . --project <project-key>
+comet memory retrieve . --task "Add a CLI command"
+comet memory remember . --text "Reply in Chinese by default" --scope global
+comet memory correct . --id <id> --text "Reply in concise Chinese"
+comet memory forget . --id <id>
+comet memory rollback . --id <id>
+comet memory pause . --retrieval
+comet memory pause . --retrieval resume
 comet memory sync .
 comet memory status .
 ```
 
-Use `remember` for an explicit long-term user preference; it takes effect immediately. `observe` is only for an implicit, stable collaboration practice that the Agent found reusable across tasks and must not contain task summaries, progress, command output, or test results. `forget` keeps rollback history by default; permanent deletion requires the explicit `--permanent` flag.
+Forgetting keeps a tombstone to prevent the old content from returning. Roll back an eligible entry with `rollback`, or use `--permanent` to erase it. Dashboard provides the same management actions and shows which entries were delivered, when and why.
 
-## Configuration, providers, and storage
+## Task context
 
-The project `.comet/config.yaml` controls automatic learning and retrieval:
+The core profile and matching collaboration habits or experiences receive space in the context budget. The Context Manifest gives summaries of other relevant items. Expand individual entries using the original task selectors. The same session receives new context when its path, operation or phase changes.
 
-```yaml
-memory:
-  learning: true
-  retrieval: true
+```text
+comet task . --task "Add a CLI command" --phase build --session <id> --json
+comet task . --task "Add a CLI command" --phase build --session <id> --expand-context <id> --json
+comet task . --complete --workflow native --change <id> --json
 ```
 
-Disabling learning does not delete existing records, and disabling retrieval does not prevent Dashboard or explicit management operations. The user-level `~/.comet/config.yaml` selects the Local or Remote Provider and configures per-injection budgets:
+Completion records the workflow result and reminds the Agent how to save reusable preferences or lessons. Current user requests, system constraints and project policies take precedence.
+
+## Providers and storage
+
+Set `memory.retrieval: false` in `.comet/config.yaml` to pause automatic delivery for the project. Explicit management remains available. Select a provider and context budget in `~/.comet/config.yaml`.
 
 ```yaml
 personal_memory:
@@ -72,8 +48,4 @@ personal_memory:
     profile: default
 ```
 
-Character budgets determine only how much full text stays resident in one Agent Context. Overflow becomes Manifest items; it does not reject saves, truncate authoritative records, or produce byte-budget errors. Providers have no fixed record count or user-visible total-capacity limit.
-
-The Local Provider retains readable `profile.md`, `projects/<project-key>.md`, user-level Runtime state, and optional private Git synchronization. Markdown is the management projection and rebuildable input. A repository's main workspace and worktrees share a stable project identity, while different repositories remain isolated. Remote uses a fixed versioned protocol, and token values stay only in environment variables. A Remote failure does not silently switch to Local.
-
-Explicit add, correct, forget, rollback, expand, or settings failures return their real error and preserve prior state. Background capture, Reflection, feedback, or retrieval failures record diagnostics while the current workflow continues.
+The local provider reads and writes `profile.md`, `projects/<project-key>.md` and local state. It reads hand edits to the Markdown. Set a private Git remote with `comet memory remote . --set <url>`. The sync command only performs Git sync. The remote provider continues to use protocol v1 for retrieval and explicit writes.

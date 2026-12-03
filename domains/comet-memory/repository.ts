@@ -51,9 +51,6 @@ export function emptyMemoryState(): MemoryRuntimeState {
     version: 3,
     records: [],
     history: {},
-    evidence: {},
-    observations: [],
-    conflicts: [],
     tombstones: [],
     settings: {
       learningEnabled: true,
@@ -64,16 +61,7 @@ export function emptyMemoryState(): MemoryRuntimeState {
     },
     files: {},
     projectFiles: {},
-    appliedMutationIds: [],
-    applicationOutcomes: {},
-    feedbackState: {},
     pendingFileProjections: {},
-    learning: {
-      lastCheck: 'not-run',
-      observedCount: 0,
-      validObservationCount: 0,
-    },
-    learningByProject: {},
   };
 }
 
@@ -571,9 +559,6 @@ function validateState(value: unknown): MemoryRuntimeState {
     version: 3,
     records: candidate.records,
     history: candidate.history ?? {},
-    evidence: candidate.evidence ?? {},
-    observations: candidate.observations ?? [],
-    conflicts: candidate.conflicts ?? [],
     tombstones: candidate.tombstones ?? [],
     settings: {
       learningEnabled: candidate.settings?.learningEnabled ?? true,
@@ -590,16 +575,6 @@ function validateState(value: unknown): MemoryRuntimeState {
     },
     files: candidate.files ?? {},
     projectFiles: candidate.projectFiles ?? {},
-    appliedMutationIds: [...(candidate.appliedMutationIds ?? [])],
-    applicationOutcomes: { ...(candidate.applicationOutcomes ?? {}) },
-    feedbackState: { ...(candidate.feedbackState ?? {}) },
     pendingFileProjections: { ...(candidate.pendingFileProjections ?? {}) },
-    learningByProject: { ...(candidate.learningByProject ?? {}) },
-    learning: {
-      ...(candidate.learning ?? {}),
-      lastCheck: candidate.learning?.lastCheck ?? 'not-run',
-      observedCount: candidate.learning?.observedCount ?? 0,
-      validObservationCount: candidate.learning?.validObservationCount ?? 0,
-    },
   };
 }

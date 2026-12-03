@@ -10,11 +10,23 @@ All notable changes to @rpamis/comet will be documented in this file.
 - **Change walkthrough choices**: Choose an HTML walkthrough or a short summary in the existing Native Shape or Classic Open confirmation. Walkthroughs use the actual Verify results. Classic Build previews are available on request.
 - **Classic resume**: Select a change directly when its bound workspace is known and continue from the returned action.
 
+- **Explicit memory**: Saved preferences and project lessons take effect in the next matching task. Existing trial records are read as active. Correct or forget entries directly when their content changes. Dashboard opens on current personal memories and offers separate superseded and history filters.
+- **Project knowledge in Dashboard**: New manual rules are saved as Markdown with optional paths, operations, phases and verification commands. Open them in Project Memory. Existing SQLite records remain editable and delivery history and performance metrics remain available.
+- **Task completion**: `comet task --complete` records the workflow result and prints two memory reminders. Use `--task` when selecting or expanding task context.
+- **Memory sync and pause**: Sync performs Git sync. Use `comet memory pause --retrieval` to pause and `comet memory pause --retrieval resume` to resume project retrieval.
+
 ### Fixed
 
 - **Native verification capabilities**: Check for a separate session when independent verification is required or selected. Eligible tasks can continue in the current session on platforms without delegation.
 - **Classic check help**: The command group explains that legacy `check run` returns platform execution guidance.
 - **Codex Supervisor dispatch**: Native SDK Supervisor follows the selected independent-chat path when the tools are available. Switching to subagents requires the user's authorization.
+
+### Removed
+
+- **Automatic memory observation and review**: Removed `comet memory observe`, the `comet-memory` review Skill and `comet task --learning-check`. Save confirmed preferences with `comet memory remember`.
+- **Project review queue**: Removed `comet knowledge review` and the `comet task` options `--learning-file`, `--project-learning-check` and `--memory`. Save reusable lessons with `comet knowledge remember` or Dashboard.
+- **Context outcome feedback**: Removed `comet knowledge feedback` and the `comet task` options `--application`, `--outcome`, `--decision`, `--verification` and `--verification-result`. Use explicit correction or forgetting. Dashboard removes feedback metrics, automatic-learning controls and review status while continuing to show delivery.
+- **Memory maintenance options**: Removed `memory.learning`, `comet memory pause --learning`, `comet memory pause --resume` and `comet memory sync --learning-timeout-ms`. Retrieval uses `memory.retrieval` or `pause --retrieval`.
 
 ## What's Changed [0.5.8] - 2026-12-01
 

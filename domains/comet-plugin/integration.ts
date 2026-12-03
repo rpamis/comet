@@ -1,11 +1,6 @@
 import os from 'node:os';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
-import {
-  withOperationBudget,
-  operationSignal,
-  withoutOperationBudget,
-} from '../../platform/process/operation-budget.js';
+import { withOperationBudget, operationSignal } from '../../platform/process/operation-budget.js';
 
 import {
   createPersonalMemoryPluginDescriptor,
@@ -16,16 +11,10 @@ import {
   type MemoryInput,
   type MemoryCorrection,
   type MemoryLanguage,
-  type MemoryObservation,
-  type MemoryLearningCheckKind,
-  type MemoryLearningCheckContext,
-  type MemoryLearningStatus,
-  type MemoryReviewResult,
   type MemoryManagementView,
   type MemoryQuery,
   type MemoryRecord,
   type MemoryRetrieval,
-  type MemoryReviewSkillRunner,
   type MemoryProviderConfig,
   readPersonalMemoryConfig,
   writePersonalMemoryConfig,
@@ -58,21 +47,15 @@ import {
   type AgentContextCandidate,
   type AgentContextExpansion,
   type AgentContextManifestItem,
-  type AgentContextOutcomeStatus,
-  type AgentContextOutcomeEvidence,
   type AgentExperienceEvent,
 } from '../agent-learning/index.js';
 import { readWorkflowProjectConfig } from '../workflow-contract/project-config-reader.js';
 import { writeWorkflowProjectConfig } from '../workflow-contract/project-config-writer.js';
 import { DEFAULT_WORKFLOW_MEMORY_PROJECT_CONFIG } from '../workflow-contract/project-config.js';
 import type { WorkflowMemoryProjectConfig } from '../workflow-contract/types.js';
-import {
-  createProjectKnowledgePluginDescriptor,
-  ProjectKnowledgeHostReview,
-} from '../project-knowledge/index.js';
+import { createProjectKnowledgePluginDescriptor } from '../project-knowledge/index.js';
 import type { WorkflowKnowledgeProjectConfig } from '../workflow-contract/types.js';
 import { DEFAULT_WORKFLOW_KNOWLEDGE_PROJECT_CONFIG } from '../workflow-contract/project-config.js';
-import type { ProjectKnowledgeSemanticReviewer } from '../project-knowledge/learning.js';
 
 export interface CometPluginBridgeOptions {
   readonly projectRoot: string;
@@ -92,12 +75,8 @@ export interface CometPluginBridgeOptions {
   readonly cometVersion?: string;
   /** Host-owned scheduler for the durable Reflection queue. */
   readonly scheduleLearning?: (task: () => Promise<void>) => void | Promise<void>;
-  /** Optional host adapter that invokes the installed comet-memory Skill. */
-  readonly runMemoryReview?: MemoryReviewSkillRunner;
   /** Optional host callback for the small number of user-visible memory notices. */
-  readonly onMemoryReviewNotice?: (notice: string) => void | Promise<void>;
   /** Optional host-owned adapter for nonblocking project knowledge review. */
-  readonly runProjectKnowledgeReview?: ProjectKnowledgeSemanticReviewer;
   /** Optional shorter lock budget for best-effort context injection. */
   readonly lockTimeoutMs?: number;
   /** Hook context is optional; avoid durable writes and reflection replay on this path. */
@@ -242,31 +221,6 @@ export class CometPluginBridge {
     return expansion;
   }
 
-  public async recordContextOutcome(
-    applicationId: string,
-    outcome: AgentContextOutcomeStatus,
-    evidence?: AgentContextOutcomeEvidence,
-  ): Promise<void> {
-    const update = await this.contextDirector.recordOutcome(
-      applicationId,
-      outcome,
-      this.projectId,
-      evidence,
-    );
-    if (update === null) throw new Error(`Unknown context application: ${applicationId}`);
-    if (await this.transferContextApplicationOutbox([applicationId])) {
-      const latest = update.record.outcomeEvents?.at(-1);
-      if (latest) {
-        try {
-          // An explicit feedback write processes its own episode, never the historical queue.
-          await this.runtime.dispatch(contextOutcomeEvent(update.record, latest, this.projectId));
-        } catch {
-          // The captured event remains available to explicit maintenance after a Provider failure.
-        }
-      }
-    }
-  }
-
   private async collectCandidates(
     request: CometPluginContextRequest,
     onQuery?: (sample: ContextQuerySample) => void,
@@ -336,20 +290,12 @@ export class CometPluginBridge {
     let captured = true;
     for (const scope of ['user', 'project'] as const) {
       const events: AgentExperienceEvent[] = [];
-      const receipts: { applicationId: string; outcomeRevision?: number }[] = [];
+      const receipts: { applicationId: string }[] = [];
       for (const application of applications) {
         if (application.scope !== scope) continue;
         if (application.appliedEventDispatchedAt === undefined) {
           events.push(contextAppliedEvent(application, this.projectId));
           receipts.push({ applicationId: application.applicationId });
-        }
-        for (const outcomeEvent of application.outcomeEvents ?? []) {
-          if (outcomeEvent.dispatchedAt !== undefined) continue;
-          events.push(contextOutcomeEvent(application, outcomeEvent, this.projectId));
-          receipts.push({
-            applicationId: application.applicationId,
-            outcomeRevision: outcomeEvent.revision,
-          });
         }
       }
       if (events.length === 0) continue;
@@ -358,15 +304,8 @@ export class CometPluginBridge {
         if (this.applicationStore.markEventsDispatched)
           await this.applicationStore.markEventsDispatched(receipts);
         else
-          for (const receipt of receipts) {
-            if (receipt.outcomeRevision === undefined)
-              await this.applicationStore.markAppliedEventDispatched(receipt.applicationId);
-            else
-              await this.applicationStore.markOutcomeEventDispatched(
-                receipt.applicationId,
-                receipt.outcomeRevision,
-              );
-          }
+          for (const receipt of receipts)
+            await this.applicationStore.markAppliedEventDispatched(receipt.applicationId);
       } catch {
         captured = false;
         // Capture precedes acknowledgement. A crash or failed acknowledgement replays the same IDs.
@@ -390,48 +329,14 @@ export class CometPluginBridge {
     )) as MemoryRecord | null;
   }
 
-  public async observe(input: AgentExperienceEvent): Promise<unknown> {
-    await this.dispatchExperience(input);
+  public async observe(event: AgentExperienceEvent): Promise<unknown> {
+    await this.dispatchExperience(event);
     return this.runtime.invoke('comet.personal-memory', 'status', {}, 'user');
-  }
-
-  public async observeMemory(
-    input: MemoryObservation,
-    options: { readonly deferReflection?: boolean } = {},
-  ): Promise<MemoryReviewResult> {
-    const scope = input.scope === 'project' ? 'project' : 'user';
-    const result = (await this.runtime.invoke(
-      'comet.personal-memory',
-      'observe',
-      input,
-      { scope, ...(scope === 'project' ? { projectId: this.projectId } : {}) },
-      { throwOnError: true },
-    )) as MemoryReviewResult;
-    if (result.deferred === true) {
-      const event = memoryObservationEvent(input, this.projectId);
-      if (options.deferReflection) await this.runtime.enqueueEvents([event]);
-      else await this.runtime.dispatch(event);
-    }
-    return result;
-  }
-
-  public async recordMemoryLearningCheck(
-    check: MemoryLearningCheckKind,
-    context?: MemoryLearningCheckContext,
-  ): Promise<MemoryLearningStatus | undefined> {
-    return (await this.runtime.invoke(
-      'comet.personal-memory',
-      'learning-check',
-      { check, ...(context === undefined ? {} : { context }) },
-      { scope: 'project', projectId: this.projectId },
-      { throwOnError: true },
-    )) as MemoryLearningStatus | undefined;
   }
 
   public async status(): Promise<unknown> {
     // Status is consumed by task and Dashboard callers for the current project.
     // Use the project scope so a shared memory repository cannot expose another
-    // project's last learning check in this project's diagnostics.
     return this.runtime.invoke(
       'comet.personal-memory',
       'status',
@@ -494,68 +399,12 @@ export class CometPluginBridge {
   }
 
   public async syncMemory(
-    options: {
-      readonly timeoutMs?: number;
-      readonly learningTimeoutMs?: number;
-      readonly signal?: AbortSignal;
-    } = {},
+    options: { readonly timeoutMs?: number; readonly signal?: AbortSignal } = {},
   ): Promise<unknown> {
-    if (
-      options.learningTimeoutMs !== undefined &&
-      (!Number.isSafeInteger(options.learningTimeoutMs) ||
-        options.learningTimeoutMs < 1 ||
-        options.learningTimeoutMs > 2147483647)
-    )
-      throw new Error('Learning timeout must be a positive integer within the timer limit');
     return withOperationBudget(
-      { timeoutMs: options.timeoutMs ?? 30000, signal: options.signal },
-      async () => {
-        let learningPartial = false;
-        try {
-          await withOperationBudget(
-            { timeoutMs: options.learningTimeoutMs ?? 5000 },
-            async (signal) => {
-              await this.flushContextApplicationOutbox();
-              await this.runtime.replayLearning();
-              learningPartial = signal.aborted;
-            },
-          );
-        } catch {
-          learningPartial = true;
-        }
-        const learning = await withoutOperationBudget(() => this.runtime.learningStatus('all'));
-        const outboxPending = this.applicationStore?.query
-          ? (
-              await this.applicationStore.query({
-                projectId: this.projectId,
-                undispatched: true,
-                limit: 1,
-              })
-            ).total
-          : 0;
-        const progress = {
-          status:
-            learningPartial ||
-            outboxPending > 0 ||
-            Object.values(learning).some((count) => (count ?? 0) > 0)
-              ? 'partial'
-              : 'complete',
-          ...learning,
-          outboxPending,
-        };
-        if (operationSignal()?.aborted)
-          return {
-            status: 'failed',
-            retryable: true,
-            message:
-              'Memory maintenance reached its time budget; unfinished learning is saved for the next run.',
-            learning: progress,
-          };
-        const sync = await this.runtime.invoke('comet.personal-memory', 'sync', {}, 'user', {
-          throwOnError: true,
-        });
-        return typeof sync === 'object' && sync !== null ? { ...sync, learning: progress } : sync;
-      },
+      { timeoutMs: options.timeoutMs ?? 30_000, signal: options.signal },
+      () =>
+        this.runtime.invoke('comet.personal-memory', 'sync', {}, 'user', { throwOnError: true }),
     );
   }
 
@@ -569,20 +418,6 @@ export class CometPluginBridge {
     return this.runtime.invoke('comet.personal-memory', 'configure-remote', { url }, 'user', {
       throwOnError: true,
     });
-  }
-
-  public async pauseProjectLearning(
-    paused: boolean,
-    projectKey = this.projectId,
-  ): Promise<unknown> {
-    assertCurrentProjectKey(projectKey, this.projectId, 'pause-project-learning');
-    return this.runtime.invoke(
-      'comet.personal-memory',
-      'pause-project-learning',
-      { projectKey, paused },
-      'user',
-      { throwOnError: true },
-    );
   }
 
   public async pauseProjectRetrieval(
@@ -715,7 +550,6 @@ export async function createDefaultCometPluginBridge(
       : options.homeDirectory
         ? defaultProjectKnowledgeStorageRoot(homeDirectory)
         : undefined;
-  const hostReview = new ProjectKnowledgeHostReview(projectRoot, knowledgeCacheRoot);
   const runtime = new PluginRuntime({
     cometVersion: options.cometVersion ?? getCurrentVersion(),
     config: options.config,
@@ -725,7 +559,6 @@ export async function createDefaultCometPluginBridge(
     storage,
     journals: { user: userJournal, project: projectJournal },
     replayPendingLearningOnContext: false,
-    isLearningWaitResolved: (wait) => hostReview.isSubmitted(wait),
     ...(options.scheduleLearning === undefined
       ? {}
       : { scheduleLearning: options.scheduleLearning }),
@@ -734,12 +567,6 @@ export async function createDefaultCometPluginBridge(
         projectId: options.projectId,
         language,
         projectPolicy,
-        ...(options.runMemoryReview === undefined
-          ? {}
-          : { runMemoryReview: options.runMemoryReview }),
-        ...(options.onMemoryReviewNotice === undefined
-          ? {}
-          : { onReviewNotice: options.onMemoryReviewNotice }),
         getProviderConfig: () => readPersonalMemoryConfig(homeDirectory),
         configureProvider: (config) => writePersonalMemoryConfig(homeDirectory, config),
         readContextUsage: (applications) => readUsage('comet.personal-memory', applications),
@@ -810,9 +637,6 @@ export async function createDefaultCometPluginBridge(
               application.projectId === options.projectId,
           ),
         ...(knowledgeCacheRoot ? { cacheRoot: knowledgeCacheRoot } : {}),
-        ...(options.runProjectKnowledgeReview
-          ? { semanticReviewer: options.runProjectKnowledgeReview }
-          : {}),
       }),
       ...(options.descriptors ?? []),
     ],
@@ -828,20 +652,6 @@ export async function createDefaultCometPluginBridge(
     usageTracker,
   );
   return bridge;
-}
-
-export async function readDefaultProjectLearningStatus(
-  projectId: string,
-  homeDirectory = os.homedir(),
-): Promise<import('../agent-learning/index.js').AgentLearningStatus> {
-  const stateRoot = path.join(path.resolve(homeDirectory), '.comet', 'plugins');
-  const storage = new JsonFilePluginStorageStore(path.join(stateRoot, 'storage'));
-  const journal = new AgentExperienceJournal(
-    new StorageAgentExperienceJournalStore(
-      await storage.open('comet.agent-learning', 'project', projectId),
-    ),
-  );
-  return journal.status();
 }
 
 function contextAppliedEvent(
@@ -874,126 +684,6 @@ function contextAppliedEvent(
         digest: application.candidateDigest,
       },
     ],
-  };
-}
-
-function contextOutcomeEvent(
-  application: AgentContextApplicationRecord,
-  outcomeEvent: NonNullable<AgentContextApplicationRecord['outcomeEvents']>[number],
-  fallbackProjectId: string,
-): AgentExperienceEvent {
-  const outcomeId = createHash('sha256')
-    .update(`${application.applicationId}:${outcomeEvent.revision}:${outcomeEvent.status}`)
-    .digest('hex');
-  return {
-    schema: AGENT_EXPERIENCE_SCHEMA,
-    eventId: `context-outcome:${outcomeId}`,
-    episodeId: application.episodeId,
-    occurredAt: outcomeEvent.occurredAt,
-    type: 'context.outcome',
-    actor: 'agent',
-    scope: application.scope,
-    ...(application.scope === 'project'
-      ? { projectId: application.projectId ?? fallbackProjectId }
-      : {}),
-    source: { kind: 'system', name: 'context-director' },
-    context: {
-      task: application.task,
-      ...(application.path === undefined ? {} : { paths: [application.path] }),
-      ...(application.operation === undefined ? {} : { operation: application.operation }),
-      ...(application.phase === undefined ? {} : { phase: application.phase }),
-    },
-    evidence:
-      outcomeEvent.evidence === undefined
-        ? []
-        : [
-            { id: 'adoption', kind: 'outcome', summary: outcomeEvent.evidence.decision },
-            {
-              id: 'adoption-verification',
-              kind: 'verification',
-              summary: outcomeEvent.evidence.verification.success
-                ? 'Host reported verification passed'
-                : 'Host reported verification failed',
-              ...outcomeEvent.evidence.verification,
-            },
-          ],
-    outcome: {
-      status: outcomeEvent.status,
-      ...(outcomeEvent.evidence === undefined ? {} : { summary: outcomeEvent.evidence.decision }),
-      ...(outcomeEvent.previousStatus === undefined
-        ? {}
-        : { previousStatus: outcomeEvent.previousStatus }),
-      revision: outcomeEvent.revision,
-      applicationId: application.applicationId,
-      unitIds: [contextExpansionId(application.owner, application.candidateId)],
-    },
-  };
-}
-
-function memoryObservationEvent(
-  observation: MemoryObservation,
-  fallbackProjectId: string,
-): AgentExperienceEvent {
-  const identity = createHash('sha256')
-    .update(
-      JSON.stringify({
-        scope: observation.scope,
-        projectKey: observation.projectKey,
-        workflow: observation.workflow,
-        changeId: observation.changeId,
-        candidateKey: observation.candidateKey ?? 'default',
-        text: observation.text,
-      }),
-    )
-    .digest('hex');
-  const projectId =
-    observation.scope === 'project' ? (observation.projectKey ?? fallbackProjectId) : undefined;
-  return {
-    schema: AGENT_EXPERIENCE_SCHEMA,
-    eventId: `memory-observation:${identity}`,
-    episodeId: `memory-observation:${identity}`,
-    occurredAt: observation.observedAt ?? new Date().toISOString(),
-    type: 'user.signal',
-    actor: 'agent',
-    scope: observation.scope === 'project' ? 'project' : 'user',
-    ...(projectId === undefined ? {} : { projectId }),
-    source: {
-      kind: 'workflow',
-      name: 'memory.observe',
-      workflow: observation.workflow,
-      changeId: observation.changeId,
-    },
-    context: {
-      workflow: observation.workflow,
-      changeId: observation.changeId,
-      operation: 'memory.observe',
-      ...(observation.pathPatterns === undefined ? {} : { paths: observation.pathPatterns }),
-    },
-    signal: {
-      kind: 'preference',
-      explicit: false,
-      longTerm: true,
-      text: observation.text,
-      category: observation.category,
-      ...(observation.candidateKey === undefined ? {} : { targetId: observation.candidateKey }),
-      selectors: {
-        ...(observation.pathPatterns === undefined ? {} : { paths: observation.pathPatterns }),
-        ...(observation.taskTypes === undefined ? {} : { tasks: observation.taskTypes }),
-        ...(observation.operations === undefined ? {} : { operations: observation.operations }),
-        ...(observation.phases === undefined ? {} : { phases: observation.phases }),
-      },
-    },
-    evidence:
-      observation.evidence === undefined || observation.evidence.length === 0
-        ? [
-            {
-              id: `memory-observation-evidence:${identity}`,
-              kind: 'source',
-              summary: observation.text,
-              success: observation.success,
-            },
-          ]
-        : observation.evidence,
   };
 }
 

@@ -3,32 +3,15 @@ import { describe, expect, it } from 'vitest';
 import { resolveTaskFacadeOptions } from '../../app/commands/task-facade.js';
 
 describe('comet task fast facade argument parsing', () => {
-  it('preserves independent project learning declarations and memory receipts', () => {
+  it('parses completion without task context and declines retired flags', () => {
     expect(
-      resolveTaskFacadeOptions([
-        '.',
-        '--task',
-        'finish',
-        '--complete',
-        '--workflow',
-        'native',
-        '--change',
-        'a',
-        '--project-learning-check',
-        'submitted',
-        '--memory',
-        'retry-once,verify-build',
-      ]),
-    ).toMatchObject({
-      options: {
-        projectLearningCheck: 'submitted',
-        memory: 'retry-once,verify-build',
-        complete: true,
-      },
+      resolveTaskFacadeOptions(['.', '--complete', '--workflow', 'native', '--change', 'a']),
+    ).toEqual({
+      targetPath: '.',
+      options: { complete: true, workflow: 'native', change: 'a' },
     });
-    expect(
-      resolveTaskFacadeOptions(['--task', 'finish', '--project-learning-check', 'done']),
-    ).toBeNull();
+    for (const option of ['--project-learning-check', '--learning-file', '--memory'])
+      expect(resolveTaskFacadeOptions(['--complete', option, 'value'])).toBeNull();
   });
   it('parses the documented options into the command shape', () => {
     expect(
@@ -40,13 +23,6 @@ describe('comet task fast facade argument parsing', () => {
         'build',
         '--context-budget',
         '2000',
-        '--verification-result',
-        'passed',
-        '--outcome',
-        'used-successfully',
-        '--learning-check',
-        'submitted',
-        '--complete',
         '--json',
       ]),
     ).toEqual({
@@ -55,10 +31,6 @@ describe('comet task fast facade argument parsing', () => {
         task: 'repair the build',
         phase: 'build',
         contextBudget: '2000',
-        verificationResult: 'passed',
-        outcome: 'used-successfully',
-        learningCheck: 'submitted',
-        complete: true,
         json: true,
       },
     });
@@ -76,7 +48,7 @@ describe('comet task fast facade argument parsing', () => {
     expect(resolveTaskFacadeOptions(['--task', ' '])).toBeNull(); // blank task
     expect(resolveTaskFacadeOptions(['--task', 'x', '--unknown', 'y'])).toBeNull();
     expect(resolveTaskFacadeOptions(['--task', 'x', '--verification-result', 'maybe'])).toBeNull();
-    expect(resolveTaskFacadeOptions(['--task', 'x', '--learning-check', 'later'])).toBeNull();
+    expect(resolveTaskFacadeOptions(['--task', 'x', '--learning-check', 'submitted'])).toBeNull();
     expect(resolveTaskFacadeOptions(['--task', 'x', '--outcome', 'fine'])).toBeNull();
     expect(resolveTaskFacadeOptions(['--task', 'x', 'a', 'b'])).toBeNull(); // two positionals
     expect(resolveTaskFacadeOptions(['--task', 'x', '--'])).toBeNull();

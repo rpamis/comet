@@ -1,0 +1,19 @@
+{
+  "cases": [
+    {
+      "id": "manual-personal-memory-next-context",
+      "kind": "feature-removed",
+      "authorization": "https://github.com/rpamis/comet/issues/611",
+      "record": "docs/research/2026-12-03-personal-memory-browser/README.zh.md",
+      "tests": [
+        {
+          "file": "test/domains/comet-plugin/context-retrieval.test.ts",
+          "namePattern": "^task context retrieval delivers explicitly remembered task experience in the next matching context refresh$",
+          "requiredNames": [
+            "task context retrieval delivers explicitly remembered task experience in the next matching context refresh"
+          ]
+        }
+      ]
+    }
+  ]
+}

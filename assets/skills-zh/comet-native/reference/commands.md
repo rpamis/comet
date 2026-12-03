@@ -90,11 +90,10 @@ comet task <project-root> --task "<用户原始请求>" --phase "<phase>" --sess
 
 若 `<active_policies>` 中包含 `<verification command="...">`，将这些命令加入当前 Verify 的检查，并记录实际结果。只有对应命令成功执行后，Runtime 才会将该策略设为强制执行。
 
-排查可能遇过的故障、核对项目惯例，或刚通过复验且经验值得复用时，参照[按需使用与记录记忆](../../comet/reference/task-learning.md)。优先用下方单项命令；有多项需要合并提交时再用 `comet task --complete --learning-file <file>`。
+排查可能遇过的故障、核对项目惯例，或刚通过复验且经验值得复用时，参照[按需使用与记录记忆](../../comet/reference/memory.md)。
 
-- 用户明确要求长期记住偏好或项目约定时，调用 `comet memory remember <project-root> --text "<偏好或约定>" --scope global|project --json`，立即保存为用户明确指定的记忆。用户明确限定阶段时追加可重复的 `--phase`，例如 `--phase build --phase verify`；纠正适用阶段使用 `comet memory correct <project-root> --id <id> --phase <phase> --json`。保留用户原话，不把当前阶段自动当作长期适用条件。
-- 用户没有提出长期记忆要求，但协作方式已经稳定、可供以后任务复用时，才调用 `comet memory observe <project-root> --text "<协作方式>" --workflow <workflow> --change <change-id> --candidate-key <stable-topic-key> --json`。
-- 两者都不得保存任务摘要、实现进展、命令输出或测试结果。
+- 确认某条偏好或协作习惯能在后续任务复用时，用 `comet memory remember` 保存。保存前运行 `comet memory retrieve` 查找匹配条目，有匹配项就用 `comet memory correct` 更新，或用 `comet memory forget` 移除已失效的条目。按用户确认的范围选择 `--scope global|project`，仅在确认适用阶段后使用 `--phase`。个人记忆只记录可复用的偏好与习惯。
+- 个人记忆不含任务摘要、实现进展、命令输出或测试结果。
 
 ### 项目记忆
 
@@ -106,13 +105,11 @@ comet knowledge remember <project-root> --title "<简明标题>" --text "<现象
 
 同一标题默认更新已有条目。只记录经验证、可复用的经验。`--evidence` 引用支持结论的项目内文件，没有文件依据的协作决策可省略。返回的 `slug` 是写入回执。采用已有经验前，用同一任务参数追加 `--expand-context "project-memory:<slug>"` 展开，再用当前证据核对适用条件。发现来源不可用或结论变化时，复核后更新原条目。任务摘要、一次性命令输出和未验证的猜测不得写入。
 
-只有明确的用户纠正、长期记忆要求或已验证的可复用经验才触发学习提交。没有这些内容时直接记录任务完成，学习标记使用 `not-run`，不另查队列或提交空评审来证明没有观察。已提交内容保留真实回执；待评审和反思队列留给异步维护，学习失败不阻断已完成的开发任务。用户明确要求维护记忆时，再查询和处理相关队列。
+项目学习按需提交，已保存项目经验时保留真实回执。没有可复用的项目经验或当前 change 的待评审项时，直接记录任务完成。学习失败不阻断已完成的开发任务。
 
-观察命令的 JSON `learning.result` 是本次处理结果：`candidate-created` 表示已记录候选，`candidate-promoted` 表示已晋级，`deduplicated` 表示同一 change 重试，`ignored` 或 `skipped` 表示被策略、暂停或安全筛选跳过。若 `status.learning.lastCheck` 显示 `not-run`，说明当前入口没有提交本次学习检查，不能推断为“没有值得学习的内容”。
+发现送达的个人记忆有误或已过时，用 `comet memory correct` 修正或用 `comet memory forget` 移除。发现项目经验有误或已过时，用 `comet knowledge forget` 移除。
 
-实际使用某条上下文后，从 JSON 的 `applications[].applicationId`（Hook 文本中的 `application_id`）取得标识。使用结果明确时，运行 `comet task <project-root> --task "<用户原始请求>" --application "<application-id>" --outcome used-successfully|ignored|overridden|corrected|contributed-to-failure --json` 记录结果；没有实际使用的条目不能标为成功。
-
-验证、编译或 linter 失败时，按错误信息修复并重跑。任务完成时，调用 `comet task <project-root> --task "<用户原始请求>" --complete --workflow native --change <change-id> --json` 保存完成记录。学习状态默认使用 `not-run`；需要提交学习内容时，按[任务学习指引](../../comet/reference/task-learning.md)填写实际回执。命令不可用、没有返回内容或自动检索失败时，继续处理任务。没有 Hook 的平台由本 Skill 调用相同接口；`comet memory context` 只作为兼容入口。
+验证、编译或 linter 失败时，按错误信息修复并重跑。任务完成时，调用 `comet task <project-root> --complete --workflow native --change <change-id> --json` 保存完成记录。学习状态默认使用 `not-run`；需要提交学习内容时，按[任务学习指引](../../comet/reference/memory.md)填写实际回执。命令不可用、没有返回内容或自动检索失败时，继续处理任务。没有 Hook 的平台由本 Skill 调用相同接口；`comet memory context` 只作为兼容入口。
 
 ## 用户 Hook 写入
 

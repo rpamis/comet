@@ -25,7 +25,6 @@ const projectKnowledgeListCommand = vi.fn(async () => undefined);
 const projectKnowledgeGetCommand = vi.fn(async () => undefined);
 const projectKnowledgeCorrectCommand = vi.fn(async () => undefined);
 const projectKnowledgeForgetCommand = vi.fn(async () => undefined);
-const projectKnowledgeFeedbackCommand = vi.fn(async () => undefined);
 const resumeProbeCommand = vi.fn(async () => undefined);
 const dashboardCommand = vi.fn(async () => undefined);
 const doctorCommand = vi.fn(async () => undefined);
@@ -77,7 +76,6 @@ vi.mock('../../app/commands/personal-memory.js', () => ({
   personalMemoryCorrectCommand,
   personalMemoryForgetCommand,
   personalMemoryRollbackCommand,
-  personalMemoryObserveCommand,
   personalMemoryContextCommand,
   personalMemorySyncCommand,
   personalMemoryRemoteCommand,
@@ -91,7 +89,6 @@ vi.mock('../../app/commands/project-knowledge.js', () => ({
   projectKnowledgeGetCommand,
   projectKnowledgeCorrectCommand,
   projectKnowledgeForgetCommand,
-  projectKnowledgeFeedbackCommand,
 }));
 vi.mock('../../app/commands/resume-probe.js', () => ({ resumeProbeCommand }));
 vi.mock('../../app/commands/dashboard.js', () => ({ dashboardCommand }));
@@ -465,22 +462,6 @@ describe('CLI lazy command actions', () => {
       personalMemoryRollbackCommand,
     );
     await runAction(
-      [
-        'memory',
-        'observe',
-        'project',
-        '--text',
-        'run verification',
-        '--workflow',
-        'native',
-        '--change',
-        'change-a',
-        '--candidate-key',
-        'verification',
-      ],
-      personalMemoryObserveCommand,
-    );
-    await runAction(
       ['memory', 'context', 'project', '--task', 'verify the change'],
       personalMemoryContextCommand,
     );
@@ -506,18 +487,7 @@ describe('CLI lazy command actions', () => {
       ['knowledge', 'forget', 'project', '--id', 'knowledge-id'],
       projectKnowledgeForgetCommand,
     );
-    await runAction(
-      [
-        'knowledge',
-        'feedback',
-        'project',
-        '--id',
-        'knowledge-id',
-        '--outcome',
-        'used-successfully',
-      ],
-      projectKnowledgeFeedbackCommand,
-    );
+
     await runAction(['resume-probe', 'project'], resumeProbeCommand);
     await runAction(['dashboard', 'project', '--port', '0'], dashboardCommand);
     await runAction(['doctor', 'project'], doctorCommand);

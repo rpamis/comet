@@ -39,7 +39,6 @@ export interface WorkflowHookProjectConfig {
 }
 
 export interface WorkflowMemoryProjectConfig {
-  learning: boolean;
   retrieval: boolean;
 }
 

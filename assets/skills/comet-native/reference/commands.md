@@ -90,11 +90,10 @@ Include the receiver's `contextRequest` in handoffs, preserving the user's wordi
 
 If `<active_policies>` includes `<verification command="...">`, include those commands in current Verify checks and record actual results. Runtime makes the policy mandatory only after its command executes successfully.
 
-When troubleshooting a familiar issue, checking a project convention, or saving a reusable lesson after a fix passes verification, see [Use and save memory on demand](../../comet/reference/task-learning.md). Prefer the single-item commands below. Use `comet task --complete --learning-file <file>` when combining several items.
+When troubleshooting a familiar issue, checking a project convention, or saving a reusable lesson after a fix passes verification, see [Use and save memory on demand](../../comet/reference/memory.md)..
 
-- When the user explicitly asks to remember a preference or project convention long term, call `comet memory remember <project-root> --text "<preference or convention>" --scope global|project --json` to save it immediately as explicit user memory. Add repeatable `--phase` only when the user explicitly limits applicability, for example `--phase build --phase verify`. Correct phase applicability with `comet memory correct <project-root> --id <id> --phase <phase> --json`. Preserve the user's wording; do not automatically limit a preference to the current phase.
-- Only when the user has not requested long-term memory, but a collaboration practice is stable and reusable in future tasks, call `comet memory observe <project-root> --text "<collaboration practice>" --workflow <workflow> --change <change-id> --candidate-key <stable-topic-key> --json`.
-- Neither command may save task summaries, implementation progress, command output, or test results.
+- When a preference or collaboration habit is confirmed reusable, save it with `comet memory remember`. First run `comet memory retrieve` to check for a match. Use `comet memory correct` to update an existing entry or `comet memory forget` if it no longer applies. Use the scope the user confirmed (`--scope global|project`) and add `--phase` only when applicability is limited to a confirmed phase.
+- Keep task summaries, implementation progress, command output, and test results out of personal memory.
 
 ### Project memory
 
@@ -106,13 +105,11 @@ comet knowledge remember <project-root> --title "<concise title>" --text "<sympt
 
 The same title updates the existing entry. Save verified lessons that can be reused. Use `--evidence` to reference supporting project files, and omit it for collaboration decisions without file evidence. The returned `slug` is the write receipt. Before applying a lesson, expand it with the same task arguments plus `--expand-context "project-memory:<slug>"` and check its applicability against current evidence. If a reference is unavailable or the conclusion has changed, review the lesson and update the existing entry. Never save task summaries, one-off command output, or unverified guesses.
 
-Only explicit user corrections, long-term memory requests, or verified reusable lessons trigger learning submissions. Otherwise record task completion using `not-run` learning markers, without querying queues or submitting empty reviews to prove there is no observation. Preserve actual submission receipts. Pending review and reflection queues remain for asynchronous maintenance, and learning failures do not block completed development work. Query and process relevant queues when the user explicitly requests memory maintenance.
+Submit project learning as needed and keep the receipts for saved lessons. When there is no reusable project lesson or pending review for this change, record ordinary completion. A learning failure does not block completed development work.
 
-The observation JSON `learning.result` reports `candidate-created`, `candidate-promoted`, `deduplicated`, `ignored`, or `skipped`. `status.learning.lastCheck: not-run` means the host did not submit this task's learning check; it does not mean that no reusable information exists.
+If a delivered personal memory is wrong or stale, correct it with `comet memory correct` or remove it with `comet memory forget`. Remove stale or incorrect project lessons with `comet knowledge forget`.
 
-After actually using an item, obtain its identifier from JSON `applications[].applicationId` (`application_id` in Hook text). Once the outcome is known, record it with `comet task <project-root> --task "<original user request>" --application "<application-id>" --outcome used-successfully|ignored|overridden|corrected|contributed-to-failure --json`. Never report successful use of an unused item.
-
-If verification, compilation, or linting fails, address the error and rerun. When the task is complete, record it with `comet task <project-root> --task "<original user request>" --complete --workflow native --change <change-id> --json`. The learning checks default to `not-run`. When submitting learning, record the actual receipts as described in [Task learning](../../comet/reference/task-learning.md). Continue if a context command is unavailable or retrieval returns no content. On platforms without Hooks, this Skill calls the same interfaces. `comet memory context` is available for compatibility.
+If verification, compilation, or linting fails, address the error and rerun. When the task is complete, record it with `comet task <project-root> --complete --workflow native --change <change-id> --json`. Continue if a context command is unavailable or retrieval returns no content. On platforms without Hooks, this Skill calls the same interfaces. `comet memory context` is available for compatibility.
 
 ## User Hook writes
 

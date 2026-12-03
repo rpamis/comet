@@ -7,10 +7,7 @@ import { createDefaultCometPluginBridge } from '../../../domains/comet-plugin/in
 import { createDefaultDashboardPluginHostFactory } from '../../../domains/dashboard/default-plugin-host.js';
 import { ProjectKnowledgeLocalStore } from '../../../domains/project-knowledge/local-store.js';
 import { openProjectKnowledgeDatabase } from '../../../domains/project-knowledge/sqlite.js';
-import {
-  defaultProjectKnowledgeStorageRoot,
-  resolveProjectKnowledgeStorageLocation,
-} from '../../../platform/paths/project-knowledge-storage.js';
+import { resolveProjectKnowledgeStorageLocation } from '../../../platform/paths/project-knowledge-storage.js';
 import { resolveStableProjectId } from '../../../platform/paths/project-identity.js';
 
 const projectId = 'project-default-cache';
@@ -28,7 +25,7 @@ describe('default dashboard project knowledge cache', () => {
     await fs.rm(isolatedHome, { recursive: true, force: true });
   });
 
-  it('shares records bidirectionally without either cache path override', async () => {
+  it('shares project memory bidirectionally without either cache path override', async () => {
     const cliBridge = await createDefaultCometPluginBridge({
       projectRoot,
       projectId,
@@ -51,7 +48,7 @@ describe('default dashboard project knowledge cache', () => {
     );
     await expect(host.get('comet.project-knowledge')).resolves.toMatchObject({
       data: {
-        records: [expect.objectContaining({ title: 'CLI default cache rule' })],
+        projectMemory: { entries: [expect.objectContaining({ title: 'CLI default cache rule' })] },
       },
     });
 
@@ -63,19 +60,21 @@ describe('default dashboard project knowledge cache', () => {
     await expect(
       cliBridge.pluginRuntime.invoke(
         'comet.project-knowledge',
-        'list',
-        { state: 'all' },
+        'status',
+        {},
         { scope: 'project', projectId },
       ),
     ).resolves.toMatchObject({
-      records: expect.arrayContaining([
-        expect.objectContaining({ title: 'CLI default cache rule' }),
-        expect.objectContaining({ title: 'Dashboard default cache rule' }),
-      ]),
+      projectMemory: {
+        entries: expect.arrayContaining([
+          expect.objectContaining({ title: 'CLI default cache rule' }),
+          expect.objectContaining({ title: 'Dashboard default cache rule' }),
+        ]),
+      },
     });
   });
 
-  it('imports records and feedback state from the legacy Dashboard cache', async () => {
+  it('reads historical records from the legacy Dashboard cache', async () => {
     const legacyProjectId = 'project-legacy-cache';
     const recordProjectId = resolveStableProjectId(projectRoot);
     const legacyCacheRoot = path.join(isolatedHome, '.comet', 'plugins', 'knowledge-cache');
@@ -87,10 +86,10 @@ describe('default dashboard project knowledge cache', () => {
       id: 'legacy-dashboard-record',
       projectId: recordProjectId,
       type: 'fact' as const,
-      state: 'trial' as const,
+      state: 'superseded' as const,
       authority: 'automatic' as const,
       title: 'Legacy Dashboard record',
-      summary: 'This record and its feedback state must survive cache migration.',
+      summary: 'This historical record must remain readable.',
       applicablePaths: [],
       operations: [],
       phases: [],
@@ -98,30 +97,12 @@ describe('default dashboard project knowledge cache', () => {
       relations: [],
       verification: [],
       sourceVersions: [],
-      applicationCount: 0,
+      applicationCount: 1,
       successCount: 0,
-      failureCount: 0,
+      failureCount: 1,
       updatedAt: '2026-08-31T00:00:00.000Z',
     };
-    const failedFeedback = {
-      kind: 'feedback' as const,
-      id: legacyRecord.id,
-      projectId: recordProjectId,
-      outcome: 'contributed-to-failure' as const,
-      applicationId: 'legacy-application',
-      revision: 1,
-      idempotencyKey: 'legacy-feedback-1',
-      updatedAt: '2026-08-31T00:01:00.000Z',
-    };
     await legacyStore.apply({ kind: 'upsert', record: legacyRecord });
-    await expect(legacyStore.apply(failedFeedback)).resolves.toMatchObject({
-      changed: true,
-      record: expect.objectContaining({
-        state: 'superseded',
-        applicationCount: 1,
-        failureCount: 1,
-      }),
-    });
     legacyStore.close();
     const legacyDatabasePath = resolveProjectKnowledgeStorageLocation(
       projectRoot,
@@ -164,50 +145,10 @@ describe('default dashboard project knowledge cache', () => {
       ]),
     });
 
-    const canonicalStore = new ProjectKnowledgeLocalStore({
-      projectRoot,
-      cacheRoot: defaultProjectKnowledgeStorageRoot(isolatedHome),
-    });
-    const canonicalDatabasePath = canonicalStore.databasePath;
-    await expect(canonicalStore.apply(failedFeedback)).resolves.toMatchObject({ changed: false });
-    await expect(
-      canonicalStore.apply({
-        ...failedFeedback,
-        idempotencyKey: 'legacy-feedback-1-retry',
-      }),
-    ).resolves.toMatchObject({ changed: false });
-    await expect(
-      canonicalStore.apply({
-        ...failedFeedback,
-        outcome: 'used-successfully',
-        revision: 2,
-        idempotencyKey: 'legacy-feedback-2',
-        updatedAt: '2026-08-31T00:02:00.000Z',
-      }),
-    ).resolves.toMatchObject({
-      changed: true,
-      record: expect.objectContaining({
-        state: 'proven',
-        applicationCount: 1,
-        successCount: 1,
-        failureCount: 0,
-      }),
-    });
-    canonicalStore.close();
-
     const reopenedHost = await createDefaultDashboardPluginHostFactory({
       homeDirectory: isolatedHome,
     })(legacyProjectId, projectRoot);
     await expect(reopenedHost.get('comet.project-knowledge')).resolves.toBeDefined();
-    const canonicalDatabase = openProjectKnowledgeDatabase(canonicalDatabasePath, {
-      readOnly: true,
-    });
-    expect(
-      canonicalDatabase.prepare('SELECT COUNT(*) AS count FROM pk_feedback_state').get() as {
-        count: number;
-      },
-    ).toEqual({ count: 0 });
-    canonicalDatabase.close();
     await expect(fs.readFile(legacyDatabasePath)).resolves.toEqual(legacyDatabaseBeforeMigration);
   });
 

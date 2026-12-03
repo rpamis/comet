@@ -429,7 +429,7 @@ describe('update command helpers', () => {
     'preserves %s for published Native assets including bilingual examples',
     async (language) => {
       const skillsDir = path.join(tmpDir, '.claude', 'skills');
-      for (const name of ['comet', 'comet-native', 'comet-memory']) {
+      for (const name of ['comet', 'comet-native', 'comet-any']) {
         await fs.mkdir(path.join(skillsDir, name), { recursive: true });
         await fs.copyFile(
           path.resolve('assets', language === 'en' ? 'skills' : 'skills-zh', name, 'SKILL.md'),

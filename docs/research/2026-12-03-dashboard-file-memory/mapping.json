@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "id": "manual-project-knowledge-next-context",
+      "kind": "tests-moved",
+      "authorization": "https://github.com/rpamis/comet/issues/611",
+      "record": "docs/research/2026-12-03-dashboard-file-memory/README.zh.md",
+      "tests": [
+        {
+          "file": "test/domains/comet-plugin/context-retrieval.test.ts",
+          "namePattern": "^task context retrieval delivers newly saved project rules by scope without task keywords$",
+          "requiredNames": [
+            "task context retrieval delivers newly saved project rules by scope without task keywords"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "native-claim-discloses-project-policy-before-path-is-known",
+      "kind": "tests-moved",
+      "authorization": "https://github.com/rpamis/comet/issues/611",
+      "record": "docs/research/2026-12-03-dashboard-file-memory/README.zh.md",
+      "tests": [
+        {
+          "file": "test/app/native-runtime-dispatch.test.ts",
+          "namePattern": "^Claim context delivery delivers a scoped policy on claim and keeps its selectors for expansion and restoration$",
+          "requiredNames": [
+            "Claim context delivery delivers a scoped policy on claim and keeps its selectors for expansion and restoration"
+          ]
+        }
+      ]
+    }
+  ]
+}

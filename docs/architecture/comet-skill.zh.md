@@ -73,3 +73,7 @@ flowchart TD
 | 平台安装、路由与内置文件 | [platform-install.ts](../../domains/skill/platform-install.ts)、[入口领域](../../domains/comet-entry/)、[发布清单](../../assets/manifest.json)                   |
 | 桌面市场构建             | [Claude Code](../../scripts/build/build-claude-plugin.mjs)、[ZCode](../../scripts/build/build-zcode-plugin.mjs)                                                  |
 | 工作流应用依赖           | [skill-adapter.ts](../../domains/workflow-application/skill-adapter.ts)、[skill-executor.ts](../../domains/workflow-application/skill-executor.ts)               |
+
+## 任务记忆
+
+任务领取时使用返回的上下文，遇到摘要且需要正文时用原参数展开。确认可复用的偏好后，用 `comet memory remember` 保存，项目经验用 `comet knowledge remember`。任务完成只记录工作流结果和保存提醒。详见[记忆的写入与交付](memory-mechanism.zh.md)。

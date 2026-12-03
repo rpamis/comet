@@ -11,6 +11,9 @@ flowchart LR
     Server --> Collect
     Server --> Commands[设置、分发与 Eval 管理入口]
     Server --> Update[更新状态和发布说明]
+    Server --> Memory[记忆与项目知识管理]
+    Memory --> Files[项目记忆 Markdown]
+    Memory --> Delivery[交付历史与可观测指标]
     Update --> Npm[npm 最新版本元数据]
     Update --> Changelog[Comet 官网中英文更新日志]
     Collect --> Changes[Native / Classic 状态与 Git]
@@ -52,6 +55,8 @@ sequenceDiagram
 Native 和 Classic 的浏览器总览用 `/overview?workflow=native` 或 `/overview?workflow=classic`。Classic 活跃列表和摘要独立读取活跃目录，归档数量未读取时为 `null`，归档和全部页面继续使用原有分页。省略 `workflow` 时返回完整总览。`comet dashboard --json` 继续读取完整快照。插件目录用于导航，页面详情和项目配置在打开对应页面或设置时读取。
 
 列表索引可以重建。详情从实际记录解析动作、决定、证据和子流程，保留读取失败与记录尚未同步的差别。浏览器刷新后恢复当前选择，观测结果未知的 Action 继续显示未知。预览工件以当前记录保存的标识和允许路径为准，应用观察的 JSON 投影在返回浏览器前过滤领取凭据等敏感字段。
+
+Dashboard 的个人记忆默认列出当前有效的条目，本地服务在分页前应用状态和搜索条件。可切换到已替代或历史记录查看旧条目。项目知识新增入口写入项目记忆 Markdown，详情显示作用域、验证命令和实际交付记录。既有 SQLite 记录仍可管理。可观测页展示查询、命中、交付方式、延迟及 Runtime 性能。详见[记忆的写入与交付](memory-mechanism.zh.md)。
 
 ## 更新说明
 

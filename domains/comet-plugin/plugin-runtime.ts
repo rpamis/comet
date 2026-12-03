@@ -9,7 +9,6 @@ import {
   type ContextQuerySample,
   type AgentExperienceEvent,
   type AgentLearningStatus,
-  type AgentLearningWait,
 } from '../agent-learning/index.js';
 import type {
   PluginContextRequest,
@@ -129,7 +128,6 @@ export interface PluginRuntimeOptions {
     readonly project: AgentExperienceJournal;
   };
   readonly scheduleLearning?: (task: () => Promise<void>) => void | Promise<void>;
-  readonly isLearningWaitResolved?: (wait: AgentLearningWait) => Promise<boolean>;
   /** Skip durable reflection replay while collecting optional Hook context. */
   readonly replayPendingLearningOnContext?: boolean;
   readonly now?: () => Date;
@@ -185,7 +183,6 @@ export class PluginRuntime {
         // Capture is durable before scheduling. Hosts may provide a scheduler, while
         // short-lived CLI processes return immediately and replay unfinished work later.
         schedule: options.scheduleLearning ?? ((task) => void task()),
-        isWaitingResolved: options.isLearningWaitResolved,
         onDiagnostic: (message) => {
           const pluginId = message.split(' reflection', 1)[0] || 'comet.agent-learning';
           this.recordExecutionFailure(pluginId, 'event', new Error(message));
@@ -411,13 +408,6 @@ export class PluginRuntime {
         events.filter((event) => event.scope === scope),
         { processedEventIds },
       );
-  }
-
-  public async resumeReview(
-    review: AgentLearningWait,
-    matchesLegacy?: (event: AgentExperienceEvent) => Promise<boolean>,
-  ): Promise<number> {
-    return this.learningByScope.project.resumeReview(review, matchesLegacy);
   }
 
   public async learningStatus(scope: 'project' | 'all' = 'project'): Promise<AgentLearningStatus> {

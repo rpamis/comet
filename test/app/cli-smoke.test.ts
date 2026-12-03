@@ -32,6 +32,81 @@ describe('built CLI smoke', () => {
     await fs.rm(projectRoot, { recursive: true, force: true });
   });
 
+  it('rejects retired memory observations and completes tasks without recording personal learning', () => {
+    const env = {
+      ...process.env,
+      HOME: projectRoot,
+      USERPROFILE: projectRoot,
+      APPDATA: path.join(projectRoot, 'AppData/Roaming'),
+      LOCALAPPDATA: path.join(projectRoot, 'AppData/Local'),
+      XDG_CACHE_HOME: path.join(projectRoot, 'cache'),
+    };
+    const invoke = (...args: string[]) =>
+      spawnSync(process.execPath, [cli, ...args], { cwd: projectRoot, env, encoding: 'utf8' });
+    const observation = invoke(
+      'memory',
+      'observe',
+      projectRoot,
+      '--text',
+      '使用简洁中文',
+      '--workflow',
+      'native',
+      '--change',
+      'memory-removal',
+      '--candidate-key',
+      'language',
+    );
+    expect(observation.status).not.toBe(0);
+    expect(observation.stderr).toMatch(/unknown command.*observe/iu);
+    const complete = [
+      'task',
+      projectRoot,
+      '--complete',
+      '--workflow',
+      'native',
+      '--change',
+      'memory-removal',
+      '--json',
+    ];
+    const learning = invoke(...complete, '--learning-check', 'submitted');
+    expect(learning.status).not.toBe(0);
+    expect(learning.stderr).toMatch(/unknown option.*learning-check/iu);
+    for (const flag of ['--project-learning-check', '--learning-file', '--memory']) {
+      const result = invoke(...complete, flag, 'value');
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain('unknown option');
+    }
+    const review = invoke('knowledge', 'review', projectRoot);
+    expect(review.status).not.toBe(0);
+    expect(review.stderr).toMatch(/unknown command.*review/iu);
+    const completed = invoke(...complete);
+    expect(completed.status, completed.stderr).toBe(0);
+    expect(JSON.parse(completed.stdout)).not.toHaveProperty('learningCheck');
+    expect(completed.stderr).toContain('comet memory remember');
+    expect(completed.stderr).toContain('comet knowledge remember');
+    expect(JSON.parse(invoke('memory', 'list', projectRoot, '--json').stdout).records).toEqual([]);
+  });
+
+  it('rejects retired feedback commands and flags', () => {
+    const taskHelp = runCli('task', '--help');
+    expect(taskHelp.status).toBe(0);
+    for (const flag of [
+      '--application',
+      '--outcome',
+      '--decision',
+      '--verification',
+      '--verification-result',
+    ]) {
+      expect(taskHelp.stdout).not.toContain(flag);
+      const invalid = runCli('task', projectRoot, '--task', 'Check context', flag, 'value');
+      expect(invalid.status).not.toBe(0);
+      expect(invalid.stderr).toContain('unknown option');
+    }
+    const feedback = runCli('knowledge', 'feedback', projectRoot, '--id', 'record');
+    expect(feedback.status).not.toBe(0);
+    expect(feedback.stderr).toMatch(/unknown command.*feedback/iu);
+  });
+
   it('exposes edit review and returns structured errors for invalid workflow input', () => {
     const help = runCli('edit-review', '--help');
     expect(help.status).toBe(0);

@@ -59,6 +59,7 @@ import {
   OMP_HOOK_RELATIVE_PATH,
   removeRetiredCometOwnedSkillPaths,
   RETIRED_COMET_OWNED_SKILL_PATHS,
+  RETIRED_SHARED_SKILL_PATHS,
 } from './platform-install.js';
 import type { CometWorkflow, InitWorkflowSelection } from '../comet-entry/types.js';
 import { removeCometProjectInstructions } from './project-instructions.js';
@@ -739,7 +740,10 @@ export async function removeLegacyCometSkillsForPlatform(
   const legacyDirs = getPlatformSkillsDirs(platform, scope).filter((dir) => dir !== canonicalDir);
   if (legacyDirs.length === 0) return { removed: 0, failed: 0 };
 
-  const managedSkills = getManagedSkillPaths(await readManifest());
+  const managedSkills = [
+    ...getManagedSkillPaths(await readManifest()),
+    ...RETIRED_SHARED_SKILL_PATHS,
+  ];
   return removeManagedSkillsFromDirs(baseDir, legacyDirs, managedSkills);
 }
 

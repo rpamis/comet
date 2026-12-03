@@ -131,7 +131,7 @@ describe('Native 中文源文档完整覆盖契约', () => {
 });
 
 describe('Native 中文记忆接入契约', () => {
-  it('明确区分项目记忆写入和个人记忆学习检查', async () => {
+  it('明确区分项目记忆和个人记忆的写入', async () => {
     const skill = await readNativeAsset(nativeZhRoot, 'SKILL.md');
     const commands = await readNativeAsset(nativeZhRoot, 'reference/commands.md');
 
@@ -144,13 +144,11 @@ describe('Native 中文记忆接入契约', () => {
     expect(commands).toContain('--expand-context "project-memory:<slug>"');
     expect(commands).toContain('用当前证据核对适用条件');
     expect(commands).toContain('任务摘要、一次性命令输出和未验证的猜测不得写入');
-    expect(commands).toContain('学习状态默认使用 `not-run`');
-    expect(commands).toContain('(../../comet/reference/task-learning.md)');
-    const learning = await readAsset('skills-zh/comet/reference/task-learning.md');
-    expect(learning).toContain('两个 `check` 分别填写');
-    for (const result of ['submitted', 'no-observation', 'not-run']) {
-      expect(learning).toContain('`' + result + '`');
-    }
+    expect(commands).toContain('--complete --workflow native --change <change-id>');
+    expect(commands).toContain('(../../comet/reference/memory.md)');
+    const learning = await readAsset('skills-zh/comet/reference/memory.md');
+    expect(learning).toContain('comet memory remember');
+    expect(learning).not.toContain('--project-learning-check');
   });
 });
 
@@ -186,13 +184,11 @@ describe('English memory integration contract', () => {
     expect(nativeCommands).toContain(
       'Never save task summaries, one-off command output, or unverified guesses',
     );
-    expect(nativeCommands).toContain('default to `not-run`');
-    expect(nativeCommands).toContain('(../../comet/reference/task-learning.md)');
-    const learning = await readAsset('skills/comet/reference/task-learning.md');
-    expect(learning).toContain('Set each `check` independently');
-    for (const result of ['submitted', 'no-observation', 'not-run']) {
-      expect(learning).toContain('`' + result + '`');
-    }
+    expect(nativeCommands).toContain('--complete --workflow native --change <change-id>');
+    expect(nativeCommands).toContain('(../../comet/reference/memory.md)');
+    const learning = await readAsset('skills/comet/reference/memory.md');
+    expect(learning).toContain('comet memory remember');
+    expect(learning).not.toContain('--project-learning-check');
     expect(classicSkill).toContain(
       'Project experience and personal preferences are stored separately',
     );

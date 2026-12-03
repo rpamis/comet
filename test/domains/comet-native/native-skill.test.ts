@@ -13,7 +13,7 @@ const markdownFiles = [
   '../comet/reference/change-walkthrough.md',
   '../comet/reference/host-check.md',
   '../comet/reference/platform-execution.md',
-  '../comet/reference/task-learning.md',
+  '../comet/reference/memory.md',
   'SKILL.md',
   'reference/artifacts.md',
   'reference/clarification.md',

@@ -36,7 +36,6 @@ export const MAX_WORKFLOW_KNOWLEDGE_INCLUDE_PATTERN_WILDCARDS = 64;
 export const DEFAULT_WORKFLOW_NATIVE_MAX_VERIFY_FAILURES = 5;
 export const DEFAULT_WORKFLOW_NATIVE_MAX_PARALLEL_CHILDREN = 2;
 export const DEFAULT_WORKFLOW_MEMORY_PROJECT_CONFIG: WorkflowMemoryProjectConfig = {
-  learning: true,
   retrieval: true,
 };
 export const DEFAULT_WORKFLOW_KNOWLEDGE_LOCAL_CONFIG = {
@@ -60,7 +59,6 @@ type ProjectConfigCommentKey =
   | 'ambient_resume'
   | 'change_walkthrough'
   | 'memory'
-  | 'memory.learning'
   | 'memory.retrieval'
   | 'knowledge'
   | 'knowledge.provider'
@@ -102,9 +100,7 @@ const COMMENTS: Record<ProjectConfigCommentLanguage, Record<ProjectConfigComment
       '# Generate a standalone HTML change walkthrough for Native and Classic. Enabling it uses extra explanation tokens.\n# change_walkthrough: true | false (default: true)',
     ambient_resume:
       '# Enables automatic recovery through the read-only Ambient Resume probe for both Native and Classic. Set false to disable it.\n# ambient_resume: true | false',
-    memory: '# Project policy for automatic personal-memory learning and retrieval.',
-    'memory.learning':
-      '# Allows workflow events in this project to form new personal memories automatically.\n# learning: true | false',
+    memory: '# Project policy for personal-memory retrieval.',
     'memory.retrieval':
       '# Allows personal memories to be injected into Agent context for this project.\n# retrieval: true | false',
     knowledge: '# Project knowledge retrieval provider used by ordinary Comet tasks.',
@@ -165,9 +161,7 @@ const COMMENTS: Record<ProjectConfigCommentLanguage, Record<ProjectConfigComment
       '# 是否生成可直接打开的 HTML 变更说明，同时作用于 Native 和 Classic；开启会增加讲解内容的 token 消耗。\n# change_walkthrough: true | false（默认 true）',
     ambient_resume:
       '# 是否启用只读的环境感知恢复探针，同时作用于 Native 和 Classic；设为 false 可关闭自动工作流恢复。\n# ambient_resume: true | false',
-    memory: '# 当前项目的个人记忆自动学习与注入策略。',
-    'memory.learning':
-      '# 是否允许当前项目通过工作流事件自动沉淀新的个人记忆。\n# 可选值：true | false',
+    memory: '# 当前项目的个人记忆注入策略。',
     'memory.retrieval':
       '# 是否允许当前项目把个人记忆自动注入 Agent 上下文。\n# 可选值：true | false',
     knowledge: '# 普通 Comet 任务使用的项目知识检索 Provider。',
@@ -764,15 +758,11 @@ function normalizeWorkflowMemoryProjectConfig(value: unknown): WorkflowMemoryPro
     return { ...DEFAULT_WORKFLOW_MEMORY_PROJECT_CONFIG };
   }
   const memory = projectConfigRecord(value, 'memory');
-  const learning = memory.learning ?? DEFAULT_WORKFLOW_MEMORY_PROJECT_CONFIG.learning;
   const retrieval = memory.retrieval ?? DEFAULT_WORKFLOW_MEMORY_PROJECT_CONFIG.retrieval;
-  if (typeof learning !== 'boolean') {
-    throw new Error('memory.learning must be true or false');
-  }
   if (typeof retrieval !== 'boolean') {
     throw new Error('memory.retrieval must be true or false');
   }
-  return { learning, retrieval };
+  return { retrieval };
 }
 
 function projectKnowledgeRecord(value: unknown, label: string): Record<string, unknown> {
@@ -1210,7 +1200,6 @@ export function mergeWorkflowProjectConfigDocument(
     const existingMemory = optionalRecord(existing.memory);
     output.memory = {
       ...existingMemory,
-      learning: validated.memory.learning,
       retrieval: validated.memory.retrieval,
     };
   }

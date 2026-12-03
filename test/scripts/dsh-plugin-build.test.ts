@@ -338,9 +338,19 @@ describe('DeepSeek Harness plugin package', () => {
       expect(files).toContain('skills/comet/SKILL.md');
       expect(files).toContain('skills/comet-native/SKILL.md');
       expect(files).toContain('skills/comet/scripts/comet-hook-router.mjs');
-      expect(files.filter((file: string) => /^skills\/[^/]+\/SKILL\.md$/u.test(file))).toHaveLength(
-        13,
+      const manifest = JSON.parse(
+        await readFile(path.join(repositoryRoot, 'assets/manifest.json'), 'utf8'),
       );
+      const bundledSkills = files.filter((file: string) =>
+        /^skills\/[^/]+\/SKILL\.md$/u.test(file),
+      );
+      expect(bundledSkills.sort()).toEqual(
+        manifest.skills
+          .filter((file: string) => file.endsWith('/SKILL.md'))
+          .map((file: string) => 'skills/' + file)
+          .sort(),
+      );
+      expect(files).not.toContain('skills/comet-memory/SKILL.md');
     } finally {
       await rm(temporary, { recursive: true, force: true });
     }

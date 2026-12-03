@@ -2,6 +2,25 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "dashboard-personal-memory-current-filter",
+      "behavior": "Dashboard 默认显示当前个人记忆，分页和搜索仅计入有效记录，旧条目可通过已替代和历史筛选查看。",
+      "sources": ["https://github.com/rpamis/comet/issues/611"],
+      "coverageLevel": "unit",
+      "reproduction": "在 059 的 Dashboard 演示中打开个人记忆，默认筛选仍为全部记忆。使用含当前、历史 trial、已替代和遗忘记录的临时存储查询当前分页。",
+      "expected": "当前分页包含有效记录及仍有效的旧 trial 记录，按状态过滤后计算总数和游标。已替代和历史仍可查询对应条目。",
+      "forbidden": "当前筛选显示、匹配或计入已替代和遗忘记录，或把仍有效的旧 trial 记录排除。",
+      "rootCause": "Dashboard 共用全部记录的列表和分页，默认分组包含历史记录。",
+      "tests": [
+        {
+          "file": "test/domains/comet-memory/management-pagination.test.ts",
+          "namePattern": "^personal memory management pagination paginates current memories without including superseded or forgotten records$",
+          "requiredNames": [
+            "personal memory management pagination paginates current memories without including superseded or forgotten records"
+          ]
+        }
+      ]
+    },
+    {
       "id": "manual-personal-memory-next-context",
       "behavior": "手动保存的个人记忆立即启用，并在同一会话下次匹配的上下文刷新中提供正文。",
       "sources": ["report:2026-11-30-manual-memory-knowledge-activation"],
@@ -24,10 +43,44 @@
           "layer": "browser",
           "status": "verified",
           "evidence": [
-            "Windows Playwright Chromium，dashboard-browser.spec.ts > adds global or project memory, explains application, and permanently deletes records，手动保存的新偏好在本次页面会话显示已启用。"
+            "Windows Playwright Chromium，dashboard-browser.spec.ts > adds global or project memory, explains application, and permanently deletes records，手动保存的新偏好在本次页面会话显示已启用。",
+            "Windows Playwright Chromium，dashboard-browser.spec.ts > adds global or project memory, explains application, and permanently deletes records，新记忆仍显示已启用；详情显示实际提供的摘要、匹配原因和交付历史。旧学习状态和成功反馈不再显示。"
           ]
         }
-      ]
+      ],
+      "testMigration": {
+        "kind": "feature-removed",
+        "authorization": "https://github.com/rpamis/comet/issues/611",
+        "record": "docs/research/2026-12-03-personal-memory-browser/README.zh.md",
+        "tests": [
+          {
+            "file": "test/domains/comet-plugin/context-retrieval.test.ts",
+            "namePattern": "^task context retrieval delivers explicitly remembered task experience in the next matching context refresh$",
+            "requiredNames": [
+              "task context retrieval delivers explicitly remembered task experience in the next matching context refresh"
+            ]
+          }
+        ],
+        "reason": "原运行时选择器及浏览器的启用断言保留。旧学习检查和成功反馈从详情移除，替代验收核对实际交付方式及历史。",
+        "evidence": {
+          "registry": {
+            "file": "docs/research/2026-12-03-personal-memory-browser/registry.json",
+            "sha256": "49379f69f5e5b99bc39e281089296f4c59e32a9b8555d044565beceddc21d04f"
+          },
+          "patch": {
+            "file": "docs/research/2026-12-03-personal-memory-browser/tests.patch",
+            "sha256": "4429cdeb0f94623498439268010512e64fa66bdd80f5a8628dfdba142f78ae44"
+          },
+          "mapping": {
+            "file": "docs/research/2026-12-03-personal-memory-browser/mapping.json",
+            "sha256": "0fa27498eacee72e103420045dd50e87018d5463ad1240e036f42d1135af9dc7"
+          },
+          "tests": {
+            "file": "docs/research/2026-12-03-personal-memory-browser/tests.json",
+            "sha256": "12ad76d2b6efc02fcfb0ea1a2724afb9477fb035ed67f833e2fb2188773680ad"
+          }
+        }
+      }
     },
     {
       "id": "manual-project-knowledge-next-context",
@@ -52,10 +105,44 @@
           "layer": "browser",
           "status": "verified",
           "evidence": [
-            "Windows Playwright Chromium，dashboard-browser.spec.ts > shows Project Knowledge status and project pause transitions，保存无来源的约束后显示已启用，详情显示来源留空且没有证据不足提示。"
+            "Windows Playwright Chromium，dashboard-browser.spec.ts > shows Project Knowledge status and project pause transitions，保存无来源的约束后显示已启用，详情显示来源留空且没有证据不足提示。",
+            "Windows Playwright Chromium，dashboard-browser.spec.ts > shows Project Knowledge status and project pause transitions，保存后切换到项目记忆，显示已启用、路径、操作、阶段和验证命令，来源为空且没有证据不足提示；已有 SQLite 规则仍可标记替代并纠正恢复。"
           ]
         }
-      ]
+      ],
+      "testMigration": {
+        "kind": "tests-moved",
+        "authorization": "https://github.com/rpamis/comet/issues/611",
+        "record": "docs/research/2026-12-03-dashboard-file-memory/README.zh.md",
+        "tests": [
+          {
+            "file": "test/domains/comet-plugin/context-retrieval.test.ts",
+            "namePattern": "^task context retrieval delivers newly saved project rules by scope without task keywords$",
+            "requiredNames": [
+              "task context retrieval delivers newly saved project rules by scope without task keywords"
+            ]
+          }
+        ],
+        "reason": "保留登记行为与原测试选择器。用于写入测试数据的 Dashboard 入口现在返回文件层条目摘要，原断言及旧浏览器结果已归档。",
+        "evidence": {
+          "registry": {
+            "file": "docs/research/2026-12-03-dashboard-file-memory/registry.json",
+            "sha256": "a5724fade42a710d5dbb42e91e23614f83827842342472d4fae073b6a76e221c"
+          },
+          "patch": {
+            "file": "docs/research/2026-12-03-dashboard-file-memory/tests.patch",
+            "sha256": "9ca4bc6b93a57f6e5e788401a37ecb9ebe0cd9fda314d9016e3630e8d19678a9"
+          },
+          "mapping": {
+            "file": "docs/research/2026-12-03-dashboard-file-memory/mapping.json",
+            "sha256": "515d98f329bbd7ebfc8ba0a6410319d0fdde41b616ff50426d498a4e311dada7"
+          },
+          "tests": {
+            "file": "docs/research/2026-12-03-dashboard-file-memory/tests.json",
+            "sha256": "64ef9ad347f0cd41e59683bf6752b02d02179a66f370220b63f2dbe67839c95e"
+          }
+        }
+      }
     },
     {
       "id": "native-claim-discloses-project-policy-before-path-is-known",
@@ -74,7 +161,40 @@
             "Claim context delivery delivers a scoped policy on claim and keeps its selectors for expansion and restoration"
           ]
         }
-      ]
+      ],
+      "testMigration": {
+        "kind": "tests-moved",
+        "authorization": "https://github.com/rpamis/comet/issues/611",
+        "record": "docs/research/2026-12-03-dashboard-file-memory/README.zh.md",
+        "tests": [
+          {
+            "file": "test/app/native-runtime-dispatch.test.ts",
+            "namePattern": "^Claim context delivery delivers a scoped policy on claim and keeps its selectors for expansion and restoration$",
+            "requiredNames": [
+              "Claim context delivery delivers a scoped policy on claim and keeps its selectors for expansion and restoration"
+            ]
+          }
+        ],
+        "reason": "保留登记行为与原测试选择器。用于写入测试数据的 Dashboard 入口现在返回文件层条目摘要，原断言及旧浏览器结果已归档。",
+        "evidence": {
+          "registry": {
+            "file": "docs/research/2026-12-03-dashboard-file-memory/registry.json",
+            "sha256": "a5724fade42a710d5dbb42e91e23614f83827842342472d4fae073b6a76e221c"
+          },
+          "patch": {
+            "file": "docs/research/2026-12-03-dashboard-file-memory/tests.patch",
+            "sha256": "9ca4bc6b93a57f6e5e788401a37ecb9ebe0cd9fda314d9016e3630e8d19678a9"
+          },
+          "mapping": {
+            "file": "docs/research/2026-12-03-dashboard-file-memory/mapping.json",
+            "sha256": "515d98f329bbd7ebfc8ba0a6410319d0fdde41b616ff50426d498a4e311dada7"
+          },
+          "tests": {
+            "file": "docs/research/2026-12-03-dashboard-file-memory/tests.json",
+            "sha256": "64ef9ad347f0cd41e59683bf6752b02d02179a66f370220b63f2dbe67839c95e"
+          }
+        }
+      }
     },
     {
       "id": "claude-desktop-dashboard-mcp-root-discovery-retry",
@@ -13123,6 +13243,46 @@
             "file": "docs/research/2026-11-23-project-memory-source-retirement.patch",
             "sha256": "f71e7c32b55a2ad6c3da20249daa1526eb5490c4ef469dbb97991e9da9066c04"
           }
+        },
+        "supersededBy": {
+          "kind": "feature-removed",
+          "authorization": "https://github.com/rpamis/comet/issues/611",
+          "record": "docs/research/2026-12-03-host-review-retirement/README.zh.md",
+          "tests": [
+            {
+              "file": "test/app/comet-task-context-process.test.ts",
+              "namePattern": "an unavailable project memory expansion returns a CLI diagnostic without a Node stack",
+              "requiredNames": [
+                "an unavailable project memory expansion returns a CLI diagnostic without a Node stack"
+              ]
+            },
+            {
+              "file": "test/app/comet-task-context-process.test.ts",
+              "namePattern": "expands real project memory after source edits and rejects deleted memory",
+              "requiredNames": [
+                "expands real project memory after source edits and rejects deleted memory"
+              ]
+            }
+          ],
+          "reason": "撤下任务学习文件和宿主评审队列后的对应验证。历史断言保存在附带旧测试中，继续验证用户报告仍适用的行为。",
+          "evidence": {
+            "registry": {
+              "file": "docs/research/2026-12-03-host-review-retirement/registry.json",
+              "sha256": "109b970c86b87511a169bbf93efa1da9c51848b4fca5644f39051dfe6769303a"
+            },
+            "patch": {
+              "file": "docs/research/2026-12-03-host-review-retirement/tests.patch",
+              "sha256": "b93cb8de38961274014fe2a75248a03cb5c3d6563017d6326c815532807a361d"
+            },
+            "mapping": {
+              "file": "docs/research/2026-12-03-host-review-retirement/mapping.json",
+              "sha256": "fb9e508e2026432de13f33132ccac177bc606f8c5eb503877dfe9490b061b6f0"
+            },
+            "tests": {
+              "file": "docs/research/2026-12-03-host-review-retirement/tests.json",
+              "sha256": "9101640f3b70c1dacbdb771675ebf66bc59673e7e53230aa3da5f3eeef0f6ab1"
+            }
+          }
         }
       }
     },
@@ -13143,7 +13303,45 @@
             "comet knowledge commands lists, gets, corrects, and forgets Records without project files"
           ]
         }
-      ]
+      ],
+      "testMigration": {
+        "kind": "feature-removed",
+        "authorization": "https://github.com/rpamis/comet/issues/611",
+        "record": "docs/research/2026-12-03-memory-feedback-retirement/README.zh.md",
+        "tests": [
+          {
+            "file": "test/app/project-knowledge-command.test.ts",
+            "namePattern": "comet knowledge commands lists, gets, corrects, and forgets Records without project files",
+            "requiredNames": [
+              "comet knowledge commands lists, gets, corrects, and forgets Records without project files"
+            ]
+          },
+          {
+            "file": "test/app/cli-smoke.test.ts",
+            "namePattern": "^built CLI smoke rejects retired feedback commands and flags$",
+            "requiredNames": ["built CLI smoke rejects retired feedback commands and flags"]
+          }
+        ],
+        "reason": "用户批准撤下知识结果反馈命令。原选择器覆盖 #506 所需的直接读取与记录管理，公开命令拒绝旧结果反馈入口。",
+        "evidence": {
+          "registry": {
+            "file": "docs/research/2026-12-03-memory-feedback-retirement/registry.json",
+            "sha256": "173b8d2420041f6b490f9132cb803e8b26ae3cdc10a1bc5c925f0f9cd2a8da39"
+          },
+          "patch": {
+            "file": "docs/research/2026-12-03-memory-feedback-retirement/tests.patch",
+            "sha256": "a62a18e84b683a12266f996c9b8cbe0e21e0bd63024185a7b3786e391e13a97f"
+          },
+          "mapping": {
+            "file": "docs/research/2026-12-03-memory-feedback-retirement/mapping.json",
+            "sha256": "e9c742e6ff4e007fb5aad707a57ac56c192defa7fd04e8e305cd3514505ee3d2"
+          },
+          "tests": {
+            "file": "docs/research/2026-12-03-memory-feedback-retirement/tests.json",
+            "sha256": "89408016568bb6db8d33a5748653778bbd6deeb8051b85e44fd4d0c44ab08818"
+          }
+        }
+      }
     },
     {
       "id": "native-archive-failure-business-state",
@@ -41128,7 +41326,54 @@
             "Claim context delivery keeps a successful claim usable when context retrieval is unavailable"
           ]
         }
-      ]
+      ],
+      "testMigration": {
+        "kind": "feature-removed",
+        "authorization": "https://github.com/rpamis/comet/issues/611",
+        "record": "docs/research/2026-12-03-host-review-retirement/README.zh.md",
+        "tests": [
+          {
+            "file": "test/app/native-runtime-dispatch.test.ts",
+            "namePattern": "delivers real memory once per receiver and restores it explicitly through the public CLI",
+            "requiredNames": [
+              "Claim context delivery delivers real memory once per receiver and restores it explicitly through the public CLI"
+            ]
+          },
+          {
+            "file": "test/app/native-runtime-dispatch.test.ts",
+            "namePattern": "delivers context to the actual receiver without changing the claimed input or SDK response",
+            "requiredNames": [
+              "Claim context delivery delivers context to the actual receiver without changing the claimed input or SDK response"
+            ]
+          },
+          {
+            "file": "test/app/native-runtime-dispatch.test.ts",
+            "namePattern": "keeps a successful claim usable when context retrieval is unavailable",
+            "requiredNames": [
+              "Claim context delivery keeps a successful claim usable when context retrieval is unavailable"
+            ]
+          }
+        ],
+        "reason": "撤下任务学习文件和宿主评审队列后的对应验证。历史断言保存在附带旧测试中，继续验证用户报告仍适用的行为。",
+        "evidence": {
+          "registry": {
+            "file": "docs/research/2026-12-03-host-review-retirement/registry.json",
+            "sha256": "109b970c86b87511a169bbf93efa1da9c51848b4fca5644f39051dfe6769303a"
+          },
+          "patch": {
+            "file": "docs/research/2026-12-03-host-review-retirement/tests.patch",
+            "sha256": "b93cb8de38961274014fe2a75248a03cb5c3d6563017d6326c815532807a361d"
+          },
+          "mapping": {
+            "file": "docs/research/2026-12-03-host-review-retirement/mapping.json",
+            "sha256": "fb9e508e2026432de13f33132ccac177bc606f8c5eb503877dfe9490b061b6f0"
+          },
+          "tests": {
+            "file": "docs/research/2026-12-03-host-review-retirement/tests.json",
+            "sha256": "9101640f3b70c1dacbdb771675ebf66bc59673e7e53230aa3da5f3eeef0f6ab1"
+          }
+        }
+      }
     },
     {
       "id": "classic-sdk-claim-context-delivery",
@@ -41185,7 +41430,40 @@
             "application plugin registration queues deferred implicit observations once without running reflection before returning"
           ]
         }
-      ]
+      ],
+      "testMigration": {
+        "kind": "feature-removed",
+        "authorization": "https://github.com/rpamis/comet/issues/611",
+        "record": "docs/research/2026-12-03-memory-observation-retirement/README.zh.md",
+        "tests": [
+          {
+            "file": "test/app/cli-smoke.test.ts",
+            "namePattern": "^built CLI smoke rejects retired memory observations and completes tasks without recording personal learning$",
+            "requiredNames": [
+              "built CLI smoke rejects retired memory observations and completes tasks without recording personal learning"
+            ]
+          }
+        ],
+        "reason": "用户批准直接移除个人观察入口和延后评审。替代契约验证旧公开入口与个人学习参数被拒绝，普通完成继续并且不会新建个人记忆。",
+        "evidence": {
+          "registry": {
+            "file": "docs/research/2026-12-03-memory-observation-retirement/registry.json",
+            "sha256": "21560270eb919fda5f3549e49660e4b7ebf0d4375241204b103be74c36c7b483"
+          },
+          "patch": {
+            "file": "docs/research/2026-12-03-memory-observation-retirement/tests.patch",
+            "sha256": "ff3f62b6c017ecc64a14abe0879744667b87a398b5122751a34ed30440b9bb8b"
+          },
+          "mapping": {
+            "file": "docs/research/2026-12-03-memory-observation-retirement/mapping.json",
+            "sha256": "b8a3f69e1ad90260fe02044d4f4f5c5808bc6b51fe8f55ada0a69edd4644d579"
+          },
+          "tests": {
+            "file": "docs/research/2026-12-03-memory-observation-retirement/tests.json",
+            "sha256": "9832852c7a4606fc1a09563b9d413a28444030eb138ec2d9af3e54f91d15b9e8"
+          }
+        }
+      }
     },
     {
       "id": "eval-dataset-isolated-node-tools",
@@ -49693,7 +49971,40 @@
             "DeepSeek Harness plugin package includes bundled skills and runtime in the npm package"
           ]
         }
-      ]
+      ],
+      "testMigration": {
+        "kind": "feature-removed",
+        "authorization": "https://github.com/rpamis/comet/issues/611",
+        "record": "docs/research/2026-12-03-dsh-bundled-memory-retirement/README.zh.md",
+        "tests": [
+          {
+            "file": "test/scripts/dsh-plugin-build.test.ts",
+            "namePattern": "includes bundled skills and runtime in the npm package",
+            "requiredNames": [
+              "DeepSeek Harness plugin package includes bundled skills and runtime in the npm package"
+            ]
+          }
+        ],
+        "reason": "包不再分发个人记忆评审 Skill。使用原选择器校对所有剩余 Skill 的精确条目及原有 Runtime 断言。",
+        "evidence": {
+          "registry": {
+            "file": "docs/research/2026-12-03-dsh-bundled-memory-retirement/registry.json",
+            "sha256": "6b4cea1ec8f4c381eea1976a017e55a01ee05a4afb69c30e6db44511d0e30c54"
+          },
+          "patch": {
+            "file": "docs/research/2026-12-03-dsh-bundled-memory-retirement/tests.patch",
+            "sha256": "b01299ba7fe47447222c1639dde3a4b64073233703c623b126fc964e781f8258"
+          },
+          "mapping": {
+            "file": "docs/research/2026-12-03-dsh-bundled-memory-retirement/mapping.json",
+            "sha256": "67fbba8b235af64f1a6cd2065dbd20429237d536defeb4e5d7d70b38fee56584"
+          },
+          "tests": {
+            "file": "docs/research/2026-12-03-dsh-bundled-memory-retirement/tests.json",
+            "sha256": "1a8c0b01b0cb49fc8a20822aae64272993204c17c8d79bda251fe78291efa8fe"
+          }
+        }
+      }
     },
     {
       "id": "dsh-plugin-bundled-cli-node-mode",
@@ -49886,7 +50197,68 @@
             "docs/research/2026-11-06-053-agent-plugins-desktop-dashboard.zh.md#20-最终接入验证2026-11-07: Installed DSH 0.2.2-rc.1 actual Cordis Agent factory, Session, Shell, ShellEnv, NativeToolExecutor and filesystem tools injected session rules, migrated a stock legacy entry, rejected a cross-change write, performed a legal write and removed the bridge on plugin disposal. Bundled CLI returned 0.5.3 without global CLI PATH. Restarted desktop loaded fingerprint ccd4d495d17dba18238ee125 with 13 plugin Skills and bundled CLI 0.5.3. No real model."
           ]
         }
-      ]
+      ],
+      "testMigration": {
+        "kind": "feature-removed",
+        "authorization": "https://github.com/rpamis/comet/issues/611",
+        "record": "docs/research/2026-12-03-dsh-bundled-memory-retirement/README.zh.md",
+        "tests": [
+          {
+            "file": "test/domains/skill/plugin-integration.test.ts",
+            "namePattern": "^gives DSH a private bridge config and does not rewrite profiles or copy skills$",
+            "requiredNames": [
+              "gives DSH a private bridge config and does not rewrite profiles or copy skills"
+            ]
+          },
+          {
+            "file": "test/scripts/dsh-plugin-build.test.ts",
+            "namePattern": "mounts and disposes its hook bridge without rewriting a profile or initializing projects",
+            "requiredNames": [
+              "DeepSeek Harness plugin package mounts and disposes its hook bridge without rewriting a profile or initializing projects"
+            ]
+          },
+          {
+            "file": "test/scripts/dsh-plugin-build.test.ts",
+            "namePattern": "includes bundled skills and runtime in the npm package",
+            "requiredNames": [
+              "DeepSeek Harness plugin package includes bundled skills and runtime in the npm package"
+            ]
+          },
+          {
+            "file": "test/domains/skill/plugin-hook.test.ts",
+            "namePattern": "^denies modified packages and DSH startup failures using the platform protocol$",
+            "requiredNames": [
+              "denies modified packages and DSH startup failures using the platform protocol"
+            ]
+          },
+          {
+            "file": "test/domains/skill/plugin-hook.test.ts",
+            "namePattern": "^does not turn a failed DSH router process into an allowed tool execution$",
+            "requiredNames": [
+              "does not turn a failed DSH router process into an allowed tool execution"
+            ]
+          }
+        ],
+        "reason": "包不再分发个人记忆评审 Skill。使用原选择器校对所有剩余 Skill 的精确条目及原有 Runtime 断言。",
+        "evidence": {
+          "registry": {
+            "file": "docs/research/2026-12-03-dsh-bundled-memory-retirement/registry.json",
+            "sha256": "6b4cea1ec8f4c381eea1976a017e55a01ee05a4afb69c30e6db44511d0e30c54"
+          },
+          "patch": {
+            "file": "docs/research/2026-12-03-dsh-bundled-memory-retirement/tests.patch",
+            "sha256": "b01299ba7fe47447222c1639dde3a4b64073233703c623b126fc964e781f8258"
+          },
+          "mapping": {
+            "file": "docs/research/2026-12-03-dsh-bundled-memory-retirement/mapping.json",
+            "sha256": "67fbba8b235af64f1a6cd2065dbd20429237d536defeb4e5d7d70b38fee56584"
+          },
+          "tests": {
+            "file": "docs/research/2026-12-03-dsh-bundled-memory-retirement/tests.json",
+            "sha256": "1a8c0b01b0cb49fc8a20822aae64272993204c17c8d79bda251fe78291efa8fe"
+          }
+        }
+      }
     },
     {
       "id": "codex-plugin-migrate-file-skills",
@@ -52385,7 +52757,73 @@
             "Chinese Classic efficiency contracts skips empty learning maintenance while preserving current-change reviews and failure reporting"
           ]
         }
-      ]
+      ],
+      "testMigration": {
+        "kind": "feature-removed",
+        "authorization": "https://github.com/rpamis/comet/issues/611",
+        "record": "docs/research/2026-12-03-memory-observation-retirement/README.zh.md",
+        "tests": [
+          {
+            "file": "test/domains/skill/workflow-optimization-contract.test.ts",
+            "namePattern": "skips empty learning maintenance while preserving current-change reviews and failure reporting",
+            "requiredNames": [
+              "Chinese Classic efficiency contracts skips empty learning maintenance while preserving current-change reviews and failure reporting"
+            ]
+          }
+        ],
+        "reason": "个人学习汇报参数已撤下。替代契约继续检查普通任务不创建空文件、项目评审限于当前 change、失败不阻断完成，以及中英文文档不再使用已移除参数。",
+        "evidence": {
+          "registry": {
+            "file": "docs/research/2026-12-03-memory-observation-retirement/registry.json",
+            "sha256": "21560270eb919fda5f3549e49660e4b7ebf0d4375241204b103be74c36c7b483"
+          },
+          "patch": {
+            "file": "docs/research/2026-12-03-memory-observation-retirement/tests.patch",
+            "sha256": "ff3f62b6c017ecc64a14abe0879744667b87a398b5122751a34ed30440b9bb8b"
+          },
+          "mapping": {
+            "file": "docs/research/2026-12-03-memory-observation-retirement/mapping.json",
+            "sha256": "b8a3f69e1ad90260fe02044d4f4f5c5808bc6b51fe8f55ada0a69edd4644d579"
+          },
+          "tests": {
+            "file": "docs/research/2026-12-03-memory-observation-retirement/tests.json",
+            "sha256": "9832852c7a4606fc1a09563b9d413a28444030eb138ec2d9af3e54f91d15b9e8"
+          }
+        },
+        "supersededBy": {
+          "kind": "feature-removed",
+          "authorization": "https://github.com/rpamis/comet/issues/611",
+          "record": "docs/research/2026-12-03-host-review-retirement/README.zh.md",
+          "tests": [
+            {
+              "file": "test/domains/skill/workflow-optimization-contract.test.ts",
+              "namePattern": "records completion directly and saves only reusable memory in both languages",
+              "requiredNames": [
+                "Chinese Classic efficiency contracts records completion directly and saves only reusable memory in both languages"
+              ]
+            }
+          ],
+          "reason": "撤下任务学习文件和宿主评审队列后的对应验证。历史断言保存在附带旧测试中，继续验证用户报告仍适用的行为。",
+          "evidence": {
+            "registry": {
+              "file": "docs/research/2026-12-03-host-review-retirement/registry.json",
+              "sha256": "109b970c86b87511a169bbf93efa1da9c51848b4fca5644f39051dfe6769303a"
+            },
+            "patch": {
+              "file": "docs/research/2026-12-03-host-review-retirement/tests.patch",
+              "sha256": "b93cb8de38961274014fe2a75248a03cb5c3d6563017d6326c815532807a361d"
+            },
+            "mapping": {
+              "file": "docs/research/2026-12-03-host-review-retirement/mapping.json",
+              "sha256": "fb9e508e2026432de13f33132ccac177bc606f8c5eb503877dfe9490b061b6f0"
+            },
+            "tests": {
+              "file": "docs/research/2026-12-03-host-review-retirement/tests.json",
+              "sha256": "9101640f3b70c1dacbdb771675ebf66bc59673e7e53230aa3da5f3eeef0f6ab1"
+            }
+          }
+        }
+      }
     },
     {
       "id": "workflow-simplification-t20-stage-guidance",
@@ -57756,6 +58194,42 @@
     }
   ],
   "historicalTestMigrations": [
+    {
+      "id": "issue-423-learning-receipt",
+      "testMigration": {
+        "kind": "feature-removed",
+        "authorization": "https://github.com/rpamis/comet/issues/611",
+        "record": "docs/research/2026-12-03-memory-observation-retirement/README.zh.md",
+        "tests": [
+          {
+            "file": "test/app/cli-smoke.test.ts",
+            "namePattern": "^built CLI smoke rejects retired memory observations and completes tasks without recording personal learning$",
+            "requiredNames": [
+              "built CLI smoke rejects retired memory observations and completes tasks without recording personal learning"
+            ]
+          }
+        ],
+        "reason": "个人学习检查和观察回执已撤下。公开 CLI 拒绝旧声明，普通完成不会产生伪造的个人学习回执。",
+        "evidence": {
+          "registry": {
+            "file": "docs/research/2026-12-03-memory-observation-retirement/registry.json",
+            "sha256": "21560270eb919fda5f3549e49660e4b7ebf0d4375241204b103be74c36c7b483"
+          },
+          "patch": {
+            "file": "docs/research/2026-12-03-memory-observation-retirement/tests.patch",
+            "sha256": "ff3f62b6c017ecc64a14abe0879744667b87a398b5122751a34ed30440b9bb8b"
+          },
+          "mapping": {
+            "file": "docs/research/2026-12-03-memory-observation-retirement/mapping.json",
+            "sha256": "b8a3f69e1ad90260fe02044d4f4f5c5808bc6b51fe8f55ada0a69edd4644d579"
+          },
+          "tests": {
+            "file": "docs/research/2026-12-03-memory-observation-retirement/tests.json",
+            "sha256": "9832852c7a4606fc1a09563b9d413a28444030eb138ec2d9af3e54f91d15b9e8"
+          }
+        }
+      }
+    },
     {
       "id": "issue-438-zcode-hook",
       "testMigration": {

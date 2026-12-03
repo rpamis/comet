@@ -3,25 +3,12 @@ import { randomUUID } from 'node:crypto';
 import type { AgentExperienceEvent, AgentExperienceEvidence } from './types.js';
 import { validateAgentExperienceEvent } from './types.js';
 
-export interface AgentLearningWait {
-  readonly kind: 'host-review';
-  readonly id: string;
-  readonly workspaceId: string;
-}
-
 const MAX_REFLECTION_ATTEMPTS = 8;
 
 function nextReflectionRetry(attempts: number, updatedAt: string): string | undefined {
   if (attempts < 2 || attempts >= MAX_REFLECTION_ATTEMPTS) return undefined;
   const delayMs = Math.min(60 * 60_000, 5_000 * 2 ** (attempts - 2));
   return new Date(Date.parse(updatedAt) + delayMs).toISOString();
-}
-
-function isLegacyReviewError(message: string | undefined): boolean {
-  return (
-    message?.includes('semantic Reflection deferred') === true ||
-    message?.includes('Host Agent review pending') === true
-  );
 }
 
 export interface AgentExperienceJournalState {
@@ -38,7 +25,6 @@ export interface AgentExperienceJournalState {
         readonly claimId?: string;
         readonly leaseExpiresAt?: string;
         readonly completedOwners?: readonly string[];
-        readonly waitFor?: readonly AgentLearningWait[];
         readonly nextRetryAt?: string;
       }
     >
@@ -122,11 +108,16 @@ export class StorageAgentExperienceJournalStore implements AgentExperienceJourna
     ) {
       throw new Error('Agent Experience Journal state is incompatible');
     }
-    return {
-      version: 2,
-      events: state.events.map(validateAgentExperienceEvent),
-      reflections: cloneReflections(state.reflections),
-    };
+    const events = state.events
+      .filter((event) => !['context.outcome', 'user.signal'].includes(event?.type))
+      .map(validateAgentExperienceEvent);
+    const eventIds = new Set(events.map(({ eventId }) => eventId));
+    const reflections = Object.fromEntries(
+      Object.entries(state.reflections).filter(
+        ([id, entry]) => eventIds.has(id) && entry.status !== 'waiting',
+      ),
+    );
+    return { version: 2, events, reflections: cloneReflections(reflections) };
   }
 
   public async write(state: AgentExperienceJournalState): Promise<void> {
@@ -288,104 +279,6 @@ export class AgentExperienceJournal {
         );
       })
       .slice(0, Math.max(1, Math.min(1000, limit)));
-  }
-
-  public async legacyReviewCandidates(): Promise<readonly AgentExperienceEvent[]> {
-    const state = await this.store.read();
-    return state.events.filter((event) => {
-      const reflection = state.reflections[event.eventId];
-      return (
-        (reflection?.status === 'pending' || reflection?.status === 'failed') &&
-        isLegacyReviewError(reflection.lastError)
-      );
-    });
-  }
-
-  public async releaseLegacyReview(
-    eventIds: readonly string[],
-  ): Promise<readonly AgentExperienceEvent[]> {
-    const selected = new Set(eventIds);
-    if (selected.size === 0) return [];
-    return this.serialized(async () => {
-      const state = await this.store.read();
-      const ready = state.events.filter((event) => {
-        const reflection = state.reflections[event.eventId];
-        return (
-          selected.has(event.eventId) &&
-          (reflection?.status === 'pending' || reflection?.status === 'failed') &&
-          isLegacyReviewError(reflection.lastError)
-        );
-      });
-      if (ready.length === 0) return ready;
-      const reflections = { ...state.reflections };
-      for (const event of ready) {
-        const current = reflections[event.eventId]!;
-        reflections[event.eventId] = {
-          status: 'pending',
-          attempts: 0,
-          updatedAt: new Date().toISOString(),
-          completedOwners: current.completedOwners,
-        };
-      }
-      await this.store.write({ ...state, reflections });
-      return ready;
-    });
-  }
-
-  public async releaseWaiting(review: AgentLearningWait): Promise<readonly AgentExperienceEvent[]> {
-    return this.serialized(async () => {
-      const state = await this.store.read();
-      const ready = state.events.filter((event) => {
-        const reflection = state.reflections[event.eventId];
-        return (
-          reflection?.status === 'waiting' &&
-          reflection.waitFor?.some(
-            (entry) =>
-              entry.kind === review.kind &&
-              entry.id === review.id &&
-              entry.workspaceId === review.workspaceId,
-          )
-        );
-      });
-      if (ready.length === 0) return ready;
-      const reflections = { ...state.reflections };
-      for (const event of ready) {
-        const current = reflections[event.eventId]!;
-        reflections[event.eventId] = {
-          status: 'pending',
-          attempts: current.attempts,
-          updatedAt: new Date().toISOString(),
-          completedOwners: current.completedOwners,
-        };
-      }
-      await this.store.write({ ...state, reflections });
-      return ready;
-    });
-  }
-
-  public async waitClaim(
-    claim: AgentExperienceReflectionClaim,
-    waitFor: readonly AgentLearningWait[],
-    updatedAt = new Date().toISOString(),
-  ): Promise<void> {
-    if (waitFor.length === 0) throw new Error('Agent Reflection wait requires a dependency');
-    await this.serialized(async () => {
-      const state = await this.store.read();
-      const reflections = { ...state.reflections };
-      for (const eventId of claim.eventIds) {
-        const current = reflections[eventId];
-        if (current?.status !== 'processing' || current.claimId !== claim.claimId)
-          throw new Error(`Agent Reflection claim was lost: ${claim.claimId}`);
-        reflections[eventId] = {
-          status: 'waiting',
-          attempts: current.attempts,
-          updatedAt,
-          completedOwners: current.completedOwners,
-          waitFor: [...waitFor],
-        };
-      }
-      await this.store.write({ ...state, reflections });
-    });
   }
 
   public async retryFailed(updatedAt = new Date().toISOString()): Promise<number> {
@@ -750,17 +643,7 @@ function isReflectionState(value: unknown): value is AgentExperienceJournalState
           Number.isFinite(Date.parse(record.nextRetryAt)))) &&
       (record.completedOwners === undefined ||
         (Array.isArray(record.completedOwners) &&
-          record.completedOwners.every((owner) => typeof owner === 'string'))) &&
-      (record.waitFor === undefined ||
-        (Array.isArray(record.waitFor) &&
-          record.waitFor.every(
-            (entry) =>
-              entry &&
-              typeof entry === 'object' &&
-              entry.kind === 'host-review' &&
-              typeof entry.id === 'string' &&
-              typeof entry.workspaceId === 'string',
-          )))
+          record.completedOwners.every((owner) => typeof owner === 'string')))
     );
   });
 }

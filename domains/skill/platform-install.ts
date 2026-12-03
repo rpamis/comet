@@ -81,6 +81,10 @@ const NATIVE_SHARED_SKILL_PATHS = new Set([
   'comet/scripts/comet-hook-router.mjs',
   'comet/scripts/comet-hook-router-guard.mjs',
 ]);
+const RETIRED_SHARED_SKILL_PATHS = [
+  'comet-memory/SKILL.md',
+  'comet-memory/agents/openai.yaml',
+] as const;
 const RETIRED_COMET_OWNED_SKILL_PATHS = [
   'comet-native/scripts/comet-native-checkpoint.mjs',
   'comet-native/scripts/comet-native-check.mjs',
@@ -247,8 +251,7 @@ export function isManagedSkillPathForSelection(
     NATIVE_SHARED_SKILL_PATHS.has(skillPath) ||
     skillPath.startsWith('comet/reference/') ||
     skillPath.startsWith('comet-native/') ||
-    skillPath.startsWith('comet-any/') ||
-    skillPath.startsWith('comet-memory/')
+    skillPath.startsWith('comet-any/')
   );
 }
 
@@ -311,6 +314,7 @@ function getManagedSkillReplacementPaths(
   const allowed = new Set<string>();
   const managedPaths = [
     ...getManagedSkillPathsForSelection(manifest, workflowSelection),
+    ...RETIRED_SHARED_SKILL_PATHS,
     ...(workflowSelection === 'classic' ? [] : RETIRED_COMET_OWNED_SKILL_PATHS),
   ];
 
@@ -561,8 +565,15 @@ async function lstatOrNull(filePath: string): Promise<Awaited<ReturnType<typeof 
   }
 }
 
+function retiredPathsForSelection(workflowSelection: InitWorkflowSelection): readonly string[] {
+  return workflowSelection === 'classic'
+    ? RETIRED_SHARED_SKILL_PATHS
+    : [...RETIRED_SHARED_SKILL_PATHS, ...RETIRED_COMET_OWNED_SKILL_PATHS];
+}
+
 async function removeRetiredCometOwnedSkillPaths(
   skillsRoots: readonly string[],
+  retiredPaths: readonly string[] = RETIRED_COMET_OWNED_SKILL_PATHS,
 ): Promise<{ removed: number; failed: number }> {
   let removed = 0;
   let failed = 0;
@@ -575,7 +586,7 @@ async function removeRetiredCometOwnedSkillPaths(
       continue;
     }
 
-    for (const relativePath of RETIRED_COMET_OWNED_SKILL_PATHS) {
+    for (const relativePath of retiredPaths) {
       const parts = relativePath.split('/');
       let current = skillsRoot;
       let parentMissing = false;
@@ -918,8 +929,15 @@ async function installSkillsAsSymlink(
     failedCount += result.failed;
   }
 
-  if (failedCount === 0 && workflowSelection !== 'classic') {
-    const cleanup = await removeRetiredCometOwnedSkillPaths([centralSkillsDir]);
+  if (failedCount === 0) {
+    const platformRoot = await lstatOrNull(platformSkillsDir);
+    const roots = [centralSkillsDir];
+    if (platformRoot?.isDirectory() && !platformRoot.isSymbolicLink())
+      roots.push(platformSkillsDir);
+    const cleanup = await removeRetiredCometOwnedSkillPaths(
+      roots,
+      retiredPathsForSelection(workflowSelection),
+    );
     failedCount += cleanup.failed;
   }
 
@@ -1027,13 +1045,13 @@ async function copyCometSkillsForPlatform(
     failedCount += result.failed;
   }
 
-  if (failedCount === 0 && workflowSelection !== 'classic') {
+  if (failedCount === 0) {
     const platformSkillsRoot = path.join(baseDir, getPlatformSkillsDir(platform, scope), 'skills');
     const centralSkillsRoot = path.join(getCentralSkillsDir(baseDir, scope), 'skills');
-    const cleanup = await removeRetiredCometOwnedSkillPaths([
-      platformSkillsRoot,
-      centralSkillsRoot,
-    ]);
+    const cleanup = await removeRetiredCometOwnedSkillPaths(
+      [platformSkillsRoot, centralSkillsRoot],
+      retiredPathsForSelection(workflowSelection),
+    );
     failedCount += cleanup.failed;
   }
 
@@ -2967,5 +2985,6 @@ export {
   prepareNativeSkillInstallTarget,
   removeRetiredCometOwnedSkillPaths,
   RETIRED_COMET_OWNED_SKILL_PATHS,
+  RETIRED_SHARED_SKILL_PATHS,
 };
 export type { Manifest, LanguageConfig, PlannedSkillFile, PlannedSkillSourceFile };

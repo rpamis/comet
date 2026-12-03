@@ -43,6 +43,42 @@ async function fixture(
 }
 
 describe('personal memory management pagination', () => {
+  it('paginates current memories without including superseded or forgotten records', async () => {
+    await fixture(async (repository, service) => {
+      const state = await repository.readState();
+      await repository.writeState({
+        ...state,
+        records: state.records.map((record) => {
+          if (record.id === 'memory-0000') return { ...record, state: 'trial' };
+          if (record.id === 'memory-0002') return { ...record, state: 'superseded' };
+          return record;
+        }),
+      });
+      await service.remove('memory-0003');
+
+      const first = await service.manage({ managementFilter: 'current', maxEntries: 1 });
+      expect(first).toMatchObject({
+        total: 3,
+        nextOffset: 1,
+        records: [{ id: 'memory-0004' }],
+      });
+      const remaining = await service.manage({ managementFilter: 'current', offset: 1 });
+      expect(remaining.records.map((record) => record.id)).toEqual(['memory-0001', 'memory-0000']);
+      expect(await service.manage({ managementFilter: 'current', query: '0002:' })).toMatchObject({
+        total: 0,
+        records: [],
+      });
+      const superseded = await service.manage({ managementFilter: 'superseded' });
+      expect(superseded.records.map((record) => record.id)).toEqual(['memory-0002']);
+      const history = await service.manage({ managementFilter: 'history' });
+      expect(history.records.map((record) => record.id).sort()).toEqual([
+        'memory-0002',
+        'memory-0003',
+      ]);
+      expect(await service.manage({ managementFilter: 'all' })).toMatchObject({ total: 5 });
+    }, 5);
+  });
+
   it('makes every record reachable across entry and byte bounded pages, including old search matches', async () => {
     await fixture(async (_repository, service) => {
       const first = await service.manage();
@@ -198,14 +234,14 @@ describe('personal memory management pagination', () => {
       const state = await repository.readState();
       const legacy = JSON.parse(JSON.stringify(state));
       delete legacy.records[0].authority;
-      delete legacy.feedbackState;
       await repository.writeText('.comet/runtime/memory-state.json', JSON.stringify(legacy));
       const writes = vi.spyOn(repository, 'writeState');
       await service.status();
       expect(writes).toHaveBeenCalledTimes(1);
-      expect(
-        JSON.parse((await repository.readText('.comet/runtime/memory-state.json'))!),
-      ).toHaveProperty('feedbackState');
+      const normalized = JSON.parse(
+        (await repository.readText('.comet/runtime/memory-state.json'))!,
+      );
+      expect(normalized.records[0].authority).toBe(state.records[0].authority);
       const exposed = await repository.readState();
       (exposed.records as unknown[]).length = 0;
       expect((await repository.readState()).records).toHaveLength(225);
@@ -215,7 +251,7 @@ describe('personal memory management pagination', () => {
       const withMissingDefaults = JSON.parse(
         (await repository.readText('.comet/runtime/memory-state.json'))!,
       );
-      delete withMissingDefaults.feedbackState;
+      delete withMissingDefaults.records[0].authority;
       await repository.writeText(
         '.comet/runtime/memory-state.json',
         JSON.stringify(withMissingDefaults),

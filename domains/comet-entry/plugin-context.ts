@@ -1,5 +1,4 @@
 import path from 'node:path';
-import { ProjectKnowledgeHostReview } from '../project-knowledge/host-review.js';
 import { workflowResultEvent, type CometWorkflowResult } from './workflow-learning-receipt.js';
 export { areCometWorkflowResultsProcessed } from './workflow-learning-receipt.js';
 export type { CometWorkflowResult } from './workflow-learning-receipt.js';
@@ -9,12 +8,7 @@ import {
   type CometPluginContextContribution,
   type CometPluginContextRequest,
 } from '../comet-plugin/comet.js';
-import type { MemoryLearningStatus } from '../comet-memory/index.js';
-import {
-  type AgentContextExpansion,
-  type AgentContextOutcomeStatus,
-  type AgentContextOutcomeEvidence,
-} from '../agent-learning/index.js';
+import { type AgentContextExpansion } from '../agent-learning/index.js';
 import { resolveStableProjectId } from '../../platform/paths/project-identity.js';
 
 export async function collectCometPluginContext(
@@ -22,22 +16,11 @@ export async function collectCometPluginContext(
   request: CometPluginContextRequest,
   options: { lockTimeoutMs?: number; bestEffortContext?: boolean } = {},
 ): Promise<readonly CometPluginContextContribution[]> {
-  const notices: string[] = [];
-  const bridge = await createBridge(projectRoot, (notice) => notices.push(notice), {
+  const bridge = await createBridge(projectRoot, {
     lockTimeoutMs: options.lockTimeoutMs ?? 750,
     ...(options.bestEffortContext === true ? { bestEffortContext: true } : {}),
   });
   const contributions = await bridge.collectContext(request);
-  try {
-    if ((await new ProjectKnowledgeHostReview(projectRoot).pending()).length > 0) {
-      process.stderr.write(
-        'Project knowledge: host Agent review pending. Run comet knowledge review --json, inspect the evidence, and submit supported lessons with --id and --file.\n',
-      );
-    }
-  } catch {
-    process.stderr.write('Project knowledge: pending review status is unavailable.\n');
-  }
-  for (const notice of notices) process.stderr.write(`${notice}\n`);
   for (const diagnostic of await bridge.diagnostics()) {
     if (diagnostic.pluginId !== 'comet.project-knowledge' || diagnostic.phase !== 'context')
       continue;
@@ -89,48 +72,21 @@ export async function expandCometPluginContext(
   id: string,
   request: CometPluginContextRequest,
 ): Promise<AgentContextExpansion | null> {
-  const bridge = await createBridge(projectRoot, undefined, { lockTimeoutMs: 750 });
+  const bridge = await createBridge(projectRoot, { lockTimeoutMs: 750 });
   return bridge.expandContext(id, request);
 }
 
-export async function recordCometContextOutcome(options: {
-  readonly projectRoot: string;
-  readonly applicationId: string;
-  readonly outcome: AgentContextOutcomeStatus;
-  readonly evidence?: AgentContextOutcomeEvidence;
-}): Promise<void> {
-  const bridge = await createBridge(options.projectRoot, undefined, { lockTimeoutMs: 750 });
-  await bridge.recordContextOutcome(options.applicationId, options.outcome, options.evidence);
-}
-
-export async function recordCometWorkflowResult(
-  options: CometWorkflowResult,
-): Promise<MemoryLearningStatus | undefined> {
+export async function recordCometWorkflowResult(options: CometWorkflowResult): Promise<void> {
   if (!options.changeId.trim()) return;
   try {
-    const notices: string[] = [];
-    const bridge = await createBridge(options.projectRoot, (notice) => notices.push(notice), {
+    const bridge = await createBridge(options.projectRoot, {
       lockTimeoutMs: 750,
     });
     const language = bridge.currentLanguage;
-    let learningStatus: MemoryLearningStatus | undefined;
     const event = workflowResultEvent(options, bridge.currentProjectId, language);
     await bridge.pluginRuntime.enqueueEvents([event]);
     if (options.captureOnly) return undefined;
-    if (options.learningCheck !== undefined) {
-      try {
-        learningStatus = await bridge.recordMemoryLearningCheck(options.learningCheck, {
-          projectKey: bridge.currentProjectId,
-          workflow: options.workflow,
-          changeId: options.changeId,
-        });
-      } catch {
-        // The checkpoint is already durable even if the optional Provider diagnostic fails.
-      }
-    }
     await bridge.dispatchExperience(event);
-    for (const notice of notices) process.stderr.write(`${notice}\n`);
-    return learningStatus;
   } catch {
     // Memory learning is optional and must never block a workflow checkpoint.
     process.stderr.write(
@@ -142,7 +98,6 @@ export async function recordCometWorkflowResult(
 
 async function createBridge(
   projectRoot: string,
-  onMemoryReviewNotice?: (notice: string) => void,
   options: { lockTimeoutMs?: number; bestEffortContext?: boolean } = {},
 ) {
   const resolved = path.resolve(projectRoot);
@@ -154,6 +109,5 @@ async function createBridge(
     scheduleLearning: (task) => task(),
     ...(options.lockTimeoutMs === undefined ? {} : { lockTimeoutMs: options.lockTimeoutMs }),
     ...(options.bestEffortContext === true ? { bestEffortContext: true } : {}),
-    ...(onMemoryReviewNotice === undefined ? {} : { onMemoryReviewNotice }),
   });
 }

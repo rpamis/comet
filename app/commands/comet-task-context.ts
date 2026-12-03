@@ -7,18 +7,13 @@ import {
   ExternalCommandError,
   runExternalCommandAsync,
 } from '../../platform/process/external-command.js';
-import type {
-  ProjectLearningRequest,
-  ProjectLearningStatus,
-} from '../../domains/project-knowledge/index.js';
 import {
   areCometWorkflowResultsProcessed,
   type CometWorkflowResult,
 } from '../../domains/comet-entry/workflow-learning-receipt.js';
 
 type WorkflowResult = CometWorkflowResult;
-type WorkflowLearningStatus =
-  import('../../domains/comet-memory/index.js').MemoryLearningStatus | undefined;
+type WorkflowLearningStatus = undefined;
 
 /** One process deadline covers the whole checkpoint batch, including Provider I/O. */
 export async function recordCometTaskWorkflowResults(
@@ -30,10 +25,7 @@ export async function recordCometTaskWorkflowResults(
   try {
     if (
       options.reuseProcessed &&
-      workflowResults.every(
-        (result) =>
-          result.command === 'next' && result.learningCheck === undefined && !result.captureOnly,
-      )
+      workflowResults.every((result) => result.command === 'next' && !result.captureOnly)
     ) {
       const controller = new AbortController();
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -70,8 +62,8 @@ export async function recordCometTaskWorkflowResults(
   } catch (error) {
     process.stderr.write(
       error instanceof ExternalCommandError && error.timedOut
-        ? 'Workflow learning exceeded 5 seconds and was canceled. The workflow result is unchanged; captured events are retained for later retry with comet memory sync.\n'
-        : 'Workflow learning is unavailable. The workflow result is unchanged; inspect pending learning with comet memory status.\n',
+        ? 'Workflow learning exceeded 5 seconds and was canceled. The workflow result is unchanged; captured events remain in the Experience Journal.\n'
+        : 'Workflow learning is unavailable. The workflow result is unchanged; the Experience Journal may be unavailable.\n',
     );
     return [];
   }
@@ -81,54 +73,6 @@ export async function recordCometTaskWorkflowResult(
   result: WorkflowResult,
 ): Promise<WorkflowLearningStatus> {
   return (await recordCometTaskWorkflowResults([result]))[0];
-}
-
-export async function readCometTaskProjectLearning(
-  projectRoot: string,
-  projectLearning: ProjectLearningRequest,
-): Promise<ProjectLearningStatus> {
-  try {
-    const output = await runExternalCommandAsync(
-      process.execPath,
-      [fileURLToPath(new URL('./comet-task-context-worker.js', import.meta.url))],
-      {
-        input: JSON.stringify({ projectRoot, projectLearning }),
-        timeoutMs: 10_000,
-        maxBufferBytes: 1024 * 1024,
-      },
-    );
-    const status = JSON.parse(output) as Partial<ProjectLearningStatus> | null;
-    if (
-      !status ||
-      Array.isArray(status) ||
-      status.check !== projectLearning.check ||
-      typeof status.submissionVerified !== 'boolean' ||
-      !Number.isSafeInteger(status.pendingHostReviewCount) ||
-      status.pendingHostReviewCount! < 0 ||
-      !Number.isSafeInteger(status.pendingReflectionCount) ||
-      status.pendingReflectionCount! < 0 ||
-      !Array.isArray(status.memories) ||
-      !Array.isArray(status.pendingReviews) ||
-      !Array.isArray(status.nextActions) ||
-      status.nextActions.some((action) => typeof action !== 'string')
-    ) {
-      throw new Error('Invalid project learning response');
-    }
-    return status as ProjectLearningStatus;
-  } catch {
-    return {
-      check: projectLearning.check,
-      submissionVerified: false,
-      memories: [],
-      pendingHostReviewCount: 0,
-      pendingReflectionCount: 0,
-      pendingReviews: [],
-      unavailable: true,
-      nextActions: [
-        '项目学习状态暂不可用；继续完成任务，保留记忆写入和评审回执，状态恢复后再核对。',
-      ],
-    };
-  }
 }
 
 /** Isolate advisory retrieval so its deadline also stops pending I/O and child processes. */

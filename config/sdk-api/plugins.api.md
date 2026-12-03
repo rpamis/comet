@@ -104,8 +104,6 @@ export interface AgentExperienceEvent {
     // (undocumented)
     readonly scope: AgentExperienceScope;
     // (undocumented)
-    readonly signal?: AgentExperienceSignal;
-    // (undocumented)
     readonly source: AgentExperienceSource;
     // (undocumented)
     readonly supersedesEventId?: string;
@@ -114,7 +112,7 @@ export interface AgentExperienceEvent {
 }
 
 // @public (undocumented)
-export type AgentExperienceEventType = 'user.signal' | 'episode.completed' | 'verification.completed' | 'review.resolved' | 'failure.resolved' | 'change.archived' | 'repository.changed' | 'context.applied' | 'context.outcome';
+export type AgentExperienceEventType = 'episode.completed' | 'verification.completed' | 'review.resolved' | 'failure.resolved' | 'change.archived' | 'repository.changed' | 'context.applied';
 
 // @public (undocumented)
 export class AgentExperienceJournal {
@@ -138,8 +136,6 @@ export class AgentExperienceJournal {
     // (undocumented)
     isPending(eventId: string): Promise<boolean>;
     // (undocumented)
-    legacyReviewCandidates(): Promise<readonly AgentExperienceEvent[]>;
-    // (undocumented)
     list(options?: {
         readonly projectId?: string;
         readonly type?: AgentExperienceEvent['type'];
@@ -157,10 +153,6 @@ export class AgentExperienceJournal {
     // (undocumented)
     releaseClaim(claim: AgentExperienceReflectionClaim): Promise<void>;
     // (undocumented)
-    releaseLegacyReview(eventIds: readonly string[]): Promise<readonly AgentExperienceEvent[]>;
-    // (undocumented)
-    releaseWaiting(review: AgentLearningWait): Promise<readonly AgentExperienceEvent[]>;
-    // (undocumented)
     renewClaim(claim: AgentExperienceReflectionClaim, options?: {
         readonly now?: string;
         readonly leaseMs?: number;
@@ -171,8 +163,6 @@ export class AgentExperienceJournal {
     retryPendingNow(): Promise<void>;
     // (undocumented)
     status(): Promise<AgentLearningStatus>;
-    // (undocumented)
-    waitClaim(claim: AgentExperienceReflectionClaim, waitFor: readonly AgentLearningWait[], updatedAt?: string): Promise<void>;
 }
 
 // @public (undocumented)
@@ -188,7 +178,6 @@ export interface AgentExperienceJournalState {
         readonly claimId?: string;
         readonly leaseExpiresAt?: string;
         readonly completedOwners?: readonly string[];
-        readonly waitFor?: readonly AgentLearningWait[];
         readonly nextRetryAt?: string;
     }>>;
     // (undocumented)
@@ -235,13 +224,6 @@ export interface AgentLearningDelta {
     readonly authority?: AgentContextCandidate['authority'];
     // (undocumented)
     readonly evidence: readonly AgentExperienceEvidence[];
-    // (undocumented)
-    readonly feedback?: {
-        readonly applicationId: string;
-        readonly status: AgentContextOutcomeStatus;
-        readonly previousStatus?: AgentContextOutcomeStatus;
-        readonly revision: number;
-    };
     // (undocumented)
     readonly kind: string;
     // (undocumented)
@@ -534,8 +516,6 @@ export class PluginRuntime {
     // (undocumented)
     resolveContext(id: string, request: PluginContextRequest, scope: PluginScopeTarget, owner?: string): Promise<AgentContextCandidate[]>;
     // (undocumented)
-    resumeReview(review: AgentLearningWait, matchesLegacy?: (event: AgentExperienceEvent) => Promise<boolean>): Promise<number>;
-    // (undocumented)
     retryFailedLearning(): Promise<number>;
     // (undocumented)
     uninstall(id: string): Promise<void>;
@@ -558,8 +538,6 @@ export interface PluginRuntimeOptions {
     readonly config?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
     // (undocumented)
     readonly descriptors: readonly PluginDescriptor[];
-    // (undocumented)
-    readonly isLearningWaitResolved?: (wait: AgentLearningWait) => Promise<boolean>;
     // (undocumented)
     readonly journal?: AgentExperienceJournal;
     readonly journals?: {

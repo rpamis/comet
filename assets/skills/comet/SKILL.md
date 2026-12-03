@@ -32,6 +32,6 @@ After workflow selection, the selected Skill locates the change's workspace and 
 
 Load context as needed. First use `comet task ... --json` to obtain a Context Manifest containing only summaries, reasons for recommending each item, and stable IDs. Add `--expand-context "<id>"` when the step needs the full text, source, or verification method.
 
-After using an item and establishing its outcome, report the actual result with its returned application ID: `--application "<application-id>" --outcome used-successfully|ignored|overridden|corrected|contributed-to-failure`. Do not report successful use of an item that was not used.
+If a delivered personal memory is wrong or outdated, use `comet memory correct` or `comet memory forget`. Use `comet knowledge forget` for outdated or incorrect project lessons.
 
 Do not switch workflows based on task size, file count, active changes, or model judgment. Native and Classic manage their own changes, state, and artifacts.

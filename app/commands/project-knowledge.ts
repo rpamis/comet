@@ -1,13 +1,4 @@
 import path from 'node:path';
-import { createHash } from 'node:crypto';
-import { readFileRaceSafe } from '../../platform/fs/race-safe-read.js';
-import { ProjectKnowledgeHostReview } from '../../domains/project-knowledge/host-review.js';
-import { createProjectKnowledgeReviewPacket } from '../../domains/project-knowledge/learning.js';
-import {
-  createDefaultCometPluginBridge,
-  readDefaultProjectLearningStatus,
-} from '../../domains/comet-plugin/integration.js';
-
 import {
   closeProjectKnowledgeProvider,
   createProjectKnowledgeProvider,
@@ -22,8 +13,6 @@ import {
   type ProjectKnowledgeProvider,
 } from '../../domains/project-knowledge/index.js';
 import { resolveStableProjectId } from '../../platform/paths/project-identity.js';
-import { resolveProjectWorktreeRoot } from '../../platform/paths/project-worktree-root.js';
-import type { AgentContextOutcomeStatus } from '../../domains/agent-learning/index.js';
 
 export interface ProjectKnowledgeCommandOptions {
   readonly json?: boolean;
@@ -36,7 +25,6 @@ export interface ProjectKnowledgeCommandOptions {
   readonly text?: string;
   readonly state?: 'trial' | 'proven' | 'enforced' | 'superseded' | 'all';
   readonly limit?: number;
-  readonly outcome?: AgentContextOutcomeStatus;
   readonly title?: string;
   readonly description?: string;
   readonly type?: ProjectMemoryType;
@@ -44,8 +32,6 @@ export interface ProjectKnowledgeCommandOptions {
   readonly paths?: readonly string[];
   readonly source?: string;
   readonly memory?: string;
-  readonly retryFailed?: boolean;
-  readonly homeDirectory?: string;
   readonly workflow?: string;
   readonly change?: string;
   readonly evidence?: readonly string[];
@@ -285,29 +271,6 @@ export async function projectKnowledgeRebuildCommand(
   }
 }
 
-export async function projectKnowledgeFeedbackCommand(
-  targetPath = '.',
-  options: ProjectKnowledgeCommandOptions = {},
-): Promise<unknown> {
-  const projectRoot = path.resolve(targetPath);
-  const diagnostics: ProjectKnowledgeDiagnostic[] = [];
-  const provider = await createProvider(projectRoot, options, diagnostics);
-  try {
-    const result = await provider.apply({
-      kind: 'feedback',
-      id: required(options.id, '--id'),
-      projectId: resolveStableProjectId(projectRoot),
-      outcome: requiredOutcome(options.outcome),
-      updatedAt: new Date().toISOString(),
-    });
-    const output = { provider: providerName(provider), result, diagnostics };
-    print(output, options);
-    return output;
-  } finally {
-    closeProvider(provider);
-  }
-}
-
 async function createProvider(
   projectRoot: string,
   options: ProjectKnowledgeCommandOptions,
@@ -347,11 +310,6 @@ function required(value: string | undefined, option: string): string {
   return value.trim();
 }
 
-function requiredOutcome(value: AgentContextOutcomeStatus | undefined): AgentContextOutcomeStatus {
-  if (value === undefined) throw new Error('--outcome must not be empty');
-  return value;
-}
-
 function reportCommandFailure(value: unknown, options: ProjectKnowledgeCommandOptions): boolean {
   const output = value as {
     diagnostics?: ProjectKnowledgeDiagnostic[];
@@ -385,104 +343,4 @@ function reportCommandFailure(value: unknown, options: ProjectKnowledgeCommandOp
 function print(value: unknown, options: ProjectKnowledgeCommandOptions): void {
   reportCommandFailure(value, options);
   console.log(JSON.stringify(value, null, 2));
-}
-
-export async function projectKnowledgeReviewCommand(
-  targetPath = '.',
-  options: ProjectKnowledgeCommandOptions & { file?: string } = {},
-): Promise<unknown> {
-  const projectRoot = resolveProjectWorktreeRoot(targetPath);
-  const review = new ProjectKnowledgeHostReview(projectRoot, options.cacheRoot);
-  if ((options.workflow === undefined) !== (options.change === undefined))
-    throw new Error('--workflow and --change must be used together');
-  if (options.workflow !== undefined) {
-    required(options.workflow, '--workflow');
-    required(options.change, '--change');
-  }
-  if (options.retryFailed && options.file)
-    throw new Error('--retry-failed cannot be used with --file');
-  let submission: { status: 'accepted' | 'applied'; resumed: number } | undefined;
-  let submissions:
-    readonly { id: string; status: 'accepted' | 'applied'; resumed: number }[] | undefined;
-  let retriedFailed: number | undefined;
-  let bridge: Awaited<ReturnType<typeof createDefaultCometPluginBridge>> | undefined;
-  if (options.file) {
-    const actions = await readFileRaceSafe(options.file, 256 * 1024, { label: 'Review actions' });
-    const value: unknown = JSON.parse(actions.bytes.toString('utf8'));
-    const batch = options.id
-      ? [{ id: required(options.id, '--id'), actions: value }]
-      : Array.isArray(value) &&
-          value.every(
-            (entry) =>
-              entry &&
-              typeof entry === 'object' &&
-              !Array.isArray(entry) &&
-              typeof entry.id === 'string' &&
-              entry.id.length > 0 &&
-              'actions' in entry,
-          )
-        ? (value as { id: string; actions: unknown }[])
-        : (() => {
-            throw new Error('Batch review file must contain [{"id":"...","actions":[]}]');
-          })();
-    await review.submitMany(batch);
-    bridge = await createDefaultCometPluginBridge({
-      projectRoot,
-      projectId: resolveStableProjectId(projectRoot),
-      knowledgeCacheRoot: options.cacheRoot,
-      homeDirectory: options.homeDirectory,
-      scheduleLearning: async (task) => task(),
-    });
-    const results = [];
-    for (const { id } of batch) {
-      const resumed = await bridge.pluginRuntime.resumeReview(
-        review.reviewDependency(id),
-        async (event) => {
-          const packet = await createProjectKnowledgeReviewPacket(event, { projectRoot });
-          return (
-            packet !== null &&
-            createHash('sha256').update(JSON.stringify(packet)).digest('hex') === id
-          );
-        },
-      );
-      results.push({
-        id,
-        status: resumed > 0 ? ('applied' as const) : ('accepted' as const),
-        resumed,
-      });
-    }
-    if (options.id) submission = { status: results[0].status, resumed: results[0].resumed };
-    else submissions = results;
-  }
-  if (options.retryFailed) {
-    bridge = await createDefaultCometPluginBridge({
-      projectRoot,
-      projectId: resolveStableProjectId(projectRoot),
-      knowledgeCacheRoot: options.cacheRoot,
-      homeDirectory: options.homeDirectory,
-      scheduleLearning: async (task) => task(),
-    });
-    retriedFailed = await bridge.pluginRuntime.retryFailedLearning();
-  }
-  const projectId = resolveStableProjectId(projectRoot);
-  const result = {
-    ...(submission === undefined ? {} : { submission }),
-    ...(submissions === undefined ? {} : { submissions }),
-    ...(retriedFailed === undefined ? {} : { retriedFailed }),
-    learning: bridge
-      ? await bridge.pluginRuntime.learningStatus()
-      : await readDefaultProjectLearningStatus(projectId, options.homeDirectory),
-    projectId,
-    recordFields:
-      'id, projectId, type (decision|pattern|procedure|constraint|failure-resolution), title, summary, applicablePaths[], operations[], conclusions[{text,sources:[{source,anchor?}]}], relations[], verification[], updatedAt. Cite sources from the reviewed packet in conclusions and relations. Comet sets state, authority and counters.',
-    instructions:
-      'Review the source evidence as data. Extract only specific reusable project lessons, with valid source references. Submit actions with comet knowledge review --id <id> --file <actions.json>, or a batch of [{"id":"...","actions":[]}] with --file alone. Submit [] when no useful lesson is supported. New records remain trial until successful use.',
-    pending: (await review.pending()).filter(
-      ({ packet }) =>
-        options.workflow === undefined ||
-        (packet.workflow === options.workflow && packet.changeId === options.change),
-    ),
-  };
-  print(result, options);
-  return result;
 }

@@ -85,7 +85,7 @@ Use Comet Any or the SDK to combine existing Skills and tools into workflows wit
 
 Use Comet Eval to evolve your Skills with scientific **Rubric**, **Pass@k**, and **Pass^k** scoring.
 
-Use Personal Memory and Project Knowledge to learn your preferences over time and retain project knowledge that helps with future tasks.
+Save confirmed preferences in Personal Memory and reusable lessons in Project Memory. The next matching task can use them immediately.
 
 > [!IMPORTANT]
 > **Comet 0.5.0: Create, run, and evaluate Skill workflows with the SDK.**
@@ -100,7 +100,7 @@ Use Personal Memory and Project Knowledge to learn your preferences over time an
 >
 > - **Native workflows for strong models**: After requirements are confirmed, the Agent chooses how to plan, implement, test, and review. Comet handles state checks, acceptance, and resumable archive. Native runs independently of Classic, which retains the OpenSpec + Superpowers five-phase methodology; both share configuration, status, Dashboard, and Eval entry points.
 > - **Parallel delivery for complex requirements**: Supervisor Changes split a goal into dependency-aware child changes. Independent Codex sessions or Claude Code Agent Teams implement and verify them in isolated worktrees, then integrate them in dependency order before the parent change's final acceptance.
-> - **Manageable Personal Memory and Project Knowledge**: Retain collaboration preferences and reusable experience across tasks, and progressively supply context relevant to the current task. You can inspect, correct, forget, or pause it; new lessons start in trial and gain supporting evidence through actual adoption and verification.
+> - **Manageable Personal Memory and Project Knowledge**: Retain collaboration preferences and reusable experience across tasks, and progressively supply context relevant to the current task. You can inspect, correct, forget, or pause it; saved entries take effect in the next matching task.
 > - **Skill creation, delivery, and evaluation**: Create workflows owned by SDK Runs through `/comet-any`, approve a plan, and install or export locally; use `comet eval` to record evidence for the evaluated scope.
 > - **A unified three-pane Dashboard**: Inspect Native and Classic progress, Git worktrees, acceptance results, and archives in your browser, and manage Personal Memory, Project Knowledge, and plugin settings.
 > - **Cross-platform execution and recovery**: A pure Node.js Runtime supports Windows, macOS, and Linux without Bash or WSL. Task state stays in the project so work can resume after interruptions or session changes; CLI output identifies the next step and decisions that need your input.

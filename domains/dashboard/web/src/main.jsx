@@ -338,7 +338,7 @@ const PROJECT_KNOWLEDGE_CATEGORY_GROUPS = localized([
 const PERSONAL_MEMORY_FILTERS = localized([
   {
     key: 'all',
-    label: '全部记忆',
+    label: '当前记忆',
     description: '全部当前有效的个人记忆；历史记录单独查看',
     example: '包括个人偏好与事实、协作约定和任务经验。',
   },
@@ -361,6 +361,12 @@ const PERSONAL_MEMORY_FILTERS = localized([
     example: '例如：一次故障处理中验证有效的经验。',
   },
   {
+    key: 'superseded',
+    label: '已替代',
+    description: '查看由新版条目替代的记忆',
+    example: '可比较旧条目与更新后的内容。',
+  },
+  {
     key: 'history',
     label: '历史记录',
     description: '已替代、冲突或已忘记的记忆，默认不再提供给 Agent',
@@ -369,7 +375,6 @@ const PERSONAL_MEMORY_FILTERS = localized([
 ]);
 
 const PROJECT_KNOWLEDGE_STATE_LABELS = localized({
-  trial: '试用中',
   proven: '已验证',
   enforced: '强制执行',
   superseded: '已替代',
@@ -398,7 +403,10 @@ function personalMemoryFilterMeta(key) {
 
 function projectKnowledgeStateLabel(record) {
   if (record.authority === 'user' && record.state !== 'superseded') return t('已启用');
-  return PROJECT_KNOWLEDGE_STATE_LABELS[record.state] ?? t('状态未知');
+  return (
+    PROJECT_KNOWLEDGE_STATE_LABELS[record.state === 'trial' ? 'proven' : record.state] ??
+    t('状态未知')
+  );
 }
 
 function projectKnowledgeStateMatches(record, filter) {
@@ -1399,7 +1407,10 @@ function DashboardApp({
                 .toLocaleLowerCase();
               if (!terms.every((term) => text.includes(term))) return false;
               if (!input?.managementFilter || input.managementFilter === 'all') return true;
+              if (input.managementFilter === 'current') return isActiveMemoryRecord(record);
               if (input.managementFilter === 'history') return !isActiveMemoryRecord(record);
+              if (input.managementFilter === 'superseded')
+                return (record.status ?? record.state) === 'superseded';
               return (
                 isActiveMemoryRecord(record) &&
                 record.memoryType ===
@@ -3618,7 +3629,6 @@ function ContextManifestDetailsModal({
   const contentLabel = labels.contentLabel ?? t('记忆内容');
   const typeLabel = labels.typeLabel ?? t('记忆类型');
   const deliveryLabel = labels.deliveryLabel ?? t('提供给 Agent 的内容');
-  const outcomeLabel = labels.outcomeLabel ?? t('应用结果');
   const navigationLabel = labels.navigationLabel ?? t('本次使用的记忆');
 
   useEffect(() => {
@@ -3724,10 +3734,6 @@ function ContextManifestDetailsModal({
                 <div>
                   <dt>{deliveryLabel}</dt>
                   <dd>{contextDeliveryLabel(item.lastApplication ?? item)}</dd>
-                </div>
-                <div>
-                  <dt>{outcomeLabel}</dt>
-                  <dd>{contextOutcomeLabel(item.outcome ?? item.lastApplication?.outcome)}</dd>
                 </div>
                 <div>
                   <dt>{t('最近应用')}</dt>
@@ -4729,7 +4735,7 @@ function isActiveMemoryRecord(record) {
 function personalMemoryStateLabel(record) {
   const state = record.status ?? record.state;
   if (state === 'proven' && isUserProvidedMemory(record)) return t('已启用');
-  if (state === 'trial') return t('试用中');
+  if (state === 'trial') return t('已验证');
   if (state === 'proven') return t('已验证');
   if (state === 'conflict') return t('存在冲突');
   if (state === 'tombstoned') return t('已忘记');
@@ -4786,15 +4792,6 @@ function formatContextManifestPreview(value) {
 function contextDeliveryLabel(application) {
   if (!application) return t('尚未应用');
   return application.delivery === 'full' ? t('完整内容') : t('摘要提示');
-}
-
-function contextOutcomeLabel(outcome) {
-  if (!outcome) return t('尚未反馈结果');
-  if (outcome === 'used-successfully') return t('应用成功');
-  if (outcome === 'ignored') return t('未使用');
-  if (outcome === 'overridden') return t('已被覆盖');
-  if (outcome === 'corrected') return t('已纠正');
-  return t('导致失败');
 }
 
 async function copyText(text) {
@@ -5230,7 +5227,6 @@ function ContextUsageCenter({
                     page?.data?.contextUsage,
                     timeSelection.preset === '7d' ? undefined : timeRange,
                   )}
-                  rangeLabel={rangeLabel}
                   title={t(
                     pluginId === 'comet.personal-memory'
                       ? '个人记忆检索与使用'
@@ -6155,9 +6151,7 @@ function PersonalMemorySettings({ page, data, readOnly = false, onInvoke }) {
   const records = management.records ?? retrieval.records ?? [];
   const conflictingRecords = records.filter((record) => record.status === 'conflict');
   const projectKey = data?.projectKey;
-  const learningAllowed = policy.learning !== false;
   const retrievalAllowed = policy.retrieval !== false;
-  const learningPaused = projectKey && (status.pausedLearningProjects ?? []).includes(projectKey);
   const retrievalPaused = projectKey && (status.pausedRetrievalProjects ?? []).includes(projectKey);
   const syncMessage = status.sync?.message ?? t('本地记忆仓库已连接');
   const provider = status.provider?.provider ?? 'local';
@@ -6233,32 +6227,8 @@ function PersonalMemorySettings({ page, data, readOnly = false, onInvoke }) {
             <div className="dashboard-settings-panel-head">
               <div>
                 <h4 id="memory-global-settings">{t('全局能力')}</h4>
-                <p>{t('控制个人记忆是否学习新偏好并写入任务上下文')}</p>
+                <p>{t('控制是否在任务中提供已保存的个人记忆')}</p>
               </div>
-            </div>
-            <div className="dashboard-memory-setting">
-              <div className="dashboard-memory-setting-copy">
-                <strong>{t('自动学习')}</strong>
-                <span>
-                  {personalMemoryCapabilityLabel(
-                    status,
-                    'learningEnabled',
-                    t('会沉淀稳定偏好'),
-                    t('已暂停自动沉淀'),
-                  )}
-                </span>
-              </div>
-              <Switch
-                size="small"
-                checked={status.learningEnabled === true}
-                disabled={
-                  readOnly ||
-                  status.availability === 'unavailable' ||
-                  status.learningEnabled === undefined
-                }
-                aria-label={t('切换自动学习')}
-                onChange={(enabled) => onInvoke('set-learning', { enabled })}
-              />
             </div>
             <div className="dashboard-memory-setting">
               <div className="dashboard-memory-setting-copy">
@@ -6289,29 +6259,8 @@ function PersonalMemorySettings({ page, data, readOnly = false, onInvoke }) {
             <div className="dashboard-settings-panel-head">
               <div>
                 <h4 id="memory-project-settings">{t('当前项目')}</h4>
-                <p>{t('单独暂停这个项目的学习或任务注入')}</p>
+                <p>{t('单独设置当前项目的记忆注入')}</p>
               </div>
-            </div>
-            <div className="dashboard-memory-setting">
-              <div className="dashboard-memory-setting-copy">
-                <strong>{t('项目学习')}</strong>
-                <span>
-                  {!learningAllowed
-                    ? t('项目配置已禁止自动学习')
-                    : learningPaused
-                      ? t('当前项目暂停自动学习')
-                      : t('允许当前项目沉淀新偏好')}
-                </span>
-              </div>
-              <Switch
-                size="small"
-                checked={Boolean(projectKey && learningAllowed && !learningPaused)}
-                disabled={readOnly || !projectKey || !learningAllowed}
-                aria-label={t('切换当前项目学习')}
-                onChange={(enabled) =>
-                  onInvoke('pause-project-learning', { projectKey, paused: !enabled })
-                }
-              />
             </div>
             <div className="dashboard-memory-setting">
               <div className="dashboard-memory-setting-copy">
@@ -7147,7 +7096,6 @@ function ProjectKnowledgeRegistry({
               onChange={onStateFilterChange}
               options={[
                 { value: 'active', label: t('当前有效') },
-                { value: 'trial', label: t('试用中') },
                 { value: 'proven', label: t('已验证') },
                 { value: 'enforced', label: t('强制执行') },
                 { value: 'superseded', label: t('已替代') },
@@ -7334,9 +7282,7 @@ function ContextApplicationHistory({
             </p>
             <footer className="dashboard-context-application-history-meta">
               <time dateTime={application.appliedAt}>{formatTimestamp(application.appliedAt)}</time>
-              <span className={`is-${application.outcome ?? 'unknown'}`}>
-                {contextOutcomeLabel(application.outcome)}
-              </span>
+              <span>{contextDeliveryLabel(application)}</span>
             </footer>
           </article>
         ))}
@@ -7385,14 +7331,8 @@ function ProjectKnowledgeInspector({
         </div>
         <p>{knowledgeText(record, record.summary)}</p>
       </header>
-      {record.state === 'trial' && (
-        <div className="dashboard-knowledge-inspector-warning" role="status">
-          <ReloadOutlined aria-hidden="true" />
-          <span>{t('这条知识正在试用，Agent 会按相关性谨慎召回；成功应用后会提升为已验证。')}</span>
-        </div>
-      )}
       <section>
-        <h4>{t('最近一次提供与反馈')}</h4>
+        <h4>{t('最近一次提供')}</h4>
         <dl>
           <div>
             <dt>{t('为什么匹配')}</dt>
@@ -7408,29 +7348,6 @@ function ProjectKnowledgeInspector({
                 <dt>{t('提供时间')}</dt>
                 <dd>{formatTimestamp(record.lastApplication.appliedAt)}</dd>
               </div>
-              <div>
-                <dt>{t('应用结果')}</dt>
-                <dd>{contextOutcomeLabel(record.lastApplication.outcome)}</dd>
-              </div>
-              <div>
-                <dt>{t('采用依据')}</dt>
-                <dd>
-                  {record.lastApplication.outcomeEvents?.at(-1)?.evidence?.decision ??
-                    t('尚未记录具体采用决定')}
-                </dd>
-              </div>
-              {record.lastApplication.outcomeEvents?.at(-1)?.evidence?.verification && (
-                <div>
-                  <dt>{t('Agent 平台验证结果')}</dt>
-                  <dd>
-                    {record.lastApplication.outcomeEvents.at(-1).evidence.verification.command}
-                    {' · '}
-                    {record.lastApplication.outcomeEvents.at(-1).evidence.verification.success
-                      ? t('通过')
-                      : t('失败')}
-                  </dd>
-                </div>
-              )}
             </>
           )}
           {projectPolicyActivationLabel(record.activation) && (
@@ -7528,15 +7445,8 @@ function ProjectKnowledgeInspector({
             <dd>{formatTimestamp(record.updatedAt)}</dd>
           </div>
           <div>
-            <dt>{t('应用效果')}</dt>
-            <dd>
-              {t('已应用 ')}
-              {record.applicationCount ?? 0}
-              {t(' 次 · 成功 ')}
-              {record.successCount ?? 0}
-              {t(' 次 · 需修正')} {record.failureCount ?? 0}
-              {t(' 次')}
-            </dd>
+            <dt>{t('提供给 Agent 的次数')}</dt>
+            <dd>{record.contextApplicationCount ?? record.applicationHistory?.length ?? 0}</dd>
           </div>
           <div>
             <dt>{t('记录标识')}</dt>
@@ -7553,15 +7463,6 @@ function ProjectKnowledgeInspector({
           >
             {record.state === 'superseded' ? t('纠正并恢复') : t('纠正记录')}
           </Button>
-          {record.state === 'trial' && (
-            <Button
-              icon={<ReloadOutlined />}
-              disabled={readOnly}
-              onClick={() => onInvoke('refresh', { id: record.id })}
-            >
-              {t('重新检查来源')}
-            </Button>
-          )}
           {record.state !== 'superseded' && (
             <Button
               type="text"
@@ -7853,7 +7754,6 @@ function ContextManifestPreview({
   const contentLabel = labels.contentLabel ?? t('记忆内容');
   const typeLabel = labels.typeLabel ?? t('记忆类型');
   const deliveryLabel = labels.deliveryLabel ?? t('提供内容');
-  const outcomeLabel = labels.outcomeLabel ?? t('结果');
   const summaryCountLabel = labels.summaryCountLabel ?? t('条记忆');
   const toggleLabel = labels.toggleLabel ?? (() => t('查看{0}', [detailLabel]));
   const toggleItem = (item) => {
@@ -7960,12 +7860,6 @@ function ContextManifestPreview({
                         <dt>{deliveryLabel}</dt>
                         <dd>{contextDeliveryLabel(item.lastApplication ?? item)}</dd>
                       </div>
-                      <div>
-                        <dt>{outcomeLabel}</dt>
-                        <dd>
-                          {contextOutcomeLabel(item.outcome ?? item.lastApplication?.outcome)}
-                        </dd>
-                      </div>
                     </dl>
                     {detailMode === 'inline' && expanded && (
                       <section
@@ -7989,12 +7883,6 @@ function ContextManifestPreview({
                           <div>
                             <dt>{deliveryLabel}</dt>
                             <dd>{contextDeliveryLabel(item.lastApplication ?? item)}</dd>
-                          </div>
-                          <div>
-                            <dt>{outcomeLabel}</dt>
-                            <dd>
-                              {contextOutcomeLabel(item.outcome ?? item.lastApplication?.outcome)}
-                            </dd>
                           </div>
                           <div>
                             <dt>{t('最近应用')}</dt>
@@ -8189,11 +8077,23 @@ function ProjectMemoryPanel({ summary, readOnly = false, onInvoke, viewScope }) 
                       <span className="dashboard-record-origin">{entry.slug}</span>
                     </div>
                     <p>{entry.description}</p>
+                    {(entry.operations?.length > 0 ||
+                      entry.phases?.length > 0 ||
+                      entry.verification?.length > 0) && (
+                      <p>
+                        {[
+                          ...(entry.operations ?? []),
+                          ...(entry.phases ?? []),
+                          ...(entry.verification ?? []).map(({ command }) => command),
+                        ].join(' · ')}
+                      </p>
+                    )}
                   </div>
                   <div className="dashboard-project-memory-type">
                     <Tag color={PROJECT_MEMORY_TYPE_META[entry.type]?.tone}>
                       {projectMemoryTypeLabel(entry.type)}
                     </Tag>
+                    {entry.operations && <Tag color="green">{t('已启用')}</Tag>}
                   </div>
                   <div className="dashboard-memory-table-time">
                     {formatTimestamp(entry.updated)}
@@ -8291,20 +8191,52 @@ function ProjectMemoryPanel({ summary, readOnly = false, onInvoke, viewScope }) 
                     <strong>{selectedEntry.paths.join('、')}</strong>
                   </div>
                 )}
+                {(selectedEntry.operations ?? []).length > 0 && (
+                  <div>
+                    <span>{t('适用操作')}</span>
+                    <strong>{selectedEntry.operations.join('、')}</strong>
+                  </div>
+                )}
+                {(selectedEntry.phases ?? []).length > 0 && (
+                  <div>
+                    <span>{t('适用阶段')}</span>
+                    <strong>{selectedEntry.phases.join('、')}</strong>
+                  </div>
+                )}
+                {(selectedEntry.verification ?? []).map(({ command, expected }) => (
+                  <div key={command}>
+                    <span>{t('验证命令')}</span>
+                    <strong>{expected ? `${command} · ${expected}` : command}</strong>
+                  </div>
+                ))}
                 {selectedEntry.source && (
                   <div>
                     <span>{t('来源')}</span>
                     <strong>{selectedEntry.source}</strong>
                   </div>
                 )}
-                {(selectedEntry.evidence ?? []).length > 0 && (
+                {((selectedEntry.evidence ?? []).length > 0 || selectedEntry.operations) && (
                   <div>
                     <span>{t('证据来源')}</span>
-                    <strong>{selectedEntry.evidence.join('、')}</strong>
+                    <strong>{selectedEntry.evidence?.join('、') || t('尚未关联来源文件')}</strong>
                   </div>
                 )}
               </div>
             </section>
+            {currentDetail?.history && (
+              <ContextApplicationHistory
+                applications={currentDetail.history.items}
+                recordId={selectedEntry.slug}
+                total={currentDetail.history.total}
+                cursor={currentDetail.history.nextCursor}
+                onLoadPage={(cursor) =>
+                  onInvoke('application-history', {
+                    candidateId: `project-memory:${selectedEntry.slug}`,
+                    cursor,
+                  })
+                }
+              />
+            )}
             <section>
               <h4>{t('使用方式')}</h4>
               <div className="dashboard-memory-inspector-list">
@@ -8619,9 +8551,6 @@ function ProjectKnowledgeCenter({ page, data, readOnly = false, onInvoke, viewSc
             {knowledgeCounts.superseded}
             {t(' 条')}
             {snapshot.truncated ? t(' · 列表已截断') : ''}
-            {snapshot.pendingHostReviewCount > 0
-              ? t(' · {0} 条经验待 Agent 评审', [snapshot.pendingHostReviewCount])
-              : ''}
           </span>
         </div>
         <Button
@@ -8677,7 +8606,6 @@ function ProjectKnowledgeCenter({ page, data, readOnly = false, onInvoke, viewSc
           contentLabel: t('项目知识内容'),
           typeLabel: t('项目知识类型'),
           deliveryLabel: t('提供给 Agent 的内容'),
-          outcomeLabel: t('应用结果'),
           summaryCountLabel: t('条项目知识'),
           navigationLabel: t('本次使用的项目知识'),
           toggleLabel: () => t('查看项目知识详情'),
@@ -8828,6 +8756,7 @@ function ProjectKnowledgeCenter({ page, data, readOnly = false, onInvoke, viewSc
               verification: splitProjectKnowledgeLines(createDraft.verification),
             });
             if (result !== undefined) {
+              setWorkspaceTab('memory');
               setCreateOpen(false);
               setCreateDraft({
                 type: 'constraint',
@@ -8849,7 +8778,9 @@ function ProjectKnowledgeCenter({ page, data, readOnly = false, onInvoke, viewSc
           <Form.Item label={t('知识类型')} required>
             <Select
               value={createDraft.type}
-              options={PROJECT_KNOWLEDGE_TYPE_OPTIONS}
+              options={PROJECT_KNOWLEDGE_TYPE_OPTIONS.filter(({ value }) =>
+                Object.hasOwn(PROJECT_MEMORY_TYPE_META, value),
+              )}
               onChange={(type) => setCreateDraft((draft) => ({ ...draft, type }))}
               aria-label={t('知识类型')}
             />
@@ -9004,8 +8935,12 @@ function PersonalMemoryCenter({ data, readOnly = false, demo = false, onInvoke, 
   const [memoryLoadError, setMemoryLoadError] = useState(false);
   const invokeRef = useRef(onInvoke);
   invokeRef.current = onInvoke;
+  const provider = data?.status?.provider?.provider ?? 'local';
+  const useRemoteCurrentPage = provider === 'remote' && memoryFilter === 'all';
+  const currentManagementFilter = useRemoteCurrentPage ? 'all' : 'current';
   const requestKey = JSON.stringify([
     data?.projectKey,
+    provider,
     memoryQuery.trim(),
     memoryFilter,
     memoryOffset,
@@ -9041,7 +8976,7 @@ function PersonalMemoryCenter({ data, readOnly = false, demo = false, onInvoke, 
     const timer = setTimeout(async () => {
       const result = await invokeRef.current('manage', {
         query: memoryQuery.trim() || undefined,
-        managementFilter: memoryFilter,
+        managementFilter: memoryFilter === 'all' ? currentManagementFilter : memoryFilter,
         offset: memoryOffset,
         ...(memoryMaxBytes === undefined ? {} : { maxBytes: memoryMaxBytes }),
       });
@@ -9086,6 +9021,9 @@ function PersonalMemoryCenter({ data, readOnly = false, demo = false, onInvoke, 
   );
   const episodeRecords = liveRecords.filter((record) => record.memoryType === 'personal-episode');
   const historyRecords = managedRecords.filter((record) => !isActiveMemoryRecord(record));
+  const supersededRecords = historyRecords.filter(
+    (record) => (record.status ?? record.state) === 'superseded',
+  );
   const memoryCounts = status.counts ?? {
     active: liveRecords.length,
     trial: liveRecords.filter((record) => (record.status ?? record.state) === 'trial').length,
@@ -9094,15 +9032,19 @@ function PersonalMemoryCenter({ data, readOnly = false, demo = false, onInvoke, 
     tombstones: managedRecords.filter((record) => record.status === 'tombstoned').length,
   };
   const totalMemoryRecordCount = memoryCounts.active;
-  const notifications = data?.notifications ?? [];
+  const filterCounts = {
+    profile: coreRecords.length,
+    policy: policyRecords.length,
+    episode: episodeRecords.length,
+    history: historyRecords.length,
+    superseded: supersededRecords.length,
+    ...management.counts,
+    all: management.counts
+      ? management.counts.all - management.counts.history
+      : totalMemoryRecordCount,
+  };
   const projectKey = data?.projectKey;
   const memoryFileCount = status.files?.length ?? 0;
-  const provider = status.provider?.provider ?? 'local';
-  const learningDiagnostic = personalMemoryLearningDiagnostic(status.learning, status);
-  const learningDetails = personalMemoryLearningDetails(status.learning, status);
-  const learningCheckedAt = status.learning?.lastCheckedAt
-    ? formatTimestamp(status.learning.lastCheckedAt)
-    : '';
   const profileUsage = status.profile
     ? t('个人偏好与事实 {0} 字符 · 单次注入预算 {1}', [
         status.profile.usedChars,
@@ -9118,7 +9060,7 @@ function PersonalMemoryCenter({ data, readOnly = false, demo = false, onInvoke, 
     [record.text, record.category, record.memoryClass, record.reason]
       .filter(Boolean)
       .some((value) => String(value).toLocaleLowerCase().includes(normalizedMemoryQuery));
-  const memoryGroups = [
+  const currentMemoryGroups = [
     {
       key: 'profile',
       title: personalMemoryFilterMeta('profile').label,
@@ -9134,12 +9076,21 @@ function PersonalMemoryCenter({ data, readOnly = false, demo = false, onInvoke, 
       title: personalMemoryFilterMeta('episode').label,
       records: episodeRecords.filter(matchesMemoryQuery),
     },
+  ];
+  const historicalMemoryGroups = [
     {
       key: 'history',
       title: t('历史记录'),
       records: historyRecords.filter(matchesMemoryQuery),
     },
-  ].filter(
+    {
+      key: 'superseded',
+      title: t('已替代'),
+      records: supersededRecords.filter(matchesMemoryQuery),
+    },
+  ];
+  const showsHistory = memoryFilter === 'history' || memoryFilter === 'superseded';
+  const memoryGroups = (showsHistory ? historicalMemoryGroups : currentMemoryGroups).filter(
     (group) => group.records.length > 0 && (memoryFilter === 'all' || memoryFilter === group.key),
   );
   const visibleMemoryRecords = memoryGroups.flatMap((group) => group.records);
@@ -9155,13 +9106,15 @@ function PersonalMemoryCenter({ data, readOnly = false, demo = false, onInvoke, 
     ? t('没有匹配的个人记忆')
     : memoryFilter === 'history'
       ? t('还没有被替代、遗忘或冲突的历史记忆')
-      : totalMemoryRecordCount === 0
-        ? memoryCounts.history > 0
-          ? t('当前没有有效个人记忆；已有 {0} 条历史记录', [memoryCounts.history])
-          : memoryFileCount > 0
-            ? t('当前没有有效个人记忆；已有记忆文件中暂无可复用的内容')
-            : t('当前还没有形成可复用的个人记忆')
-        : activeMemoryFilter.description;
+      : memoryFilter === 'superseded'
+        ? t('还没有被替代的记忆')
+        : totalMemoryRecordCount === 0
+          ? memoryCounts.history > 0
+            ? t('当前没有有效个人记忆；已有 {0} 条历史记录', [memoryCounts.history])
+            : memoryFileCount > 0
+              ? t('当前没有有效个人记忆；已有记忆文件中暂无可复用的内容')
+              : t('当前还没有形成可复用的个人记忆')
+          : activeMemoryFilter.description;
 
   useEffect(() => {
     if (selectedRecord?.id !== selectedMemoryId) setSelectedMemoryId(selectedRecord?.id ?? null);
@@ -9350,13 +9303,6 @@ function PersonalMemoryCenter({ data, readOnly = false, demo = false, onInvoke, 
           </div>
         }
       />
-      {notifications.length > 0 && (
-        <div className="mb-3 space-y-2">
-          {notifications.map((notice, index) => (
-            <Alert key={`${notice}-${index}`} type="info" showIcon message={notice} />
-          ))}
-        </div>
-      )}
       {data?.partial && (
         <Alert
           className="mb-3"
@@ -9380,7 +9326,6 @@ function PersonalMemoryCenter({ data, readOnly = false, demo = false, onInvoke, 
           contentLabel: t('记忆内容'),
           typeLabel: t('记忆类型'),
           deliveryLabel: t('提供给 Agent 的内容'),
-          outcomeLabel: t('应用结果'),
           summaryCountLabel: t('条记忆'),
           navigationLabel: t('本次使用的个人记忆'),
         }}
@@ -9406,64 +9351,24 @@ function PersonalMemoryCenter({ data, readOnly = false, demo = false, onInvoke, 
             />
           </div>
           <nav>
-            {PERSONAL_MEMORY_FILTERS.map((item) => {
-              const count =
-                management.counts?.[item.key] ??
-                (item.key === 'all'
-                  ? totalMemoryRecordCount
-                  : item.key === 'profile'
-                    ? coreRecords.length
-                    : item.key === 'policy'
-                      ? policyRecords.length
-                      : item.key === 'episode'
-                        ? episodeRecords.length
-                        : historyRecords.length);
-              return (
-                <Tooltip key={item.key} title={item.description} placement="right">
-                  <button
-                    type="button"
-                    className={memoryFilter === item.key ? 'is-active' : ''}
-                    aria-pressed={memoryFilter === item.key}
-                    onClick={() => {
-                      setMemoryFilter(item.key);
-                      resetMemoryPage();
-                    }}
-                  >
-                    <span>{item.label}</span>
-                    <strong>{count}</strong>
-                  </button>
-                </Tooltip>
-              );
-            })}
+            {PERSONAL_MEMORY_FILTERS.map((item) => (
+              <Tooltip key={item.key} title={item.description} placement="right">
+                <button
+                  type="button"
+                  className={memoryFilter === item.key ? 'is-active' : ''}
+                  aria-pressed={memoryFilter === item.key}
+                  onClick={() => {
+                    setMemoryFilter(item.key);
+                    resetMemoryPage();
+                  }}
+                >
+                  <span>{item.label}</span>
+                  <strong>{filterCounts[item.key]}</strong>
+                </button>
+              </Tooltip>
+            ))}
           </nav>
           <div className="dashboard-memory-filter-summary">
-            <Tooltip title={learningDetails || undefined} placement="right">
-              <div
-                className="dashboard-memory-learning-diagnostic"
-                role="status"
-                tabIndex={learningDetails ? 0 : undefined}
-              >
-                <span>{t('最近学习检查')}</span>
-                <strong>{learningDiagnostic}</strong>
-                {learningCheckedAt && <small>{learningCheckedAt}</small>}
-                {learningDetails && (
-                  <span className="dashboard-memory-learning-diagnostic-details">
-                    {learningDetails}
-                  </span>
-                )}
-              </div>
-            </Tooltip>
-            <div>
-              <span
-                className={`dashboard-tool-state-dot ${
-                  status.learningEnabled === true && status.availability !== 'unavailable'
-                    ? 'is-success'
-                    : 'is-muted'
-                }`}
-              />
-              {t('自动学习')}
-              {personalMemoryCapabilityLabel(status, 'learningEnabled', t('已开启'), t('已暂停'))}
-            </div>
             <div>
               <span
                 className={`dashboard-tool-state-dot ${
@@ -9549,15 +9454,17 @@ function PersonalMemoryCenter({ data, readOnly = false, demo = false, onInvoke, 
             {memoryLoadError && (
               <Alert type="error" showIcon message={t('个人记忆加载失败，请重试搜索或刷新页面')} />
             )}
-            {(management.conflicts ?? []).map((conflict, index) => (
-              <Alert
-                key={`${conflict.updatedAt}:${index}`}
-                type="warning"
-                showIcon
-                message={t('记忆证据存在冲突')}
-                description={conflict.texts.join(' / ')}
-              />
-            ))}
+            {(memoryFilter === 'history' ? (management.conflicts ?? []) : []).map(
+              (conflict, index) => (
+                <Alert
+                  key={`${conflict.updatedAt}:${index}`}
+                  type="warning"
+                  showIcon
+                  message={t('记忆证据存在冲突')}
+                  description={conflict.texts.join(' / ')}
+                />
+              ),
+            )}
             {!memoryLoading && visibleMemoryRecords.length === 0 ? (
               <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={memoryEmptyDescription} />
             ) : (
@@ -9578,7 +9485,7 @@ function PersonalMemoryCenter({ data, readOnly = false, demo = false, onInvoke, 
           </div>
           <div className="dashboard-memory-pagination" aria-label={t('个人记忆分页')}>
             <span role="status">
-              {Number.isInteger(management.total)
+              {Number.isInteger(management.total) && !useRemoteCurrentPage
                 ? t('当前显示 {0}–{1} 条，共 {2} 条', [
                     (management.records?.length ?? 0) + (management.conflicts?.length ?? 0) === 0
                       ? 0
@@ -9588,7 +9495,7 @@ function PersonalMemoryCenter({ data, readOnly = false, demo = false, onInvoke, 
                       (management.conflicts?.length ?? 0),
                     management.total,
                   ])
-                : t('已加载 {0} 条', [managedRecords.length])}
+                : t('已加载 {0} 条', [visibleMemoryRecords.length])}
             </span>
             {management.truncated && (
               <span>{t('本页受条数或字节预算限制，后续记录可继续查看')}</span>
@@ -9701,12 +9608,6 @@ function PersonalMemoryCenter({ data, readOnly = false, demo = false, onInvoke, 
                         <span>{t('最近应用')}</span>
                         <strong>{formatTimestamp(selectedRecord.lastApplication.appliedAt)}</strong>
                       </div>
-                      <div>
-                        <span>{t('应用结果')}</span>
-                        <strong>
-                          {contextOutcomeLabel(selectedRecord.lastApplication.outcome)}
-                        </strong>
-                      </div>
                     </>
                   )}
                 </div>
@@ -9781,13 +9682,8 @@ function PersonalMemoryCenter({ data, readOnly = false, demo = false, onInvoke, 
                     <strong>{formatTimestamp(selectedRecord.updatedAt)}</strong>
                   </div>
                   <div>
-                    <span>{t('应用效果')}</span>
-                    <strong>
-                      {selectedRecord.applicationCount ?? 0}
-                      {t(' 次 · 成功')} {selectedRecord.successCount ?? 0}
-                      {t(' 次 · 需修正')} {selectedRecord.failureCount ?? 0}
-                      {t(' 次')}
-                    </strong>
+                    <span>{t('提供给 Agent 的次数')}</span>
+                    <strong>{selectedRecord.applicationCount ?? 0}</strong>
                   </div>
                 </div>
                 {selectedRecord.reason && <p>{systemText(selectedRecord.reason)}</p>}
@@ -9981,50 +9877,6 @@ function personalMemoryCapabilityLabel(status = {}, field, enabledLabel, disable
   }
   if (status[field] === undefined) return t('状态未知（Provider 未确认）');
   return status[field] ? enabledLabel : disabledLabel;
-}
-
-function personalMemoryLearningDiagnostic(learning = {}, status = {}) {
-  if (status.learningAvailability === 'unavailable') {
-    return t('不可用{0}', [
-      status.learningAvailabilityReason ? `：${status.learningAvailabilityReason}` : '',
-    ]);
-  }
-  if (status.availability === 'unavailable') {
-    return t('不可用{0}', [status.availabilityReason ? `：${status.availabilityReason}` : '']);
-  }
-  if (learning.lastCheck === 'not-run' || learning.lastCheck === undefined) return t('尚未检查');
-  if (learning.lastCheck === 'no-observation') return t('本次没有合格观察');
-  if (learning.submissionVerified === false) return t('当前 change 没有对应观察');
-  switch (learning.lastResult) {
-    case 'candidate-created':
-      return t('已形成候选，等待独立证据');
-    case 'candidate-promoted':
-      return t('已晋级为可复用记忆');
-    case 'deduplicated':
-      return t('已去重，未重复计数');
-    case 'deferred':
-      return t('评审待重试');
-    case 'ignored':
-      return t('当前项目已跳过学习');
-    case 'skipped':
-      return t('本次观察已跳过');
-    default:
-      return t('已提交，等待结果');
-  }
-}
-
-function personalMemoryLearningDetails(learning = {}, status = {}) {
-  if (status.learningAvailability === 'unavailable' || learning === undefined) return '';
-  const details = [];
-  if (learning.lastCheckedAt) details.push(t('时间：{0}', [learning.lastCheckedAt]));
-  const ownership = [
-    learning.lastProjectKey ? t('项目 {0}', [learning.lastProjectKey]) : '',
-    learning.lastWorkflow ? `workflow ${learning.lastWorkflow}` : '',
-    learning.lastChangeId ? `change ${learning.lastChangeId}` : '',
-  ].filter(Boolean);
-  if (ownership.length > 0) details.push(t('归属：{0}', [ownership.join(' · ')]));
-  if (learning.lastReason?.trim()) details.push(t('原因：{0}', [learning.lastReason.trim()]));
-  return details.join(' · ');
 }
 
 function AntSummaryCards({ snapshot, summaryData, selectedKey, onAction }) {

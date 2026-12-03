@@ -30,6 +30,7 @@ import { ensureCliBuilt } from '../helpers/ensure-cli-built.js';
 import { LocalProjectKnowledgeProvider } from '../../domains/project-knowledge/local-provider.js';
 import { createUserProjectKnowledgeRecord } from '../../domains/project-knowledge/records.js';
 import { resolveStableProjectId } from '../../platform/paths/project-identity.js';
+import { createDefaultDashboardPluginHostFactory } from '../../domains/dashboard/default-plugin-host.js';
 import { defaultProjectKnowledgeStorageRoot } from '../../platform/paths/project-knowledge-storage.js';
 
 function identifiedResultRequest(
@@ -82,6 +83,24 @@ describe('Claim context delivery', () => {
     } finally {
       provider.close();
     }
+    const dashboard = await createDefaultDashboardPluginHostFactory({ homeDirectory: home })(
+      resolveStableProjectId(root),
+      root,
+    );
+    const filePolicy = (await dashboard.invoke('comet.project-knowledge', 'create', {
+      type: 'constraint',
+      title: 'Verify durable storage writes',
+      summary: 'Check the database after writing.',
+      phases: ['build'],
+      operations: ['edit'],
+      applicablePaths: ['src/storage/'],
+      sources: [{ source }],
+      verification: [{ command: 'pnpm test:storage', expected: 'success' }],
+    })) as { slug: string; verification: readonly { command: string; expected: string }[] };
+    expect(filePolicy.verification).toEqual([
+      { command: 'pnpm test:storage', expected: 'success' },
+    ]);
+    const fileId = 'project-memory:' + filePolicy.slug;
     const invoke = async (args: string[]) => {
       const { stdout, stderr } = await promisify(execFile)(
         process.execPath,
@@ -112,10 +131,11 @@ describe('Claim context delivery', () => {
     ];
     const selected = (
       context: Array<{ applications: Array<{ candidateId: string; delivery: string }> }>,
+      id = policy.id,
     ) =>
       context
         .flatMap(({ applications }) => applications)
-        .find(({ candidateId }) => candidateId === policy.id);
+        .find(({ candidateId }) => candidateId === id);
 
     await expect(invoke([...claim, '--path', '../outside.ts'])).rejects.toMatchObject({
       code: 64,
@@ -136,25 +156,37 @@ describe('Claim context delivery', () => {
       sessionId: 'builder-session',
     });
     expect(selected(scoped.data.context)).toMatchObject({ delivery: 'full' });
+    expect(selected(scoped.data.context, fileId)).toMatchObject({ delivery: 'full' });
     const restore = scoped.data.contextActions.restore.commandArgs.slice(1) as string[];
     const restored = await invoke(restore);
     expect(selected(restored.context)).toMatchObject({ delivery: 'full' });
+    expect(selected(restored.context, fileId)).toMatchObject({ delivery: 'full' });
     const expansion = scoped.data.contextActions.expand.commandArgs
       .slice(1)
       .map((arg: string) =>
         arg === '<expansion-id>' ? `comet.project-knowledge::${policy.id}` : arg,
       );
     expect((await invoke(expansion)).expansion.content).toContain(policy.summary);
+    const fileExpansion = expansion.map((arg) =>
+      arg === 'comet.project-knowledge::' + policy.id ? 'comet.project-knowledge::' + fileId : arg,
+    );
+    expect((await invoke(fileExpansion)).expansion).toMatchObject({
+      content: 'Check the database after writing.',
+    });
     const unscoped = await invoke(claim);
     expect(selected(unscoped.data.context)?.delivery).toBe('manifest');
+    expect(selected(unscoped.data.context, fileId)?.delivery).toBe('manifest');
     const unrelated = await invoke([...claim, '--path', 'src/routing/route.ts']);
     expect(selected(unrelated.data.context)).toBeUndefined();
+    expect(selected(unrelated.data.context, fileId)).toBeUndefined();
     const independent = [...restore];
     independent[independent.indexOf('--session') + 1] = 'new-builder';
     expect(selected((await invoke(independent)).context)).toMatchObject({ delivery: 'full' });
     const wrongRole = [...independent];
     wrongRole[wrongRole.indexOf('--operation') + 1] = 'verify';
-    expect(selected((await invoke(wrongRole)).context)).toBeUndefined();
+    const roleChanged = await invoke(wrongRole);
+    expect(selected(roleChanged.context)).toBeUndefined();
+    expect(selected(roleChanged.context, fileId)).toBeUndefined();
     const run = (await inspectNativeSdkRun(root, name)).run;
     expect(run.actions.filter(({ stepId }) => stepId === 'build.builder')).toHaveLength(1);
     expect(run.actions.find(({ stepId }) => stepId === 'build.builder')?.input).not.toHaveProperty(
@@ -258,9 +290,17 @@ describe('Claim context delivery', () => {
     expect(result.data.contextActions.expand.commandArgs).toEqual(
       expect.arrayContaining(['--expand-context', '<expansion-id>']),
     );
-    expect(result.data.contextActions.complete.commandArgs).toEqual(
-      expect.arrayContaining(['--complete', '--learning-file', '<learning-file.json>']),
-    );
+    expect(result.data.contextActions.complete.commandArgs).toEqual([
+      'comet',
+      'task',
+      root,
+      '--complete',
+      '--workflow',
+      'native',
+      '--change',
+      name,
+      '--json',
+    ]);
     const committed = (await inspectNativeSdkRun(root, name)).run;
     expect(result.data.action).toEqual(
       committed.actions.find((action) => action.id === result.data.action.id),

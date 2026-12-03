@@ -1,0 +1,65 @@
+{
+  "cases": [
+    {
+      "id": "deferred-memory-observation-queue",
+      "behavior": "学习收尾的待处理隐式观察只排队，不在返回前重复评审",
+      "sources": [
+        "report:2026-11-02-memory-agent-integration"
+      ],
+      "coverageLevel": "unit",
+      "reproduction": "注入不可用的记忆评审器，调用 observeMemory 的延后整理选项并重交同一观察。",
+      "expected": "首次调用只评审一次且队列可读，重交不增加 pending 数量。",
+      "forbidden": "同步重复评审或丢失待处理观察。",
+      "rootCause": "延后观察原先通过 dispatch 再次同步触发整理。",
+      "tests": [
+        {
+          "file": "test/domains/comet-plugin/plugin-integration.test.ts",
+          "namePattern": "queues deferred implicit observations once without running reflection before returning",
+          "requiredNames": [
+            "application plugin registration queues deferred implicit observations once without running reflection before returning"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "workflow-simplification-t18-empty-learning",
+      "sources": [
+        "report:2026-11-08-native-classic-overdesign-audit"
+      ],
+      "behavior": "Chinese guidance must skip empty maintenance while preserving actual current-change reviews. English synchronization is pending approval.",
+      "coverageLevel": "unit",
+      "reproduction": "Baseline 053 / 2999b60d. The execution report records paired public CLI timing and precise source-boundary checks; only explicitly recorded old-fail/new-pass cases establish that level of reproduction.",
+      "expected": "Chinese guidance must skip empty maintenance while preserving actual current-change reviews. English synchronization is pending approval.",
+      "forbidden": "Creating empty learning files or queries without work, ignoring actual current-change reviews or hiding incomplete learning.",
+      "rootCause": "Repeated preparation, observation or serialization across the documented boundary; existing safety and recovery contracts must remain authoritative.",
+      "tests": [
+        {
+          "file": "test/domains/skill/workflow-optimization-contract.test.ts",
+          "namePattern": "skips empty learning maintenance while preserving current-change reviews and failure reporting",
+          "requiredNames": [
+            "Chinese Classic efficiency contracts skips empty learning maintenance while preserving current-change reviews and failure reporting"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "issue-423-learning-receipt",
+      "behavior": "宣称learning submitted必须有对应观察回执，否则给warning而非伪造完成。",
+      "status": "covered",
+      "reason": "0.5.0 保留此行为；所列确定性测试直接断言该契约。covered 表示已映射，不表示本次清单审计已执行。",
+      "coverageLayer": "shared-task",
+      "evidence": [
+        "test/app/comet-task-command.test.ts"
+      ],
+      "tests": [
+        {
+          "file": "test/app/comet-task-command.test.ts",
+          "namePattern": "warns on stderr when a submitted learning check has no matching observation",
+          "requiredNames": [
+            "warns on stderr when a submitted learning check has no matching observation"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,16 +1,11 @@
 import path from 'node:path';
 import { createDefaultCometPluginBridge } from '../../domains/comet-plugin/index.js';
 import type { MemoryLanguage } from '../../domains/comet-memory/index.js';
-import type {
-  MemoryReviewResult,
-  MemoryObservationResultKind,
-} from '../../domains/comet-memory/index.js';
 import { readWorkflowProjectConfig } from '../../domains/workflow-contract/project-config-reader.js';
 import { resolveStableProjectId } from '../../platform/paths/project-identity.js';
 
 export interface PersonalMemoryCommandOptions {
   readonly timeoutMs?: number | string;
-  readonly learningTimeoutMs?: number | string;
   readonly json?: boolean;
   readonly task?: string;
   readonly path?: string;
@@ -27,14 +22,8 @@ export interface PersonalMemoryCommandOptions {
   readonly id?: string;
   readonly permanent?: boolean;
   readonly scope?: 'global' | 'project';
-  readonly workflow?: string;
-  readonly change?: string;
-  readonly candidateKey?: string;
-  readonly success?: boolean;
   readonly project?: string;
-  readonly learning?: boolean;
-  readonly retrieval?: boolean;
-  readonly resume?: boolean;
+  readonly retrieval?: boolean | 'pause' | 'resume';
   readonly memoryRoot?: string;
   readonly stateRoot?: string;
   readonly set?: string;
@@ -186,71 +175,6 @@ export async function personalMemoryRollbackCommand(
   return record;
 }
 
-export async function personalMemoryObserveCommand(
-  targetPath = '.',
-  options: PersonalMemoryCommandOptions = {},
-): Promise<unknown> {
-  // A direct CLI observation waits for the provider review and status write
-  // before returning, so a follow-up observation cannot see stale state.
-  const bridge = await createBridge(targetPath, options);
-  const language = await resolveDisplayLanguage(targetPath, options);
-  const workflow = requireText(options.workflow, '--workflow');
-  const changeId = requireText(options.change, '--change');
-  const candidateKey = requireText(options.candidateKey, '--candidate-key');
-  const text = requireText(options.text, '--text');
-  const success = options.success !== false;
-  const result = await bridge.observeMemory({
-    scope: 'project',
-    projectKey: bridge.currentProjectId,
-    projectIdentity: bridge.currentProjectId,
-    category: options.category ?? defaultMemoryCategory(language),
-    text,
-    language,
-    workflow,
-    changeId,
-    candidateKey,
-    success,
-    source: { kind: 'workflow', workflow, changeId, projectKey: bridge.currentProjectId },
-  });
-  const status = await bridge.status();
-  const learning = learningReport(result, language);
-  const output = { learning, status };
-  print(output, options);
-  return output;
-}
-
-function learningReport(
-  result: MemoryReviewResult,
-  language: MemoryLanguage,
-): {
-  readonly result: MemoryObservationResultKind | 'deferred';
-  readonly reason?: string;
-  readonly candidate: boolean;
-  readonly promoted: boolean;
-  readonly deduplicated: boolean;
-} {
-  const observation =
-    result.observation ?? result.results?.find((entry) => entry.observation)?.observation;
-  return {
-    result:
-      result.deferred === true
-        ? 'deferred'
-        : (observation?.result ?? (result.persisted ? 'candidate-created' : 'skipped')),
-    ...(result.reason === undefined ? {} : { reason: result.reason }),
-    candidate: observation?.candidate ?? false,
-    promoted: observation?.promoted ?? false,
-    deduplicated: observation?.deduplicated ?? false,
-    ...(result.reason === undefined && !result.persisted
-      ? {
-          reason:
-            language === 'en'
-              ? 'Memory review skipped this observation.'
-              : '记忆评审跳过了这次观察。',
-        }
-      : {}),
-  };
-}
-
 export async function personalMemoryContextCommand(
   targetPath = '.',
   options: PersonalMemoryCommandOptions = {},
@@ -278,9 +202,8 @@ export async function personalMemorySyncCommand(
     return parsed;
   };
   const timeoutMs = timeout(options.timeoutMs, '--timeout-ms');
-  const learningTimeoutMs = timeout(options.learningTimeoutMs, '--learning-timeout-ms');
   const bridge = await createBridge(targetPath, options);
-  const result = await bridge.syncMemory({ timeoutMs, learningTimeoutMs });
+  const result = await bridge.syncMemory({ timeoutMs });
   if (
     result !== null &&
     typeof result === 'object' &&
@@ -310,21 +233,14 @@ export async function personalMemoryPauseCommand(
 ): Promise<unknown> {
   const bridge = await createBridge(targetPath, options);
   const projectKey = options.project ?? bridge.currentProjectId;
-  if (options.resume) {
-    await bridge.pauseProjectLearning(false, projectKey);
-    await bridge.pauseProjectRetrieval(false, projectKey);
-  } else {
-    if (options.learning || (!options.learning && !options.retrieval))
-      await bridge.pauseProjectLearning(true, projectKey);
-    if (options.retrieval || (!options.learning && !options.retrieval))
-      await bridge.pauseProjectRetrieval(true, projectKey);
-  }
-  const result = { projectKey, resumed: options.resume === true };
+  const resumed = options.retrieval === 'resume';
+  await bridge.pauseProjectRetrieval(!resumed, projectKey);
+  const result = { projectKey, resumed };
   if (options.json) print(result, options);
   else {
     const language = await resolveDisplayLanguage(targetPath, options);
     console.log(
-      options.resume
+      resumed
         ? localizedMessage(language, '已恢复个人记忆。', 'Personal memory resumed.')
         : localizedMessage(language, '已暂停个人记忆。', 'Personal memory paused.'),
     );
@@ -381,15 +297,6 @@ function printSyncResult(value: unknown, language: MemoryLanguage): void {
   const result = value as {
     readonly status?: string;
     readonly message?: string;
-    readonly learning?: {
-      readonly status: string;
-      readonly pending: number;
-      readonly processing?: number;
-      readonly retryScheduled?: number;
-      readonly failed: number;
-      readonly waiting: number;
-      readonly outboxPending?: number;
-    };
   };
   const message =
     result.status === 'synced'
@@ -412,14 +319,6 @@ function printSyncResult(value: unknown, language: MemoryLanguage): void {
               'Local memory is available; no remote is configured.',
             );
   console.log(message);
-  if (result.learning?.status === 'partial')
-    console.log(
-      localizedMessage(
-        language,
-        `补学习尚未完成：待投递 ${result.learning.outboxPending ?? 0}，待处理 ${result.learning.pending}，正在处理 ${result.learning.processing ?? 0}，待重试 ${result.learning.retryScheduled ?? 0}，待评审 ${result.learning.waiting}，失败 ${result.learning.failed}。进度已保存，可稍后再次同步。`,
-        `Learning is incomplete: ${result.learning.outboxPending ?? 0} context records queued, ${result.learning.pending} pending, ${result.learning.processing ?? 0} processing, ${result.learning.retryScheduled ?? 0} awaiting retry, ${result.learning.waiting} awaiting review, ${result.learning.failed} failed. Progress is saved; sync again later.`,
-      ),
-    );
 }
 
 function printAction(message: string, value: unknown, options: PersonalMemoryCommandOptions): void {
@@ -434,14 +333,12 @@ function printManagement(
       readonly category: string;
       readonly text: string;
       readonly status: string;
-      readonly evidenceCount: number;
       readonly canRollback: boolean;
     }[];
-    readonly conflicts: readonly { readonly texts: readonly string[] }[];
   },
   language: MemoryLanguage,
 ): void {
-  if (value.records.length === 0 && value.conflicts.length === 0) {
+  if (value.records.length === 0) {
     console.log(
       language === 'zh-CN' ? '暂无符合条件的个人记忆。' : 'No matching personal memories.',
     );
@@ -458,15 +355,8 @@ function printManagement(
     console.log(`- ${record.text}`);
     console.log(
       language === 'zh-CN'
-        ? `  ${record.category} · ${memoryStatusLabel(record.status, language)} · 证据 ${record.evidenceCount} · ${rollback} · 标识 ${record.id}`
-        : `  ${record.category} · ${memoryStatusLabel(record.status, language)} · evidence ${record.evidenceCount} · ${rollback} · id ${record.id}`,
-    );
-  }
-  for (const conflict of value.conflicts) {
-    console.log(
-      language === 'zh-CN'
-        ? `! 检测到记忆冲突：${conflict.texts.join(' / ')}`
-        : `! Memory conflict detected: ${conflict.texts.join(' / ')}`,
+        ? `  ${record.category} · ${memoryStatusLabel(record.status, language)} · ${rollback} · 标识 ${record.id}`
+        : `  ${record.category} · ${memoryStatusLabel(record.status, language)} · ${rollback} · id ${record.id}`,
     );
   }
 }
@@ -475,17 +365,13 @@ function memoryStatusLabel(status: string, language: MemoryLanguage): string {
   return (
     (language === 'zh-CN'
       ? {
-          trial: '试用中',
-          proven: '已验证',
+          proven: '已启用',
           superseded: '已替代',
-          conflict: '待确认',
           tombstoned: '已忘记',
         }
       : {
-          trial: 'trial',
-          proven: 'proven',
+          proven: 'active',
           superseded: 'superseded',
-          conflict: 'conflict',
           tombstoned: 'forgotten',
         })[status] ?? status
   );

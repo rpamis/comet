@@ -2,26 +2,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const collectCometPluginContext = vi.fn();
 const expandCometPluginContext = vi.fn();
-const recordCometContextOutcome = vi.fn();
 const recordCometWorkflowResult = vi.fn();
 
 vi.mock('../../domains/comet-entry/plugin-context.js', () => ({
   collectCometPluginContext,
   expandCometPluginContext,
-  recordCometContextOutcome,
   recordCometWorkflowResult,
 }));
 vi.mock('../../app/commands/comet-task-context.js', () => ({
   recordCometTaskWorkflowResult: recordCometWorkflowResult,
   collectCometTaskContext: collectCometPluginContext,
-  readCometTaskProjectLearning: async (root: string, request: unknown) => {
-    const { readProjectLearningStatus } =
-      await import('../../domains/project-knowledge/project-learning.js');
-    return readProjectLearningStatus(root, {
-      ...request,
-      homeDirectory: process.env.COMET_DATA_DIR,
-    });
-  },
 }));
 
 describe('ordinary Comet task host', () => {
@@ -43,49 +33,6 @@ describe('ordinary Comet task host', () => {
     });
   });
 
-  it('reports project learning as not checked independently of a successful personal memory check', async () => {
-    recordCometWorkflowResult.mockResolvedValueOnce({ submissionVerified: true });
-    const { cometTaskCommand } = await import('../../app/commands/comet-task.js');
-    const result = await cometTaskCommand('D:/repo', {
-      task: 'Finish the change',
-      complete: true,
-      workflow: 'native',
-      change: 'learning-a',
-      learningCheck: 'submitted',
-      json: true,
-    });
-    expect(result.learningCheckVerified).toBe(true);
-    expect(result.projectLearning).toMatchObject({ check: 'not-run', submissionVerified: false });
-  });
-
-  it('does not accept a claimed project lesson without a verified memory receipt', async () => {
-    const { cometTaskCommand } = await import('../../app/commands/comet-task.js');
-    const result = await cometTaskCommand('D:/repo', {
-      task: 'Finish the change',
-      complete: true,
-      workflow: 'native',
-      change: 'learning-b',
-      projectLearningCheck: 'submitted',
-      memory: 'nonexistent-lesson',
-      json: true,
-    });
-    expect(result.projectLearning).toMatchObject({ check: 'submitted', submissionVerified: false });
-    expect(result.projectLearning?.memories).toEqual([
-      { slug: 'nonexistent-lesson', verified: false, reason: 'missing' },
-    ]);
-  });
-
-  it('rejects project learning declarations outside completion before recording a checkpoint', async () => {
-    collectCometPluginContext.mockResolvedValueOnce([]);
-    const { cometTaskCommand } = await import('../../app/commands/comet-task.js');
-    await expect(
-      cometTaskCommand('D:/repo', {
-        task: 'Explore',
-        projectLearningCheck: 'no-observation',
-      }),
-    ).rejects.toThrow(/complete/);
-    expect(recordCometWorkflowResult).not.toHaveBeenCalled();
-  });
   beforeEach(() => {
     vi.clearAllMocks();
     collectCometPluginContext.mockReset();
@@ -120,9 +67,7 @@ describe('ordinary Comet task host', () => {
     const { cometTaskCommand } = await import('../../app/commands/comet-task.js');
 
     const result = await cometTaskCommand('D:/repo', {
-      task: '修复接口',
       path: 'src/api.ts',
-      phase: 'build',
       complete: true,
       workflow: 'native',
       change: 'change-1',
@@ -136,7 +81,6 @@ describe('ordinary Comet task host', () => {
         workflow: 'native',
         changeId: 'change-1',
         command: 'task',
-        learningCheck: 'not-run',
       }),
     );
     expect(recordCometWorkflowResult.mock.calls[0]?.[0]).not.toHaveProperty('summary');
@@ -144,88 +88,26 @@ describe('ordinary Comet task host', () => {
     expect(result.context).toEqual([]);
   });
 
-  it('records an explicit task-end learning check in the completion checkpoint', async () => {
-    const { cometTaskCommand } = await import('../../app/commands/comet-task.js');
-    recordCometWorkflowResult.mockResolvedValueOnce({ submissionVerified: false });
-    const first = await cometTaskCommand('D:/repo', {
-      task: '完成变更',
-      complete: true,
-      workflow: 'native',
-      change: 'change-learning-check',
-      learningCheck: 'submitted',
-      json: true,
-    });
-    expect(first.learningCheckVerified).toBe(false);
-
-    await cometTaskCommand('D:/repo', {
-      task: '完成变更',
-      complete: true,
-      workflow: 'native',
-      change: 'change-learning-check',
-      learningCheck: 'no-observation',
-      json: true,
-    });
-
-    expect(recordCometWorkflowResult).toHaveBeenCalledWith(
-      expect.objectContaining({ learningCheck: 'no-observation' }),
-    );
-    expect(
-      (
-        await cometTaskCommand('D:/repo', {
-          task: '完成变更',
-          complete: true,
-          workflow: 'native',
-          change: 'change-learning-check-2',
-          learningCheck: 'no-observation',
-          json: true,
-        })
-      ).learningCheck,
-    ).toBe('no-observation');
-  });
-
-  it('warns on stderr when a submitted learning check has no matching observation', async () => {
+  it('prints both optional memory reminders without recording a learning check', async () => {
     const { cometTaskCommand } = await import('../../app/commands/comet-task.js');
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
-    const observeWarnings = () =>
-      error.mock.calls.filter(([message]) => String(message).includes('comet memory observe'));
     try {
-      recordCometWorkflowResult.mockResolvedValueOnce({ submissionVerified: false });
-      const first = await cometTaskCommand('D:/repo', {
-        task: '完成变更',
+      const result = await cometTaskCommand('D:/repo', {
         complete: true,
         workflow: 'native',
-        change: 'change-learning-warning',
-        learningCheck: 'submitted',
+        change: 'completion-reminders',
         json: true,
       });
-      expect(observeWarnings()).toHaveLength(1);
-      expect(first.projectMemory).toMatchObject({
-        count: expect.any(Number),
-        reminder: expect.stringContaining('comet knowledge remember'),
-      });
-      expect(
-        error.mock.calls.some(([message]) => String(message).includes('Project memory:')),
-      ).toBe(true);
-
-      recordCometWorkflowResult.mockResolvedValueOnce({ submissionVerified: true });
-      await cometTaskCommand('D:/repo', {
-        task: '完成变更',
-        complete: true,
-        workflow: 'native',
-        change: 'change-learning-warning',
-        learningCheck: 'submitted',
-        json: true,
-      });
-      expect(observeWarnings()).toHaveLength(1);
-      expect(log).toHaveBeenCalledWith(expect.stringContaining('"learningCheckVerified": true'));
+      expect(error).toHaveBeenCalledWith(expect.stringContaining('Project memory:'));
+      expect(error).toHaveBeenCalledWith(expect.stringContaining('comet memory remember'));
+      expect(result).not.toHaveProperty('learningCheck');
+      expect(result).not.toHaveProperty('projectLearning');
     } finally {
       error.mockRestore();
-      log.mockRestore();
     }
   });
 
-  it('uses the shared progressive expansion and application outcome interfaces', async () => {
+  it('uses the shared progressive expansion interface', async () => {
     expandCometPluginContext.mockResolvedValue({
       id: 'knowledge-1',
       title: '验证约束',
@@ -258,58 +140,6 @@ describe('ordinary Comet task host', () => {
     );
     expect(expansion.expansion).toMatchObject({ id: 'knowledge-1' });
     expect(collectCometPluginContext).not.toHaveBeenCalled();
-
-    await cometTaskCommand('D:/repo', {
-      task: '验证变更',
-      application: 'application-1',
-      outcome: 'used-successfully',
-      json: true,
-    });
-    expect(recordCometContextOutcome).toHaveBeenCalledWith({
-      projectRoot: expect.stringMatching(/D:[\\/]repo/u),
-      applicationId: 'application-1',
-      outcome: 'used-successfully',
-    });
-    expect(collectCometPluginContext).not.toHaveBeenCalled();
-  });
-
-  it('requires application and outcome together', async () => {
-    const { cometTaskCommand } = await import('../../app/commands/comet-task.js');
-    await expect(
-      cometTaskCommand('D:/repo', {
-        task: '验证变更',
-        application: 'application-1',
-      }),
-    ).rejects.toThrow('--application and --outcome');
-  });
-
-  it('records the concrete adoption decision and actual verification without running a command', async () => {
-    const { cometTaskCommand } = await import('../../app/commands/comet-task.js');
-    await cometTaskCommand('D:/repo', {
-      task: 'Fix router',
-      application: 'application-1',
-      outcome: 'used-successfully',
-      decision: 'Rebuild the entry bundle',
-      verification: 'pnpm check:generated',
-      verificationResult: 'passed',
-      json: true,
-    });
-    expect(recordCometContextOutcome).toHaveBeenCalledWith(
-      expect.objectContaining({
-        evidence: {
-          decision: 'Rebuild the entry bundle',
-          verification: { command: 'pnpm check:generated', success: true },
-        },
-      }),
-    );
-    await expect(
-      cometTaskCommand('D:/repo', {
-        task: 'Fix router',
-        application: 'application-1',
-        outcome: 'used-successfully',
-        decision: 'Rebuild',
-      }),
-    ).rejects.toThrow('Adoption evidence requires');
   });
 
   it('reports an unavailable explicit context expansion', async () => {

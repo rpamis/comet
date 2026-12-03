@@ -696,7 +696,7 @@
   "项目规范": "Project policies",
   "项目规范回答“在项目中应该怎么做”": "Project policies explain how to work in this project",
   "包括技术决策、工程惯例、流程、约束和故障处理。": "Includes technical decisions, conventions, procedures, constraints, and troubleshooting.",
-  "全部记忆": "All memories",
+  "当前记忆": "Current memories",
   "全部当前有效的个人记忆；历史记录单独查看": "All currently active personal memories; history is shown separately",
   "包括个人偏好与事实、协作约定和任务经验。": "Includes personal preferences and facts, collaboration policies, and task experience.",
   "个人偏好与事实": "Preferences and facts",
@@ -714,6 +714,7 @@
   "已验证": "Verified",
   "强制执行": "Enforced",
   "已替代": "Superseded",
+  "还没有被替代的记忆": "No superseded memories yet",
   "其他": "Other",
   "尚未归入内置类型的项目知识": "Project knowledge outside the built-in categories",
   "请在记录详情中核对来源和适用范围。": "Check the record's source and scope in its details.",
@@ -2601,5 +2602,12 @@
   "上一个候选的验收结果": "Previous candidate’s acceptance results",
   "当前候选缺少关联证据": "No linked evidence for the current candidate",
   "未执行": "Not run",
-  "超时": "Timed out"
+  "超时": "Timed out",
+  "提供给 Agent 的次数": "Deliveries to Agent",
+  "查看由新版条目替代的记忆": "View memories superseded by a newer entry",
+  "可比较旧条目与更新后的内容。": "Compare an older entry with its replacement.",
+  "控制是否在任务中提供已保存的个人记忆": "Choose whether saved personal memory is delivered during tasks",
+  "单独设置当前项目的记忆注入": "Set memory delivery for the current project",
+  "最近一次提供": "Latest delivery",
+  "验证命令": "Verification command"
 }

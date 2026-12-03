@@ -1,12 +1,7 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 
-import type {
-  AgentExperienceEvent,
-  AgentLearningDelta,
-  AgentLearningWait,
-} from '../agent-learning/index.js';
-import { ProjectKnowledgeReviewPending } from './host-review.js';
+import type { AgentExperienceEvent, AgentLearningDelta } from '../agent-learning/index.js';
 import type { MemoryLanguage } from '../comet-memory/types.js';
 import {
   hashProtectedProjectFile,
@@ -14,12 +9,7 @@ import {
   readProtectedProjectFile,
 } from '../workflow-contract/protected-project-path.js';
 import { extractDeterministicProjectRecords } from './deterministic-extractors.js';
-import {
-  projectKnowledgeRecordSourceReferences,
-  validateProjectKnowledgeRecordShape,
-  type ProjectKnowledgeRecord,
-} from './records.js';
-import { projectKnowledgeSourceReferenceMatchesText } from './source-validity.js';
+import { validateProjectKnowledgeRecordShape, type ProjectKnowledgeRecord } from './records.js';
 import type { ProjectKnowledgeProvider } from './types.js';
 import { resolveStableProjectId } from '../../platform/paths/project-identity.js';
 
@@ -30,7 +20,6 @@ const MAX_VERIFICATION_RESULTS = 16;
 const MAX_SOURCE_BYTES = 48 * 1024;
 const MAX_SOURCE_TOTAL_BYTES = 256 * 1024;
 const MAX_HINT_STRING = 512;
-const MAX_REVIEW_ACTIONS = 16;
 
 export interface ProjectKnowledgeChangedHint {
   readonly eventName: string;
@@ -50,15 +39,14 @@ export interface ProjectKnowledgeVerificationResult {
   readonly success: boolean;
 }
 
-export interface ProjectKnowledgeReviewSource {
+export interface ProjectKnowledgeSourceSnapshot {
   readonly source: string;
-  readonly text: string;
   readonly size: number;
   readonly modifiedAt: number;
   readonly digest: string;
 }
 
-export interface ProjectKnowledgeReviewPacket {
+export interface ProjectKnowledgeExtractionInput {
   readonly eventName: string;
   readonly workflow: string;
   readonly changeId: string;
@@ -68,24 +56,13 @@ export interface ProjectKnowledgeReviewPacket {
   readonly summary?: string;
   readonly occurredAt: string;
   readonly changedHint: ProjectKnowledgeChangedHint;
-  readonly sources: readonly ProjectKnowledgeReviewSource[];
-}
-
-export type ProjectKnowledgeReviewAction =
-  | { readonly action: 'create' | 'update'; readonly record: unknown }
-  | { readonly action: 'supersede'; readonly recordId: string };
-
-export interface ProjectKnowledgeSemanticReviewer {
-  review(
-    packet: ProjectKnowledgeReviewPacket,
-  ): readonly ProjectKnowledgeReviewAction[] | Promise<readonly ProjectKnowledgeReviewAction[]>;
+  readonly sources: readonly ProjectKnowledgeSourceSnapshot[];
 }
 
 export interface ProjectKnowledgeLearningOptions {
   readonly projectRoot: string;
   readonly provider: ProjectKnowledgeProvider;
   readonly language?: MemoryLanguage;
-  readonly reviewer?: ProjectKnowledgeSemanticReviewer;
   readonly reportDiagnostic?: (diagnostic: ProjectKnowledgeLearningDiagnostic) => void;
 }
 
@@ -106,14 +83,12 @@ export interface ProjectKnowledgeLearningResult {
 
 export interface ProjectKnowledgeReflectionResult {
   readonly skipped: boolean;
-  readonly deferred: boolean;
-  readonly waitFor?: readonly AgentLearningWait[];
   readonly deltas: readonly AgentLearningDelta[];
   readonly changedHint?: ProjectKnowledgeChangedHint;
   readonly diagnostics: readonly ProjectKnowledgeLearningDiagnostic[];
 }
 
-export interface ProjectKnowledgeReviewPacketOptions {
+export interface ProjectKnowledgeExtractionInputOptions {
   readonly projectRoot: string;
   readonly maxSourceBytes?: number;
   readonly maxTotalSourceBytes?: number;
@@ -230,10 +205,10 @@ export function createProjectKnowledgeChangedHint(
   };
 }
 
-export async function createProjectKnowledgeReviewPacket(
+export async function createProjectKnowledgeExtractionInput(
   event: AgentExperienceEvent,
-  options: ProjectKnowledgeReviewPacketOptions,
-): Promise<ProjectKnowledgeReviewPacket | null> {
+  options: ProjectKnowledgeExtractionInputOptions,
+): Promise<ProjectKnowledgeExtractionInput | null> {
   if (
     ![
       'verification.completed',
@@ -248,7 +223,7 @@ export async function createProjectKnowledgeReviewPacket(
   const changedHint = createProjectKnowledgeChangedHint(event);
   if (changedHint === null) return null;
   const sources = [...new Set([...changedHint.changedPaths, ...changedHint.artifactRefs])];
-  const output: ProjectKnowledgeReviewSource[] = [];
+  const output: ProjectKnowledgeSourceSnapshot[] = [];
   let total = 0;
   for (const source of sources.slice(0, MAX_CHANGED_PATHS)) {
     if (total >= (options.maxTotalSourceBytes ?? MAX_SOURCE_TOTAL_BYTES)) break;
@@ -267,17 +242,15 @@ export async function createProjectKnowledgeReviewPacket(
         ),
         { label: source },
       );
-      const text = read.bytes.toString('utf8');
       total += read.bytes.length;
       output.push({
         source,
-        text,
         size: Number(read.stat.size),
         modifiedAt: Math.trunc(Number(read.stat.mtimeMs)),
         digest: createHash('sha256').update(read.bytes).digest('hex'),
       });
     } catch {
-      // A single unreadable source does not stop the other sources from being reviewed.
+      // A single unreadable source does not stop the other sources from being checked.
     }
   }
   return {
@@ -304,7 +277,7 @@ export async function createProjectKnowledgeReviewPacket(
   };
 }
 
-function isVerified(packet: ProjectKnowledgeReviewPacket): boolean {
+function isVerified(packet: ProjectKnowledgeExtractionInput): boolean {
   if (!packet.success) return false;
   const results = packet.changedHint.verificationResults;
   if (results.length > 0) return results.every((entry) => entry.success === true);
@@ -312,7 +285,7 @@ function isVerified(packet: ProjectKnowledgeReviewPacket): boolean {
 }
 
 function experiencePolicyRecord(
-  packet: ProjectKnowledgeReviewPacket,
+  packet: ProjectKnowledgeExtractionInput,
   projectRoot: string,
   language: MemoryLanguage,
 ): ProjectKnowledgeRecord | null {
@@ -398,7 +371,7 @@ function experiencePolicyRecord(
 }
 
 async function reviewSourcesStillCurrent(
-  packet: ProjectKnowledgeReviewPacket,
+  packet: ProjectKnowledgeExtractionInput,
   projectRoot: string,
 ): Promise<string | null> {
   for (const source of packet.sources) {
@@ -421,29 +394,16 @@ async function reviewSourcesStillCurrent(
   return null;
 }
 
-function unverifiedRecordReference(
-  record: ProjectKnowledgeRecord,
-  packet: ProjectKnowledgeReviewPacket,
-): string | undefined {
-  const sources = new Map(packet.sources.map(({ source, text }) => [source, text]));
-  return projectKnowledgeRecordSourceReferences(record).find((reference) => {
-    const text = sources.get(reference.source);
-    return text === undefined || !projectKnowledgeSourceReferenceMatchesText(text, reference);
-  })?.source;
-}
-
 export class ProjectKnowledgeLearningService {
   private readonly projectRoot: string;
   private readonly provider: ProjectKnowledgeProvider;
   private readonly language: MemoryLanguage;
-  private readonly reviewer?: ProjectKnowledgeSemanticReviewer;
   private readonly reportDiagnostic?: ProjectKnowledgeLearningOptions['reportDiagnostic'];
 
   public constructor(options: ProjectKnowledgeLearningOptions) {
     this.projectRoot = path.resolve(options.projectRoot);
     this.provider = options.provider;
     this.language = options.language ?? 'zh-CN';
-    this.reviewer = options.reviewer;
     this.reportDiagnostic = options.reportDiagnostic;
   }
 
@@ -504,48 +464,26 @@ export class ProjectKnowledgeLearningService {
       diagnostics.push(diagnostic);
       this.reportDiagnostic?.(diagnostic);
     };
-    const packet = await createProjectKnowledgeReviewPacket(event, {
+    const packet = await createProjectKnowledgeExtractionInput(event, {
       projectRoot: this.projectRoot,
     });
     if (packet === null || !isVerified(packet)) {
       return {
         skipped: true,
-        deferred: false,
         deltas: [],
         ...(packet === null ? {} : { changedHint: packet.changedHint }),
         diagnostics,
       };
     }
-    let reviewActions: readonly ProjectKnowledgeReviewAction[] = [];
-    let deferred = this.reviewer === undefined;
-    let waitFor: readonly AgentLearningWait[] | undefined;
-    if (this.reviewer !== undefined) {
-      try {
-        const reviewed = await this.reviewer.review(packet);
-        reviewActions = Array.isArray(reviewed) ? reviewed.slice(0, MAX_REVIEW_ACTIONS) : [];
-      } catch (error) {
-        deferred = true;
-        if (error instanceof ProjectKnowledgeReviewPending) waitFor = [error.waitFor];
-        report({
-          code: 'reviewer-unavailable',
-          message:
-            error instanceof Error && error.message.startsWith('Host Agent review pending')
-              ? '经验已保存，等待宿主 Agent 使用 comet knowledge review 完成评审。'
-              : '项目知识语义评审暂不可用，已继续确定性学习并延后语义策略。',
-        });
-      }
-    }
     const changedSource = await reviewSourcesStillCurrent(packet, this.projectRoot);
     if (changedSource !== null) {
       report({
         code: 'source-changed',
-        message: '语义评审期间项目来源发生变化，已跳过本次写入。',
+        message: '提取前项目来源发生变化，已跳过本次写入。',
         source: changedSource,
       });
       return {
         skipped: true,
-        deferred,
-        ...(waitFor === undefined ? {} : { waitFor }),
         deltas: [],
         changedHint: packet.changedHint,
         diagnostics,
@@ -581,47 +519,6 @@ export class ProjectKnowledgeLearningService {
         report({ code: 'record-invalid', message: '项目知识记录无效，已跳过该记录。' });
       }
     }
-    for (const action of reviewActions) {
-      try {
-        if (action.action === 'supersede') {
-          deltas.push({
-            action: 'supersede',
-            owner: 'comet.project-knowledge',
-            targetId: action.recordId,
-            memoryType: 'project-policy',
-            kind: 'semantic-review',
-            statement: 'semantic-review',
-            applicability: {
-              projectId: event.projectId ?? resolveStableProjectId(this.projectRoot),
-            },
-            evidence: event.evidence,
-            authority: 'repository',
-            recommendedState: 'superseded',
-          });
-          continue;
-        }
-        const record = validateProjectKnowledgeRecordShape({
-          ...(action.record as Record<string, unknown>),
-          state: 'trial',
-          authority: 'automatic',
-          applicationCount: 0,
-          successCount: 0,
-          failureCount: 0,
-        });
-        const unverifiedReference = unverifiedRecordReference(record, packet);
-        if (unverifiedReference !== undefined) {
-          report({
-            code: 'source-unverified',
-            message: '记录引用了评审材料中无法定位的来源，已跳过该记录。',
-            source: unverifiedReference,
-          });
-          continue;
-        }
-        deltas.push(projectRecordDelta(event, record));
-      } catch {
-        report({ code: 'review-action-invalid', message: '语义评审动作无效，已跳过该动作。' });
-      }
-    }
     if (
       packet.eventName === 'verification.completed' &&
       packet.changedHint.verificationResults.length > 0
@@ -654,8 +551,6 @@ export class ProjectKnowledgeLearningService {
     }
     return {
       skipped: false,
-      deferred,
-      ...(waitFor === undefined ? {} : { waitFor }),
       deltas,
       changedHint: packet.changedHint,
       diagnostics,

@@ -165,19 +165,16 @@ describe('project knowledge dashboard status', () => {
         } as never,
         { projectRoot: root, cacheRoot, knowledgeConfig: { provider: 'local' } },
       );
-      await expect(module.invoke?.('status', {})).resolves.toMatchObject({
-        pendingHostReviewCount: 0,
-        diagnostics: expect.arrayContaining([
-          expect.objectContaining({ code: 'host-review-unavailable' }),
-        ]),
-      });
+      const status = await module.invoke?.('status', {});
+      expect(status).toMatchObject({ status: { healthy: true }, diagnostics: [] });
+      expect(status).not.toHaveProperty('pendingHostReviewCount');
       expect(await fs.readFile(queue, 'utf8')).toBe('{broken');
     } finally {
       await fs.rm(root, { recursive: true, force: true });
       await fs.rm(cacheRoot, { recursive: true, force: true });
     }
   });
-  test('discovers, expands and records actual use of task-only project knowledge through the production bridge', async () => {
+  test('discovers, expands and records delivery of task-only project knowledge through the production bridge', async () => {
     const root = await tempProject();
     const storageRoot = await tempProject();
     const projectId = resolveStableProjectId(root);
@@ -259,7 +256,6 @@ describe('project knowledge dashboard status', () => {
         .flatMap((item) => item.applications ?? [])
         .find((item) => item.candidateId === record.id)!;
       expect(application).toMatchObject({ delivery: 'manifest' });
-      expect(application.outcome).toBeUndefined();
       const expansion = await bridge.expandContext(`comet.project-knowledge::${record.id}`, {
         task: 'Router dispatch invariants',
       });
@@ -270,18 +266,7 @@ describe('project knowledge dashboard status', () => {
       );
       expect(expansion?.verification).toEqual([{ command: 'node --test', expected: 'pass' }]);
       const before = await provider.query({ kind: 'get', id: record.id, projectId });
-      expect(before).toMatchObject({ kind: 'get', record: { state: 'trial', successCount: 0 } });
-      const evidence = {
-        decision: 'Kept dispatch exclusive to the selected workflow',
-        verification: { command: 'node --test', success: true },
-      };
-      await bridge.recordContextOutcome(application.applicationId, 'used-successfully', evidence);
-      const after = await provider.query({ kind: 'get', id: record.id, projectId });
-      expect(after).toMatchObject({ kind: 'get', record: { state: 'proven', successCount: 1 } });
-      await bridge.recordContextOutcome(application.applicationId, 'used-successfully', evidence);
-      expect(await provider.query({ kind: 'get', id: record.id, projectId })).toMatchObject({
-        record: { successCount: 1 },
-      });
+      expect(before).toMatchObject({ kind: 'get', record: { state: 'proven', successCount: 0 } });
     } finally {
       provider.close();
       await fs.rm(root, { recursive: true, force: true });
@@ -494,18 +479,24 @@ describe('project knowledge dashboard status', () => {
           sources: [{ source: 'docs/rules.md', anchor: 'focused-tests' }],
           verification: [{ command: 'pnpm test --filter project-knowledge' }],
         }),
-      ).resolves.toMatchObject({ kind: 'upsert', changed: true });
+      ).resolves.toMatchObject({
+        title: '构建约定',
+        paths: ['domains/'],
+        operations: ['verify'],
+        evidence: ['docs/rules.md'],
+        verification: [{ command: 'pnpm test --filter project-knowledge' }],
+      });
 
-      const listed = await module.invoke?.('list', { state: 'proven' });
+      const listed = await module.invoke?.('status', {});
       expect(listed).toMatchObject({
-        kind: 'list',
-        records: expect.arrayContaining([
-          expect.objectContaining({
-            authority: 'user',
-            title: '构建约定',
-            summary: '修改后先运行定向测试。',
-          }),
-        ]),
+        projectMemory: {
+          entries: [
+            expect.objectContaining({
+              title: '构建约定',
+              description: '修改后先运行定向测试。',
+            }),
+          ],
+        },
       });
     } finally {
       await module.dispose?.();
@@ -916,7 +907,7 @@ describe('project knowledge configuration', () => {
     }
   });
 
-  test('keeps manual constraints proven and exposes stable procedures as Skill candidates', async () => {
+  test('delivers manual constraints and procedures immediately', async () => {
     const root = await tempProject();
     const storageRoot = await tempProject();
     const storageStore = new MemoryPluginStorageStore();
@@ -961,7 +952,7 @@ describe('project knowledge configuration', () => {
         expect.arrayContaining([
           expect.objectContaining({
             kind: 'constraint',
-            state: 'proven',
+            state: 'enforced',
             verification: [{ command: 'pnpm lint', expected: 'pass' }],
           }),
         ]),
@@ -970,7 +961,7 @@ describe('project knowledge configuration', () => {
         (verificationCandidates as readonly Record<string, unknown>[]).find(
           (candidate) => candidate.kind === 'constraint',
         ),
-      ).toMatchObject({ state: 'proven', priority: 40 });
+      ).toMatchObject({ state: 'enforced', priority: 40 });
 
       const procedureBeforeReuse = await module.provideContext?.({
         task: 'release coordination procedure',
@@ -981,28 +972,7 @@ describe('project knowledge configuration', () => {
       );
       expect(procedure).toBeDefined();
       expect(procedure).toMatchObject({ priority: 40 });
-      await module.invoke?.('feedback', {
-        id: procedure!.id,
-        outcome: 'used-successfully',
-      });
-      await module.invoke?.('feedback', {
-        id: procedure!.id,
-        outcome: 'used-successfully',
-      });
-      const procedureAfterReuse = await module.provideContext?.({
-        task: 'release coordination procedure',
-        operation: 'release',
-      });
-      expect(procedureAfterReuse).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            kind: 'procedure',
-            state: 'proven',
-            priority: 20,
-            matchReasons: [expect.stringContaining('Skill')],
-          }),
-        ]),
-      );
+      expect(procedure).toMatchObject({ state: 'proven' });
     } finally {
       await fs.rm(root, { recursive: true, force: true });
       await fs.rm(storageRoot, { recursive: true, force: true });
@@ -1750,7 +1720,6 @@ test('keeps Agent Experience pending until scheduled project Reflection finishes
       projectId: 'project-knowledge-review-boundary',
       stateRoot: path.join(root, 'plugin-state'),
       memoryRoot: path.join(root, 'memory'),
-      runProjectKnowledgeReview: { review: async () => [] },
       scheduleLearning: (task) => {
         scheduled.push(task);
       },
