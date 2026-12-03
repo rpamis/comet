@@ -9,10 +9,7 @@
 const DEFAULT_STDIN_TIMEOUT_MS = 2_000;
 const STDIN_BYTE_LIMIT = 1024 * 1024;
 
-export interface StdinReadResult {
-  /** null when the host never provided input within the timeout. */
-  text: string | null;
-}
+export type StdinReadResult = { text: string } | { text: null; reason?: 'byte-limit' };
 
 export function readStdinTextWithTimeout(timeoutMs = DEFAULT_STDIN_TIMEOUT_MS): StdinReadResult {
   if (process.stdin.isTTY) return { text: '' };
@@ -31,6 +28,7 @@ export function readStdinTextWithTimeout(timeoutMs = DEFAULT_STDIN_TIMEOUT_MS): 
  */
 export async function readStdinTextWithTimeoutAsync(
   timeoutMs = DEFAULT_STDIN_TIMEOUT_MS,
+  maxBytes = STDIN_BYTE_LIMIT,
 ): Promise<StdinReadResult> {
   if (process.stdin.isTTY) return { text: '' };
   if (!Number.isFinite(timeoutMs) || timeoutMs < 1) return { text: null };
@@ -55,15 +53,12 @@ export async function readStdinTextWithTimeoutAsync(
     };
     const onData = (chunk: Buffer | string) => {
       const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-      const remaining = STDIN_BYTE_LIMIT - length;
-      if (remaining <= 0) {
-        finish({ text: null });
+      if (buffer.length > maxBytes - length) {
+        finish({ text: null, reason: 'byte-limit' });
         return;
       }
-      const bounded = buffer.subarray(0, remaining);
-      chunks.push(bounded);
-      length += bounded.length;
-      if (buffer.length > bounded.length) finish({ text: null });
+      chunks.push(buffer);
+      length += buffer.length;
     };
     const onEnd = () => finish({ text: Buffer.concat(chunks, length).toString('utf8') });
     const onClose = () => {

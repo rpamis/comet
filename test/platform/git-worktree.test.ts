@@ -102,6 +102,22 @@ describe('Git worktree inspection', () => {
     ).toBeNull();
   });
 
+  it('excludes only missing prunable roots when requested', async () => {
+    await fs.rm(path.join(secondary, '.git'));
+    const entry = listGitWorktrees(primary).find(({ root }) => samePath(root, secondary));
+    expect(entry?.prunable).toBe(true);
+    expect(
+      listGitWorktreeRoots(primary, { excludeMissing: true }).some((root) =>
+        samePath(root, secondary),
+      ),
+    ).toBe(true);
+
+    await fs.rm(secondary, { recursive: true });
+    const roots = listGitWorktreeRoots(primary);
+    expect(roots).toEqual([expect.any(String), entry?.root]);
+    expect(listGitWorktreeRoots(primary, { excludeMissing: true })).toEqual([roots[0]]);
+  });
+
   it('inspects an exact checkout root once and rereads later branch changes', () => {
     const before = snapshotCometRuntimeMetrics();
     expect(inspectGitWorktree(secondary).currentBranch).toBe('feature/secondary');

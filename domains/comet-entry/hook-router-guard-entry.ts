@@ -26,16 +26,16 @@ export async function projectRootFrom(
       return candidate;
     return configuredProjectFrom(candidate);
   }
-  // A Router without --project-root is a legacy/global installation. It must
-  // use the host-provided working directory when one is available; the
-  // process cwd is often the directory where the global Hook was installed,
-  // not the project that owns the current tool request. Without a trusted
-  // request cwd there is no safe project to inspect, so leave the legacy Hook
-  // neutral instead of applying another project's phase guard.
+  // Without an explicit root, project discovery uses the session directory from the Hook event.
   if (!request?.cwd) return null;
 
   const discoveryStart = request.cwd;
   const discovered = await discoverCachedNativeProject(discoveryStart);
+  const candidate =
+    parsed.platformId === 'zcode'
+      ? await resolveCometHookProjectRoot(discovered, request, { allowUninitialized: true })
+      : discovered;
+  if (candidate !== discovered) return candidate;
   if (await inspectCometRuntimeWriteTargets(discovered, request)) return discovered;
   return configuredProjectFrom(discoveryStart);
 }
@@ -70,6 +70,15 @@ export async function runCometHookRouterGuard(
   request: CometHookRequest,
 ): Promise<CometHookDecision> {
   return runWithHookReadCache(async () => {
+    const cwd = request.cwd;
+    if (parsed.platformId === 'zcode' && cwd && /^(?:write|edit)$/iu.test(request.toolName ?? '')) {
+      // ZCode resolves Write and Edit paths against the session cwd, which can be a project subdirectory.
+      request = {
+        ...request,
+        targets: request.targets.map((target) => path.resolve(cwd, target)),
+        writes: request.writes?.map((write) => ({ ...write, path: path.resolve(cwd, write.path) })),
+      };
+    }
     const projectRoot = await projectRootFrom(parsed, request);
     if (!projectRoot) return { allowed: true, reason: 'No Comet project discovered' };
     if (parsed.projectRoot && projectRoot !== parsed.projectRoot) {

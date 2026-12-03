@@ -1,6 +1,10 @@
 import { isNeutralDocumentPath } from '../workflow-contract/neutral-document-path.js';
-import { resolveWorkspaceRuntimeRootSync } from '../workflow-contract/workspace-runtime.js';
+import {
+  resolveWorkspaceRuntimeDataRoot,
+  resolveWorkspaceRuntimeRootSync,
+} from '../workflow-contract/workspace-runtime.js';
 import { normalizeCometHookTargets } from '../../platform/process/hook-adapter.js';
+import { promises as fs } from 'fs';
 import path from 'path';
 
 import {
@@ -347,8 +351,18 @@ const readRuntimeWriteTargets = memoizedHookRead(
     relativeProjectRoot: string,
   ): Promise<CometHookDecision | null> {
     if (request.intent !== 'write' || request.targets.length === 0) return null;
-    const runtimeRoot = resolveWorkspaceRuntimeRootSync(projectRoot);
-    const legacyRuntimeRoot = path.join(projectRoot, '.comet', 'runtime');
+    const dataRoot = resolveWorkspaceRuntimeDataRoot();
+    // A session can start above the data directory without owning a Runtime of its own.
+    const runtimeRoot = (await isCometHookTargetWithin(projectRoot, dataRoot))
+      ? path.join(dataRoot, 'workspaces')
+      : resolveWorkspaceRuntimeRootSync(projectRoot);
+    const cometDir = path.join(projectRoot, '.comet');
+    const cometEntry = await fs.lstat(cometDir).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return undefined;
+      throw error;
+    });
+    // An ordinary .comet file cannot contain a legacy Runtime.
+    const legacyRuntimeRoot = cometEntry?.isFile() ? null : path.join(cometDir, 'runtime');
     for (const target of normalizeCometHookTargets(request.targets)) {
       for (const absolute of cometHookRuntimeTargetCandidates(
         relativeProjectRoot,
@@ -357,7 +371,8 @@ const readRuntimeWriteTargets = memoizedHookRead(
       )) {
         if (
           (await isCometHookTargetWithin(runtimeRoot, absolute)) ||
-          (await isCometHookTargetWithin(legacyRuntimeRoot, absolute))
+          (legacyRuntimeRoot !== null &&
+            (await isCometHookTargetWithin(legacyRuntimeRoot, absolute)))
         ) {
           return {
             allowed: false,

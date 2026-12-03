@@ -406,21 +406,25 @@ export function parseCometHookRequest(source: string, filePath?: string): CometH
   };
 }
 
+// ZCode serializes both toolInput and tool_input, including both copies of the text.
+const ZCODE_HOOK_STDIN_BYTE_LIMIT = 16 * 1024 * 1024;
+
 export async function readCometHookRequest(
   options: {
+    platformId?: string;
     readStdin?: () => StdinReadResult | Promise<StdinReadResult>;
   } = {},
 ): Promise<CometHookRequest> {
   const filePath = process.env.FILE_PATH;
   if (filePath?.trim()) return parseCometHookRequest('', filePath);
   if (process.stdin.isTTY) return parseCometHookRequest('', filePath);
-  const stdin = await (options.readStdin ?? readStdinTextWithTimeoutAsync)();
+  const maxBytes = options.platformId === 'zcode' ? ZCODE_HOOK_STDIN_BYTE_LIMIT : undefined;
+  const stdin = await (options.readStdin?.() ?? readStdinTextWithTimeoutAsync(undefined, maxBytes));
   if (stdin.text === null) {
-    // A host that neither writes nor closes the hook's stdin is broken; failing
-    // fast with a diagnostic beats hanging on every tool call. Not injectable as
-    // a plain return because every consumer is a short-lived hook entry point.
     process.stderr.write(
-      '[COMET-HOOK] stdin timeout: the host did not provide hook input within the expected window\n',
+      stdin.reason === 'byte-limit'
+        ? '[COMET-HOOK] stdin payload exceeds the Hook input byte limit\n'
+        : '[COMET-HOOK] stdin timeout: the host did not provide hook input within the expected window\n',
     );
     process.exit(1);
   }

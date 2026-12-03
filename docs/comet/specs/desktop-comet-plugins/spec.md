@@ -14,7 +14,9 @@ Dashboard 入口启动或复用当前项目的本地服务，以实际监听地�
 
 ZCode Desktop 从 Comet 市场安装、更新、停用和卸载独立插件。产物附带 ZCode 清单、同版 Skills 和 Runtime，放在源码树之外仍可运行。使用本地市场验证并生成 GitHub 市场可用的产物，文档记录实测的官方 Windows 桌面版本。
 
-会话发现并调用 Comet 入口，使用兼容 CLI 启动或恢复 Native 和 Classic 工作流，检查 CLI 和现有 Classic 依赖。插件发现项目 Guard 尚未就绪时提示初始化及其状态。Guard 使用 #599 / PR #602 项目 Hook，用户在 ZCode 中审核、信任和启用。合法 `Write` 和 `Edit` 放行，受保护写入被拒绝，其他用户 Hook 保留。同一事件使用一份 Guard。
+会话发现并调用 Comet 入口，使用兼容 CLI 启动或恢复 Native 和 Classic 工作流，检查 CLI 和现有 Classic 依赖。插件通过 `hooks/hooks.json` 注册 `PreToolUse`，随插件启用或停用同版共享 Router。Router 从会话目录发现项目；写入已初始化的关联 worktree 时使用其 Guard，用户级和项目内旧 Runtime 始终受保护。目录已离线的 worktree 不参与归属判断，Git 登记保持原样。合法 `Write` 和 `Edit` 放行，受保护写入以及 Guard 进程执行失败时的写入被拒绝。`check_comet` 按 ZCode 的总开关与各配置来源的启用状态检查会匹配 `Write` 或 `Edit` 的旧 Hook，并显示来源和读取错误。可在设置页关闭报告中可编辑且显示为启用的条目，其余条目直接在报告的配置文件中关闭，保留其他 Hook 和项目状态。迁移完成后同一事件使用一份 Guard。文件式安装继续通过 #599 / PR #602 的项目 Hook 提供保护。
+
+ZCode 会在 Hook 请求中同时发送 `toolInput` 和 `tool_input`。Router 为 ZCode 的序列化请求保留 16 MiB 的输入预算，按完整请求的 UTF-8 字节计数。普通与受保护写入沿用同一套 Guard 判断。
 
 自建市场安装的 MCP App 通过 `ui.surfaces` 显示只读面板。面板查询当前项目的 Change、阶段与产物摘要，支持刷新、跟随项目或 worktree 切换、打开完整 Dashboard。项目查询复用现有 Comet 读取入口。
 

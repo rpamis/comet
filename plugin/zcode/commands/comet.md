@@ -2,11 +2,11 @@
 description: 在当前 ZCode 项目启动或恢复 Comet 工作流。
 ---
 
-用户已选择 Comet。先调用 Comet 插件的 MCP 工具 `check_comet`，核对当前项目的 CLI 版本及项目 Hook 配置。工具不可用时，先核对 ZCode 插件已启用、桌面会话可找到 Node.js，再运行 `comet --version` 和 `comet doctor . --scope project --json`。
+用户已选择 Comet。先调用 Comet 插件的 MCP 工具 `check_comet`，核对 CLI 版本和文件式 Hook。工具不可用时，核对 ZCode 插件已启用、桌面会话可找到 Node.js，再运行 `comet --version` 和 `comet doctor . --json`。
 
 - CLI 缺失或版本不兼容时，给出工具返回的安装命令，待用户安装后重试。
-- 项目 Hook 未配置或诊断有警告时，向用户显示实际诊断和对应命令。项目 Hook 由用户在 ZCode 的「设置 → 钩子」审阅、信任和启用。现有用户级 Comet Router 由 Comet 的项目安装或更新流程迁移。
-- 工具报告配置存在时，由用户在 ZCode 核对实际的信任状态。
+- 诊断发现旧 Router 时，转述来源和对应的停用步骤，由用户确认并处理。诊断无法读取配置时，转述文件路径和错误。
+- Guard 随插件启用。首次激活若创建了默认关闭的文件式 Router，使用插件 Guard 时保持该条目关闭。激活输出中的更新、授信和启用步骤适用于选择继续使用文件式 Hook 的用户。
 
 **立即执行：** 使用 Skill 工具加载 comet:comet 技能。禁止跳过此步骤。
 

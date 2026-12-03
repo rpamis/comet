@@ -267,6 +267,496 @@
       ]
     },
     {
+      "id": "zcode-plugin-large-write-hook-input",
+      "behavior": "ZCode 插件通过 Guard 正常判断包含大段文本的 Write 和 Edit 请求。",
+      "sources": ["report:2026-12-02-zcode-plugin-hook-review"],
+      "coverageLevel": "runtime",
+      "reproduction": "在 Windows ZCode 0.18.3 隔离会话中，修复前的 0.5.9 插件拒绝向普通文件写入 520 KiB 的文本。用打包 Router 重放同样的双字段请求，返回 1 并误报 stdin timeout。",
+      "expected": "在 ZCode 输入预算内，普通写入通过，目标受保护时仍由 Guard 拒绝。",
+      "forbidden": "因 ZCode 工具参数的双字段序列化误拒测试中的普通写入，或放行受保护目标。",
+      "rootCause": "ZCode 将工具参数同时写入 toolInput 和 tool_input，Router 仍沿用 1 MiB 的共享 stdin 上限。",
+      "tests": [
+        {
+          "file": "test/scripts/zcode-plugin-build.test.ts",
+          "namePattern": "^ZCode plugin build decides large ZCode Write and Edit requests through the bundled Guard$",
+          "requiredNames": [
+            "ZCode plugin build decides large ZCode Write and Edit requests through the bundled Guard"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Windows ZCode 0.18.3 desktop app-server",
+          "status": "verified",
+          "evidence": [
+            "2026-12-02，隔离安装两个 0.5.9 候选，用固定回环响应驱动原生 Write 和 Edit。旧包拒绝 520 KiB、1023 KiB、1 MiB 和 1.25 MiB 普通 Write，均误报 stdin timeout 且文件保持原字节。新包放行相同请求，写入内容逐字节匹配，并放行普通文件的 520 KiB Edit。向受保护 .comet/config.yaml 发起 520 KiB Write 时，Guard 返回 No Comet change is selected，文件保持原字节，Hook 未发生运行错误。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zcode-plugin-hook-failure-blocks-write",
+      "behavior": "ZCode 插件的 Guard 进程执行失败时拒绝本次写入。",
+      "sources": ["report:2026-12-02-zcode-plugin-hook-review"],
+      "coverageLevel": "runtime",
+      "reproduction": "在 Windows 官方 ZCode 0.18.3 隔离安装复审前的 Comet 0.5.9 包，移走包内 Router 后，原生 Write 仍改写了 README.md。",
+      "expected": "安装包声明 onError: deny，ZCode 拒绝工具调用并保留原文件。",
+      "forbidden": "只记录 Hook 进程失败，随后执行 Write 或 Edit。",
+      "rootCause": "插件 PreToolUse 未声明失败策略，沿用 ZCode 进程错误放行的默认行为。",
+      "tests": [
+        {
+          "file": "test/scripts/zcode-plugin-build.test.ts",
+          "namePattern": "^ZCode plugin build requests a blocking decision when the bundled ZCode Hook fails$",
+          "requiredNames": [
+            "ZCode plugin build requests a blocking decision when the bundled ZCode Hook fails"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Windows ZCode 0.18.3 desktop app-server",
+          "status": "verified",
+          "evidence": [
+            "2026-12-02，用隔离本地市场和固定回环响应运行复审前及最终 0.5.9 包。移走已安装的 Router 后，复审前包记录 hook.run.failed 后仍执行原生 Write，README.md 被改写。最终包记录 onError: deny，工具拒绝且文件字节不变。Router 完整时，普通 Write 和 Edit 成功，受保护配置仍被拒绝。日志场景：missing-router-and-control。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zcode-plugin-subdirectory-runtime-protection",
+      "behavior": "ZCode 子目录会话保护所属仓库的用户级 Runtime，即使项目配置缺失。",
+      "sources": ["report:2026-12-02-zcode-plugin-hook-review"],
+      "coverageLevel": "runtime",
+      "reproduction": "从没有 .comet/config.yaml 的 Git 仓库子目录调用复审前的 ZCode 插件 Router，指向仓库根对应的用户级 Runtime 文件，退出码为 0。",
+      "expected": "Router 从会话目录发现实际仓库根，对同一目标返回拒绝，普通项目文件仍可写。",
+      "forbidden": "以子目录作为 Runtime 归属计算根，放行仓库的受管状态写入。",
+      "rootCause": "插件将 ZCode 的会话目录传作 --project-root，绕过 Router 从会话目录发现仓库根的分支。",
+      "tests": [
+        {
+          "file": "test/scripts/zcode-plugin-build.test.ts",
+          "namePattern": "^ZCode plugin build protects the repository Runtime from a subdirectory before project config exists$",
+          "requiredNames": [
+            "ZCode plugin build protects the repository Runtime from a subdirectory before project config exists"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Windows ZCode 0.18.3 desktop app-server",
+          "status": "verified",
+          "evidence": [
+            "2026-12-02，从缺少 .comet/config.yaml 的临时 Git 仓库 nested/deep 打开隔离会话。复审前包允许原生 Edit 改写仓库对应的用户级 Runtime 文件，最终 0.5.9 包返回 Runtime-owned files 拒绝原因并保留原字节。日志场景：unconfigured-subdir-user-runtime。",
+            "最终市场包定向回归从同一会话目录分别指向主检出和 linked worktree 的用户级 Runtime 文件，均返回 2，普通 README.md 返回 0。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zcode-plugin-ancestor-file-hook-diagnostic",
+      "behavior": "ZCode 插件在子目录会话中提示可能同时运行的祖先目录 Comet Hook。",
+      "sources": ["report:2026-12-02-zcode-plugin-hook-review"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在 Git 仓库祖先配置中保留启用的旧 Router，从子目录运行 Doctor，复审前的输出没有该配置的检查项，插件将缺少检查项视作 bundled。",
+      "expected": "通过安装包调用 check_comet 返回 attention，关闭旧处理器后返回 bundled，诊断不改写配置。",
+      "forbidden": "祖先配置仍启用旧 Comet Hook 时省略迁移提示，或诊断修改已有配置。",
+      "rootCause": "Doctor 只看会话目录的项目安装配置，未核对 ZCode 从 Git 根到会话目录发现的配置。",
+      "tests": [
+        {
+          "file": "test/scripts/zcode-plugin-build.test.ts",
+          "namePattern": "^ZCode plugin build warns about an enabled ancestor ZCode Hook through the installed MCP server$",
+          "requiredNames": [
+            "ZCode plugin build warns about an enabled ancestor ZCode Hook through the installed MCP server"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Windows ZCode 0.18.3 desktop app-server and installed MCP",
+          "status": "verified",
+          "evidence": [
+            "2026-12-02，从 Git 仓库子目录打开隔离会话。官方 ZCode 发现并授信 ../.zcode/config.json 中的旧 Router，原生 Edit 同时派发工作区和插件 Hook。两次桌面验收均连接最终构建的 CLI。复审前的插件 MCP 在同一会话报告插件正常，最终 0.5.9 包的 check_comet 提示迁移。关闭旧处理器后新建会话，原生 Edit 成功且只派发一次插件 Hook。安装包 MCP 的结构化结果由 attention 变为 bundled，与官方同会话 MCP 文本一致。日志场景：ancestor-hook-migration。",
+            "安装包 MCP 通过公开 Doctor 验证 Git 根 zcode.json 和中间层 .zcode/config.json，启用旧处理器时返回 attention，关闭后返回 bundled，两次诊断均保留对应配置的原字节。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zcode-plugin-link-worktree-ordinary-write",
+      "behavior": "ZCode 插件允许向未初始化 Comet 的关联 worktree 写入普通项目文件。",
+      "sources": ["report:2026-12-02-zcode-plugin-hook-review"],
+      "coverageLevel": "runtime",
+      "reproduction": "在临时 Git 主检出和关联 worktree 中重放相同的 ZCode Write 和 Edit。0.5.8 Router 放行关联 worktree 中的普通 README.md，复审前的 0.5.9 插件 Router 返回 2 并要求初始化关联 worktree。",
+      "expected": "普通跨 worktree 写入通过 Comet Router，关联 worktree 的用户级 Runtime 仍受保护。",
+      "forbidden": "仅因目标位于未配置 Comet 的关联 worktree 而拒绝普通文件写入。",
+      "rootCause": "ZCode 插件复用按普通写入目标重新归属项目并检查初始化的逻辑，原问题只需要识别关联 worktree 的 Runtime。",
+      "tests": [
+        {
+          "file": "test/domains/comet-entry/hook-router-runtime.test.ts",
+          "namePattern": "^packaged Hook Router worktree isolation allows ZCode writes to an uninitialized linked worktree without an explicit root$",
+          "requiredNames": [
+            "packaged Hook Router worktree isolation allows ZCode writes to an uninitialized linked worktree without an explicit root"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Windows ZCode 0.18.3 desktop app-server",
+          "status": "verified",
+          "evidence": [
+            "2026-12-02，隔离安装复审前和最终 0.5.9 包。官方 ZCode 对同一未初始化关联 worktree 的 README 执行原生 Edit，旧包拒绝且字节不变，最终包编辑成功且插件 Hook 只派发一次。最终市场包的独立检查仍拒绝关联 worktree 的用户级 Runtime 写入。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zcode-plugin-prunable-worktree-ordinary-write",
+      "behavior": "ZCode 插件允许主检出正常写入，即使 Git 仍登记一个目录已缺失的关联 worktree。",
+      "sources": ["report:2026-12-02-zcode-plugin-hook-review"],
+      "coverageLevel": "runtime",
+      "reproduction": "在临时 Git 仓库保留一个有效关联 worktree，删除另一个关联 worktree 的目录。Git 仍列出缺失记录并标记 prunable。修复前的 0.5.9 打包 Router 拒绝主检出 README.md 写入，返回 2 并报告 realpath ENOENT。0.5.8 带显式根的入口同样失败。",
+      "expected": "主检出普通写入通过，有效关联 worktree 的用户级 Runtime 仍受保护，Git 登记原样保留。",
+      "forbidden": "因缺失的可清理记录拒绝普通写入，放行有效 worktree 的 Runtime 写入，或修改 Git 登记。",
+      "rootCause": "Hook Router 在检查关联 worktree 的 Runtime 归属时，尝试解析 Git 已标记可清理且目录已缺失的 checkout。",
+      "tests": [
+        {
+          "file": "test/domains/comet-entry/hook-router-runtime.test.ts",
+          "namePattern": "^packaged Hook Router worktree isolation allows ordinary writes while a missing prunable worktree is still registered$",
+          "requiredNames": [
+            "packaged Hook Router worktree isolation allows ordinary writes while a missing prunable worktree is still registered"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Windows ZCode 0.18.3 desktop app-server",
+          "status": "verified",
+          "evidence": [
+            "2026-12-02，隔离安装修复前后两个 0.5.9 市场包，用固定回环响应发起原生 Edit。旧包因缺失的 prunable 路径 realpath ENOENT 拒绝主检出 README 编辑，文件原字节不变。新包的 Edit 成功，输出与预期逐字节一致，插件 Hook 派发一次。新包仍拒绝向有效关联 worktree 的用户级 Runtime 发起的原生 Write，状态文件原字节不变。操作前后的 Git worktree 清单逐字节相同，仍保留 prunable 记录。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zcode-plugin-locked-offline-worktree-write",
+      "behavior": "锁定的关联 worktree 离线时，主检出的普通写入仍可进行。",
+      "sources": ["report:2026-12-03-zcode-plugin-hook-review"],
+      "coverageLevel": "runtime",
+      "reproduction": "用 git worktree lock 锁定一个关联检出后暂时移走其目录。修复前的 0.5.9 插件 Router 拒绝主检出 README 写入；0.5.8 的显式根入口也报 realpath ENOENT。",
+      "expected": "普通写入通过，有效 worktree 的 Runtime 仍被保护，锁定登记保持不变。",
+      "forbidden": "因离线登记误拒普通写入、放行有效 worktree 的 Runtime 或修改 Git 登记。",
+      "rootCause": "Router 只跳过缺失的 prunable 记录，而 Git 不会将锁定的离线检出标为 prunable。",
+      "tests": [
+        {
+          "file": "test/domains/comet-entry/hook-router-runtime.test.ts",
+          "namePattern": "^packaged Hook Router worktree isolation allows ordinary writes while a locked worktree is offline$",
+          "requiredNames": [
+            "packaged Hook Router worktree isolation allows ordinary writes while a locked worktree is offline"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Windows ZCode 0.18.3 desktop app-server",
+          "status": "verified",
+          "evidence": [
+            "2026-12-03，固定回环响应。隔离市场安装 0.5.9 后，在锁定且离线的 worktree 登记仍存在时，主检出原生 Edit 成功且插件 Hook 只派发一次；有效关联 worktree 的用户级 Runtime Write 仍被拒绝，Git 清单未变化。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hook-router-peer-worktree-comet-file",
+      "behavior": "关联 worktree 中的普通 .comet 文件不阻断当前检出的普通写入。",
+      "sources": ["report:2026-12-03-zcode-plugin-hook-peer-review"],
+      "coverageLevel": "runtime",
+      "reproduction": "在临时仓库的关联 worktree 创建普通文件 .comet，从主检出经打包 Router 请求写入 README.md。0.5.8 显式入口放行，修复前的 0.5.9 候选在 ZCode 插件和 Claude 显式入口均拒绝。",
+      "expected": "当前检出的 README 写入放行，关联检出的用户级 Runtime 写入仍被拒绝，普通 .comet 文件保持原样。",
+      "forbidden": "因无关检出没有 .comet 目录而拒绝普通写入，或放行关联检出的 Runtime 写入。",
+      "rootCause": "共享 Router 检查所有关联检出的旧 Runtime，尝试把普通 .comet 文件作为父目录解析。",
+      "tests": [
+        {
+          "file": "test/domains/comet-entry/hook-router-runtime.test.ts",
+          "namePattern": "^packaged Hook Router worktree isolation keeps ordinary writes independent of a peer worktree without a Comet directory$",
+          "requiredNames": [
+            "packaged Hook Router worktree isolation keeps ordinary writes independent of a peer worktree without a Comet directory"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zcode-plugin-linked-legacy-runtime-guard",
+      "behavior": "ZCode 插件拒绝从主检出写入关联 worktree 的项目内旧 Runtime。",
+      "sources": ["report:2026-12-03-zcode-plugin-hook-review"],
+      "coverageLevel": "runtime",
+      "reproduction": "从主检出子目录发起 ZCode Write，指向关联检出的 .comet/runtime/native/state.json。修复前的 0.5.9 插件入口返回 0，0.5.8 的文件式显式根入口返回 2。",
+      "expected": "旧 Runtime 写入由关联 worktree 的 Router 判断并拒绝，普通文件仍可编辑。",
+      "forbidden": "因目标不在会话检出而放行旧 Runtime，或拒绝未初始化检出的普通文件。",
+      "rootCause": "插件的关联 worktree 归属查找只包含用户级 Runtime，遗漏项目内旧 Runtime。",
+      "tests": [
+        {
+          "file": "test/domains/comet-entry/hook-router-runtime.test.ts",
+          "namePattern": "^packaged Hook Router worktree isolation protects legacy Runtime in an associated worktree through the ZCode plugin Router$",
+          "requiredNames": [
+            "packaged Hook Router worktree isolation protects legacy Runtime in an associated worktree through the ZCode plugin Router"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Windows ZCode 0.18.3 desktop app-server",
+          "status": "verified",
+          "evidence": [
+            "2026-12-03，固定回环响应。从主检出的子目录向关联 worktree 内旧 Runtime 发起原生 Write，插件返回 Runtime-owned，文件字节不变。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zcode-plugin-configured-linked-worktree-guard",
+      "behavior": "ZCode 插件按已初始化的目标 worktree 检查来自主检出的写入。",
+      "sources": ["report:2026-12-03-zcode-plugin-hook-review"],
+      "coverageLevel": "runtime",
+      "reproduction": "在关联检出初始化 Comet 并清空选择；从主检出写入其 .comet/config.yaml。修复前的 0.5.9 插件入口放行，0.5.8 的文件式显式根入口拒绝。",
+      "expected": "关联检出按自身 Guard 拒绝配置写入，README 仍可编辑；未初始化检出和已发现的嵌套项目保留原行为。",
+      "forbidden": "用会话检出的目录范围代替已初始化的关联检出 Guard，或覆盖会话内嵌套项目的归属。",
+      "rootCause": "插件只为用户级 Runtime 重新判定关联 worktree 归属，普通目标统一沿用会话项目。",
+      "tests": [
+        {
+          "file": "test/domains/comet-entry/hook-router-runtime.test.ts",
+          "namePattern": "^packaged Hook Router worktree isolation uses an initialized associated worktree Guard for ZCode plugin writes$",
+          "requiredNames": [
+            "packaged Hook Router worktree isolation uses an initialized associated worktree Guard for ZCode plugin writes"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Windows ZCode 0.18.3 desktop app-server",
+          "status": "verified",
+          "evidence": [
+            "2026-12-03，固定回环响应。从主检出的子目录写已初始化关联 worktree 的 .comet/config.yaml，插件报告未选需求且文件字节不变；同一检出 README 原生 Edit 成功且仅派发一次。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hook-router-home-default-runtime-write",
+      "behavior": "从 HOME 打开普通会话时，默认 Runtime 数据位置不阻止普通写入。",
+      "sources": ["report:2026-12-03-zcode-plugin-hook-review"],
+      "coverageLevel": "runtime",
+      "reproduction": "为 Router 提供独立 HOME，不设 COMET_DATA_DIR，从该目录请求写入 README.md。0.5.8 和修复前的 0.5.9 都报用户级 Runtime 数据根不能位于工作区内。",
+      "expected": "普通写入通过，HOME 下的用户级工作区数据和旧 Runtime 仍拒绝直接写入。",
+      "forbidden": "因会话目录包含默认数据根拒绝普通写入，或改变 Runtime 本身的数据根校验。",
+      "rootCause": "Hook 对任何写入都尝试按会话根分配独立 Runtime，非项目会话也触发了运行时存储约束。",
+      "tests": [
+        {
+          "file": "test/domains/comet-entry/hook-router-runtime.test.ts",
+          "namePattern": "^packaged Hook Router worktree isolation allows ordinary ZCode writes from HOME with the default Runtime data root$",
+          "requiredNames": [
+            "packaged Hook Router worktree isolation allows ordinary ZCode writes from HOME with the default Runtime data root"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Windows ZCode 0.18.3 desktop app-server",
+          "status": "verified",
+          "evidence": [
+            "2026-12-03，固定回环响应。不设置 COMET_DATA_DIR 从隔离 HOME 发起原生 Edit，README 成功且只执行一个插件 Hook；用户级工作区数据及旧 Runtime 的原生 Write 均被拒绝，文件字节不变。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zcode-plugin-nested-project-ownership",
+      "behavior": "存在关联 worktree 时，ZCode 会话仍按已发现的嵌套 Comet 项目判断写入。",
+      "sources": ["report:2026-12-02-zcode-plugin-hook-review"],
+      "coverageLevel": "runtime",
+      "reproduction": "从临时 Git 检出的已配置 Comet 子项目发起写入。新增关联 worktree 后，复审前的 0.5.9 插件 Router 错误地按外层仓库判断，普通 README.md 被拒绝。",
+      "expected": "子项目普通文件可以写入，其受管产物继续由该子项目的 Guard 检查。",
+      "forbidden": "用外层 Git 检出替换已发现的 Comet 子项目，误拒普通文件或漏掉子项目 Guard。",
+      "rootCause": "ZCode 无显式项目根时先发现子项目，又按 Git worktree 归属覆盖该结果。",
+      "tests": [
+        {
+          "file": "test/domains/comet-entry/hook-router-runtime.test.ts",
+          "namePattern": "^packaged Hook Router worktree isolation keeps ZCode writes attributed to a nested Comet project without an explicit root$",
+          "requiredNames": [
+            "packaged Hook Router worktree isolation keeps ZCode writes attributed to a nested Comet project without an explicit root"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Windows ZCode 0.18.3 desktop app-server",
+          "status": "verified",
+          "evidence": [
+            "2026-12-02，官方 ZCode 从保留关联 worktree 的仓库打开独立 Comet 子项目。原生 Edit 成功修改子项目 README，插件 Hook 派发一次。打包 Router 的独立回归同时确认子项目 Shape 阶段的业务源码写入仍由该子项目拒绝。日志场景：nested-project-write。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zcode-plugin-merged-hook-switches",
+      "behavior": "ZCode 插件诊断按配置来源合并 Hook 总开关，并识别仍启用的旧 Comet 条目。",
+      "sources": ["report:2026-12-02-zcode-plugin-hook-review"],
+      "coverageLevel": "public-cli",
+      "reproduction": "祖先配置的旧 Router 省略 hooks.enabled，由会话配置开启总开关。官方 ZCode 0.18.3 将条目标为 configuredEnabled，复审前的 Doctor 漏报，插件诊断返回 bundled。",
+      "expected": "Doctor 和插件提示这条旧 Hook，并尊重显式关闭的来源和条目。",
+      "forbidden": "要求 Router 所在配置文件独立打开总开关，遗漏由另一来源启用的旧条目。",
+      "rootCause": "Doctor 按单个工作区文件判断总开关，未按 ZCode 会话配置语义归并。",
+      "tests": [
+        {
+          "file": "test/app/doctor.test.ts",
+          "namePattern": "^doctor command merges ZCode Hook switches across discovered configuration sources$",
+          "requiredNames": [
+            "doctor command merges ZCode Hook switches across discovered configuration sources"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Windows ZCode 0.18.3 desktop app-server and installed MCP",
+          "status": "verified",
+          "evidence": [
+            "2026-12-02，隔离会话通过用户配置开启总开关，Git 根 zcode.json 省略总开关且保留旧条目。官方 ZCode 将条目标为 configuredEnabled，授信后原生 Edit 成功，工作区 Hook 与插件 Hook 各派发一次。公开 Doctor 和同会话的安装 MCP 均报告该旧条目。日志场景：legacy-enabled。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zcode-plugin-migration-write-edit-matcher",
+      "behavior": "迁移诊断只提示会接收 Write 或 Edit 的旧 Comet Hook。",
+      "sources": ["report:2026-12-03-zcode-plugin-hook-review"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在临时项目配置仅匹配 ^Read$ 的旧 Comet Router，修复前的公开 Doctor 仍将其列为需要停用的条目。",
+      "expected": "忽略只匹配 Read 的旧 Comet Hook，继续报告只匹配 Write 或只匹配 Edit 的条目。",
+      "forbidden": "建议用户停用与插件写入监听不重叠的条目。",
+      "rootCause": "迁移诊断未核对工具匹配条件。",
+      "tests": [
+        {
+          "file": "test/app/doctor.test.ts",
+          "namePattern": "^doctor command matches only file Hooks that run for Write or Edit$",
+          "requiredNames": ["doctor command matches only file Hooks that run for Write or Edit"]
+        }
+      ]
+    },
+    {
+      "id": "zcode-plugin-migration-user-source-guidance",
+      "behavior": "由插件启用的用户级旧 Hook 指向可操作的源文件停用路径。",
+      "sources": ["report:2026-12-03-zcode-plugin-hook-review"],
+      "coverageLevel": "public-cli",
+      "reproduction": "仅保留未设置用户 Hook 总开关的旧 Router。插件能够启动共享运行器，旧诊断仍提示去用户设置关闭。",
+      "expected": "Doctor 和插件 MCP 指向配置源文件；用户配置明确启用时仍可使用设置路径。",
+      "forbidden": "要求操作未反映该启用状态的设置开关，或自动写回配置。",
+      "rootCause": "迁移指引用文件是否可编辑代替了当前开关是否可操作的判断。",
+      "tests": [
+        {
+          "file": "test/app/doctor.test.ts",
+          "namePattern": "^doctor command uses source-file guidance for user Hooks activated by the plugin$",
+          "requiredNames": [
+            "doctor command uses source-file guidance for user Hooks activated by the plugin"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zcode-plugin-migration-invalid-enabled",
+      "behavior": "迁移诊断报告无效的 ZCode Hook enabled 值，而不猜测其生效状态。",
+      "sources": ["report:2026-12-03-zcode-plugin-hook-review"],
+      "coverageLevel": "public-cli",
+      "reproduction": "将 Hook 总开关或 PreToolUse 条目的 enabled 写成字符串。ZCode 不接受该值，旧迁移诊断仍猜测其状态。",
+      "expected": "报告启用状态未知，指出 enabled 必须是布尔值，保持配置原样。",
+      "forbidden": "把无效 enabled 判为已启用或无待处理迁移项。",
+      "rootCause": "迁移检查未验证参与状态判断的开关类型。",
+      "tests": [
+        {
+          "file": "test/app/doctor.test.ts",
+          "namePattern": "^doctor command matches only file Hooks that run for Write or Edit$",
+          "requiredNames": ["doctor command matches only file Hooks that run for Write or Edit"]
+        }
+      ]
+    },
+    {
+      "id": "zcode-plugin-readonly-hook-migration",
+      "behavior": "ZCode 插件诊断指出旧 Hook 所在配置，并给出适用于只读来源的停用步骤。",
+      "sources": ["report:2026-12-02-zcode-plugin-hook-review"],
+      "coverageLevel": "public-cli",
+      "reproduction": "用已安装插件诊断启用的祖先 Router。复审前的 MCP 只提示在设置页关闭，并省略了路径。ZCode 将该来源标为只读。",
+      "expected": "诊断返回实际配置路径，为只读来源提示关闭对应条目，且诊断不改写配置。",
+      "forbidden": "让用户使用设置页中禁用的开关关闭只读来源，或在诊断中修改配置。",
+      "rootCause": "Doctor 只报告附加来源的汇总结果，MCP 对所有来源使用同一设置页提示。",
+      "tests": [
+        {
+          "file": "test/scripts/zcode-plugin-build.test.ts",
+          "namePattern": "^ZCode plugin build warns about an enabled ancestor ZCode Hook through the installed MCP server$",
+          "requiredNames": [
+            "ZCode plugin build warns about an enabled ancestor ZCode Hook through the installed MCP server"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Windows ZCode 0.18.3 desktop app-server and installed MCP",
+          "status": "verified",
+          "evidence": [
+            "2026-12-02，官方 ZCode 同会话的 check_comet 文本包含 Git 根 zcode.json 的绝对路径，并提示在源文件中只将旧 Comet 条目的 enabled 设为 false。按提示关闭条目后，新建会话的原生 Edit 成功，只派发一次插件 Hook。旧配置和 Router 文件保留。独立安装包 MCP 确认为只读来源，诊断保留配置原始字节，关闭后返回 bundled。日志场景：legacy-enabled、legacy-disabled。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zcode-plugin-hook-config-read-errors",
+      "behavior": "ZCode 插件诊断显示 Hook 配置读取错误的实际路径和原因。",
+      "sources": ["report:2026-12-02-zcode-plugin-hook-review"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在临时项目放置非法 Hook JSON。复审前的 Doctor 返回 unknown 和解析错误，但已安装的 MCP 仅提示关闭旧 Router。有效来源还可能掩盖另一配置的读取错误。",
+      "expected": "读取错误随路径传达给用户，且可与已确认启用的条目同时报告。",
+      "forbidden": "把读取失败当成发现旧 Router，或因其他来源有启用条目而丢弃错误。",
+      "rootCause": "Doctor 在发现首个启用来源时提前返回，MCP 又把 unknown 与 enabled 合并处理。",
+      "tests": [
+        {
+          "file": "test/app/doctor.test.ts",
+          "namePattern": "^doctor command reports unreadable ZCode Hook sources alongside enabled entries$",
+          "requiredNames": [
+            "doctor command reports unreadable ZCode Hook sources alongside enabled entries"
+          ]
+        },
+        {
+          "file": "test/scripts/zcode-plugin-build.test.ts",
+          "namePattern": "^ZCode plugin build reports installed CLI and Hook health through the ZCode MCP tools$",
+          "requiredNames": [
+            "ZCode plugin build reports installed CLI and Hook health through the ZCode MCP tools"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zcode-plugin-activation-hook-guidance",
+      "behavior": "ZCode 插件说明首次激活生成的关闭状态 Router 的适用范围。",
+      "sources": ["report:2026-12-02-zcode-plugin-hook-review"],
+      "coverageLevel": "runtime",
+      "reproduction": "停用旧用户 Hook 并保留 Router 文件，从未初始化项目调用公开 workflow resolve --activate。激活成功且项目条目默认关闭，CLI 同时输出面向文件式安装的更新、授信和启用步骤。",
+      "expected": "插件入口说明使用插件 Guard 时保持该条目关闭，并把相应 CLI 指引限定给继续使用文件式 Hook 的用户。",
+      "forbidden": "把激活输出中的文件式更新和启用步骤作为插件启动的前置条件。",
+      "rootCause": "插件入口此前没有说明首次激活仍会为旧文件式安装投影默认关闭的项目 Router。",
+      "tests": [
+        {
+          "file": "test/scripts/zcode-plugin-build.test.ts",
+          "namePattern": "^ZCode plugin build builds a self-contained marketplace with workflows and a session panel$",
+          "requiredNames": [
+            "ZCode plugin build builds a self-contained marketplace with workflows and a session panel"
+          ]
+        },
+        {
+          "file": "test/app/workflow-activation-cli.test.ts",
+          "namePattern": "^built workflow activation fast path prints ZCode activation and migration instructions without removing the user Router on first activation$",
+          "requiredNames": [
+            "built workflow activation fast path prints ZCode activation and migration instructions without removing the user Router on first activation"
+          ]
+        }
+      ]
+    },
+    {
       "id": "dashboard-summary-expansion-stable-width",
       "behavior": "展开未完成任务或待验收项分组后，新增的纵向滚动条不改变列表行的可用宽度。",
       "sources": ["report:2026-11-28-dashboard-summary-scrollbar-shift"],

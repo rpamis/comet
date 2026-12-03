@@ -2,6 +2,16 @@
 
 All notable changes to @rpamis/comet will be documented in this file.
 
+## What's Changed [0.5.9] - 2026-12-02
+
+### Added
+
+- **ZCode plugin Guard**: The market-installed Comet plugin protects workflow writes from the project root and its subdirectories. It checks large `Write` and `Edit` requests that include ZCode's duplicate tool fields, and blocks the write if the Guard process fails. Start a new project with `/comet` without registering a separate project Hook. The migration diagnostic identifies old file-based hooks that also match `Write` or `Edit` and points to the right place to disable them ([#605](https://github.com/rpamis/comet/issues/605)).
+
+### Fixed
+
+- **Hook Router project discovery**: Keep ordinary writes working when a registered checkout is offline or when a session starts from the user home directory with the default Runtime data location. Active worktree Runtime files remain protected.
+
 ## What's Changed [0.5.8] - 2026-12-01
 
 ### Added

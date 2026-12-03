@@ -1,8 +1,4 @@
-import { resolveWorkspaceRuntimeRootSync } from '../workflow-contract/workspace-runtime.js';
-import {
-  cometHookRuntimeTargetCandidates,
-  isCometHookTargetWithin,
-} from '../workflow-contract/hook-target-scope.js';
+import { inspectCometRuntimeWriteTargets } from './hook-router.js';
 import { promises as fs } from 'fs';
 import path from 'path';
 
@@ -34,7 +30,10 @@ function owningWorktree(candidate: string, roots: readonly string[]): string | n
   );
 }
 
-async function assertRebasedWorktreeReady(projectRoot: string): Promise<void> {
+async function isRebasedWorktreeReady(
+  projectRoot: string,
+  allowUninitialized: boolean,
+): Promise<boolean> {
   const selected = await readHookCurrentSelection(projectRoot);
   const applicationSelected =
     selected.status === 'selected' && selected.selection.workflow === 'application';
@@ -44,21 +43,24 @@ async function assertRebasedWorktreeReady(projectRoot: string): Promise<void> {
       await fs.lstat(path.join(projectRoot, marker));
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      if (allowUninitialized) return false;
       throw new Error(
         `linked worktree ${projectRoot} is not initialized for Comet: missing ${marker.replaceAll('\\', '/')}`,
         { cause: error },
       );
     }
   }
+  return true;
 }
 
 export async function resolveCometHookProjectRoot(
   explicitProjectRoot: string,
   request: CometHookRequest,
+  options: { allowUninitialized?: boolean } = {},
 ): Promise<string> {
   const explicitRoot = path.resolve(explicitProjectRoot);
   if (request.targets.length === 0) return explicitRoot;
-  const roots = listGitWorktreeRoots(explicitRoot);
+  const roots = listGitWorktreeRoots(explicitRoot, { excludeMissing: true });
   if (roots.length < 2) return explicitRoot;
 
   const cwdOwner = request.cwd ? owningWorktree(path.resolve(request.cwd), roots) : null;
@@ -72,13 +74,12 @@ export async function resolveCometHookProjectRoot(
   };
   for (const target of request.targets) {
     let runtimeOwnerFound = false;
-    for (const candidate of cometHookRuntimeTargetCandidates(explicitRoot, target, request.cwd)) {
-      for (const root of roots) {
-        if (await isCometHookTargetWithin(resolveWorkspaceRuntimeRootSync(root), candidate)) {
-          addOwner(root);
-          runtimeTarget = true;
-          runtimeOwnerFound = true;
-        }
+    const targetRequest = { ...request, targets: [target] };
+    for (const root of roots) {
+      if (await inspectCometRuntimeWriteTargets(root, targetRequest, explicitRoot)) {
+        addOwner(root);
+        runtimeTarget = true;
+        runtimeOwnerFound = true;
       }
     }
     if (runtimeOwnerFound) continue;
@@ -86,7 +87,12 @@ export async function resolveCometHookProjectRoot(
       ? path.resolve(target)
       : path.resolve(relativeTargetBase, target);
     const owner = owningWorktree(absoluteTarget, roots);
-    if (owner) addOwner(owner);
+    if (owner) {
+      // An already discovered project can live below the session's checkout root.
+      addOwner(
+        options.allowUninitialized && cwdOwner && samePath(owner, cwdOwner) ? explicitRoot : owner,
+      );
+    }
   }
 
   if (owners.size === 0) return explicitRoot;
@@ -95,8 +101,12 @@ export async function resolveCometHookProjectRoot(
   }
 
   const [selectedRoot] = owners.values();
-  if (!runtimeTarget && !samePath(selectedRoot, explicitRoot)) {
-    await assertRebasedWorktreeReady(selectedRoot);
+  if (
+    !runtimeTarget &&
+    !samePath(selectedRoot, explicitRoot) &&
+    !(await isRebasedWorktreeReady(selectedRoot, options.allowUninitialized ?? false))
+  ) {
+    return explicitRoot;
   }
   return selectedRoot;
 }

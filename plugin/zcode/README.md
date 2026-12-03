@@ -4,17 +4,23 @@
 
 1. 先安装 Node.js 和同版或更新的 Comet CLI。桌面会话需要从 PATH 找到 `node` 和 `comet`。
 2. 在 ZCode Desktop 打开项目，从「插件市场 → 添加 → 添加插件市场」选择构建输出的市场目录，再安装并启用 Comet。分发给团队时，将同一市场目录的内容放到 GitHub 市场源的根目录，成员通过仓库地址添加。
-3. 新建会话，在斜杠命令列表选择 Comet，启动或恢复 Native 或 Classic 工作流。Classic 沿用当前项目已配置的依赖。
+3. 新建会话，在斜杠命令列表选择 `/comet`，启动或恢复 Native 或 Classic。首次启动会激活项目。Classic 沿用当前项目已配置的依赖。
 
-## 项目 Hook
+## 插件 Hook
 
-运行 `comet doctor . --scope project --json`，或在会话中使用 Comet 插件的 `check_comet` 工具查看配置诊断。项目尚未安装时，在支持 ZCode 项目 Hook 的 Comet CLI 上运行 `comet init . --platform zcode --scope project`。已有项目按诊断提示运行 `comet update --platform zcode --scope project --current-project --skip-self-update --yes`。检查现有用户级 Comet Router 是否已迁移，再到 ZCode「设置 → 钩子」审核命令、信任并启用项目 Router。通过 [#599](https://github.com/rpamis/comet/issues/599) 跟踪项目 Hook 支持。
+Comet 插件通过 `PreToolUse` 检查 `Write` 和 `Edit`。Guard 随插件启用和停用，由 ZCode「设置 → 钩子」显示。Router 从会话目录发现项目，子目录会话也使用所属项目的工作流状态。Guard 进程执行失败时，ZCode 会拒绝本次写入。新项目直接运行 `/comet` 即可，无需用 `comet init` 注册 Hook，也无需单独授信插件 Hook。
+
+如果此前用 `comet init` 或 `comet update` 安装过 Hook，请只关闭确认属于旧 Comet 安装的 Router 或 Guard 条目。如果旧条目在 ZCode「设置 → 钩子」中显示为启用且可编辑，可以直接关闭。对于只读来源，或设置页未显示为启用但 `check_comet` 报告仍会运行的用户级旧条目，在报告指向的配置文件中只将该条目的 `enabled` 设为 `false`。保留其他 Hook、各来源的总开关和 `.comet` 项目数据。随后新建会话或运行 `/reload`，确认插件来源只有一条 Comet Router。若旧用户级 Router 仍用于其他工作区，先为那些工作区配置项目 Router 或启用插件，再关闭用户级条目。
+
+首次 `/comet` 激活项目时，如果用户目录还保留文件式 Router，Comet 可能创建一条默认关闭的项目 Router。使用插件 Guard 时保持它关闭。激活时显示的更新、授信和启用步骤适用于继续使用文件式 Hook 的项目。
+
+停用或卸载插件后，若要继续使用文件式安装，在需要的项目中重新启用原有项目 Router，并按 ZCode 提示审核和信任。文件式 `comet init`、`comet update` 和 `comet doctor --repair` 仍会维护项目 Hook。使用插件 Guard 时，避免用这些命令重新配置 ZCode 项目 Hook。
 
 ## 工作流面板
 
 在会话侧边栏打开「Comet 工作流」查看当前项目的 Change、阶段与产物摘要。刷新会重新读取当前会话工作区。切换到另一个项目或 worktree 后，在该项目会话打开面板。「打开完整 Dashboard」使用同一工作区启动已有的本地 Dashboard。
 
-在 ZCode 插件市场刷新来源可以检查更新，插件卡片上的按钮可用于启停和卸载。完成更新或启停后新建会话。项目 Hook 随所配置的项目生效，在 ZCode 钩子设置中管理。
+在 ZCode 插件市场刷新来源可以检查更新，插件卡片上的按钮可用于启停和卸载。完成更新或启停后新建会话或运行 `/reload`。
 
 ## 本地构建
 

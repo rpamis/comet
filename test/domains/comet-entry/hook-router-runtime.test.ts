@@ -240,6 +240,219 @@ describe('packaged Hook Router worktree isolation', () => {
     expect(result.status, result.stderr).toBe(0);
   });
 
+  it('allows ZCode writes to an uninitialized linked worktree without an explicit root', async () => {
+    const cwd = path.join(primary, 'docs', 'nested');
+    await fs.mkdir(cwd, { recursive: true });
+    const linkedReadme = path.join(secondary, 'README.md');
+    const result = spawnSync(process.execPath, [router, '--platform', 'zcode'], {
+      cwd: primary,
+      input: JSON.stringify({
+        cwd,
+        hookEventName: 'PreToolUse',
+        toolName: 'Write',
+        toolInput: { file_path: path.relative(cwd, linkedReadme), content: '# update\n' },
+      }),
+      encoding: 'utf8',
+      timeout: 20_000,
+    });
+
+    expect(result.status, result.stderr).toBe(0);
+  });
+
+  it('allows ordinary writes while a missing prunable worktree is still registered', async () => {
+    const active = path.join(primary, 'active-worktree');
+    const git = (...args: string[]) =>
+      spawnSync('git', ['-C', primary, ...args], { encoding: 'utf8', timeout: 20_000 });
+    const added = git('worktree', 'add', '--detach', active);
+    expect(added.status, added.stderr).toBe(0);
+    await fs.rm(secondary, { recursive: true });
+    const worktrees = git('worktree', 'list', '--porcelain');
+    expect(worktrees.status, worktrees.stderr).toBe(0);
+    expect(worktrees.stdout).toMatch(/^prunable /mu);
+    const runtimeTarget = path.join(await resolveWorkspaceRuntimeRoot(active), 'native/state.json');
+
+    for (const args of [[], ['--project-root', primary]]) {
+      const run = (filePath: string) => {
+        const toolInput = { file_path: filePath, content: '# update\n' };
+        return spawnSync(process.execPath, [router, '--platform', 'zcode', ...args], {
+          cwd: primary,
+          input: JSON.stringify({
+            cwd: primary,
+            hookEventName: 'PreToolUse',
+            hook_event_name: 'PreToolUse',
+            toolName: 'Write',
+            tool_name: 'Write',
+            toolInput,
+            tool_input: toolInput,
+          }),
+          encoding: 'utf8',
+          timeout: 20_000,
+        });
+      };
+      const allowed = run('README.md');
+      expect(allowed.status, allowed.stderr).toBe(0);
+      const denied = run(runtimeTarget);
+      expect(denied.status, denied.stderr).toBe(2);
+      expect(denied.stderr).toContain('Comet Runtime-owned files');
+    }
+    expect(git('worktree', 'list', '--porcelain').stdout).toBe(worktrees.stdout);
+  });
+
+  function runZcodeWrite(cwd: string, target: string, projectRoot?: string, env = process.env) {
+    const toolInput = { file_path: target, content: '# update\n' };
+    return spawnSync(
+      process.execPath,
+      [router, '--platform', 'zcode', ...(projectRoot ? ['--project-root', projectRoot] : [])],
+      {
+        cwd,
+        env,
+        input: JSON.stringify({
+          cwd,
+          hookEventName: 'PreToolUse',
+          hook_event_name: 'PreToolUse',
+          toolName: 'Write',
+          tool_name: 'Write',
+          toolInput,
+          tool_input: toolInput,
+        }),
+        encoding: 'utf8',
+        timeout: 20_000,
+      },
+    );
+  }
+
+  it('allows ordinary writes while a locked worktree is offline', async () => {
+    const git = (...args: string[]) =>
+      spawnSync('git', ['-C', primary, ...args], { encoding: 'utf8', timeout: 20_000 });
+    const active = path.join(primary, 'active-worktree');
+    expect(git('worktree', 'add', '--detach', active).status).toBe(0);
+    expect(git('worktree', 'lock', '--reason', 'portable disk', secondary).status).toBe(0);
+    const runtime = path.join(await resolveWorkspaceRuntimeRoot(active), 'native/state.json');
+    const offline = `${secondary}-offline`;
+    await fs.rename(secondary, offline);
+    try {
+      const worktrees = git('worktree', 'list', '--porcelain').stdout;
+      expect(worktrees).toMatch(/^locked portable disk$/mu);
+      expect(worktrees).not.toMatch(/^prunable/mu);
+      for (const root of [undefined, primary]) {
+        const allowed = runZcodeWrite(primary, 'README.md', root);
+        expect(allowed.status, allowed.stderr).toBe(0);
+        const denied = runZcodeWrite(primary, runtime, root);
+        expect(denied.status, denied.stderr).toBe(2);
+        expect(denied.stderr).toContain('Runtime-owned');
+      }
+      expect(git('worktree', 'list', '--porcelain').stdout).toBe(worktrees);
+    } finally {
+      await fs.rename(offline, secondary);
+      expect(git('worktree', 'unlock', secondary).status).toBe(0);
+    }
+  });
+
+  it('keeps ordinary writes independent of a peer worktree without a Comet directory', async () => {
+    const peerCometFile = path.join(secondary, '.comet');
+    await fs.writeFile(peerCometFile, 'not a directory\n');
+    const runtimeState = path.join(
+      await resolveWorkspaceRuntimeRoot(secondary),
+      'native/state.json',
+    );
+    const run = (target: string, platform: 'zcode' | 'claude') =>
+      platform === 'zcode'
+        ? runZcodeWrite(primary, target)
+        : spawnSync(process.execPath, [router, '--platform', 'claude', '--project-root', primary], {
+            cwd: primary,
+            input: JSON.stringify({
+              cwd: primary,
+              hook_event_name: 'PreToolUse',
+              tool_name: 'Write',
+              tool_input: { file_path: target, content: '# update\n' },
+            }),
+            encoding: 'utf8',
+            timeout: 20_000,
+          });
+
+    for (const platform of ['zcode', 'claude'] as const) {
+      const allowed = run('README.md', platform);
+      expect(allowed.status, `${platform}: ${allowed.stderr}`).toBe(0);
+      const denied = run(runtimeState, platform);
+      expect(denied.status, denied.stderr).toBe(2);
+      expect(denied.stderr).toContain('Runtime-owned');
+    }
+    await expect(fs.readFile(peerCometFile, 'utf8')).resolves.toBe('not a directory\n');
+  });
+
+  it('protects legacy Runtime in an associated worktree through the ZCode plugin Router', async () => {
+    const directory = path.join(primary, 'docs');
+    await fs.mkdir(directory);
+    const state = path.join(secondary, '.comet', 'runtime', 'native', 'state.json');
+    await fs.mkdir(path.dirname(state), { recursive: true });
+    const result = runZcodeWrite(directory, path.relative(directory, state));
+    expect(result.status, result.stderr).toBe(2);
+    expect(result.stderr).toContain('Runtime-owned');
+    const ordinary = runZcodeWrite(directory, path.join(secondary, 'README.md'));
+    expect(ordinary.status, ordinary.stderr).toBe(0);
+  });
+
+  it('uses an initialized associated worktree Guard for ZCode plugin writes', async () => {
+    await writeProjectConfig(secondary, defaultProjectConfig('.'));
+    await fs.writeFile(
+      path.join(secondary, '.comet', 'current-change.json'),
+      JSON.stringify({
+        schema: 'comet.selection.v2',
+        workflow: 'none',
+        change: null,
+        branch: null,
+      }),
+    );
+    const denied = runZcodeWrite(primary, path.join(secondary, '.comet', 'config.yaml'));
+    expect(denied.status, denied.stderr).toBe(2);
+    expect(denied.stderr).toContain('No Comet change is selected');
+    const ordinary = runZcodeWrite(primary, path.join(secondary, 'README.md'));
+    expect(ordinary.status, ordinary.stderr).toBe(0);
+  });
+
+  it('allows ordinary ZCode writes from HOME with the default Runtime data root', async () => {
+    const home = await fs.mkdtemp(path.join(path.dirname(primary), 'comet-router-home-'));
+    try {
+      const env = { ...process.env, HOME: home, USERPROFILE: home };
+      delete env.COMET_DATA_DIR;
+      const allowed = runZcodeWrite(home, 'README.md', undefined, env);
+      expect(allowed.status, allowed.stderr).toBe(0);
+      for (const target of [
+        '.comet/runtime/native/state.json',
+        '.comet/workspaces/linked/runtime/native/state.json',
+      ]) {
+        const denied = runZcodeWrite(home, target, undefined, env);
+        expect(denied.status, denied.stderr).toBe(2);
+        expect(denied.stderr).toContain('Runtime-owned');
+      }
+    } finally {
+      await fs.rm(home, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps ZCode writes attributed to a nested Comet project without an explicit root', async () => {
+    const nestedProject = path.join(primary, 'packages', 'sample');
+    await fs.mkdir(path.join(nestedProject, 'nested'), { recursive: true });
+    await configureChange(primary, 'outer-build', 'build');
+    await configureChange(nestedProject, 'nested-shape', 'shape');
+    const cwd = path.join(nestedProject, 'nested');
+    const result = spawnSync(process.execPath, [router, '--platform', 'zcode'], {
+      cwd: primary,
+      input: JSON.stringify({
+        cwd,
+        hookEventName: 'PreToolUse',
+        toolName: 'Write',
+        toolInput: { file_path: '../src/app.ts', content: 'new content' },
+      }),
+      encoding: 'utf8',
+      timeout: 20_000,
+    });
+
+    expect(result.status, result.stderr).toBe(2);
+    expect(result.stderr).toContain('nested-shape');
+    expect(result.stderr).toContain('only allowed in Build');
+  });
+
   it('keeps a legacy global Router neutral when the host omits its working directory', async () => {
     await configureChange(primary, 'primary-shape', 'shape');
     const patch = [

@@ -23,8 +23,7 @@ export function createZCodeMcpServer({
   const mimeType = 'text/html;profile=mcp-app';
   const server = new McpServer({ name: 'Comet', version });
   const installCommand = `npm install -g @rpamis/comet@${version}`;
-  const doctorCommand = 'comet doctor . --scope project --json';
-  const initCommand = 'comet init . --platform zcode --scope project';
+  const doctorCommand = 'comet doctor . --json';
 
   function cometCommand(args: string[]) {
     const cliEnv = { ...env, COMET_NO_HINTS: '1' };
@@ -77,7 +76,7 @@ export function createZCodeMcpServer({
     'check_comet',
     {
       title: '核对 Comet 安装',
-      description: '检查当前项目的 Comet CLI 版本及 ZCode 项目 Hook 配置。',
+      description: '检查 Comet CLI 版本，并识别可能与插件 Guard 同时运行的文件式 Hook。',
       inputSchema: {},
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -94,44 +93,79 @@ export function createZCodeMcpServer({
           `此 ZCode 会话需要 Comet CLI ${version} 或更高版本。请运行 ${installCommand}，然后重启 ZCode。`,
         );
       }
-      const stdout = await runComet(['doctor', projectRoot, '--scope', 'project', '--json']).then(
+      const stdout = await runComet(['doctor', projectRoot, '--json']).then(
         (result) => result.stdout,
         (error: { stdout?: string }) => error.stdout ?? '',
       );
-      let results: { check: string; status: string; message: string }[] = [];
+      type DoctorCheck = {
+        check: string;
+        status: string;
+        message: string;
+        fileHook?: 'enabled' | 'unknown';
+        hookSource?: {
+          path: string;
+          scope: 'project' | 'global';
+          editableInSettings: boolean;
+          sourceFileOnly?: boolean;
+          localProjectRouter?: boolean;
+        };
+      };
+      let results: DoctorCheck[];
       try {
         const report = JSON.parse(stdout);
-        if (Array.isArray(report.results)) results = report.results;
+        if (!Array.isArray(report.results)) throw new Error('Missing Doctor results');
+        results = report.results;
       } catch {
         return response(
           { cli: 'ready', installed, hook: 'unknown', doctorCommand },
-          `无法读取项目 Hook 诊断。请运行 ${doctorCommand} 查看原因。`,
+          `无法读取文件式 Hook 诊断。请运行 ${doctorCommand} 查看原因。`,
         );
       }
-      const hook = results.find(({ check }) => check === 'hooks: ZCode (project)');
-      if (!hook) {
+      const migration = results.filter(({ check }) => check === 'hooks: ZCode (file migration)');
+      const enabled = migration.filter(({ fileHook }) => fileHook === 'enabled');
+      const errors = migration.filter(({ fileHook }) => fileHook === 'unknown');
+      if (enabled.length > 0 || errors.length > 0) {
+        const runtimeWarning = enabled.some(({ hookSource }) => hookSource?.localProjectRouter)
+          ? results.find(
+              ({ check, status }) => check === 'hook runtime: ZCode (project)' && status !== 'pass',
+            )
+          : undefined;
+        const instructions = enabled.map(({ hookSource, message }) => {
+          if (!hookSource) return message;
+          const { path, scope, editableInSettings } = hookSource;
+          const label = scope === 'global' ? '用户' : '工作区';
+          return editableInSettings && !hookSource.sourceFileOnly
+            ? `${label}配置 ${path}：在 ZCode「设置 → 钩子 → ${label}」关闭旧 Comet 条目，或在源文件中将该条目的 enabled 设为 false。`
+            : `${label}配置 ${path}：在源文件中将旧 Comet 条目的 enabled 设为 false。`;
+        });
         return response(
-          { cli: 'ready', installed, hook: 'unreported', doctorCommand, initCommand },
-          `当前项目未报告 ZCode 项目 Hook。请核对 ${doctorCommand}。首次配置请选择支持 ZCode 项目 Hook 的 CLI，运行 ${initCommand}。在 ZCode 设置中审核、信任并启用项目 Router。`,
+          {
+            cli: 'ready',
+            installed,
+            hook: enabled.length > 0 ? 'attention' : 'unknown',
+            doctorCommand,
+            fileHooks: migration.map(({ fileHook, hookSource, message }) => ({
+              status: fileHook,
+              ...hookSource,
+              ...(fileHook === 'unknown' ? { error: message } : {}),
+            })),
+          },
+          [
+            ...(enabled.length > 0
+              ? [
+                  '使用插件 Guard 时，只关闭下列旧 Comet 条目。',
+                  ...instructions,
+                  '随后新开会话或运行 /reload。',
+                ]
+              : []),
+            ...errors.map(({ message }) => `无法核对文件式 Hook：${message}`),
+            ...(runtimeWarning ? [`如果要继续使用文件式 Hook：${runtimeWarning.message}`] : []),
+          ].join('\n'),
         );
       }
-      const runtimeWarning = results.find(
-        ({ check, status }) => check === 'hook runtime: ZCode (project)' && status !== 'pass',
-      );
       return response(
-        {
-          cli: 'ready',
-          installed,
-          hook: hook.status === 'pass' && !runtimeWarning ? 'configured' : 'attention',
-          doctorCommand,
-        },
-        [
-          hook.message,
-          runtimeWarning?.message,
-          '在 ZCode 设置中核对项目 Router 的审核、信任和启用状态。',
-        ]
-          .filter(Boolean)
-          .join(' '),
+        { cli: 'ready', installed, hook: 'bundled', doctorCommand },
+        'Comet Guard 随插件启用。可在 ZCode「设置 → 钩子」的插件来源中核对它。',
       );
     },
   );

@@ -280,10 +280,9 @@ it('installs, repairs, updates and uninstalls a ZCode project Router through the
   const cli = (...args: string[]) =>
     zcodeProjectCli(project, home, path.join(home, 'data'), ...args);
   const readConfig = async () => JSON.parse(await fs.readFile(configFile, 'utf8'));
-  const doctor = (...args: string[]) =>
-    cli('doctor', '--scope', 'project', ...args).results.find(
-      (item: { check: string }) => item.check === 'hooks: ZCode (project)',
-    );
+  const doctorResults = (...args: string[]) => cli('doctor', '--scope', 'project', ...args).results;
+  const doctor = () =>
+    doctorResults().find((item: { check: string }) => item.check === 'hooks: ZCode (project)');
 
   try {
     await fs.mkdir(home);
@@ -337,14 +336,34 @@ it('installs, repairs, updates and uninstalls a ZCode project Router through the
       edited.hooks.events.PreToolUse[0].hooks[0].enabled = routerEnabled;
       await fs.writeFile(configFile, JSON.stringify(edited, null, 2) + '\n');
       const original = await fs.readFile(configFile, 'utf8');
-      expect(doctor('--repair')).toMatchObject({
-        status: workspaceEnabled && routerEnabled ? 'pass' : 'warn',
-        message: expect.stringContaining(
-          workspaceEnabled && routerEnabled
-            ? 'enabled in the ZCode workspace configuration'
-            : 'Manually enable the Router',
-        ),
-      });
+      const enabled = workspaceEnabled && routerEnabled;
+      const results = doctorResults('--repair');
+      expect(results).toContainEqual(
+        expect.objectContaining({
+          check: 'hooks: ZCode (project)',
+          status: enabled ? 'pass' : 'warn',
+          message: expect.stringContaining(
+            enabled ? 'enabled in the ZCode workspace configuration' : 'Manually enable the Router',
+          ),
+        }),
+      );
+      expect(
+        results.filter((item: { check: string }) => item.check === 'hooks: ZCode (file migration)'),
+      ).toEqual(
+        enabled
+          ? [
+              expect.objectContaining({
+                fileHook: 'enabled',
+                hookSource: {
+                  path: configFile,
+                  scope: 'project',
+                  editableInSettings: true,
+                  localProjectRouter: true,
+                },
+              }),
+            ]
+          : [],
+      );
       expect(await fs.readFile(configFile, 'utf8')).toBe(original);
       cli(...projectUpdate);
       expect(await fs.readFile(configFile, 'utf8')).toBe(original);
