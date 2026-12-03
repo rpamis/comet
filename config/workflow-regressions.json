@@ -58298,22 +58298,22 @@
     },
     {
       "id": "status-plain-openspec-archive-ready-openspec-task-count",
-      "behavior": "comet status 对普通 OpenSpec change 按 OpenSpec archive 的任务行规则计数（`-` 或 `*` 列表标记、`[ ]` / `[x]`，空任务行与围栏内的行也计入）；仍有 OpenSpec 视为未完成的任务时不显示为可归档。",
+      "behavior": "comet status 对普通 OpenSpec change 的任务进度取自 archive 所用同一 OpenSpec CLI 的 `openspec list --json`；OpenSpec 无法确认进度时（命令不可用、输出无法解析或未列出该 change）不显示为可归档，推荐命令也不带 `-y`。",
       "sources": [
         "https://github.com/rpamis/comet/issues/596",
         "https://github.com/rpamis/comet/pull/597"
       ],
       "coverageLevel": "public-cli",
-      "reproduction": "临时项目中普通 OpenSpec change 的 tasks.md 为 `- [x] 1.1` 与 `* [ ] 1.2`，或 `- [x] Update the login form` 与空的 `- [ ]`；comet status --json 返回 archiveReady true、tasksTotal 1，文本输出推荐 comet classic openspec -- archive <name> -y，而 OpenSpec 认为仍有未完成任务。",
-      "expected": "普通 OpenSpec change 显示 1/2 tasks、archiveReady 为 false 且不输出推荐归档命令。",
-      "forbidden": "跳过 OpenSpec 计为任务的行（`*` 列表项、空任务行、围栏内的任务行），使仍有未完成任务的普通 change 显示为 archiveReady 或输出推荐归档命令。",
-      "rootCause": "project-status.ts 的 countTasks 只匹配 `- [`；改用 Classic 解析规则后又要求 `]` 后有空白并跳过围栏，与 OpenSpec archive 的计数不同。普通 OpenSpec change 现在单独按 OpenSpec 规则计数。",
+      "reproduction": "临时项目中普通 OpenSpec change 的 tasks.md 为 `- [x] Done` 与 `+ [ ] Still open`（OpenSpec 2.3.0 报告 1/2），或 `- [x] 1.1` 与 `* [ ] 1.2`，或 `*[ ]`（OpenSpec 1.11.0 报告 1/2）；comet status 按自身规则得到 1/1，返回 archiveReady true 并推荐 comet classic openspec -- archive <name> -y，OpenSpec archive 随后在警告后仍归档未完成的 change。",
+      "expected": "普通 OpenSpec change 显示 OpenSpec 报告的 1/2 tasks、archiveReady 为 false 且不输出推荐归档命令；OpenSpec 不可用时 archiveReady 为 false，recommendedArchiveCommand 不带 -y。",
+      "forbidden": "用 Comet 自己的任务行规则判断普通 change 可归档，或在 OpenSpec 未确认任务进度时推荐 archive -y。",
+      "rootCause": "project-status.ts 用自带的正则统计普通 change 的任务，而 OpenSpec 各版本与自定义 schema 的任务计数规则不同（`+` 列表项、`*[ ]`、多个任务文件）。现在普通 change 的进度只取自 openspec list --json。",
       "tests": [
         {
           "file": "test/app/status.test.ts",
-          "namePattern": "bin/comet.js status keeps a plain OpenSpec change with an empty open checkbox out of archive",
+          "namePattern": "bin/comet.js status reports OpenSpec task progress for plain changes and Classic progress for Classic changes",
           "requiredNames": [
-            "status command bin/comet.js status keeps a plain OpenSpec change with an empty open checkbox out of archive"
+            "status command bin/comet.js status reports OpenSpec task progress for plain changes and Classic progress for Classic changes"
           ]
         },
         {
@@ -58325,16 +58325,17 @@
         },
         {
           "file": "test/domains/comet-entry/project-status.test.ts",
-          "namePattern": "counts `\\*` task items so an open one keeps a plain OpenSpec change from archive",
+          "namePattern": "takes plain OpenSpec task progress from openspec list, not from its own line rules",
           "requiredNames": [
-            "Comet project status counts `*` task items so an open one keeps a plain OpenSpec change from archive"
+            "Comet project status takes plain OpenSpec task progress from openspec list, not from its own line rules"
           ]
         },
         {
           "file": "test/domains/comet-entry/project-status.test.ts",
-          "namePattern": "counts plain OpenSpec task items the way OpenSpec archive does, empty and fenced boxes included",
+          "namePattern": "does not call a plain change ready or suggest -y when",
           "requiredNames": [
-            "Comet project status counts plain OpenSpec task items the way OpenSpec archive does, empty and fenced boxes included"
+            "Comet project status does not call a plain change ready or suggest -y when OpenSpec is missing",
+            "Comet project status does not call a plain change ready or suggest -y when openspec list leaves the change out"
           ]
         }
       ]
@@ -58345,15 +58346,15 @@
       "sources": ["https://github.com/rpamis/comet/issues/596"],
       "coverageLevel": "public-cli",
       "reproduction": "Classic change 的 tasks.md 含 `* [x] first`、`* [ ] second`、`- [ ] third`；master 上 comet status 显示 0/1 tasks，而 Classic 读取 3 个任务。",
-      "expected": "Classic change 显示 1/3 tasks；围栏内的示例任务行不计入。",
+      "expected": "bin/comet.js status 对 Classic change 显示 1/3 tasks；围栏内的示例任务行不计入。",
       "forbidden": "Classic 进度与 parseClassicTasks 使用不同的任务行规则。",
       "rootCause": "project-status.ts 的 countTasks 自带只认 `- [` 的正则；现在 Classic 进度复用 classic-tasks.ts 的 countClassicTasks。",
       "tests": [
         {
           "file": "test/app/status.test.ts",
-          "namePattern": "counts `\\*` task items and does not recommend archiving a change with an open one",
+          "namePattern": "bin/comet.js status reports OpenSpec task progress for plain changes and Classic progress for Classic changes",
           "requiredNames": [
-            "status command counts `*` task items and does not recommend archiving a change with an open one"
+            "status command bin/comet.js status reports OpenSpec task progress for plain changes and Classic progress for Classic changes"
           ]
         },
         {

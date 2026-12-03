@@ -62,27 +62,7 @@ interface TaskCounts {
   total: number;
 }
 
-/**
- * Task lines as OpenSpec's archive counts them (`[-*]`, then whitespace, then
- * `[ ]`/`[x]`), fenced lines included. Leading whitespace is allowed so nested
- * open items count too. This decides archive readiness for plain changes, so a
- * line OpenSpec reads as an open task must never be skipped here.
- */
-function countOpenSpecTasks(source: string): TaskCounts {
-  let done = 0;
-  let total = 0;
-  for (const line of source.split('\n')) {
-    if (!/^\s*[-*]\s+\[[\sx]\]/iu.test(line)) continue;
-    total++;
-    if (/^\s*[-*]\s+\[x\]/iu.test(line)) done++;
-  }
-  return { done, total };
-}
-
-async function countTasks(
-  projectRoot: string,
-  tasksPath: string,
-): Promise<{ classic: TaskCounts; openSpec: TaskCounts }> {
+async function countTasks(projectRoot: string, tasksPath: string): Promise<TaskCounts> {
   let content: string;
   try {
     content = await readClassicProjectFile(projectRoot, tasksPath, {
@@ -90,20 +70,60 @@ async function countTasks(
     });
   } catch (error) {
     const code = (error as NodeJS.ErrnoException | undefined)?.code;
-    if (code === 'ENOENT' || code === 'ENOTDIR') {
-      return { classic: { done: 0, total: 0 }, openSpec: { done: 0, total: 0 } };
-    }
+    if (code === 'ENOENT' || code === 'ENOTDIR') return { done: 0, total: 0 };
     throw error;
   }
-  return { classic: countClassicTasks(content), openSpec: countOpenSpecTasks(content) };
+  return countClassicTasks(content);
 }
 
-function unmanagedChange(name: string, done: number, total: number): ChangeStatus {
+/**
+ * Plain change progress as OpenSpec itself reports it, from the same OpenSpec
+ * CLI that `comet classic openspec -- archive` runs. OpenSpec versions and
+ * custom schemas count tasks differently, so status does not guess. Returns
+ * null when OpenSpec cannot be run or its output is not the expected JSON.
+ */
+async function readOpenSpecTaskProgress(
+  projectRoot: string,
+): Promise<Map<string, TaskCounts> | null> {
+  try {
+    const { executeClassicOpenSpec } =
+      await import('../comet-classic/classic-openspec-execution.js');
+    const result = await executeClassicOpenSpec(['list', '--json'], projectRoot);
+    if (result.exitCode !== 0 || !result.stdout) return null;
+    const changes: unknown = (JSON.parse(result.stdout) as { changes?: unknown } | null)?.changes;
+    if (!Array.isArray(changes)) return null;
+    const progress = new Map<string, TaskCounts>();
+    for (const change of changes as Array<Record<string, unknown> | null>) {
+      const done = change?.completedTasks;
+      const total = change?.totalTasks;
+      if (
+        typeof change?.name === 'string' &&
+        Number.isSafeInteger(done) &&
+        Number.isSafeInteger(total)
+      )
+        progress.set(change.name, { done: done as number, total: total as number });
+    }
+    return progress;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * `confirmed` means the counts came from OpenSpec. Without that, status cannot
+ * tell whether OpenSpec sees open tasks, so it never calls the change ready and
+ * drops `-y` to let OpenSpec ask before archiving unfinished work.
+ */
+function unmanagedChange(
+  name: string,
+  { done, total }: TaskCounts,
+  confirmed: boolean,
+): ChangeStatus {
   return {
     name,
     cometManaged: false,
-    archiveReady: total > 0 && done === total,
-    recommendedArchiveCommand: `comet classic openspec -- archive ${name} -y`,
+    archiveReady: confirmed && total > 0 && done === total,
+    recommendedArchiveCommand: `comet classic openspec -- archive ${name}${confirmed ? ' -y' : ''}`,
     workflow: null,
     phase: null,
     buildMode: null,
@@ -306,6 +326,7 @@ async function inspectOpenSpecChanges(
   }
   const classic: ChangeStatus[] = [];
   const unmanaged: ChangeStatus[] = [];
+  const plain: Array<{ name: string } & TaskCounts> = [];
   const names = (await fs.readdir(changesDir)).sort();
   await inspectClassicProjectTarget(projectRoot, changesDir, {
     label: 'Classic changes root',
@@ -330,11 +351,8 @@ async function inspectOpenSpecChanges(
     const changeDir = change.directory;
     let done: number;
     let total: number;
-    let openSpecTasks: TaskCounts;
     try {
-      const counts = await countTasks(projectRoot, path.join(changeDir, 'tasks.md'));
-      ({ done, total } = counts.classic);
-      openSpecTasks = counts.openSpec;
+      ({ done, total } = await countTasks(projectRoot, path.join(changeDir, 'tasks.md')));
     } catch (error) {
       classic.push(invalidClassicChange(name, error));
       return;
@@ -349,7 +367,7 @@ async function inspectOpenSpecChanges(
         return;
       }
       if (!change.stateExists) {
-        unmanaged.push(unmanagedChange(name, openSpecTasks.done, openSpecTasks.total));
+        plain.push({ name, done, total });
         return;
       }
       await inspectClassicProjectTarget(projectRoot, path.join(changeDir, '.comet'), {
@@ -449,6 +467,11 @@ async function inspectOpenSpecChanges(
       classic.push(invalidClassicChange(name, error, done, total));
     }
   });
+  const progress = plain.length > 0 ? await readOpenSpecTaskProgress(projectRoot) : null;
+  for (const { name, done, total } of plain) {
+    const reported = progress?.get(name);
+    unmanaged.push(unmanagedChange(name, reported ?? { done, total }, reported !== undefined));
+  }
   classic.sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
   unmanaged.sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
   return { classic, unmanaged };

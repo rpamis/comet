@@ -5,6 +5,7 @@ import os from 'os';
 import path from 'path';
 import { statusCommand } from '../../app/commands/status.js';
 import { ensureCliBuilt } from '../helpers/ensure-cli-built.js';
+import { writeFakeOpenSpecList } from '../helpers/openspec-test-utils.js';
 import { ensureClassicRuntimeRun } from '../../domains/comet-classic/classic-runtime-run.js';
 import { resolveClassicRunDirectory } from '../../domains/comet-classic/classic-runtime-paths.js';
 import {
@@ -80,6 +81,7 @@ async function setCometYamlField(
 
 describe('status command', () => {
   let tmpDir: string;
+  const previousOpenSpec = process.env.COMET_OPENSPEC;
 
   beforeEach(async () => {
     tmpDir = path.join(
@@ -88,9 +90,13 @@ describe('status command', () => {
     );
     await fs.mkdir(tmpDir, { recursive: true });
     await writeClassicProjectConfig(tmpDir);
+    // No OpenSpec CLI unless a test installs a fake one.
+    process.env.COMET_OPENSPEC = path.join(tmpDir, 'missing-openspec');
   });
 
   afterEach(async () => {
+    if (previousOpenSpec === undefined) delete process.env.COMET_OPENSPEC;
+    else process.env.COMET_OPENSPEC = previousOpenSpec;
     await fs.rm(tmpDir, { recursive: true, force: true });
   });
 
@@ -136,6 +142,10 @@ describe('status command', () => {
     );
     await fs.mkdir(path.join(changesDir, 'archive', 'old-change'), { recursive: true });
     await fs.writeFile(path.join(changesDir, 'archive', 'old-change', 'tasks.md'), '- [x] done\n');
+    process.env.COMET_OPENSPEC = writeFakeOpenSpecList(tmpDir, [
+      { name: 'a-open-complete', completedTasks: 2, totalTasks: 2 },
+      { name: 'c-open-incomplete', completedTasks: 1, totalTasks: 2 },
+    ]);
 
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     let json: string;
@@ -312,6 +322,10 @@ describe('status command', () => {
     await fs.writeFile(path.join(changesDir, 'open-ready', 'tasks.md'), '- [x] done\n');
     await fs.mkdir(path.join(changesDir, 'open-not-ready'), { recursive: true });
     await fs.writeFile(path.join(changesDir, 'open-not-ready', 'tasks.md'), '- [ ] todo\n');
+    process.env.COMET_OPENSPEC = writeFakeOpenSpecList(tmpDir, [
+      { name: 'open-not-ready', completedTasks: 0, totalTasks: 1 },
+      { name: 'open-ready', completedTasks: 1, totalTasks: 1 },
+    ]);
 
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     let output: string;
@@ -349,6 +363,9 @@ describe('status command', () => {
       path.join(changesDir, 'comet-star', 'tasks.md'),
       '* [x] first\n* [ ] second\n- [ ] third\n',
     );
+    process.env.COMET_OPENSPEC = writeFakeOpenSpecList(tmpDir, [
+      { name: 'open-star', completedTasks: 1, totalTasks: 2 },
+    ]);
 
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     let output: string;
@@ -388,36 +405,60 @@ describe('status command', () => {
     ]);
   });
 
-  it('bin/comet.js status keeps a plain OpenSpec change with an empty open checkbox out of archive', async () => {
+  it('bin/comet.js status reports OpenSpec task progress for plain changes and Classic progress for Classic changes', async () => {
     const repositoryRoot = path.resolve('.');
     await ensureCliBuilt(repositoryRoot);
-    const changeDir = path.join(classicChangesDir(tmpDir), 'empty-box');
-    await fs.mkdir(changeDir, { recursive: true });
-    await fs.writeFile(path.join(changeDir, 'tasks.md'), '- [x] Update the login form\n- [ ]\n');
-    const cli = (...args: string[]) =>
+    const changesDir = classicChangesDir(tmpDir);
+    await fs.mkdir(path.join(changesDir, 'plus-task'), { recursive: true });
+    await fs.writeFile(
+      path.join(changesDir, 'plus-task', 'tasks.md'),
+      '- [x] Done\n+ [ ] Still open\n',
+    );
+    state(tmpDir, 'init', 'comet-star', 'full', '--runtime', 'compat');
+    await fs.writeFile(
+      path.join(changesDir, 'comet-star', 'tasks.md'),
+      '* [x] first\n* [ ] second\n- [ ] third\n',
+    );
+    const cli = (openSpec: string, ...args: string[]) =>
       spawnSync(
         process.execPath,
         [path.join(repositoryRoot, 'bin', 'comet.js'), 'status', ...args],
-        {
-          cwd: tmpDir,
-          encoding: 'utf8',
-        },
+        { cwd: tmpDir, encoding: 'utf8', env: { ...process.env, COMET_OPENSPEC: openSpec } },
       );
+    const listed = writeFakeOpenSpecList(tmpDir, [
+      { name: 'plus-task', completedTasks: 1, totalTasks: 2 },
+    ]);
 
-    const json = cli('--json');
+    const json = cli(listed, '--json');
     expect(json.status, json.stderr).toBe(0);
-    expect(JSON.parse(json.stdout).unmanagedOpenSpec).toEqual([
+    const parsed = JSON.parse(json.stdout);
+    expect(parsed.unmanagedOpenSpec).toEqual([
       expect.objectContaining({
-        name: 'empty-box',
+        name: 'plus-task',
         archiveReady: false,
         tasksCompleted: 1,
         tasksTotal: 2,
       }),
     ]);
-    const text = cli();
+    expect(parsed.workflows.classic.changes).toEqual([
+      expect.objectContaining({ name: 'comet-star', tasksCompleted: 1, tasksTotal: 3 }),
+    ]);
+    const text = cli(listed);
     expect(text.status, text.stderr).toBe(0);
-    expect(text.stdout).toContain('[1/2 tasks]');
+    expect(text.stdout).toContain('plus-task [OpenSpec] [plain change [1/2 tasks]]');
+    expect(text.stdout).toMatch(/comet-star .*\[1\/3 tasks\]/u);
     expect(text.stdout).not.toContain('recommended archive');
+
+    // Without OpenSpec, status cannot see the `+ [ ]` task: it must not suggest archiving.
+    const unconfirmed = cli(path.join(tmpDir, 'missing-openspec'), '--json');
+    expect(unconfirmed.status, unconfirmed.stderr).toBe(0);
+    expect(JSON.parse(unconfirmed.stdout).unmanagedOpenSpec).toEqual([
+      expect.objectContaining({
+        name: 'plus-task',
+        archiveReady: false,
+        recommendedArchiveCommand: 'comet classic openspec -- archive plus-task',
+      }),
+    ]);
   }, 180_000);
 
   it('prints the next command for active changes', async () => {

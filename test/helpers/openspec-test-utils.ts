@@ -30,3 +30,28 @@ export function stageOpenSpecSkills(targetPath: string, tools: string): void {
     writeFileSync(path.join(generated, 'SKILL.md'), '# staged\n');
   }
 }
+
+/**
+ * Write a fake OpenSpec CLI whose `list --json` prints the given task progress,
+ * as the real `openspec list --json` does. Point COMET_OPENSPEC at the returned
+ * command. Any other invocation exits 9 so unexpected calls fail loudly.
+ */
+export function writeFakeOpenSpecList(
+  dir: string,
+  changes: Array<{ name: string; completedTasks: number; totalTasks: number }>,
+): string {
+  const script = path.join(dir, 'fake-openspec-list.mjs');
+  writeFileSync(
+    script,
+    [
+      "if (process.argv.slice(2).join(' ') !== 'list --json') process.exit(9);",
+      `process.stdout.write(JSON.stringify({ changes: ${JSON.stringify(changes)} }));`,
+    ].join('\n'),
+  );
+  if (process.platform === 'win32') return script;
+  const command = path.join(dir, 'fake-openspec-list');
+  writeFileSync(command, `#!/usr/bin/env node\nimport ${JSON.stringify(script)};\n`, {
+    mode: 0o755,
+  });
+  return command;
+}
