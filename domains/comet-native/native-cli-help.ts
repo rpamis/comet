@@ -208,6 +208,8 @@ const HELP: Readonly<Record<string, NativeHelpEntry>> = Object.freeze({
       '--session <actual-session>  Claim a new ordinary SDK task using its real receiving session.',
       '--action <id>               Preserve the current task ID when claiming or reporting.',
       '--result <json-file|->        Submit one UTF-8 JSON result from a file or stdin (-), run authorized internal steps, and return the next task. Requires --action and --session.',
+      '--save-result                 Save the claimed Child Builder report for the Supervisor to receive with next.',
+      '--recover-result <claim-token>  Submit the original Builder report from the current receiving session.',
       '--review current-session|independent  Continue ordinary Verify in this session or leave it for a separate actual receiver. Honor explicit user requests for independent review.',
       '--accept-on-pass <authorization-summary>  Record explicit delegation for this Verify result. A built-in Native Run also accepts a complete pass when the project sets native.archive_confirmation to automatic.',
       '--details                   With --session, include the full SDK projection alongside the current task.',

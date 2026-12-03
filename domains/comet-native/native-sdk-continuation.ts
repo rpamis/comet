@@ -1,3 +1,4 @@
+import { projectNativeBuilderResultHandoffs } from './native-sdk-builder-results.js';
 import { inspectGitWorktree } from '../../platform/paths/git-worktree.js';
 import {
   hashRuntimeValue,
@@ -1408,7 +1409,29 @@ async function projectNativeSdkContinuationValue(options: {
       ),
     };
   }
+  const builderResults = await projectNativeBuilderResultHandoffs(run, projectRoot);
+  if (continuation.mode === 'wait' && builderResults.length) {
+    if (builderResults.some(({ state }) => state === 'ready')) {
+      continuation = {
+        ...continuation,
+        mode: 'execute',
+        commandArgs: ['comet', 'native', 'next', state.name],
+        requiredInputs: [],
+        userCommunication: communication(
+          localized('Receive the saved Builder report.', '接收已保存的 Builder 报告。'),
+        ),
+      };
+    } else {
+      continuation.userCommunication = communication(
+        localized(
+          'Builder has claimed the Action. Execution state is unknown; check the original task or recover its actual report.',
+          'Builder 已领取，执行情况未知。核对原任务，或按任务信息补录实际报告。',
+        ),
+      );
+    }
+  }
   return {
+    ...(builderResults.length ? { builderResults } : {}),
     continuation: bindSdkContinuation(continuation, projectRoot),
 
     ...(active.length > 0

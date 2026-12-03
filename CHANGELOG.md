@@ -17,6 +17,8 @@ All notable changes to @rpamis/comet will be documented in this file.
 
 ### Fixed
 
+- **Builder result recovery**: Native Supervisor Child Builders save reports before notifying their Supervisor. Resume on another agent platform to receive those reports or recover an original Native Builder report. Classic Build completion can resume an interrupted submission and safely repeat a saved result ([#613](https://github.com/rpamis/comet/issues/613)).
+
 - **Native verification capabilities**: Check for a separate session when independent verification is required or selected. Eligible tasks can continue in the current session on platforms without delegation.
 - **Classic check help**: The command group explains that legacy `check run` returns platform execution guidance.
 - **Codex Supervisor dispatch**: Native SDK Supervisor follows the selected independent-chat path when the tools are available. Switching to subagents requires the user's authorization.

@@ -4,7 +4,7 @@ Build、Verify、子任务和固定应用中的开发、测试及普通命令直
 
 ## 执行与结果
 
-- 同一工作区和 Run 由一个主 Agent 顺序写入 Comet 状态；前一条写入命令完成后再提交下一条。并行子任务只修改各自隔离的 worktree，并把结果返回主 Agent。主 Agent 用原任务的 Action、真实子会话、领取身份及结果模板逐个提交，任务勾选也由主 Agent 完成；不得改用主会话冒充子执行者或重新领取已完成的任务。普通流程不创建锁或执行锁恢复。
+- 同一工作区和 Run 由一个主 Agent 顺序写入 Comet 状态；前一条写入命令完成后再提交下一条。并行子任务只修改各自隔离的 worktree。Native Child Builder 按任务包保存结果后，由主 Agent 串行接收；其他并行子任务把结果返回主 Agent。主 Agent 用原任务的 Action、真实子会话、领取身份及结果模板逐个提交，任务勾选也由主 Agent 完成；不得改用主会话冒充子执行者或重新领取已完成的任务。普通流程不创建锁或执行锁恢复。
 - 先运行覆盖改动的必要检查。完整验收须覆盖当前候选的全部验收项，不等于仓库全量测试；用户选择的执行方式、TDD、审查和独立会话要求继续有效。
 - 已有检查是否仍适用于当前候选，由 Agent 根据实现、输入与环境变化判断。保留命令、工作目录、真实结果和日志引用；只补缺失或失效的检查，不为向 Comet 提交报告再跑一遍。
 - 已派发的任务沿用同一平台任务和真实会话。等待工具超时不代表任务已失败或停止；先用平台工具核对原任务。用户要求取消时，先按平台方式取消并核对清理结果，再记录业务取消；不伪造检查通过或进程已停止。
@@ -19,7 +19,7 @@ Native 沿用当前 Action 模板的 `checks` 和验收条目提交实际结果�
 { "checks": [{ "name": "命令、目录与检查名称", "result": "passed", "note": "实际结果与日志引用" }] }
 ```
 
-失败项填写 `failed`，未执行项填写 `not-run` 并说明原因。没有适用检查时使用空 `checks` 并填写 `checksReason`。不能把未执行、超时或结果未知写成通过。Build 使用 `comet state complete-build <change> --checks <checks-json-file>`；Verify 使用 `comet guard <change> verify --report <report-ref> --apply --checks <checks-json-file>`。Runtime 继续核对任务、批准、候选和验收要求，失败后沿返回的业务续行修复。
+失败项填写 `failed`，未执行项填写 `not-run` 并说明原因。没有适用检查时使用空 `checks` 并填写 `checksReason`。不能把未执行、超时或结果未知写成通过。Build 使用 `comet state complete-build <change> --checks <checks-json-file>`。换会话后若原 Build 仍已领取，按错误提示核对原报告，并在同一命令中加 `--recover-action <action-id> --session <实际接手会话>`。Verify 使用 `comet guard <change> verify --report <report-ref> --apply --checks <checks-json-file>`。Runtime 继续核对任务、批准、候选和验收要求，失败后沿返回的业务续行修复。
 
 Classic Compat 在平台命令结束后记录实际结果：
 

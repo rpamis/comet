@@ -37,7 +37,7 @@ Native 在项目中保存需求和验收结论。先确认 change 的运行格�
 2. Verify 覆盖全部验收项，复用有效检查，只补缺失证据。用户明确要求独立审查时必须选择独立会话。提交结论后执行 Runtime 返回的下一步。
 3. 完整验收通过后，按[归档策略](reference/commands.md#任务结果回报)处理。如果内置 SDK Run 按项目策略自动归档，直接执行返回的下一步；如果 Runtime 仍要求用户接受，先展示结论并等待确认。仅在用户事前明确委托本轮通过后接受并归档时使用 `--accept-on-pass <用户授权摘要>`。Git 交付仍使用已有的对应授权。
 
-新建内置任务直接使用高层任务协议。Supervisor 分配或恢复子任务前，读取[Supervisor 派发方式](reference/commands.md#supervisor-派发方式)，即使已有高层任务响应也要核对用户选定的会话类型。并行子任务只在各自 worktree 工作并返回结果；主 Agent 按原 Action、真实子会话和领取身份顺序提交，保留原 `resultTemplate` 或 `resultRequest`，不重新领取或改用主会话。Supervisor 回报后，Runtime 连续处理 Git 集成和子归档；接收下一个子任务需使用其真实执行会话。父级验收保留全部要求，复用适用的子结果并补足集成缺口。当前响应为旧 `comet.native.sdk-status.v1`、`comet.native.dispatch-result.v1`、`comet.native.run-view.v1`，且高层入口不适用，或属于固定应用时，读取[SDK Run 命令与恢复](reference/commands.md#sdk-run)。完整协议需要时用 `--details`，不额外查询 status 来识别已有响应。
+新建内置任务直接使用高层任务协议。Supervisor 分配或恢复子任务前，读取[Supervisor 派发方式](reference/commands.md#supervisor-派发方式)，即使已有高层任务响应也要核对用户选定的会话类型。并行 Child Builder 完成后执行任务包带 `--save-result` 的命令，看到保存确认后再通知主 Agent。主 Agent 用 `native next` 串行接收。旧任务包和其他子任务沿用主 Agent 代交，保留原 Action、真实子会话、领取身份和结果模板。Supervisor 回报后，Runtime 连续处理 Git 集成和子归档；接收下一个子任务需使用其真实执行会话。父级验收保留全部要求，复用适用的子结果并补足集成缺口。当前响应为旧 `comet.native.sdk-status.v1`、`comet.native.dispatch-result.v1`、`comet.native.run-view.v1`，且高层入口不适用，或属于固定应用时，读取[SDK Run 命令与恢复](reference/commands.md#sdk-run)。完整协议需要时用 `--details`，不额外查询 status 来识别已有响应。
 
 两种 Runtime 均使用最新 `continuation`；`--runner-input` 和旧 Archive 输入仅用于旧 Runtime。SDK 路径遵守用户确认、当前 Action 的验收要求和工作区授权。已知旧 change 在入口自动适配业务数据，不恢复旧进程或重播外部操作。
 

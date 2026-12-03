@@ -1,3 +1,4 @@
+import { nativeBuilderResultHandoffs } from './native-sdk-builder-results.js';
 import { prepareNativeBuildWorkspace } from './native-build-workspace.js';
 import { nativeCurrentShapeActions } from './native-build-workspace-record.js';
 import { randomUUID } from 'node:crypto';
@@ -13,6 +14,7 @@ import { refreshNativeSdkVerificationReport } from './native-sdk-report.js';
 import {
   createMemoryRuntimeStore,
   createRuntime,
+  RuntimeProtocolError,
   hashRuntimeValue,
   type RuntimeValue,
   type WorkflowRun,
@@ -636,6 +638,26 @@ export async function advanceNativeSdkChange(
   }
   const diagnostics = await inspectNativeSdkRunDiagnostics(projectRoot, run);
   if (!diagnostics.healthy) return nextResult(projectRoot, name, run, artifactRootRef, application);
+  if (!decision && !application && state.coordination_mode === 'multi-session') {
+    const handoffs = await nativeBuilderResultHandoffs(run, projectRoot);
+    const ready = handoffs.filter(({ report, problem }) => report && !problem);
+    if (ready.length) {
+      const { runtime } = await loadOwnedNativeSdkRuntime(projectRoot, name);
+      for (const { report } of ready) {
+        try {
+          run = await runtime.recordOutcome({
+            runId: run.runId,
+            outcome: report!,
+            context: { requestId: report!.outcomeId, projectRoot },
+          });
+        } catch (error) {
+          if (!(error instanceof RuntimeProtocolError)) throw error;
+          run = await runtime.inspect(run.runId);
+        }
+      }
+      state = parseNativePortableState(run.state);
+    }
+  }
   if (!decision && !application) {
     const wait = nativeSdkArchiveApprovalWait(run, state);
     if (

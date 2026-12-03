@@ -9,9 +9,12 @@ import { defineNativeWorkflowApplication } from '../../../domains/comet-native/n
 import { nativeSdkSupervisorIntegrateExecutor } from '../../../domains/comet-native/native-sdk-supervisor-integrate.js';
 import { inspectNativeSdkRun } from '../../../domains/comet-native/native-runtime-ownership.js';
 
-it('keeps the parent Builder unavailable until the original dependent Child graph is integrated', async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'native-current-parent-frontier-'));
-  roots.push(root);
+async function supervisorBuilderFixture(mode: 'dependent' | 'parallel' | 'ordinary' = 'dependent') {
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), 'native-current-parent-frontier-'));
+  roots.push(base);
+  const root = path.join(base, 'project');
+  await fs.mkdir(root);
+  vi.stubEnv('COMET_DATA_DIR', path.join(base, 'comet-data'));
   execFileSync('git', ['init', '-b', 'main'], { cwd: root, stdio: 'ignore' });
   execFileSync(
     'git',
@@ -28,18 +31,33 @@ it('keeps the parent Builder unavailable until the original dependent Child grap
     { cwd: root, stdio: 'ignore' },
   );
   const name = 'frontier';
+  const invoke = async (...args: string[]) => {
+    const input = [...args, '--project-root', root, '--json'];
+    const bundle = process.env.COMET_BUILDER_TEST_BUNDLE;
+    if (!bundle) return runNativeCli(input);
+    const result = spawnSync(process.execPath, [path.resolve(bundle), ...input], {
+      cwd: root,
+      encoding: 'utf8',
+      windowsHide: true,
+    });
+    return { exitCode: result.status ?? 1, stdout: result.stdout, stderr: result.stderr };
+  };
   const cli = async (...args: string[]) => {
-    const r = await runNativeCli([...args, '--project-root', root, '--json']);
+    const r = await invoke(...args);
     expect(r.exitCode, r.stdout).toBe(0);
     return JSON.parse(r.stdout!).data;
   };
   await cli('new', name);
   const change = path.join(root, 'docs/comet/changes', name);
   await fs.writeFile(path.join(change, 'brief.md'), 'Deliver the complete API and UI result.\n');
-  await fs.writeFile(
-    path.join(change, 'children.yaml'),
-    'schema: comet.native.children.v2\nchildren:\n  - name: api\n    depends_on: []\n    covers: [A1]\n  - name: ui\n    depends_on: [api]\n    covers: [A2]\n',
-  );
+  if (mode !== 'ordinary') {
+    await fs.writeFile(
+      path.join(change, 'children.yaml'),
+      'schema: comet.native.children.v2\nchildren:\n  - name: api\n    depends_on: []\n    covers: [A1]\n  - name: ui\n    depends_on: ' +
+        (mode === 'dependent' ? '[api]' : '[]') +
+        '\n    covers: [A2]\n',
+    );
+  }
   const shape = await cli('next', name, '--session', 'shape-fixture-agent');
   const result = path.join(root, 'shape-result.json');
   await fs.writeFile(
@@ -83,8 +101,7 @@ it('keeps the parent Builder unavailable until the original dependent Child grap
     'next',
     name,
     '--confirmed',
-    '--coordination-mode',
-    'multi-session',
+    ...(mode === 'ordinary' ? [] : ['--coordination-mode', 'multi-session']),
     '--summary',
     'Fixture user approved the full child scope',
     '--expected-state-version',
@@ -92,12 +109,28 @@ it('keeps the parent Builder unavailable until the original dependent Child grap
     '--expected-action',
     'confirm-shape',
   );
-  const task = await cli('next', name, '--session', 'actual-api-fixture-session');
+  let task = await cli('next', name, '--session', 'actual-api-fixture-session');
+  if (mode === 'parallel' && !task.task.session) {
+    const api = task.availableTasks.find((entry: { child: string }) => entry.child === 'api');
+    task = await cli(
+      'next',
+      name,
+      '--session',
+      'actual-api-fixture-session',
+      '--action',
+      api.actionId,
+    );
+  }
   expect(task.task).toMatchObject({
     role: 'build',
-    child: 'api',
+    ...(mode === 'ordinary' ? {} : { child: 'api' }),
     session: 'actual-api-fixture-session',
   });
+  return { root, name, cli, invoke, task, result };
+}
+
+it('keeps the parent Builder unavailable until the original dependent Child graph is integrated', async () => {
+  const { root, name } = await supervisorBuilderFixture();
   const run = (await inspectNativeSdkRun(root, name)).run;
   expect(
     run.actions.some(
@@ -120,6 +153,238 @@ it('keeps the parent Builder unavailable until the original dependent Child grap
   });
 });
 
+it.each(['saved report', 'original report'] as const)(
+  'resumes an interrupted Child Builder across sessions using the %s',
+  async (mode) => {
+    const { root, name, cli, invoke, task, result } = await supervisorBuilderFixture();
+    const worktree = task.workspace.projectRoot;
+    const actionId = task.task.actionId;
+    const original = (await inspectNativeSdkRun(root, name)).run.actions.find(
+      ({ id }) => id === actionId,
+    )!;
+    const git = (...args: string[]) =>
+      execFileSync('git', args, {
+        cwd: worktree,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      }).trim();
+    await fs.writeFile(path.join(worktree, 'api.txt'), 'implementation');
+    git('add', 'api.txt');
+    git(
+      '-c',
+      'user.name=Fixture',
+      '-c',
+      'user.email=fixture@example.test',
+      'commit',
+      '-m',
+      'candidate',
+    );
+    const candidateCommit = git('rev-parse', 'HEAD');
+    const checks = [
+      { name: 'API check', result: 'passed', note: 'Actual result in Child worktree' },
+    ];
+    await fs.writeFile(
+      result,
+      JSON.stringify({
+        status: 'succeeded',
+        output: { candidateCommit, checks, requireIndependentReview: true },
+      }),
+    );
+    const readRun = async () => (await inspectNativeSdkRun(root, name)).run;
+    const outcomeArgs = ['next', name, '--action', actionId, '--result', result];
+    expect(
+      (
+        await invoke(
+          ...outcomeArgs,
+          '--session',
+          'new-platform-supervisor',
+          '--recover-result',
+          'stale',
+        )
+      ).exitCode,
+    ).not.toBe(0);
+    const recover = [
+      ...outcomeArgs,
+      '--session',
+      'new-platform-supervisor',
+      '--recover-result',
+      original.claim!.token,
+    ];
+    if (mode === 'saved report') {
+      expect(task.next.commandArgs).toContain('--save-result');
+      const saved = await cli(
+        ...outcomeArgs,
+        '--session',
+        original.claim!.sessionId!,
+        '--save-result',
+      );
+      expect(saved.savedResult.actionId).toBe(actionId);
+      expect(git('status', '--porcelain')).toBe('');
+      const waiting = await cli('status', name);
+      expect(waiting.builderResults).toContainEqual(
+        expect.objectContaining({ actionId, state: 'ready' }),
+      );
+      const originalReport = await fs.readFile(result, 'utf8');
+      const conflictingReport = JSON.parse(originalReport);
+      conflictingReport.output.checks = [];
+      await fs.writeFile(result, JSON.stringify(conflictingReport));
+      expect((await invoke(...recover)).exitCode).not.toBe(0);
+      await fs.writeFile(result, originalReport);
+      expect((await readRun()).actions.find(({ id }) => id === actionId)?.outcome).toBeUndefined();
+      await cli('next', name);
+      const replay = await cli(
+        ...outcomeArgs,
+        '--session',
+        original.claim!.sessionId!,
+        '--save-result',
+      );
+      expect(replay.savedResult).toEqual({ actionId, state: 'recorded' });
+    } else {
+      const waiting = await cli('status', name);
+      expect(waiting.builderResults).toContainEqual(
+        expect.objectContaining({ actionId, state: 'unknown' }),
+      );
+      await cli('next', name);
+      expect((await readRun()).actions.find(({ id }) => id === actionId)?.outcome).toBeUndefined();
+      const freshResult = await fs.readFile(result, 'utf8');
+      const staleResult = JSON.parse(freshResult);
+      staleResult.output.candidateCommit = git('rev-parse', 'HEAD~1');
+      await fs.writeFile(result, JSON.stringify(staleResult));
+      expect((await invoke(...recover)).exitCode).not.toBe(0);
+      expect((await readRun()).actions.find(({ id }) => id === actionId)?.outcome).toBeUndefined();
+      await fs.writeFile(result, freshResult);
+      await cli(...recover);
+    }
+    const accepted = await readRun();
+    const recorded = accepted.actions.find(({ id }) => id === actionId)!;
+    expect(recorded.claim).toEqual(original.claim);
+    expect(recorded.outcome?.output).toMatchObject({ candidateCommit, checks });
+    if (mode === 'original report')
+      expect(recorded.outcome?.summary).toContain('new-platform-supervisor');
+    const verifier = accepted.actions.filter(
+      ({ stepId }) => stepId === 'supervisor.child.verifier',
+    );
+    expect(verifier).toEqual([expect.objectContaining({ status: 'pending' })]);
+    await cli(...recover);
+    await fs.writeFile(
+      result,
+      JSON.stringify({ status: 'succeeded', output: { candidateCommit, checks: [] } }),
+    );
+    expect((await invoke(...recover)).exitCode).not.toBe(0);
+    expect(
+      (await readRun()).actions.filter(({ stepId }) => stepId === 'supervisor.child.verifier'),
+    ).toEqual(verifier);
+  },
+);
+it.each([true, false])(
+  'recovers an ordinary Native Builder without a Git commit and keeps its independent Verify choice (%s)',
+  async (requireIndependentReview) => {
+    const { root, name, cli, task, result } = await supervisorBuilderFixture('ordinary');
+    const actionId = task.task.actionId;
+    const { run } = await inspectNativeSdkRun(root, name);
+    const action = run.actions.find(({ id }) => id === actionId)!;
+    const checks = [{ name: 'fixture check', result: 'passed', note: 'Actual check result' }];
+    await fs.writeFile(path.join(root, 'uncommitted.txt'), 'ordinary change implementation');
+    await fs.writeFile(
+      result,
+      JSON.stringify({
+        status: 'succeeded',
+        output: {
+          summary: 'Implemented ordinary change',
+          checks,
+          knownLimits: [],
+          requireIndependentReview,
+        },
+      }),
+    );
+    const recover = [
+      'next',
+      name,
+      '--action',
+      actionId,
+      '--session',
+      'second-platform',
+      '--recover-result',
+      action.claim!.token,
+      '--result',
+      result,
+    ];
+    await cli(...recover);
+    await cli(...recover);
+    const current = (await inspectNativeSdkRun(root, name)).run;
+    expect(current.actions.find(({ id }) => id === actionId)).toMatchObject({
+      claim: action.claim,
+      outcome: {
+        output: { checks, requireIndependentReview },
+        summary: 'Recovered by second-platform',
+      },
+    });
+    expect(current.actions.filter(({ stepId }) => stepId === 'verify.verifier')).toEqual([
+      expect.objectContaining({ status: 'pending' }),
+    ]);
+  },
+);
+
+it('receives two independently saved Child reports through one Supervisor next', async () => {
+  const { root, name, cli, task, result } = await supervisorBuilderFixture('parallel');
+  const ui = task.availableTasks.find((entry: { child: string }) => entry.child === 'ui');
+  const other = await cli('next', name, '--session', 'ui-builder', '--action', ui.actionId);
+  for (const entry of [task, other]) {
+    const git = (...args: string[]) =>
+      execFileSync('git', args, {
+        cwd: entry.workspace.projectRoot,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      }).trim();
+    git(
+      '-c',
+      'user.name=Fixture',
+      '-c',
+      'user.email=fixture@example.test',
+      'commit',
+      '--allow-empty',
+      '-m',
+      'child candidate',
+    );
+    await fs.writeFile(
+      result,
+      JSON.stringify({
+        status: 'succeeded',
+        output: {
+          candidateCommit: git('rev-parse', 'HEAD'),
+          checks: [],
+          requireIndependentReview: true,
+        },
+      }),
+    );
+    await cli(
+      'next',
+      name,
+      '--action',
+      entry.task.actionId,
+      '--session',
+      entry.task.session,
+      '--result',
+      result,
+      '--save-result',
+    );
+  }
+  expect(
+    (await cli('status', name)).builderResults.map((entry: { state: string }) => entry.state),
+  ).toEqual(['ready', 'ready']);
+  await cli('next', name);
+  const run = (await inspectNativeSdkRun(root, name)).run;
+  expect(
+    run.actions.filter(
+      ({ stepId, status }) => stepId === 'supervisor.child.builder' && status === 'succeeded',
+    ),
+  ).toHaveLength(2);
+  expect(
+    run.actions.filter(
+      ({ stepId, status }) => stepId === 'supervisor.child.verifier' && status === 'pending',
+    ),
+  ).toHaveLength(2);
+});
 const roots: string[] = [];
 afterEach(async () => {
   vi.unstubAllEnvs();

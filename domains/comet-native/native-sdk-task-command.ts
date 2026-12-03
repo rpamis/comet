@@ -31,6 +31,11 @@ import {
   nativeSdkActionContextRequest,
   nativeSdkEvidenceInstruction,
 } from './native-sdk-continuation.js';
+import {
+  assertSavedChildBuilderResultMatches,
+  isNativeBuilderAction,
+  saveNativeChildBuilderResult,
+} from './native-sdk-builder-results.js';
 import { advanceNativeSdkChange } from './native-sdk-next.js';
 import { nativeSdkRequiresIndependentReview } from './native-sdk-review.js';
 import { projectNativeSdkStatus, projectNativeSdkTaskStatus } from './native-sdk-status.js';
@@ -41,6 +46,8 @@ interface NativeTaskOptions {
   sessionId: string;
   actionId?: string;
   resultFile?: string;
+  saveResult?: boolean;
+  recoveryClaim?: string;
   review?: 'current-session' | 'independent';
   acceptOnPass?: string;
   details?: boolean;
@@ -62,11 +69,7 @@ function ordinaryTask(action: RuntimeAction): boolean {
 function verifierTask(action: RuntimeAction) {
   return ['verify.verifier', 'supervisor.child.verifier'].includes(action.stepId);
 }
-function builderTask(action: RuntimeAction) {
-  return ['build.builder', 'supervisor.child.builder', 'supervisor.parent.builder'].includes(
-    action.stepId,
-  );
-}
+
 function activation(action: RuntimeAction) {
   return (
     action.input as {
@@ -149,7 +152,12 @@ async function readTaskResult(
     'status' | 'output' | 'summary' | 'artifacts' | 'event'
   >;
 }
-function taskCommand(options: NativeTaskOptions, action: RuntimeAction, claimed: boolean) {
+function taskCommand(
+  options: NativeTaskOptions,
+  action: RuntimeAction,
+  claimed: boolean,
+  state: NativePortableState,
+) {
   return [
     'comet',
     'native',
@@ -160,6 +168,11 @@ function taskCommand(options: NativeTaskOptions, action: RuntimeAction, claimed:
     '--session',
     claimed ? action.claim!.sessionId! : '<actual-receiving-session>',
     ...(claimed ? ['--result', '<result-json-file>'] : []),
+    ...(claimed &&
+    action.stepId === 'supervisor.child.builder' &&
+    state.coordination_mode === 'multi-session'
+      ? ['--save-result']
+      : []),
     ...(options.review ? ['--review', options.review] : []),
     '--project-root',
     options.projectRoot,
@@ -224,7 +237,7 @@ async function projectTaskResult(
       : currentTask
         ? currentTask.claim && !claimed
           ? null
-          : taskCommand(options, currentTask, Boolean(claimed))
+          : taskCommand(options, currentTask, Boolean(claimed), state)
         : continuation.commandArgs;
   const waitingForAcceptance = run.waits.some(
     (wait) => wait.stepId === 'verify.confirm' && wait.status === 'pending',
@@ -275,7 +288,7 @@ async function projectTaskResult(
             ? claimed
               ? '实现结果已保存，当前会话已领取验收任务。'
               : '实现结果已保存，请交给实际验收会话领取。'
-            : currentTask && builderTask(currentTask)
+            : currentTask && isNativeBuilderAction(currentTask)
               ? '继续实现当前已批准的需求。'
               : currentTask?.stepId === 'shape.prepare'
                 ? '继续澄清当前需求。'
@@ -310,7 +323,7 @@ async function projectTaskResult(
               ),
             }
           : {}),
-        ...(builderTask(currentTask) || verifierTask(currentTask)
+        ...(isNativeBuilderAction(currentTask) || verifierTask(currentTask)
           ? {
               acceptanceEvidenceInstruction: nativeSdkEvidenceInstruction(
                 state.language,
@@ -410,7 +423,7 @@ async function projectTaskResult(
             actionId: entry.id,
             role: verifierTask(entry)
               ? 'verify'
-              : builderTask(entry)
+              : isNativeBuilderAction(entry)
                 ? 'build'
                 : entry.stepId === 'shape.prepare'
                   ? 'shape'
@@ -421,7 +434,7 @@ async function projectTaskResult(
             commandArgs:
               entry.claim && entry.claim.sessionId !== options.sessionId
                 ? null
-                : taskCommand(options, entry, Boolean(entry.claim)),
+                : taskCommand(options, entry, Boolean(entry.claim), state),
           })),
         }
       : {}),
@@ -443,6 +456,7 @@ async function projectTaskResult(
         ? { commandAlternatives: continuation.commandAlternatives }
         : {}),
     },
+    ...('builderResults' in status ? { builderResults: status.builderResults } : {}),
     ...('warning' in status
       ? { warning: status.warning }
       : priorStatus?.warning
@@ -551,7 +565,9 @@ export async function advanceNativeSdkTask(options: NativeTaskOptions): Promise<
       !action ||
       !ordinaryTask(action) ||
       !action.claim ||
-      action.claim.sessionId !== options.sessionId
+      (options.recoveryClaim !== undefined
+        ? !isNativeBuilderAction(action) || action.claim.token !== options.recoveryClaim
+        : action.claim.sessionId !== options.sessionId)
     )
       throw new NativeUsageError('结果必须绑定本会话实际领取的 Shape、Builder 或 Verify 任务。');
     if (options.acceptOnPass !== undefined && action.stepId !== 'verify.verifier')
@@ -563,6 +579,11 @@ export async function advanceNativeSdkTask(options: NativeTaskOptions): Promise<
     const file =
       options.resultFile === '-' ? '-' : path.resolve(options.projectRoot, options.resultFile);
     const original = await readTaskResult(file);
+    if (options.recoveryClaim !== undefined && original.status === 'succeeded') {
+      const output = original.output as Record<string, unknown> | null;
+      if (!Array.isArray(output?.checks))
+        throw new NativeUsageError('补录需要原 Builder 报告和实际 checks。');
+    }
     const previousOutput = action.outcome?.output as {
       requireIndependentReview?: boolean;
     } | null;
@@ -616,7 +637,7 @@ export async function advanceNativeSdkTask(options: NativeTaskOptions): Promise<
                 acceptance: shapeInput.acceptance as NativePortableAcceptanceInput[],
               }))) as unknown as RuntimeOutcome['output'],
           }
-        : builderTask(action) &&
+        : isNativeBuilderAction(action) &&
             original.status === 'succeeded' &&
             (options.review === 'independent' || previousOutput?.requireIndependentReview === true)
           ? {
@@ -640,20 +661,36 @@ export async function advanceNativeSdkTask(options: NativeTaskOptions): Promise<
     reportCometRuntimeProgress(
       action.stepId === 'shape.prepare'
         ? '保存需求与验收条目'
-        : builderTask(action)
+        : isNativeBuilderAction(action)
           ? '保存实现结果'
           : '保存验收结果',
     );
+    const outcome: RuntimeOutcome = {
+      ...result,
+      actionId: action.id,
+      attempt: action.attempt,
+      inputHash: action.inputHash,
+      claimToken: action.claim.token,
+      outcomeId,
+    };
+    if (options.saveResult) {
+      if (!repeated) await saveNativeChildBuilderResult(action, outcome);
+      return success('next', {
+        savedResult: { actionId: action.id, state: repeated ? 'recorded' : 'ready' },
+        summary: repeated
+          ? 'Child Builder 结果已登记。'
+          : 'Child Builder 结果已保存，等待 Supervisor 接收。',
+      });
+    }
+    if (!repeated) await assertSavedChildBuilderResultMatches(action, outcome);
+    if (options.recoveryClaim !== undefined && !repeated) {
+      outcome.summary = [outcome.summary, 'Recovered by ' + options.sessionId]
+        .filter(Boolean)
+        .join('\n');
+    }
     run = await owned.runtime.recordOutcome({
       runId: run.runId,
-      outcome: {
-        ...result,
-        actionId: action.id,
-        attempt: action.attempt,
-        inputHash: action.inputHash,
-        claimToken: action.claim.token,
-        outcomeId,
-      },
+      outcome: repeated ? action.outcome! : outcome,
       context: { requestId: outcomeId, projectRoot: options.projectRoot },
     });
     reported = run.actions.find((entry) => entry.id === action.id);
@@ -740,10 +777,11 @@ export async function advanceNativeSdkTask(options: NativeTaskOptions): Promise<
     (advanced?.exitCode ?? 0) === 0 &&
     !(
       reportedByIndependentVerifier &&
-      (builderTask(selected) || selected.stepId === 'supervisor.child.integration-repair')
+      (isNativeBuilderAction(selected) || selected.stepId === 'supervisor.child.integration-repair')
     ) &&
     !(
-      (options.review === 'independent' ||
+      (options.recoveryClaim !== undefined ||
+        options.review === 'independent' ||
         (verifierTask(selected) && nativeSdkRequiresIndependentReview(run, selected))) &&
       options.resultFile &&
       (verifierTask(selected) || (reported && verifierTask(reported)))

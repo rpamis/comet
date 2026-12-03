@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { readClassicAgentCheckReports } from './classic-sdk-application.js';
 import { randomUUID } from 'node:crypto';
 import { classicSdkEvidenceInputHash } from './classic-sdk-application.js';
@@ -408,20 +409,42 @@ export async function completeClassicSdkBuild(options: {
   change: string;
   sessionId?: string;
   checksRef?: string;
+  recoveryActionId?: string;
 }): Promise<WorkflowRun> {
   const { projectRoot, change } = options;
   const { run, state, runtime, profile } = await inspectClassicSdkRun(projectRoot, change);
-  if (state.phase !== 'build') {
+  const action = [...run.actions]
+    .reverse()
+    .find(({ stepId }) => stepId === `${profile}.build.execute`);
+  if (!action || (options.recoveryActionId && options.recoveryActionId !== action.id))
+    throw new Error('Classic SDK has no matching current Build execution Action');
+  const replay = state.phase === 'verify' && action.outcome?.status === 'succeeded';
+  if (state.phase !== 'build' && !replay) {
     throw new Error('Classic Build completion requires an SDK change in Build');
   }
-  if (run.actions.some((action) => action.status === 'running' || action.status === 'unknown')) {
+  const recovering = ['running', 'unknown'].includes(action.status);
+  if (
+    recovering &&
+    (!action.claim ||
+      action.claim.executorId !== 'comet-classic-state' ||
+      (action.claim.sessionId !== options.sessionId && !options.recoveryActionId))
+  ) {
+    throw new Error(
+      `Classic Build result is unknown; verify the original report and use --recover-action ${action.id} with --session and --checks`,
+    );
+  }
+  if (options.recoveryActionId && (!options.sessionId || (!recovering && !replay)))
+    throw new Error(
+      'Classic Build recovery requires an existing claim and the receiving --session',
+    );
+  if (
+    !replay &&
+    run.actions.some(
+      (candidate) => candidate !== action && ['running', 'unknown'].includes(candidate.status),
+    )
+  ) {
     throw new Error('Classic SDK has a claimed Action with an unknown outcome');
   }
-  const action = run.actions.find(
-    (candidate) =>
-      candidate.stepId === `${profile}.build.execute` && candidate.status === 'pending',
-  );
-  if (!action) throw new Error('Classic SDK Run has no pending Build execution Action');
   const changeDirRef =
     run.input &&
     typeof run.input === 'object' &&
@@ -430,7 +453,7 @@ export async function completeClassicSdkBuild(options: {
       ? run.input.changeDir
       : null;
   if (!changeDirRef) throw new Error('Classic SDK Run has no change directory');
-  await assertClassicBuildReady(projectRoot, changeDirRef, state, run);
+  if (!replay) await assertClassicBuildReady(projectRoot, changeDirRef, state, run);
   if (
     options.sessionId !== undefined &&
     (!options.sessionId.trim() || options.sessionId.includes('\0'))
@@ -446,17 +469,30 @@ export async function completeClassicSdkBuild(options: {
             })(),
         )
       : {};
-  const claimToken = randomUUID();
-  const claimed = await runtime.claim({
-    runId: run.runId,
-    expectedRevision: run.revision,
-    actionId: action.id,
-    attempt: action.attempt,
-    inputHash: action.inputHash,
-    executorId: 'comet-classic-state',
-    sessionId: options.sessionId ?? `classic-builder/${action.id}/${action.attempt}`,
-    claimToken,
-  });
+  const output = { event: 'build-complete', ...reports };
+  if (replay) {
+    if (
+      (!options.recoveryActionId &&
+        options.sessionId &&
+        options.sessionId !== action.claim?.sessionId) ||
+      !isDeepStrictEqual(action.outcome!.output, output)
+    )
+      throw new Error('Classic Build result conflicts with the original completion');
+    return run;
+  }
+  const claimToken = recovering ? action.claim!.token : randomUUID();
+  const claimed = recovering
+    ? run
+    : await runtime.claim({
+        runId: run.runId,
+        expectedRevision: run.revision,
+        actionId: action.id,
+        attempt: action.attempt,
+        inputHash: action.inputHash,
+        executorId: 'comet-classic-state',
+        sessionId: options.sessionId ?? `classic-builder/${action.id}/${action.attempt}`,
+        claimToken,
+      });
   return runtime.recordOutcome({
     runId: run.runId,
     expectedRevision: claimed.revision,
@@ -467,7 +503,10 @@ export async function completeClassicSdkBuild(options: {
       claimToken,
       outcomeId: randomUUID(),
       status: 'succeeded',
-      output: { event: 'build-complete', ...reports },
+      output,
+      ...(recovering && options.recoveryActionId && options.sessionId !== action.claim!.sessionId
+        ? { summary: 'Recovered by ' + options.sessionId }
+        : {}),
     },
     context: { requestId: randomUUID(), projectRoot },
   });

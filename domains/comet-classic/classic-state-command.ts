@@ -2938,13 +2938,13 @@ export const classicStateCommand: ClassicCommandHandler = withProjectContext(
         const completionOptions: Record<string, string> = {};
         for (let i = 1; i < rest.length; i += 2) {
           if (
-            !['--session', '--checks'].includes(rest[i]) ||
+            !['--session', '--checks', '--recover-action'].includes(rest[i]) ||
             !rest[i + 1]?.trim() ||
             rest[i + 1].startsWith('--') ||
             completionOptions[rest[i]]
           )
             fail(
-              'Usage: comet state complete-build <change-name> [--session <execution-reference>] [--checks <checks-json-file>]',
+              'Usage: comet state complete-build <change-name> [--session <execution-reference>] [--checks <checks-json-file>] [--recover-action <id>]',
             );
           completionOptions[rest[i]] = rest[i + 1];
         }
@@ -2961,6 +2961,7 @@ export const classicStateCommand: ClassicCommandHandler = withProjectContext(
           change: rest[0],
           sessionId: completionOptions['--session'],
           checksRef: completionOptions['--checks'],
+          recoveryActionId: completionOptions['--recover-action'],
         });
         await nextSdk(output, rest[0], run, workspace.projectRoot);
       } else if (subcommand === 'transition') {

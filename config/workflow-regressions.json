@@ -2,6 +2,44 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "native-child-builder-saved-report-recovery",
+      "behavior": "Supervisor 换平台后接收已保存的 Child Builder 报告",
+      "sources": ["https://github.com/rpamis/comet/issues/613"],
+      "coverageLevel": "public-cli",
+      "reproduction": "Child 已提交并检查，原主会话在收到聊天通知前退出，新会话从同一检出读取并接收报告。",
+      "expected": "原候选、检查和执行者保存在原 Action，独立 Verifier 只生成一次。",
+      "forbidden": "依赖旧聊天、重新运行 Builder 或重复派发 Verifier。",
+      "rootCause": "旧任务包要求经主会话转交，Child 没有独立保存报告的入口。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-supervisor-current-delivery-boundaries.test.ts",
+          "namePattern": "^resumes an interrupted Child Builder across sessions using the saved report$",
+          "requiredNames": [
+            "resumes an interrupted Child Builder across sessions using the saved report"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "native-child-builder-original-report-recovery",
+      "behavior": "Supervisor 换平台后补录原 Child Builder 报告并拒绝陈旧证据",
+      "sources": ["https://github.com/rpamis/comet/issues/613"],
+      "coverageLevel": "public-cli",
+      "reproduction": "原报告完成但未写入 Run，新会话先检查状态，再分别用错误领取、漂移候选和匹配原报告尝试补录。",
+      "expected": "只有原领取和匹配候选的真实报告推进同一 Action，并保留执行者与补录者；重放只保留一次验收。",
+      "forbidden": "根据领取记录、旧提交、错误领取或冲突回报标记成功、覆盖结果或改派。",
+      "rootCause": "原回报要求使用原会话，状态也无法表示已领取但执行情况未知。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-supervisor-current-delivery-boundaries.test.ts",
+          "namePattern": "^resumes an interrupted Child Builder across sessions using the original report$",
+          "requiredNames": [
+            "resumes an interrupted Child Builder across sessions using the original report"
+          ]
+        }
+      ]
+    },
+    {
       "id": "dashboard-personal-memory-current-filter",
       "behavior": "Dashboard 默认显示当前个人记忆，分页和搜索仅计入有效记录，旧条目可通过已替代和历史筛选查看。",
       "sources": ["https://github.com/rpamis/comet/issues/611"],
