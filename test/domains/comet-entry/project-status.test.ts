@@ -19,6 +19,7 @@ import * as portableRuntime from '../../../domains/comet-native/native-portable-
 import * as protectedClassic from '../../../domains/comet-classic/classic-protected-path.js';
 import * as projectConfigReader from '../../../domains/workflow-contract/project-config-reader.js';
 import * as classicStore from '../../../domains/comet-classic/classic-store.js';
+import { writeFakeOpenSpecList } from '../../helpers/openspec-test-utils.js';
 
 const VALID_BRIEF = `# Outcome
 Ship one outcome.
@@ -53,6 +54,12 @@ function bothProjectConfig(nativeRoot: string) {
   config.workflows = ['native', 'classic'];
   config.classic = { artifact_layout: 'legacy', language: 'en' };
   return config;
+}
+
+/** A healthy OpenSpec root, so status can run `openspec list` there. */
+async function writeOpenSpecRoot(projectRoot: string): Promise<void> {
+  await fs.mkdir(path.join(projectRoot, 'openspec', 'specs'), { recursive: true });
+  await fs.writeFile(path.join(projectRoot, 'openspec', 'config.yaml'), 'schema: spec-driven\n');
 }
 
 async function writeClassicOnlyConfig(projectRoot: string): Promise<void> {
@@ -105,12 +112,17 @@ async function snapshotTree(root: string): Promise<Record<string, string>> {
 
 describe('Comet project status', () => {
   let projectRoot: string;
+  const previousOpenSpec = process.env.COMET_OPENSPEC;
 
   beforeEach(async () => {
     projectRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-project-status-'));
+    // No OpenSpec CLI unless a test installs a fake one.
+    process.env.COMET_OPENSPEC = path.join(projectRoot, 'missing-openspec');
   });
 
   afterEach(async () => {
+    if (previousOpenSpec === undefined) delete process.env.COMET_OPENSPEC;
+    else process.env.COMET_OPENSPEC = previousOpenSpec;
     await fs.rm(projectRoot, { recursive: true, force: true });
   });
 
@@ -279,6 +291,10 @@ describe('Comet project status', () => {
     const changeDir = path.join(projectRoot, 'openspec', 'changes', 'plain-change');
     await fs.mkdir(changeDir, { recursive: true });
     await fs.writeFile(path.join(changeDir, 'tasks.md'), '- [x] done\n');
+    await writeOpenSpecRoot(projectRoot);
+    process.env.COMET_OPENSPEC = writeFakeOpenSpecList(projectRoot, [
+      { name: 'plain-change', completedTasks: 1, totalTasks: 1 },
+    ]);
 
     const status = await inspectCometProjectStatus(projectRoot);
 
@@ -301,60 +317,58 @@ describe('Comet project status', () => {
     ]);
   });
 
-  it('counts `*` task items so an open one keeps a plain OpenSpec change from archive', async () => {
+  it('takes plain OpenSpec task progress from openspec list, not from its own line rules', async () => {
     await writeClassicOnlyConfig(projectRoot);
-    const changeDir = path.join(projectRoot, 'openspec', 'changes', 'star-tasks');
-    await fs.mkdir(changeDir, { recursive: true });
+    const changesRoot = path.join(projectRoot, 'openspec', 'changes');
+    await fs.mkdir(path.join(changesRoot, 'plus-task'), { recursive: true });
+    // Classic rules see 1/1 here; OpenSpec 2.3.0 reads `+ [ ]` as an open task.
     await fs.writeFile(
-      path.join(changeDir, 'tasks.md'),
-      '## 1. Work\n- [x] 1.1 Done step\n* [ ] 1.2 Still open\n  * [X] 1.3 Nested done\n',
+      path.join(changesRoot, 'plus-task', 'tasks.md'),
+      '- [x] Done\n+ [ ] Still open\n',
     );
+    await fs.mkdir(path.join(changesRoot, 'done-change'), { recursive: true });
+    await fs.writeFile(path.join(changesRoot, 'done-change', 'tasks.md'), '- [x] done\n');
+    await writeOpenSpecRoot(projectRoot);
+    process.env.COMET_OPENSPEC = writeFakeOpenSpecList(projectRoot, [
+      { name: 'done-change', completedTasks: 1, totalTasks: 1 },
+      { name: 'plus-task', completedTasks: 1, totalTasks: 2 },
+    ]);
+
+    const status = await inspectCometProjectStatus(projectRoot);
+
+    expect(status.unmanagedOpenSpec).toEqual([
+      expect.objectContaining({ name: 'done-change', archiveReady: true }),
+      expect.objectContaining({
+        name: 'plus-task',
+        archiveReady: false,
+        tasksCompleted: 1,
+        tasksTotal: 2,
+      }),
+    ]);
+  });
+
+  it.each([
+    ['OpenSpec is missing', null],
+    ['openspec list leaves the change out', [] as const],
+  ])('does not call a plain change ready or suggest -y when %s', async (_label, listed) => {
+    await writeClassicOnlyConfig(projectRoot);
+    const changeDir = path.join(projectRoot, 'openspec', 'changes', 'unconfirmed');
+    await fs.mkdir(changeDir, { recursive: true });
+    await fs.writeFile(path.join(changeDir, 'tasks.md'), '- [x] Done\n*[ ] Still open\n');
+    await writeOpenSpecRoot(projectRoot);
+    if (listed) process.env.COMET_OPENSPEC = writeFakeOpenSpecList(projectRoot, [...listed]);
 
     const status = await inspectCometProjectStatus(projectRoot);
 
     expect(status.unmanagedOpenSpec).toEqual([
       expect.objectContaining({
-        name: 'star-tasks',
+        name: 'unconfirmed',
         archiveReady: false,
-        tasksCompleted: 2,
-        tasksTotal: 3,
+        recommendedArchiveCommand: 'comet classic openspec -- archive unconfirmed',
+        tasksCompleted: 1,
+        tasksTotal: 1,
       }),
     ]);
-  });
-
-  it('counts plain OpenSpec task items the way OpenSpec archive does, empty and fenced boxes included', async () => {
-    await writeClassicOnlyConfig(projectRoot);
-    const changesRoot = path.join(projectRoot, 'openspec', 'changes');
-    await fs.mkdir(path.join(changesRoot, 'empty-box'), { recursive: true });
-    await fs.writeFile(
-      path.join(changesRoot, 'empty-box', 'tasks.md'),
-      '- [x] Update the login form\n- [ ]\n',
-    );
-    await fs.mkdir(path.join(changesRoot, 'fenced-box'), { recursive: true });
-    await fs.writeFile(
-      path.join(changesRoot, 'fenced-box', 'tasks.md'),
-      ['- [x] 1.1 Done step', '```md', '* [ ] example only', '```', '* [x]no space', ''].join('\n'),
-    );
-
-    const status = await inspectCometProjectStatus(projectRoot);
-
-    expect(status.unmanagedOpenSpec).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          name: 'empty-box',
-          archiveReady: false,
-          tasksCompleted: 1,
-          tasksTotal: 2,
-        }),
-        expect.objectContaining({
-          name: 'fenced-box',
-          archiveReady: false,
-          tasksCompleted: 2,
-          tasksTotal: 3,
-        }),
-      ]),
-    );
-    expect(status.unmanagedOpenSpec).toHaveLength(2);
   });
 
   it('fails closed for a valid Classic change name backed by a directory link', async () => {
