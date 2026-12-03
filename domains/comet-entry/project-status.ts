@@ -5,7 +5,7 @@ import { promises as fs } from 'fs';
 import path from 'path';
 
 import { latestCommandCheck } from '../comet-classic/classic-command-checks.js';
-import { countClassicTasks } from '../comet-classic/classic-tasks.js';
+import { countClassicTasks, readOpenSpecTaskProgress } from '../comet-classic/classic-tasks.js';
 import { inspectClassicChangeReadOnly } from '../comet-classic/classic-diagnostics.js';
 import { assertClassicLayoutReadable } from '../comet-classic/classic-layout.js';
 import {
@@ -77,53 +77,22 @@ async function countTasks(projectRoot: string, tasksPath: string): Promise<TaskC
 }
 
 /**
- * Plain change progress as OpenSpec itself reports it, from the same OpenSpec
- * CLI that `comet classic openspec -- archive` runs. OpenSpec versions and
- * custom schemas count tasks differently, so status does not guess. Returns
- * null when OpenSpec cannot be run or its output is not the expected JSON.
- */
-async function readOpenSpecTaskProgress(
-  projectRoot: string,
-): Promise<Map<string, TaskCounts> | null> {
-  try {
-    const { executeClassicOpenSpec } =
-      await import('../comet-classic/classic-openspec-execution.js');
-    const result = await executeClassicOpenSpec(['list', '--json'], projectRoot);
-    if (result.exitCode !== 0 || !result.stdout) return null;
-    const changes: unknown = (JSON.parse(result.stdout) as { changes?: unknown } | null)?.changes;
-    if (!Array.isArray(changes)) return null;
-    const progress = new Map<string, TaskCounts>();
-    for (const change of changes as Array<Record<string, unknown> | null>) {
-      const done = change?.completedTasks;
-      const total = change?.totalTasks;
-      if (
-        typeof change?.name === 'string' &&
-        Number.isSafeInteger(done) &&
-        Number.isSafeInteger(total)
-      )
-        progress.set(change.name, { done: done as number, total: total as number });
-    }
-    return progress;
-  } catch {
-    return null;
-  }
-}
-
-/**
  * `confirmed` means the counts came from OpenSpec. Without that, status cannot
- * tell whether OpenSpec sees open tasks, so it never calls the change ready and
- * drops `-y` to let OpenSpec ask before archiving unfinished work.
+ * tell whether OpenSpec sees open tasks, so it never calls the change ready.
+ * `-y` is only suggested for a ready change, so OpenSpec still asks before
+ * archiving unfinished or unconfirmed work.
  */
 function unmanagedChange(
   name: string,
   { done, total }: TaskCounts,
   confirmed: boolean,
 ): ChangeStatus {
+  const archiveReady = confirmed && total > 0 && done === total;
   return {
     name,
     cometManaged: false,
-    archiveReady: confirmed && total > 0 && done === total,
-    recommendedArchiveCommand: `comet classic openspec -- archive ${name}${confirmed ? ' -y' : ''}`,
+    archiveReady,
+    recommendedArchiveCommand: `comet classic openspec -- archive ${name}${archiveReady ? ' -y' : ''}`,
     workflow: null,
     phase: null,
     buildMode: null,

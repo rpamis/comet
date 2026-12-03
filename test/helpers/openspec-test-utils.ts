@@ -34,7 +34,8 @@ export function stageOpenSpecSkills(targetPath: string, tools: string): void {
 /**
  * Write a fake OpenSpec CLI whose `list --json` prints the given task progress,
  * as the real `openspec list --json` does. Point COMET_OPENSPEC at the returned
- * command. Any other invocation exits 9 so unexpected calls fail loudly.
+ * command. Any other invocation exits 9, and a call with OpenSpec telemetry on
+ * exits 8, so unexpected calls fail loudly.
  */
 export function writeFakeOpenSpecList(
   dir: string,
@@ -45,6 +46,7 @@ export function writeFakeOpenSpecList(
     script,
     [
       "if (process.argv.slice(2).join(' ') !== 'list --json') process.exit(9);",
+      "if (process.env.OPENSPEC_TELEMETRY !== '0') process.exit(8);",
       `process.stdout.write(JSON.stringify({ changes: ${JSON.stringify(changes)} }));`,
     ].join('\n'),
   );

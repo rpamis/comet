@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
+import { executeClassicOpenSpec } from './classic-openspec-execution.js';
+
 export interface ClassicTask {
   id: string | null;
   text: string;
@@ -40,6 +42,40 @@ export function countClassicTasks(source: string): { done: number; total: number
     if (match[2].toLowerCase() === 'x') done++;
   }
   return { done, total };
+}
+
+/**
+ * Plain change progress as OpenSpec itself reports it, from the same OpenSpec
+ * CLI that `comet classic openspec -- archive` runs. OpenSpec versions and
+ * custom schemas count tasks differently, so status does not guess. Returns
+ * null when OpenSpec cannot be run or its output is not the expected JSON.
+ */
+export async function readOpenSpecTaskProgress(
+  projectRoot: string,
+): Promise<Map<string, { done: number; total: number }> | null> {
+  try {
+    // A read-only lookup must not send OpenSpec telemetry or write its user config.
+    const result = await executeClassicOpenSpec(['list', '--json'], projectRoot, {
+      env: { ...process.env, OPENSPEC_TELEMETRY: '0' },
+    });
+    if (result.exitCode !== 0 || !result.stdout) return null;
+    const changes: unknown = (JSON.parse(result.stdout) as { changes?: unknown } | null)?.changes;
+    if (!Array.isArray(changes)) return null;
+    const progress = new Map<string, { done: number; total: number }>();
+    for (const change of changes as Array<Record<string, unknown> | null>) {
+      const done = change?.completedTasks;
+      const total = change?.totalTasks;
+      if (
+        typeof change?.name === 'string' &&
+        Number.isSafeInteger(done) &&
+        Number.isSafeInteger(total)
+      )
+        progress.set(change.name, { done: done as number, total: total as number });
+    }
+    return progress;
+  } catch {
+    return null;
+  }
 }
 
 /** One parser for completion and recovery; fenced examples are not work. */

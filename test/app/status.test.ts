@@ -220,7 +220,7 @@ describe('status command', () => {
       name: 'c-open-incomplete',
       cometManaged: false,
       archiveReady: false,
-      recommendedArchiveCommand: 'comet classic openspec -- archive c-open-incomplete -y',
+      recommendedArchiveCommand: 'comet classic openspec -- archive c-open-incomplete',
       tasksCompleted: 1,
       tasksTotal: 2,
       commandChecks: null,
@@ -409,6 +409,8 @@ describe('status command', () => {
     const repositoryRoot = path.resolve('.');
     await ensureCliBuilt(repositoryRoot);
     const changesDir = classicChangesDir(tmpDir);
+    await fs.mkdir(path.join(changesDir, 'done-task'), { recursive: true });
+    await fs.writeFile(path.join(changesDir, 'done-task', 'tasks.md'), '- [x] Done\n');
     await fs.mkdir(path.join(changesDir, 'plus-task'), { recursive: true });
     await fs.writeFile(
       path.join(changesDir, 'plus-task', 'tasks.md'),
@@ -426,16 +428,26 @@ describe('status command', () => {
         { cwd: tmpDir, encoding: 'utf8', env: { ...process.env, COMET_OPENSPEC: openSpec } },
       );
     const listed = writeFakeOpenSpecList(tmpDir, [
+      { name: 'done-task', completedTasks: 1, totalTasks: 1 },
       { name: 'plus-task', completedTasks: 1, totalTasks: 2 },
     ]);
 
     const json = cli(listed, '--json');
     expect(json.status, json.stderr).toBe(0);
     const parsed = JSON.parse(json.stdout);
+    // `-y` only for a ready change, the same as the text output.
     expect(parsed.unmanagedOpenSpec).toEqual([
+      expect.objectContaining({
+        name: 'done-task',
+        archiveReady: true,
+        recommendedArchiveCommand: 'comet classic openspec -- archive done-task -y',
+        tasksCompleted: 1,
+        tasksTotal: 1,
+      }),
       expect.objectContaining({
         name: 'plus-task',
         archiveReady: false,
+        recommendedArchiveCommand: 'comet classic openspec -- archive plus-task',
         tasksCompleted: 1,
         tasksTotal: 2,
       }),
@@ -445,14 +457,22 @@ describe('status command', () => {
     ]);
     const text = cli(listed);
     expect(text.status, text.stderr).toBe(0);
+    expect(text.stdout).toContain('done-task [OpenSpec] [plain change [1/1 tasks]]');
     expect(text.stdout).toContain('plus-task [OpenSpec] [plain change [1/2 tasks]]');
     expect(text.stdout).toMatch(/comet-star .*\[1\/3 tasks\]/u);
-    expect(text.stdout).not.toContain('recommended archive');
+    expect(text.stdout.match(/recommended archive: .*/gu)).toEqual([
+      'recommended archive: comet classic openspec -- archive done-task -y',
+    ]);
 
     // Without OpenSpec, status cannot see the `+ [ ]` task: it must not suggest archiving.
     const unconfirmed = cli(path.join(tmpDir, 'missing-openspec'), '--json');
     expect(unconfirmed.status, unconfirmed.stderr).toBe(0);
     expect(JSON.parse(unconfirmed.stdout).unmanagedOpenSpec).toEqual([
+      expect.objectContaining({
+        name: 'done-task',
+        archiveReady: false,
+        recommendedArchiveCommand: 'comet classic openspec -- archive done-task',
+      }),
       expect.objectContaining({
         name: 'plus-task',
         archiveReady: false,
