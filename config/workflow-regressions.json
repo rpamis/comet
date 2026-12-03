@@ -58320,8 +58320,8 @@
       ],
       "coverageLevel": "public-cli",
       "reproduction": "临时项目中普通 OpenSpec change 的 tasks.md 为 `- [x] Done` 与 `+ [ ] Still open`（OpenSpec 2.3.0 报告 1/2），或 `- [x] 1.1` 与 `* [ ] 1.2`，或 `*[ ]`（OpenSpec 1.11.0 报告 1/2）；comet status 按自身规则得到 1/1，返回 archiveReady true 并推荐 comet classic openspec -- archive <name> -y，OpenSpec archive 随后在警告后仍归档未完成的 change。",
-      "expected": "普通 OpenSpec change 显示 OpenSpec 报告的 1/2 tasks、archiveReady 为 false 且不输出推荐归档命令；OpenSpec 不可用时 archiveReady 为 false，recommendedArchiveCommand 不带 -y。",
-      "forbidden": "用 Comet 自己的任务行规则判断普通 change 可归档，或在 OpenSpec 未确认任务进度时推荐 archive -y。",
+      "expected": "普通 OpenSpec change 显示 OpenSpec 报告的 1/2 tasks、archiveReady 为 false，文本不输出推荐归档命令，JSON 的 recommendedArchiveCommand 不带 -y；只有 archiveReady 为 true 时推荐命令才带 -y。OpenSpec 不可用时 archiveReady 为 false，recommendedArchiveCommand 不带 -y。status 只对它启动的 OpenSpec 子进程设置 OPENSPEC_TELEMETRY=0。",
+      "forbidden": "用 Comet 自己的任务行规则判断普通 change 可归档，对未就绪或 OpenSpec 未确认任务进度的 change 推荐 archive -y，或在只读进度查询时让 OpenSpec 发送遥测。",
       "rootCause": "project-status.ts 用自带的正则统计普通 change 的任务，而 OpenSpec 各版本与自定义 schema 的任务计数规则不同（`+` 列表项、`*[ ]`、多个任务文件）。现在普通 change 的进度只取自 openspec list --json。",
       "tests": [
         {

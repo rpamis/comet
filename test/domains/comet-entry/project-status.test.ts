@@ -334,13 +334,29 @@ describe('Comet project status', () => {
       { name: 'plus-task', completedTasks: 1, totalTasks: 2 },
     ]);
 
-    const status = await inspectCometProjectStatus(projectRoot);
+    const telemetry = process.env.OPENSPEC_TELEMETRY;
+    delete process.env.OPENSPEC_TELEMETRY;
+    let status: Awaited<ReturnType<typeof inspectCometProjectStatus>>;
+    try {
+      // The fake OpenSpec exits 8 unless its own process has telemetry off.
+      status = await inspectCometProjectStatus(projectRoot);
+      // Telemetry is turned off for the OpenSpec subprocess only.
+      expect(process.env.OPENSPEC_TELEMETRY).toBeUndefined();
+    } finally {
+      if (telemetry === undefined) delete process.env.OPENSPEC_TELEMETRY;
+      else process.env.OPENSPEC_TELEMETRY = telemetry;
+    }
 
     expect(status.unmanagedOpenSpec).toEqual([
-      expect.objectContaining({ name: 'done-change', archiveReady: true }),
+      expect.objectContaining({
+        name: 'done-change',
+        archiveReady: true,
+        recommendedArchiveCommand: 'comet classic openspec -- archive done-change -y',
+      }),
       expect.objectContaining({
         name: 'plus-task',
         archiveReady: false,
+        recommendedArchiveCommand: 'comet classic openspec -- archive plus-task',
         tasksCompleted: 1,
         tasksTotal: 2,
       }),
