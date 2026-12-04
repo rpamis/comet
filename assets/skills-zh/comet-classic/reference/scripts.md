@@ -38,6 +38,8 @@ comet resume-probe . --stdin --json
 comet classic intent route --stdin
 ```
 
+已知同一 Git 仓库中的目标 checkout 和既有 Compat 状态的 `change_id` 时，可以在 resolve 和 select 上同时传入 `--checkout <path> --change-id <id>`。路径可用绝对路径或相对当前 Comet 项目根的路径。显式模式只验证所选工作区的配置、唯一状态文件及当前分支绑定；身份不匹配时停止选择。省略这两个参数时仍执行原工作区发现。
+
 在 Open 阶段先运行 workspace prepare。工作区未知、发生切换或之前的选择已失效时，运行 workspace resolve，进入返回的 projectRoot 后再执行 select。正常进入下一阶段时，沿用仍有效的选择，不重复扫描 Worktree；源码写入应属于当前选定的 change。
 
 入口 check --json 会返回 layout、configuration、nextAction、任务摘要、coordination 和 delivery；已经返回的字段不再单独查询。恢复会话时若缺少上下文，先用 --recover 取得恢复摘要；需要全部任务、检查点或证据时才加 --details，具体见 context-recovery.md。

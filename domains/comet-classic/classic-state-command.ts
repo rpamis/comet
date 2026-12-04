@@ -44,6 +44,7 @@ import {
   clearCurrentChange,
   clearCurrentChangeIf,
   resolveCurrentChange,
+  selectClassicCheckout,
   selectCurrentChange,
 } from './classic-current-change.js';
 import { collectClassicEvidence } from './classic-evidence.js';
@@ -153,7 +154,7 @@ import {
   CLASSIC_TRANSITION_EVENTS,
   type ClassicTransitionEvent,
 } from './classic-transitions.js';
-import { resolveClassicWorkspace } from './classic-workspace.js';
+import { resolveClassicWorkspace, takeClassicCheckoutScope } from './classic-workspace.js';
 const GREEN = '\u001b[32m';
 const RED = '\u001b[31m';
 const YELLOW = '\u001b[33m';
@@ -2438,7 +2439,8 @@ export const classicStateCommand: ClassicCommandHandler = withProjectContext(
     try {
       const [subcommand, ...rest] = args;
       let initializedSdk = false;
-      let selectedSdk = false;
+      let selectedWithEntry = false;
+      const checkoutScope = subcommand === 'select' ? takeClassicCheckoutScope(rest) : undefined;
       const arity: Record<string, number> = {
         scale: 1,
         'task-checkoff': 2,
@@ -2468,7 +2470,7 @@ export const classicStateCommand: ClassicCommandHandler = withProjectContext(
         )
       ) {
         fail(
-          `Usage: comet state ${subcommand} <change-name> [--details]${subcommand === 'next' ? ' [--continue]' : ''}`,
+          `Usage: comet state ${subcommand} <change-name> [--details]${subcommand === 'next' ? ' [--continue]' : ' [--checkout <path> --change-id <id>]'}`,
         );
       }
       if (
@@ -3116,7 +3118,35 @@ export const classicStateCommand: ClassicCommandHandler = withProjectContext(
         requiredExact(rest, 1, 'Usage: comet state rebind <change-name>');
         await rebind(output, rest[0]);
       } else if (subcommand === 'select') {
-        selectedSdk = await selectChange(output, rest[0], rest.includes('--details'));
+        if (checkoutScope) {
+          const { workspace, directory, state, run } = await selectClassicCheckout(
+            classicCommandProjectRoot(),
+            rest[0],
+            checkoutScope,
+          );
+          output.stderr.push(
+            green(
+              `[SELECTED] current change: ${rest[0]} (branch: ${workspace.branch}) (workspace: ${workspace.projectRoot})`,
+            ),
+          );
+          output.data = {
+            ...(await classicRecoveryContext(
+              workspace.projectRoot,
+              directory,
+              state,
+              rest.includes('--details'),
+              run,
+            )),
+            change: rest[0],
+            changeId: workspace.changeId,
+            phase: state.phase,
+            runtimeFormat: 'compat',
+            configuration: state,
+          };
+          selectedWithEntry = true;
+        } else {
+          selectedWithEntry = await selectChange(output, rest[0], rest.includes('--details'));
+        }
       } else if (subcommand === 'current') {
         requiredExact(rest, 0, 'Usage: comet state current');
         await currentChange(output);
@@ -3141,7 +3171,7 @@ export const classicStateCommand: ClassicCommandHandler = withProjectContext(
       if (
         options.json &&
         !initializedSdk &&
-        !selectedSdk &&
+        !selectedWithEntry &&
         !updatedSdkChange &&
         ['init', 'set', 'transition', 'select'].includes(subcommand)
       ) {

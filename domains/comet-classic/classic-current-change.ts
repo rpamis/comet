@@ -31,8 +31,16 @@ import {
 } from './classic-paths.js';
 import { readClassicDelivery } from './classic-progress.js';
 import { readClassicState } from './classic-store.js';
-import { resolveClassicWorkspace } from './classic-workspace.js';
-import { ClassicLayoutUnavailableError, assertClassicLayoutReadable } from './classic-layout.js';
+import {
+  resolveClassicCheckout,
+  resolveClassicWorkspace,
+  type ClassicCheckoutScope,
+} from './classic-workspace.js';
+import {
+  ClassicLayoutUnavailableError,
+  assertClassicLayoutReadable,
+  assertClassicLayoutWritable,
+} from './classic-layout.js';
 
 // Share the current-selection read with the router layer when both execute
 // inside one Hook decision. The clear/write paths below keep the raw reader
@@ -185,6 +193,23 @@ async function validateSelectableChange(projectRoot: string, changeName: string)
     }
     return archived.directory;
   }
+}
+
+export async function selectClassicCheckout(
+  projectRoot: string,
+  changeName: string,
+  scope: ClassicCheckoutScope,
+) {
+  const checked = await resolveClassicCheckout(projectRoot, changeName, scope);
+  await assertClassicLayoutWritable(checked.workspace.projectRoot);
+  const selection: CurrentChangeSelection = {
+    schema: 'comet.selection.v2',
+    workflow: 'classic',
+    change: changeName,
+    branch: checked.workspace.branch,
+  };
+  await writeCometCurrentSelection(checked.workspace.projectRoot, selection);
+  return checked;
 }
 
 export async function selectCurrentChange(

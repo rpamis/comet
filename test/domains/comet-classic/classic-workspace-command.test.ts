@@ -2,10 +2,17 @@ import { execFileSync } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { classicWorkspaceCommand } from '../../../domains/comet-classic/classic-workspace-command.js';
 import { runClassicCli } from '../../../domains/comet-classic/classic-cli.js';
+
+const { listWorktrees } = vi.hoisted(() => ({ listWorktrees: vi.fn() }));
+vi.mock('../../../platform/paths/git-worktree.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../platform/paths/git-worktree.js')>();
+  listWorktrees.mockImplementation(actual.listGitWorktrees);
+  return { ...actual, listGitWorktrees: listWorktrees };
+});
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
@@ -131,6 +138,134 @@ describe('classicWorkspaceCommand', () => {
     });
     expect(output).not.toHaveProperty('stdout');
   });
+
+  it('pins resolve and Compat select to an explicit checkout and identity', async () => {
+    const name = 'resolve-target';
+    const identity = '00000000-0000-4000-8000-000000000618';
+    await seedChange(root, name, 'main');
+    const state = path.join(root, 'openspec', 'changes', name, '.comet.yaml');
+    await fs.appendFile(state, `change_id: ${identity}\n`);
+    const original = await fs.readFile(state);
+    const peer = path.join(root, 'history');
+    git(root, 'worktree', 'add', '-b', 'history', peer);
+    worktrees.push(peer);
+    await fs.unlink(path.join(peer, '.comet', 'config.yaml'));
+    await seedChange(peer, name, 'history');
+    const invoke = async (...args: string[]) => {
+      const result = await runClassicCli([...args, '--json'], undefined, {
+        invocationCwd: root,
+        projectRoot: root,
+      });
+      return JSON.parse(result.stdout!);
+    };
+    const scope = ['--checkout', root, '--change-id', identity];
+    const selection = path.join(root, '.comet', 'current-change.json');
+    const rejectBoth = async (args: string[]) => {
+      expect((await invoke('workspace', 'resolve', name, ...args)).exitCode).not.toBe(0);
+      expect((await invoke('state', 'select', name, ...args)).exitCode).not.toBe(0);
+      await expect(fs.stat(selection)).rejects.toMatchObject({ code: 'ENOENT' });
+    };
+    await rejectBoth([]);
+    await rejectBoth(['--checkout', root, '--change-id', 'wrong']);
+    await rejectBoth(['--checkout', path.dirname(state), '--change-id', identity]);
+    await fs.writeFile(
+      state,
+      original.toString().replace('bound_branch: main', 'bound_branch: history'),
+    );
+    await rejectBoth(scope);
+    await fs.writeFile(state, original);
+    const duplicate = path.join(path.dirname(state), 'comet-state.yaml');
+    await fs.copyFile(state, duplicate);
+    await rejectBoth(scope);
+    await fs.unlink(duplicate);
+    expect((await invoke('workspace', 'resolve', name, ...scope)).data).toMatchObject({
+      projectRoot: root,
+      branch: 'main',
+      changeId: identity,
+    });
+    expect((await invoke('state', 'select', name, ...scope)).data).toMatchObject({
+      change: name,
+      changeId: identity,
+      phase: 'build',
+      runtimeFormat: 'compat',
+    });
+    expect(JSON.parse(await fs.readFile(selection, 'utf8'))).toMatchObject({
+      schema: 'comet.selection.v2',
+      workflow: 'classic',
+      branch: 'main',
+      change: name,
+    });
+    await expect(fs.stat(path.join(peer, '.comet', 'current-change.json'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+    expect(await fs.readFile(state)).toEqual(original);
+  }, 180_000);
+
+  it('does not enumerate worktrees for explicit resolve or select', async () => {
+    const name = 'demo-change';
+    const changeId = '00000000-0000-4000-8000-000000000618';
+    await seedChange(root, name, 'main');
+    await fs.appendFile(
+      path.join(root, 'openspec', 'changes', name, '.comet.yaml'),
+      `change_id: ${changeId}\n`,
+    );
+    const original = listWorktrees.getMockImplementation();
+    listWorktrees.mockClear();
+    listWorktrees.mockImplementation(() => {
+      throw Object.assign(new Error('worktree list timed out'), { code: 'ETIMEDOUT' });
+    });
+    try {
+      const scope = ['--checkout', root, '--change-id', changeId];
+      for (const command of [
+        ['workspace', 'resolve'],
+        ['state', 'select'],
+      ]) {
+        const result = await runClassicCli([...command, name, ...scope, '--json'], undefined, {
+          invocationCwd: root,
+          projectRoot: root,
+        });
+        expect(result.exitCode).toBe(0);
+        expect(JSON.parse(result.stdout!).data.changeId).toBe(changeId);
+      }
+      expect(listWorktrees).not.toHaveBeenCalled();
+    } finally {
+      if (original) listWorktrees.mockImplementation(original);
+    }
+  }, 120_000);
+
+  it('requires a linked checkout reverse pointer to identify the same root', async () => {
+    const name = 'linked-change';
+    const linked = path.join(root, 'linked-owner');
+    const borrowed = path.join(root, 'borrowed-root');
+    const identity = '00000000-0000-4000-8000-000000000619';
+    git(root, 'worktree', 'add', '-b', 'linked-owner', linked);
+    worktrees.push(linked);
+    await seedChange(linked, name, 'linked-owner');
+    await fs.appendFile(
+      path.join(linked, 'openspec', 'changes', name, '.comet.yaml'),
+      `change_id: ${identity}\n`,
+    );
+    const run = (checkout: string) =>
+      runClassicCli(
+        ['state', 'select', name, '--checkout', checkout, '--change-id', identity, '--json'],
+        undefined,
+        { projectRoot: root, invocationCwd: root },
+      );
+    const result = await run(linked);
+    expect(result.exitCode).toBe(0);
+    expect(JSON.parse(result.stdout!).data.workspace.projectRoot).toBe(linked);
+    expect(
+      JSON.parse(await fs.readFile(path.join(linked, '.comet', 'current-change.json'), 'utf8'))
+        .branch,
+    ).toBe('linked-owner');
+
+    await fs.mkdir(borrowed);
+    await fs.copyFile(path.join(linked, '.git'), path.join(borrowed, '.git'));
+    expect((await run(borrowed)).exitCode).not.toBe(0);
+    await expect(
+      fs.stat(path.join(borrowed, '.comet', 'current-change.json')),
+    ).rejects.toMatchObject({ code: 'ENOENT' });
+  }, 60_000);
 
   it('surfaces the underlying business error instead of a context error for an unknown change', async () => {
     await expect(

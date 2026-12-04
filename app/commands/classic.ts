@@ -55,7 +55,7 @@ export async function runClassicGroupFacade(args: readonly string[]): Promise<nu
         '  archive <name> [--dry-run]           Archive a completed change',
         '  validate <name>                     Validate the Classic state schema',
         '  workspace prepare <name> --isolation <mode>  Prepare or reuse the Classic workspace',
-        '  workspace resolve <name>                    Route to the selected Classic workspace',
+        '  workspace resolve <name> [--checkout <path> --change-id <id>]  Route to a Classic workspace',
         '  openspec -- <openspec-args...>       Run OpenSpec from the configured Classic root',
         '  root show                            Print the configured Classic artifact roots',
         '  root move docs --dry-run              Inspect the legacy-to-docs migration',
