@@ -7,6 +7,7 @@ import { parse, stringify } from 'yaml';
 import { requiredArtifactClosure } from '../../../domains/comet-classic/classic-artifact-requirements.js';
 
 import { inspectClassicSdkRun } from '../../../domains/comet-classic/classic-sdk-status.js';
+import { inspectCometProjectStatus } from '../../../domains/comet-entry/project-status.js';
 import { runClassicCli } from '../../../domains/comet-classic/classic-cli.js';
 import { prepareClassicLegacyProject } from '../../helpers/classic-project.js';
 
@@ -22,6 +23,31 @@ afterEach(async () => {
 });
 
 describe('real external OpenSpec status', () => {
+  it('takes plain change task progress from the real openspec list', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'classic-upstream-status-'));
+    roots.push(root);
+    await prepareClassicLegacyProject(root);
+    const change = path.join(root, 'openspec/changes/plain');
+    await fs.mkdir(change, { recursive: true });
+    // OpenSpec 1.11.0 counts `*[ ]` as an open task; Classic task rules do not.
+    await fs.writeFile(path.join(change, 'tasks.md'), '- [x] Done\n*[ ] Still open\n');
+    const previous = process.env.COMET_OPENSPEC;
+    process.env.COMET_OPENSPEC = path.join(packageRoot!, 'bin/openspec.js');
+    try {
+      const status = await inspectCometProjectStatus(root);
+      expect(status.unmanagedOpenSpec).toEqual([
+        expect.objectContaining({
+          name: 'plain',
+          archiveReady: false,
+          tasksCompleted: 1,
+          tasksTotal: 2,
+        }),
+      ]);
+    } finally {
+      if (previous === undefined) delete process.env.COMET_OPENSPEC;
+      else process.env.COMET_OPENSPEC = previous;
+    }
+  });
   it.each(['full', 'hotfix', 'tweak'])(
     'creates the OpenSpec base before SDK %s initialization and resumes it',
     async (profile) => {

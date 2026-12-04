@@ -9,7 +9,15 @@ flowchart LR
     Assets --> Desktop[桌面插件构建]
     Desktop --> Host
     Restore[comet plugin restore] -->|读取迁移备份| Install
-    Host --> Entry[Comet 入口与 Hook Router]
+    Desktop -->|Claude Code 和 ZCode 插件 Hook| HookInput[平台 Hook 输入适配]
+    Desktop -->|ZCode check_comet| Doctor[Comet Doctor]
+    Doctor -->|--zcode-hook-migration| HookConfig[ZCode 用户级及会话配置]
+    HookConfig -->|启用状态、来源与读取错误| Doctor
+    Host --> HookInput
+    HookInput --> Entry[Comet 入口与 Hook Router]
+    Entry -->|检查用户级 Runtime 和可存在的旧 Runtime| Worktrees[当前及关联 worktree]
+    Git[Git worktree 清单] -->|项目归属只考虑可用检出| Worktrees
+    Git -->|有仍登记的离线检出时，按 Runtime 目录结构保护| Entry
     Entry --> Native[Native Runtime]
     Entry --> Classic[Classic Runtime]
     CLI[comet skill] --> Pool[结构化 Skill Package]
@@ -69,13 +77,14 @@ flowchart TD
 
 图中是普通单 Change 和 Classic full 主路径。Native Supervisor 使用独立 Child 与 worktree，父级协调集成、验收与交付。Classic 的 `hotfix`、`tweak` 使用各自的预置路径，保有领域批准和产物检查。Router 使用当前选择路由一个 Guard，Agent 平台安装同一套共享 Rule 和平台支持的 Hook 入口。平台安装、Hook、领域状态与 SDK 的边界见 [Native/Classic 接入设计](runtime-sdk-native-classic-integration.zh.md)。
 
-| 职责                     | 源码入口                                                                                                                                                         |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CLI 与包发现             | [skill.ts](../../app/commands/skill.ts)、[discovery.ts](../../domains/skill/discovery.ts)、[load.ts](../../domains/skill/load.ts)                                |
-| 快照与手动运行           | [snapshot.ts](../../domains/skill/snapshot.ts)、[manual-run.ts](../../domains/engine/manual-run.ts)、[standalone-run.ts](../../domains/engine/standalone-run.ts) |
-| 平台安装、路由与内置文件 | [platform-install.ts](../../domains/skill/platform-install.ts)、[入口领域](../../domains/comet-entry/)、[发布清单](../../assets/manifest.json)                   |
-| 桌面市场构建             | [Claude Code](../../scripts/build/build-claude-plugin.mjs)、[ZCode](../../scripts/build/build-zcode-plugin.mjs)                                                  |
-| 工作流应用依赖           | [skill-adapter.ts](../../domains/workflow-application/skill-adapter.ts)、[skill-executor.ts](../../domains/workflow-application/skill-executor.ts)               |
+| 职责                     | 源码入口                                                                                                                                                                                                                               |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CLI 与包发现             | [skill.ts](../../app/commands/skill.ts)、[discovery.ts](../../domains/skill/discovery.ts)、[load.ts](../../domains/skill/load.ts)                                                                                                      |
+| 快照与手动运行           | [snapshot.ts](../../domains/skill/snapshot.ts)、[manual-run.ts](../../domains/engine/manual-run.ts)、[standalone-run.ts](../../domains/engine/standalone-run.ts)                                                                       |
+| 平台安装、路由与内置文件 | [platform-install.ts](../../domains/skill/platform-install.ts)、[入口领域](../../domains/comet-entry/)、[发布清单](../../assets/manifest.json)                                                                                         |
+| 平台 Hook 输入与输出     | [hook-adapter.ts](../../platform/process/hook-adapter.ts)、[stdin-read.ts](../../platform/process/stdin-read.ts)                                                                                                                       |
+| 桌面插件及 Hook 注册     | [Claude Code 构建](../../scripts/build/build-claude-plugin.mjs)、[Claude Code Hook](../../plugin/claude/hooks/hooks.json)、[ZCode 构建](../../scripts/build/build-zcode-plugin.mjs)、[ZCode Hook](../../plugin/zcode/hooks/hooks.json) |
+| 工作流应用依赖           | [skill-adapter.ts](../../domains/workflow-application/skill-adapter.ts)、[skill-executor.ts](../../domains/workflow-application/skill-executor.ts)                                                                                     |
 
 ## 任务记忆
 

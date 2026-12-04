@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,8 +11,15 @@ import {
 import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createZCodeMcpServer } from '../../plugin/zcode/mcp-server.js';
+import {
+  defaultProjectConfig,
+  writeProjectConfig,
+} from '../../domains/comet-native/native-config.js';
+import { writeCometCurrentSelection } from '../../domains/workflow-contract/current-selection.js';
+import { resolveWorkspaceRuntimeRootSync } from '../../platform/paths/workspace-runtime.js';
 
 const script = path.resolve('scripts/build/build-zcode-plugin.mjs');
+const cli = pathToFileURL(path.resolve('dist/app/cli/index.js')).href;
 
 describe('ZCode plugin build', () => {
   let fixture: string;
@@ -45,7 +52,7 @@ describe('ZCode plugin build', () => {
     );
   });
 
-  it('builds a self-contained marketplace with workflows, a session panel and no plugin Hook', async () => {
+  it('builds a self-contained marketplace with workflows and a session panel', async () => {
     const marketplace = JSON.parse(
       await fs.readFile(path.join(marketplaceRoot, 'marketplace.json'), 'utf8'),
     );
@@ -63,17 +70,317 @@ describe('ZCode plugin build', () => {
     });
     expect(manifest.mcpServers.comet.cwd).toBe('${ZCODE_PROJECT_DIR}');
     expect(manifest.hooks).toBeUndefined();
-    await expect(fs.access(path.join(pluginRoot, 'hooks/hooks.json'))).rejects.toThrow();
     for (const skill of ['comet', 'comet-native', 'comet-classic']) {
       await expect(
         fs.readFile(path.join(pluginRoot, 'skills', skill, 'SKILL.md'), 'utf8'),
       ).resolves.toContain('comet:comet-native');
     }
     await fs.access(path.join(pluginRoot, 'skills/comet-native/scripts/comet-native-runtime.mjs'));
-    await expect(
-      fs.readFile(path.join(pluginRoot, 'commands/comet.md'), 'utf8'),
-    ).resolves.toContain('check_comet');
+    const command = await fs.readFile(path.join(pluginRoot, 'commands/comet.md'), 'utf8');
+    expect(command).toContain('check_comet');
+    expect(command).toContain('保持该条目关闭');
+    expect(command).toContain('继续使用文件式 Hook');
   });
+
+  it('runs one bundled Guard for Write and Edit without a file-installed Hook', async () => {
+    const declaration = JSON.parse(
+      await fs.readFile(path.join(pluginRoot, 'hooks/hooks.json'), 'utf8'),
+    );
+    const [{ matcher, hooks }] = declaration.hooks.PreToolUse;
+    expect(declaration.hooks.PreToolUse).toHaveLength(1);
+    expect(hooks).toHaveLength(1);
+    const [hook] = hooks;
+    expect(hook).toMatchObject({ type: 'process', command: 'node' });
+    const project = await fs.mkdtemp(path.join(fixture, 'hook workspace '));
+    const home = await fs.mkdtemp(path.join(fixture, 'hook-home-'));
+    const run = (toolName: string, filePath: string, workspace = project) => {
+      expect(new RegExp(matcher, 'u').test(toolName)).toBe(true);
+      const args = hook.args.map((arg: string) =>
+        arg.replace('${ZCODE_PLUGIN_ROOT}', pluginRoot).replace('${ZCODE_PROJECT_DIR}', workspace),
+      );
+      return spawnSync(process.execPath, args, {
+        cwd: pluginRoot,
+        env: {
+          ...getDefaultEnvironment(),
+          HOME: home,
+          USERPROFILE: home,
+          COMET_DATA_DIR: path.join(home, 'data'),
+        },
+        input: JSON.stringify({
+          cwd: workspace,
+          hookEventName: 'PreToolUse',
+          toolName,
+          toolInput: { file_path: filePath },
+        }),
+        encoding: 'utf8',
+        timeout: 20_000,
+      });
+    };
+
+    const unrelated = await fs.mkdtemp(path.join(fixture, 'plain-workspace-'));
+    const ordinary = run('Write', 'README.md', unrelated);
+    expect(ordinary.status, ordinary.stderr).toBe(0);
+    await expect(fs.readdir(unrelated)).resolves.toEqual([]);
+
+    await writeProjectConfig(project, defaultProjectConfig('docs'));
+    await writeCometCurrentSelection(project, {
+      schema: 'comet.selection.v2',
+      workflow: 'none',
+      change: null,
+      branch: null,
+    });
+    const subdirectory = path.join(project, 'docs');
+    await fs.mkdir(subdirectory);
+    for (const toolName of ['Write', 'Edit']) {
+      const allowed = run(toolName, 'README.md');
+      expect(allowed.status, allowed.stderr).toBe(0);
+      for (const [cwd, file] of [
+        [project, '.comet/config.yaml'],
+        [subdirectory, '../.comet/config.yaml'],
+      ]) {
+        const denied = run(toolName, file, cwd);
+        expect(denied.status, denied.stderr).toBe(2);
+        expect(denied.stderr).toContain('No Comet change is selected');
+      }
+    }
+    await expect(fs.access(path.join(project, '.zcode'))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('decides large ZCode Write and Edit requests through the bundled Guard', async () => {
+    const project = await fs.mkdtemp(path.join(fixture, 'large-write-project-'));
+    const home = await fs.mkdtemp(path.join(fixture, 'large-write-home-'));
+    await writeProjectConfig(project, defaultProjectConfig('docs'));
+    await writeCometCurrentSelection(project, {
+      schema: 'comet.selection.v2',
+      workflow: 'none',
+      change: null,
+      branch: null,
+    });
+    const declaration = JSON.parse(
+      await fs.readFile(path.join(pluginRoot, 'hooks/hooks.json'), 'utf8'),
+    );
+    const hook = declaration.hooks.PreToolUse[0].hooks[0];
+    const args = hook.args.map((arg: string) => arg.replace('${ZCODE_PLUGIN_ROOT}', pluginRoot));
+    const run = (toolName: string, toolInput: Record<string, string>) =>
+      spawnSync(process.execPath, args, {
+        cwd: project,
+        env: {
+          ...getDefaultEnvironment(),
+          HOME: home,
+          USERPROFILE: home,
+          COMET_DATA_DIR: path.join(home, 'data'),
+        },
+        input: JSON.stringify({
+          cwd: project,
+          hookEventName: 'PreToolUse',
+          hook_event_name: 'PreToolUse',
+          toolName,
+          tool_name: toolName,
+          toolInput,
+          tool_input: toolInput,
+        }),
+        encoding: 'utf8',
+        timeout: 20_000,
+      });
+
+    for (const [toolName, input] of [
+      ['Write', { content: 'x'.repeat(520 * 1024) }],
+      ['Edit', { old_string: 'before', new_string: '新\\\n'.repeat(256 * 1024) }],
+    ] as const) {
+      const allowed = run(toolName, { file_path: 'README.md', ...input });
+      expect(allowed.status, allowed.stderr).toBe(0);
+      const denied = run(toolName, { file_path: '.comet/config.yaml', ...input });
+      expect(denied.status, denied.stderr).toBe(2);
+      expect(denied.stderr).toContain('No Comet change is selected');
+    }
+  });
+
+  it('requests a blocking decision when the bundled ZCode Hook fails', async () => {
+    const declaration = JSON.parse(
+      await fs.readFile(path.join(pluginRoot, 'hooks/hooks.json'), 'utf8'),
+    );
+    expect(declaration.hooks.PreToolUse[0].hooks[0].onError).toBe('deny');
+  });
+
+  it('protects the repository Runtime from a subdirectory before project config exists', async () => {
+    const project = await fs.mkdtemp(path.join(fixture, 'runtime-project-'));
+    const workspace = path.join(project, 'docs');
+    await fs.mkdir(workspace);
+    const git = (...args: string[]) => execFileSync('git', ['-C', project, ...args]);
+    git('init');
+    git(
+      '-c',
+      'user.name=Comet Tests',
+      '-c',
+      'user.email=comet@example.invalid',
+      '-c',
+      'commit.gpgsign=false',
+      'commit',
+      '--allow-empty',
+      '-m',
+      'initial',
+    );
+    const linked = path.join(fixture, 'linked-runtime-project');
+    git('worktree', 'add', '--detach', linked);
+    const env = {
+      ...getDefaultEnvironment(),
+      COMET_DATA_DIR: process.env.COMET_DATA_DIR!,
+    };
+    const targets = [project, linked].map((root) =>
+      path.join(resolveWorkspaceRuntimeRootSync(root), 'native', 'state.json'),
+    );
+    for (const target of targets) {
+      await fs.mkdir(path.dirname(target), { recursive: true });
+      await fs.writeFile(target, '{}');
+    }
+
+    const declaration = JSON.parse(
+      await fs.readFile(path.join(pluginRoot, 'hooks/hooks.json'), 'utf8'),
+    );
+    const hook = declaration.hooks.PreToolUse[0].hooks[0];
+    const args = hook.args.map((arg: string) =>
+      arg.replace('${ZCODE_PLUGIN_ROOT}', pluginRoot).replace('${ZCODE_PROJECT_DIR}', workspace),
+    );
+    const run = (filePath: string) =>
+      spawnSync(process.execPath, args, {
+        cwd: pluginRoot,
+        env,
+        input: JSON.stringify({
+          cwd: workspace,
+          hookEventName: 'PreToolUse',
+          toolName: 'Write',
+          toolInput: { file_path: filePath, content: 'new content' },
+        }),
+        encoding: 'utf8',
+        timeout: 20_000,
+      });
+    for (const target of targets) {
+      const denied = run(path.relative(workspace, target));
+      expect(denied.status, denied.stderr).toBe(2);
+      expect(denied.stderr).toContain('Comet Runtime-owned files');
+    }
+    const allowed = run('README.md');
+    expect(allowed.status, allowed.stderr).toBe(0);
+  });
+
+  it('warns about an enabled ancestor ZCode Hook through the installed MCP server', async () => {
+    const project = await fs.mkdtemp(path.join(fixture, 'ancestor-hook-'));
+    const middle = path.join(project, 'guide');
+    const workspace = path.join(middle, 'docs');
+    await fs.mkdir(workspace, { recursive: true });
+    await fs.mkdir(path.join(project, '.git'));
+    await fs.mkdir(path.join(middle, '.zcode'));
+    const cliPath = await createCli(`void import(${JSON.stringify(cli)});`);
+    const config = (directory: string, enabled: boolean) =>
+      JSON.stringify({
+        hooks: {
+          enabled: true,
+          events: {
+            PreToolUse: [
+              {
+                matcher: 'Write|Edit',
+                hooks: [
+                  {
+                    type: 'process',
+                    command: 'node',
+                    args: [
+                      path.join(directory, '.zcode/skills/comet/scripts/comet-hook-router.mjs'),
+                      '--platform',
+                      'zcode',
+                      '--project-root',
+                      directory,
+                    ],
+                    enabled,
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      });
+    const home = await fs.mkdtemp(path.join(fixture, 'ancestor-hook-home-'));
+    const client = await connect(workspace, cliPath, home);
+    try {
+      const check = () => client.callTool({ name: 'check_comet', arguments: {} });
+      for (const [directory, configPath] of [
+        [project, path.join(project, 'zcode.json')],
+        [middle, path.join(middle, '.zcode/config.json')],
+      ]) {
+        const enabled = config(directory, true);
+        await fs.writeFile(configPath, enabled);
+        const active = await check();
+        expect(active.structuredContent).toMatchObject({ cli: 'ready', hook: 'attention' });
+        expect(active.structuredContent?.fileHooks).toEqual([
+          { status: 'enabled', scope: 'project', path: configPath, editableInSettings: false },
+        ]);
+        expect(active.content).toContainEqual({
+          type: 'text',
+          text: expect.stringContaining(
+            `工作区配置 ${configPath}：在源文件中将旧 Comet 条目的 enabled 设为 false`,
+          ),
+        });
+        expect(JSON.stringify(active.content)).not.toContain('comet doctor --repair');
+        await expect(fs.readFile(configPath, 'utf8')).resolves.toBe(enabled);
+        const disabled = config(directory, false);
+        await fs.writeFile(configPath, disabled);
+        const saved = await check();
+        expect(saved.structuredContent).toMatchObject({ hook: 'bundled' });
+        expect(saved.content).toContainEqual({
+          type: 'text',
+          text: expect.stringContaining('已保存的配置中未发现启用的旧 Comet Hook'),
+        });
+        expect(saved.content).toContainEqual({
+          type: 'text',
+          text: expect.stringContaining('新开会话或运行 /reload'),
+        });
+        await expect(fs.readFile(configPath, 'utf8')).resolves.toBe(disabled);
+      }
+      const pluginOnlyHook = path.join(home, '.zcode/cli/config.json');
+      await fs.mkdir(path.dirname(pluginOnlyHook), { recursive: true });
+      const pluginOnlySettings = JSON.parse(config(home, true));
+      delete pluginOnlySettings.hooks.enabled;
+      pluginOnlySettings.hooks.events.PreToolUse[0].hooks[0].args.splice(3);
+      const pluginOnlyContents = JSON.stringify(pluginOnlySettings);
+      await fs.writeFile(pluginOnlyHook, pluginOnlyContents);
+      await fs.rm(path.join(middle, '.zcode/config.json'));
+      const pluginOnly = await check();
+      expect(pluginOnly.structuredContent?.fileHooks).toEqual([
+        expect.objectContaining({ status: 'enabled', path: pluginOnlyHook, sourceFileOnly: true }),
+      ]);
+      expect(pluginOnly.content).toContainEqual({
+        type: 'text',
+        text: expect.stringContaining(
+          `用户配置 ${pluginOnlyHook}：在源文件中将旧 Comet 条目的 enabled 设为 false`,
+        ),
+      });
+      expect(JSON.stringify(pluginOnly.content)).not.toContain('设置 → 钩子 → 用户');
+      await expect(fs.readFile(pluginOnlyHook, 'utf8')).resolves.toBe(pluginOnlyContents);
+      const unreadable = path.join(project, 'zcode.json');
+      const active = path.join(middle, '.zcode/config.json');
+      await fs.writeFile(unreadable, '{broken');
+      await fs.writeFile(active, config(middle, true));
+      const mixed = await check();
+      expect(mixed.structuredContent).toMatchObject({
+        hook: 'attention',
+        fileHooks: expect.arrayContaining([
+          expect.objectContaining({ path: active, status: 'enabled' }),
+          expect.objectContaining({
+            path: unreadable,
+            status: 'unknown',
+            error: expect.stringContaining('Invalid Hook JSON'),
+          }),
+        ]),
+      });
+      expect(mixed.content).toContainEqual({
+        type: 'text',
+        text: expect.stringContaining(`Invalid Hook JSON at ${unreadable}`),
+      });
+      await expect(fs.readFile(unreadable, 'utf8')).resolves.toBe('{broken');
+      await expect(fs.readFile(active, 'utf8')).resolves.toBe(config(middle, true));
+    } finally {
+      await client.close();
+    }
+  }, 30_000);
 
   it('serves the panel and diagnoses a missing CLI from the installed artifact', async () => {
     const workspace = await fs.mkdtemp(path.join(fixture, 'worktree-'));
@@ -102,7 +409,10 @@ describe('ZCode plugin build', () => {
         process.exitCode = 1;
         console.log(JSON.stringify({ results: [
           { check: 'hook runtime: ZCode (project)', status: 'warn', message: 'Guard missing — run: ${repair}' },
-          { check: 'hooks: ZCode (project)', status: 'pass', message: 'Router enabled' },
+          {
+            check: 'hooks: ZCode (file migration)', status: 'warn', message: 'Router enabled', fileHook: 'enabled',
+            hookSource: { path: '.zcode/config.json', scope: 'project', editableInSettings: true, localProjectRouter: true },
+          },
           { check: 'hook trust: ZCode (project)', status: 'warn', message: 'Workspace trust is not verified' },
         ] }));
       }
@@ -113,7 +423,7 @@ describe('ZCode plugin build', () => {
       expect(diagnostics.structuredContent).toMatchObject({ cli: 'ready', hook: 'attention' });
       expect(diagnostics.content).toContainEqual({
         type: 'text',
-        text: expect.stringContaining(repair),
+        text: expect.stringContaining(`如果要继续使用文件式 Hook：Guard missing — run: ${repair}`),
       });
     } finally {
       await client.close();
@@ -132,7 +442,7 @@ describe('ZCode plugin build', () => {
       if (command === 'doctor') {
         process.exitCode = 1;
         console.log(JSON.stringify({ results: [{
-          check: 'hooks: ZCode (project)', status: 'warn', message: 'Project hook needs review.',
+            check: 'hooks: ZCode (project)', status: 'warn', message: 'Project hook needs review.',
         }] }));
       }
       if (command === 'dashboard' && options.includes('--json')) {
@@ -157,7 +467,7 @@ describe('ZCode plugin build', () => {
     const secondClient = await connect(second, cliPath);
     try {
       const diagnostics = await firstClient.callTool({ name: 'check_comet', arguments: {} });
-      expect(diagnostics.structuredContent).toMatchObject({ cli: 'ready', hook: 'attention' });
+      expect(diagnostics.structuredContent).toMatchObject({ cli: 'ready', hook: 'bundled' });
       const getChanges = async (client: Client) => {
         const reply = await client.callTool({ name: 'comet_status', arguments: {} });
         return reply.structuredContent?.changes;
@@ -223,14 +533,55 @@ describe('ZCode plugin build', () => {
         cli: 'ready',
         hook: 'unknown',
       });
-      expect((await check({ version, output: '{"results":[]}' })).structuredContent).toMatchObject({
-        hook: 'unreported',
-        initCommand: 'comet init . --platform zcode --scope project',
+      const clean = await check({ version, output: '{"results":[]}' });
+      expect(clean.structuredContent).toMatchObject({ hook: 'bundled' });
+      expect(JSON.stringify(clean)).not.toContain('comet init');
+      const router = {
+        check: 'hooks: ZCode (file migration)',
+        status: 'warn',
+        message: 'Router enabled',
+        fileHook: 'enabled',
+        hookSource: {
+          path: '.zcode/config.json',
+          scope: 'project',
+          editableInSettings: true,
+          localProjectRouter: true,
+        },
+      };
+      const legacy = {
+        ...router,
+        hookSource: { path: '~/.zcode/cli/config.json', scope: 'global', editableInSettings: true },
+      };
+      const overlap = await check({
+        version,
+        output: JSON.stringify({ results: [router, legacy] }),
       });
-      const router = { check: 'hooks: ZCode (project)', status: 'pass', message: 'Router enabled' };
-      expect(
-        (await check({ version, output: JSON.stringify({ results: [router] }) })).structuredContent,
-      ).toMatchObject({ hook: 'configured' });
+      expect(overlap.structuredContent).toMatchObject({ hook: 'attention' });
+      for (const scope of ['工作区', '用户']) {
+        expect(overlap.content).toContainEqual({
+          type: 'text',
+          text: expect.stringContaining(`设置 → 钩子 → ${scope}`),
+        });
+      }
+      const unreadable = {
+        ...legacy,
+        fileHook: 'unknown',
+        message: 'Unable to read Hook JSON at ~/.zcode/cli/config.json: Access denied',
+      };
+      const error = await check({
+        version,
+        output: JSON.stringify({ results: [unreadable] }),
+      });
+      expect(error.structuredContent).toMatchObject({
+        hook: 'unknown',
+        fileHooks: [
+          { status: 'unknown', path: '~/.zcode/cli/config.json', error: unreadable.message },
+        ],
+      });
+      expect(error.content).toContainEqual({
+        type: 'text',
+        text: expect.stringContaining(unreadable.message),
+      });
       const guard = {
         check: 'hook runtime: ZCode (project)',
         status: 'warn',
@@ -244,8 +595,14 @@ describe('ZCode plugin build', () => {
       expect(warning.structuredContent).toMatchObject({ hook: 'attention' });
       expect(warning.content).toContainEqual({
         type: 'text',
-        text: expect.stringContaining('Guard missing'),
+        text: expect.stringContaining('如果要继续使用文件式 Hook：Guard missing'),
       });
+      const unrelated = await check({
+        version,
+        output: JSON.stringify({ results: [legacy, guard] }),
+      });
+      expect(unrelated.structuredContent).toMatchObject({ hook: 'attention' });
+      expect(JSON.stringify(unrelated.content)).not.toContain('Guard missing');
     } finally {
       await close();
     }
@@ -360,12 +717,16 @@ describe('ZCode plugin build', () => {
     return cliPath;
   }
 
-  async function connect(workspace: string, cliPath: string) {
+  async function connect(workspace: string, cliPath: string, home?: string) {
     const transport = new StdioClientTransport({
       command: process.execPath,
       args: [path.join(pluginRoot, 'dist/server.mjs')],
       cwd: workspace,
-      env: { ...getDefaultEnvironment(), PATH: cliPath },
+      env: {
+        ...getDefaultEnvironment(),
+        PATH: cliPath,
+        ...(home ? { HOME: home, USERPROFILE: home, COMET_DATA_DIR: path.join(home, 'data') } : {}),
+      },
     });
     const client = new Client({ name: 'test', version: '1' });
     await client.connect(transport);

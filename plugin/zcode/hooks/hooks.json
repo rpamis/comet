@@ -1,0 +1,22 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "process",
+            "command": "node",
+            "args": [
+              "${ZCODE_PLUGIN_ROOT}/skills/comet/scripts/comet-hook-router.mjs",
+              "--platform",
+              "zcode"
+            ],
+            "timeoutMs": 60000,
+            "onError": "deny"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -139,6 +139,8 @@ comet skill check     # 运行 Engine Run runtime checks
 
 ## 五、平台支持扩展
 
+ZCode 市场插件使用随包的 [Hook 声明](../../plugin/zcode/hooks/hooks.json)调用共享 Router。插件从项目 Hook 切换的步骤见[安装说明](../../plugin/zcode/README.md)。以下说明适用于文件式安装。
+
 ZCode 的项目 Skill 和 Rule 分别安装到 `.zcode/skills/` 和 `.zcode/rules/`。Classic 安装通过 OpenSpec 的 `opencode` 目标生成所需文件并镜像到 `.zcode/`。
 
 用 `comet init --platform zcode --scope project --workflow native --yes` 初始化项目，已有安装可用 `comet update --platform zcode --scope project --current-project --skip-self-update --yes` 刷新。Comet 在 `.zcode/config.json` 中添加默认关闭的 `PreToolUse` Router，并保留工作区 Hook 总开关。更新和修复保留同一条 Router 的启用状态。

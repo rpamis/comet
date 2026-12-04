@@ -1,5 +1,5 @@
 import path from 'path';
-import { readFile } from 'fs/promises';
+import { readFile, stat } from 'fs/promises';
 
 import {
   getPlatformConfigDir,
@@ -206,27 +206,53 @@ function countGroupedHookMatches(
   }, 0);
 }
 
-async function inspectZcodeHooks(
-  configPath: string,
+function zcodeMatcherMatchesWriteOrEdit(matcher: unknown): boolean {
+  return zcodeMatcherCoversRouter(matcher, 'Write') || zcodeMatcherCoversRouter(matcher, 'Edit');
+}
+
+function inspectZcodeHookConfig(
+  config: Record<string, unknown>,
   expectedHooks: ExpectedHookDescriptor[],
   legacyGuard: HookInvocation,
   platform: Platform,
   scope: InstallScope,
-): Promise<HookInspectionResult> {
-  const result = await readHookJson(configPath);
-  if (result.status === 'missing') return { present: false };
-  if (result.status === 'error') return { present: false, error: result.error };
-
-  const hooks = result.value.hooks as Record<string, unknown> | undefined;
+): {
+  installation: HookInspectionResult;
+  sourceEnabled: unknown;
+  managedWriteEditEnabled: boolean;
+  routerEnabled: boolean;
+  malformedEnabled: boolean;
+} {
+  const hooks = config.hooks as Record<string, unknown> | undefined;
   const events = hooks?.events as Record<string, unknown> | undefined;
-  if (!Array.isArray(events?.PreToolUse)) return { present: false };
-  const handlers: Array<{ matcher: unknown; hook: unknown }> = events.PreToolUse.flatMap((group) =>
-    Array.isArray(group?.hooks)
-      ? group.hooks.map((hook: unknown) => ({ matcher: group.matcher, hook }))
-      : [],
-  );
-  const legacyPresent = handlers.some(({ hook }) => matchesZcodeHookInvocation(hook, legacyGuard));
+  const groups = Array.isArray(events?.PreToolUse) ? events.PreToolUse : [];
+  const handlers = groups.flatMap((group) => {
+    if (!Array.isArray(group?.hooks)) return [];
+    const matcher: unknown = group.matcher;
+    const matchesWriteOrEdit = zcodeMatcherMatchesWriteOrEdit(matcher);
+    return group.hooks.map((hook: unknown) => ({ matcher, matchesWriteOrEdit, hook }));
+  });
+  const isEnabled = (hook: Record<string, unknown>) =>
+    hook.enabled === true || hook.enabled === undefined;
+  const isMalformedEnabled = (value: unknown) => value !== undefined && typeof value !== 'boolean';
   const skillsDir = getPlatformSkillsDir(platform, scope);
+  const recordedProjectRoot = scope === 'project' ? config[ZCODE_ROUTER_PROJECT_ROOT] : undefined;
+  let malformedEnabled =
+    config.hooks !== undefined &&
+    (!config.hooks ||
+      typeof config.hooks !== 'object' ||
+      Array.isArray(config.hooks) ||
+      isMalformedEnabled((config.hooks as Record<string, unknown>).enabled));
+  let legacyPresent = false;
+  let managedWriteEditEnabled = false;
+  for (const { hook, matchesWriteOrEdit } of handlers) {
+    if (!matchesZcodeHookInvocation(hook, legacyGuard)) continue;
+    legacyPresent = true;
+    if (matchesWriteOrEdit) {
+      managedWriteEditEnabled ||= isEnabled(hook);
+      malformedEnabled ||= isMalformedEnabled(hook.enabled);
+    }
+  }
   const routers = expectedHooks.map((expected) => {
     const invocation = { command: expected.command, args: expected.args ?? [] };
     const matcher = resolveInstalledHookMatcher(platform, expected.matcher);
@@ -234,40 +260,165 @@ async function inspectZcodeHooks(
     let configured = false;
     let enabled = false;
     for (const entry of handlers) {
-      if (
-        !matchesZcodeRouterInvocation(
-          entry.hook,
-          invocation,
-          skillsDir,
-          scope === 'project' ? result.value[ZCODE_ROUTER_PROJECT_ROOT] : undefined,
-        )
-      )
-        continue;
+      const { hook } = entry;
+      if (!matchesZcodeRouterInvocation(hook, invocation, skillsDir, recordedProjectRoot)) continue;
       owned++;
+      const handlerEnabled = isEnabled(hook);
+      if (entry.matchesWriteOrEdit) {
+        managedWriteEditEnabled ||= handlerEnabled;
+        malformedEnabled ||= isMalformedEnabled(hook.enabled);
+      }
       if (
         !zcodeMatcherCoversRouter(entry.matcher, matcher) ||
-        !matchesZcodeHookInvocation(entry.hook, invocation)
+        !matchesZcodeHookInvocation(hook, invocation)
       )
         continue;
       configured = true;
-      enabled ||= entry.hook.enabled === true || entry.hook.enabled === undefined;
+      enabled ||= handlerEnabled;
     }
     return { owned, configured, enabled };
   });
-  const present = hooks?.enabled === true && routers.every((router) => router.enabled);
+  const routerEnabled =
+    routers.length > 0 && routers.every((router) => router.configured && router.enabled);
+  const present = hooks?.enabled === true && routerEnabled;
   const managedPresent = legacyPresent || routers.some((router) => router.owned > 0);
   const duplicatePresent = routers.some((router) => router.owned > 1);
   const activationMessage =
-    scope === 'project' && !present && routers.every((router) => router.configured)
+    scope === 'project' &&
+    !present &&
+    groups.length > 0 &&
+    routers.every((router) => router.configured)
       ? platform.projectHookTrustMessage
       : undefined;
   return {
-    present,
-    ...(!present && managedPresent ? { managedPresent: true } : {}),
-    ...(legacyPresent ? { legacyPresent: true } : {}),
-    ...(duplicatePresent ? { duplicatePresent: true } : {}),
-    ...(activationMessage ? { activationRequired: true, activationMessage } : {}),
+    sourceEnabled: hooks?.enabled,
+    managedWriteEditEnabled,
+    routerEnabled,
+    malformedEnabled,
+    installation: {
+      present,
+      ...(!present && managedPresent ? { managedPresent: true } : {}),
+      ...(legacyPresent ? { legacyPresent: true } : {}),
+      ...(duplicatePresent ? { duplicatePresent: true } : {}),
+      ...(activationMessage ? { activationRequired: true, activationMessage } : {}),
+    },
   };
+}
+
+export interface ZcodeHookSource {
+  path: string;
+  scope: InstallScope;
+  editableInSettings: boolean;
+  sourceFileOnly?: boolean;
+}
+
+type ZcodeHookSourceInspection = ZcodeHookSource &
+  ({ status: 'enabled'; localProjectRouter: boolean } | { status: 'unknown'; error: string });
+
+async function zcodeWorkspaceConfigDirectories(workingDirectory: string): Promise<string[]> {
+  // ZCode discovers both config files from the nearest worktree marker to the session directory.
+  const directories: string[] = [];
+  let cursor = workingDirectory;
+  while (true) {
+    directories.push(cursor);
+    const marker = await stat(path.join(cursor, '.git')).catch(() => undefined);
+    if (marker?.isDirectory() || marker?.isFile()) return directories.reverse();
+    const parent = path.dirname(cursor);
+    if (parent === cursor) return [workingDirectory];
+    cursor = parent;
+  }
+}
+
+export async function inspectZcodeFileHookSources(
+  workingDirectory: string,
+  homeDir: string,
+  platform: Platform,
+  scope: InstallScope | 'auto',
+): Promise<ZcodeHookSourceInspection[]> {
+  const candidates: Array<ZcodeHookSource & { baseDir: string }> = [
+    {
+      path: path.join(homeDir, getPlatformConfigDir(platform, 'global'), 'config.json'),
+      baseDir: homeDir,
+      scope: 'global',
+      editableInSettings: true,
+    },
+  ];
+  if (scope !== 'global') {
+    const configDir = getPlatformConfigDir(platform, 'project');
+    for (const directory of await zcodeWorkspaceConfigDirectories(workingDirectory)) {
+      candidates.push(
+        {
+          path: path.join(directory, 'zcode.json'),
+          baseDir: directory,
+          scope: 'project',
+          editableInSettings: false,
+        },
+        {
+          path: path.join(directory, configDir, 'config.json'),
+          baseDir: directory,
+          scope: 'project',
+          editableInSettings: directory === workingDirectory,
+        },
+      );
+    }
+  }
+
+  const hooks = Object.entries((await readManifest()).hooks ?? {});
+  const sources = await Promise.all(
+    candidates.map(async ({ baseDir, ...source }) => {
+      const result = await readHookJson(source.path);
+      if (result.status !== 'present') return { source, result };
+      const skillsDir = getPlatformSkillsDir(platform, source.scope);
+      const expected = hooks.map(([scriptRelPath, config]) => ({
+        scriptRelPath,
+        matcher: config.matcher,
+        ...buildHookInvocation(baseDir, skillsDir, scriptRelPath, {
+          platformId: platform.id,
+          scope: source.scope,
+        }),
+      }));
+      const config = inspectZcodeHookConfig(
+        result.value,
+        expected,
+        buildLegacyZcodeGuardInvocation(baseDir, skillsDir),
+        platform,
+        source.scope,
+      );
+      return { source, config };
+    }),
+  );
+  // Any explicit true enables workspace declarations. A source or handler can opt out locally.
+  const workspaceEnabled = sources.some(({ config }) => config?.sourceEnabled === true);
+  const inspections: ZcodeHookSourceInspection[] = [];
+  for (const { source, config, result } of sources) {
+    if (result?.status === 'error') {
+      inspections.push({ ...source, status: 'unknown', error: result.error });
+    }
+    if (config?.malformedEnabled) {
+      inspections.push({
+        ...source,
+        status: 'unknown',
+        error: `ZCode Hook enabled must be a boolean in ${source.path}`,
+      });
+      continue;
+    }
+    // Plugin hooks can also enable the runtime that dispatches user-level handlers.
+    if (
+      config?.managedWriteEditEnabled &&
+      config.sourceEnabled !== false &&
+      (source.scope === 'global' || workspaceEnabled)
+    ) {
+      const sourceFileOnly = source.scope === 'global' && config.sourceEnabled !== true;
+      inspections.push({
+        ...source,
+        ...(sourceFileOnly ? { sourceFileOnly: true } : {}),
+        status: 'enabled',
+        localProjectRouter:
+          source.scope === 'project' && source.editableInSettings && config.routerEnabled,
+      });
+    }
+  }
+  return inspections;
 }
 
 function collectCommandArray(config: Record<string, unknown>, groupName: string): unknown[] {
@@ -687,15 +838,19 @@ export async function inspectCometHooksForPlatform(
           ),
       );
       break;
-    case 'zcode':
-      inspection = await inspectZcodeHooks(
-        path.join(platformBase, 'config.json'),
+    case 'zcode': {
+      const result = await readHookJson(path.join(platformBase, 'config.json'));
+      if (result.status === 'missing') return { present: false };
+      if (result.status === 'error') return { present: false, error: result.error };
+      inspection = inspectZcodeHookConfig(
+        result.value,
         expectedHooks,
         buildLegacyZcodeGuardInvocation(baseDir, skillsDir),
         platform,
         scope,
-      );
+      ).installation;
       break;
+    }
     case 'copilot':
       inspection = await inspectSingleHookJson(
         path.join(platformBase, 'hooks', 'comet-guard.json'),

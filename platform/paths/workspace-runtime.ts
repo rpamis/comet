@@ -98,12 +98,16 @@ function canonicalParent(target: string): string {
 const cachedCanonicalParent = memoizedHookReadSync('workspaceRuntimeParent', canonicalParent);
 
 /** 纯路径解析，不创建目录；COMET_DATA_DIR 替代整个用户级 .comet 数据根。 */
-export function resolveWorkspaceRuntimeLocation(projectRoot: string): WorkspaceRuntimeLocation {
-  const identity = resolveWorkspaceIdentity(projectRoot);
+export function resolveWorkspaceRuntimeDataRoot(): string {
   const configured = process.env.COMET_DATA_DIR;
   if (configured !== undefined && (!configured.trim() || !path.isAbsolute(configured)))
     throw new Error('COMET_DATA_DIR 必须是非空绝对路径');
-  const dataRoot = cachedCanonicalParent(configured ?? path.join(os.homedir(), '.comet'));
+  return cachedCanonicalParent(configured ?? path.join(os.homedir(), '.comet'));
+}
+
+export function resolveWorkspaceRuntimeLocation(projectRoot: string): WorkspaceRuntimeLocation {
+  const identity = resolveWorkspaceIdentity(projectRoot);
+  const dataRoot = resolveWorkspaceRuntimeDataRoot();
   const relativeData = path.relative(identity.projectRoot, dataRoot);
   if (
     relativeData === '' ||

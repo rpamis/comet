@@ -67,9 +67,11 @@ export async function buildZcodePlugin({ outputRoot, language = 'zh' } = {}) {
   const manifest = await readJson(entry);
   manifest.version = version;
   await writeJson(path.join(pluginRoot, '.zcode-plugin/plugin.json'), manifest);
-  await fs.cp(path.join(templateRoot, 'commands'), path.join(pluginRoot, 'commands'), {
-    recursive: true,
-  });
+  for (const directory of ['commands', 'hooks']) {
+    await fs.cp(path.join(templateRoot, directory), path.join(pluginRoot, directory), {
+      recursive: true,
+    });
+  }
   await fs.copyFile(path.join(templateRoot, 'README.md'), path.join(pluginRoot, 'README.md'));
   await fs.copyFile(resolveRepositoryPath('LICENSE'), path.join(pluginRoot, 'LICENSE'));
   await copyPluginSkills({ pluginRoot, assets, roots: layout.skillsRoots, language });

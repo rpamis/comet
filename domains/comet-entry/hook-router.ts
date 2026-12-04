@@ -1,6 +1,10 @@
 import { isNeutralDocumentPath } from '../workflow-contract/neutral-document-path.js';
-import { resolveWorkspaceRuntimeRootSync } from '../workflow-contract/workspace-runtime.js';
+import {
+  resolveWorkspaceRuntimeDataRoot,
+  resolveWorkspaceRuntimeRootSync,
+} from '../workflow-contract/workspace-runtime.js';
 import { normalizeCometHookTargets } from '../../platform/process/hook-adapter.js';
+import { promises as fs } from 'fs';
 import path from 'path';
 
 import {
@@ -26,6 +30,7 @@ import { readCachedProjectConfig } from './entry-reads.js';
 import {
   cometHookRuntimeTargetCandidates,
   isCometHookTargetWithin,
+  isCometHookWorkspaceRuntimeTarget,
   scopeCometHookTargets,
 } from '../workflow-contract/hook-target-scope.js';
 import { configuredHookWritePath } from '../workflow-contract/hook-write-policy.js';
@@ -336,6 +341,33 @@ export async function resolveHookWorkflowOwner(
   }
 }
 
+const runtimeWriteDenied: CometHookDecision = {
+  allowed: false,
+  reason:
+    'Comet Runtime-owned files are maintained by Runtime commands. Run comet status in the guarded project and follow its continuation; do not edit local execution state directly.',
+};
+
+/** Check the Runtime layout without requiring a particular checkout identity. */
+export async function inspectCometUserRuntimeWriteTargets(
+  relativeProjectRoot: string,
+  request: CometHookRequest,
+): Promise<CometHookDecision | null> {
+  if (request.intent !== 'write' || request.targets.length === 0) return null;
+  const workspacesRoot = path.join(resolveWorkspaceRuntimeDataRoot(), 'workspaces');
+  for (const target of normalizeCometHookTargets(request.targets)) {
+    for (const absolute of cometHookRuntimeTargetCandidates(
+      relativeProjectRoot,
+      target,
+      request.rawCwd ?? request.cwd,
+    )) {
+      if (await isCometHookWorkspaceRuntimeTarget(workspacesRoot, absolute)) {
+        return runtimeWriteDenied;
+      }
+    }
+  }
+  return null;
+}
+
 /** 项目配置和当前需求尚未找到时，也必须保护本机 Runtime。
  * 缓存键保留目标、cwd 和相对项目根，worktree 重新归属后必须重新检查。
  */
@@ -347,8 +379,21 @@ const readRuntimeWriteTargets = memoizedHookRead(
     relativeProjectRoot: string,
   ): Promise<CometHookDecision | null> {
     if (request.intent !== 'write' || request.targets.length === 0) return null;
-    const runtimeRoot = resolveWorkspaceRuntimeRootSync(projectRoot);
-    const legacyRuntimeRoot = path.join(projectRoot, '.comet', 'runtime');
+    const dataRoot = resolveWorkspaceRuntimeDataRoot();
+    // A session can start above the data directory without owning a Runtime of its own.
+    const isAboveDataRoot = await isCometHookTargetWithin(projectRoot, dataRoot);
+    if (isAboveDataRoot) {
+      const decision = await inspectCometUserRuntimeWriteTargets(relativeProjectRoot, request);
+      if (decision) return decision;
+    }
+    const runtimeRoot = isAboveDataRoot ? null : resolveWorkspaceRuntimeRootSync(projectRoot);
+    const cometDir = path.join(projectRoot, '.comet');
+    const cometEntry = await fs.lstat(cometDir).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return undefined;
+      throw error;
+    });
+    // An ordinary .comet file cannot contain a legacy Runtime.
+    const legacyRuntimeRoot = cometEntry?.isFile() ? null : path.join(cometDir, 'runtime');
     for (const target of normalizeCometHookTargets(request.targets)) {
       for (const absolute of cometHookRuntimeTargetCandidates(
         relativeProjectRoot,
@@ -356,14 +401,11 @@ const readRuntimeWriteTargets = memoizedHookRead(
         request.rawCwd ?? request.cwd,
       )) {
         if (
-          (await isCometHookTargetWithin(runtimeRoot, absolute)) ||
-          (await isCometHookTargetWithin(legacyRuntimeRoot, absolute))
+          (runtimeRoot !== null && (await isCometHookTargetWithin(runtimeRoot, absolute))) ||
+          (legacyRuntimeRoot !== null &&
+            (await isCometHookTargetWithin(legacyRuntimeRoot, absolute)))
         ) {
-          return {
-            allowed: false,
-            reason:
-              'Comet Runtime-owned files are maintained by Runtime commands. Run comet status in the guarded project and follow its continuation; do not edit local execution state directly.',
-          };
+          return runtimeWriteDenied;
         }
       }
     }

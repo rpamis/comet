@@ -2,7 +2,11 @@
 
 All notable changes to @rpamis/comet will be documented in this file.
 
-## What's Changed [0.5.9] - 2026-12-01
+## What's Changed [0.5.9] - 2026-12-02
+
+### Added
+
+- **ZCode plugin Guard**: The market-installed Comet plugin protects workflow writes from the project root and its subdirectories. It checks large `Write` and `Edit` requests that include ZCode's duplicate tool fields, and blocks the write if the Guard process fails. Start a new project with `/comet` without registering a separate project Hook. The plugin's `check_comet` tool identifies old file-based hooks that also match `Write` or `Edit` and points to the right place to disable them when switching to the plugin Guard ([#605](https://github.com/rpamis/comet/issues/605)).
 
 ### Changed
 
@@ -25,6 +29,9 @@ All notable changes to @rpamis/comet will be documented in this file.
 - **Native verification capabilities**: Check for a separate session when independent verification is required or selected. Eligible tasks can continue in the current session on platforms without delegation.
 - **Classic check help**: The command group explains that legacy `check run` returns platform execution guidance.
 - **Codex Supervisor dispatch**: Native SDK Supervisor follows the selected independent-chat path when the tools are available. Switching to subagents requires the user's authorization.
+
+- **Hook Router project discovery**: Keep ordinary writes working when a registered checkout is offline or when a session starts from the user home directory. Runtime files remain protected even while the checkout is offline.
+- **Status task counts**: `comet status` takes plain OpenSpec task progress from `openspec list --json`, so a change with an open `* [ ]`, `+ [ ]` or empty `- [ ]` item is no longer shown as ready to archive. When OpenSpec cannot confirm the progress, status does not call the change ready. The suggested archive command adds `-y` only for a ready change, and the progress lookup runs OpenSpec with telemetry off. Classic progress counts the same `-` and `*` task items that Classic reads and skips fenced examples ([#596](https://github.com/rpamis/comet/issues/596)).
 
 ### Removed
 

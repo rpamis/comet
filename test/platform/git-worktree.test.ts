@@ -102,6 +102,14 @@ describe('Git worktree inspection', () => {
     ).toBeNull();
   });
 
+  it('returns registered worktree roots even when the checkout directory is missing', async () => {
+    await fs.rm(path.join(secondary, '.git'));
+    const roots = listGitWorktreeRoots(primary);
+    expect(roots.some((root) => samePath(root, secondary))).toBe(true);
+    await fs.rm(secondary, { recursive: true });
+    expect(listGitWorktreeRoots(primary)).toEqual(roots);
+  });
+
   it('inspects an exact checkout root once and rereads later branch changes', () => {
     const before = snapshotCometRuntimeMetrics();
     expect(inspectGitWorktree(secondary).currentBranch).toBe('feature/secondary');
