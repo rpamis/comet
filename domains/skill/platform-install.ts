@@ -1686,7 +1686,7 @@ function buildHookCommand(
   return buildNodeHookCommand(buildHookInvocation(baseDir, skillsDir, scriptRelPath, context).args);
 }
 
-function parseCommandTokens(command: string): string[] | undefined {
+export function parseCommandTokens(command: string): string[] | undefined {
   const tokens: string[] = [];
   let current = '';
   let quote: '"' | "'" | undefined;

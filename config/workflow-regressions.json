@@ -2,6 +2,131 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "plugin-612-codex-skills",
+      "behavior": "Codex 卸载后恢复独立 Skill",
+      "sources": ["https://github.com/rpamis/comet/issues/612"],
+      "coverageLevel": "public-cli",
+      "reproduction": "0.5.8 与 059 迁移五个项目 Skill 后移走插件，启动新的 App Server 调用 skills/list，五项均被禁用。",
+      "expected": "恢复选定项目和用户目录下有迁移标记的停用项，可重复安装和恢复。",
+      "forbidden": "改变手动启停选项或其他项目的路径开关。",
+      "rootCause": "插件移除后没有独立入口撤销 Codex 用户配置中的迁移覆盖。",
+      "tests": [
+        {
+          "file": "test/app/plugin-restore.test.ts",
+          "namePattern": "^restores only the selected Codex migration overrides across reinstall cycles$",
+          "requiredNames": [
+            "restores only the selected Codex migration overrides across reinstall cycles"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Codex App Server skills/list",
+          "status": "verified",
+          "evidence": [
+            "Windows 26300，codex-cli 0.173.0；在隔离目录使用 0.5.8 发布包迁移五个中文 Skill。插件缺席时启动新 App Server，按 repo 范围匹配五项均为 enabled=false。运行新版 CLI restore 后重新启动 App Server，五项均为 enabled=true。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "plugin-612-codex-launcher",
+      "behavior": "已缓存的 Codex 启动器恢复 Router，停用后旧进程无法重新迁移",
+      "sources": ["https://github.com/rpamis/comet/issues/612"],
+      "coverageLevel": "runtime",
+      "reproduction": "0.5.8 的启动器在插件停用时直接返回，已迁移的项目 Router 缺失。",
+      "expected": "下一次可执行的 SessionStart 恢复文件式 Router、清理插件启动器。",
+      "forbidden": "停用后再次写入路径停用项或重复注册 Router。",
+      "rootCause": "停用分支仅返回放行，后台准备流程未核对插件仍启用。",
+      "tests": [
+        {
+          "file": "test/domains/skill/plugin-hook.test.ts",
+          "namePattern": "^recovers migrated Codex skills and Router from the cached launcher on disable$",
+          "requiredNames": [
+            "recovers migrated Codex skills and Router from the cached launcher on disable"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "桌面平台实际写入 Hook",
+          "status": "pending",
+          "evidence": ["平台安装与包内入口单独验证；仍需在真实桌面会话记录一次写入的 Hook 调用。"]
+        }
+      ]
+    },
+    {
+      "id": "plugin-612-dsh-files",
+      "behavior": "DSH 卸载后恢复已移出的 Skill 和规则块",
+      "sources": ["https://github.com/rpamis/comet/issues/612"],
+      "coverageLevel": "public-cli",
+      "reproduction": "运行旧迁移后移走插件，项目 Skill 已删除，规则文件失去 Comet 块。",
+      "expected": "CLI 从迁移备份恢复 Skill 和 Comet 规则块，保留迁移后追加的内容。",
+      "forbidden": "覆盖用户编辑或重复添加规则块。",
+      "rootCause": "迁移记录没有被独立 CLI 用于恢复。",
+      "tests": [
+        {
+          "file": "test/app/plugin-restore.test.ts",
+          "namePattern": "^restores removed DSH definitions and rule blocks without replacing later edits$",
+          "requiredNames": [
+            "restores removed DSH definitions and rule blocks without replacing later edits"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "plugin-612-dsh-dispose",
+      "behavior": "DSH 释放插件时恢复当前工作区的文件式入口",
+      "sources": ["https://github.com/rpamis/comet/issues/612"],
+      "coverageLevel": "runtime",
+      "reproduction": "旧版释放运行时 Skill 和 Hook 监听器后，已移出的文件入口仍缺失。",
+      "expected": "释放插件后独立 Skill 回到原路径，监听器随插件释放。",
+      "forbidden": "释放后仍缺少文件式入口。",
+      "rootCause": "释放回调没有使用工作区迁移记录。",
+      "tests": [
+        {
+          "file": "test/scripts/dsh-plugin-build.test.ts",
+          "namePattern": "^DeepSeek Harness plugin package mounts and disposes its hook bridge without rewriting a profile or initializing projects$",
+          "requiredNames": [
+            "DeepSeek Harness plugin package mounts and disposes its hook bridge without rewriting a profile or initializing projects"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "桌面平台实际写入 Hook",
+          "status": "pending",
+          "evidence": ["平台安装与包内入口单独验证；仍需在真实桌面会话记录一次写入的 Hook 调用。"]
+        }
+      ]
+    },
+    {
+      "id": "plugin-612-claude-hooks",
+      "behavior": "Claude Code 的文件式 Router 可按迁移记录恢复",
+      "sources": ["https://github.com/rpamis/comet/issues/612"],
+      "coverageLevel": "public-cli",
+      "reproduction": "旧说明要求手动移除写入 Hook；停用插件后缺少原 Router，独立 CLI 无法撤销该操作。",
+      "expected": "通过新版迁移命令备份后，独立恢复命令可还原原 Router 和顺序，保留用户的其他配置。",
+      "forbidden": "恢复整份旧配置、重放同一移除或改写项目 Run。",
+      "rootCause": "Claude 没有记录移除的公开切换入口。",
+      "tests": [
+        {
+          "file": "test/app/plugin-restore.test.ts",
+          "namePattern": "^round trips Claude Router settings while retaining custom hooks and project state$",
+          "requiredNames": [
+            "round trips Claude Router settings while retaining custom hooks and project state"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "桌面平台实际写入 Hook",
+          "status": "pending",
+          "evidence": ["平台安装与包内入口单独验证；仍需在真实桌面会话记录一次写入的 Hook 调用。"]
+        }
+      ]
+    },
+    {
       "id": "native-supervisor-archive-delivery-choice",
       "behavior": "Supervisor 自动归档后展示实际交付位置与选项",
       "sources": ["https://github.com/rpamis/comet/issues/614"],

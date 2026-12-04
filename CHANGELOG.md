@@ -18,6 +18,8 @@ All notable changes to @rpamis/comet will be documented in this file.
 
 ### Fixed
 
+- **Desktop plugin migration**: Restore standalone Codex and DSH skills and hooks after removing Comet. Claude Code users can back up and restore their file-based Routers when switching installations. Run `comet plugin restore . --platform <platform>` in each affected project ([#612](https://github.com/rpamis/comet/issues/612)).
+
 - **Builder result recovery**: Native Supervisor Child Builders save reports before notifying their Supervisor. Resume on another agent platform to receive those reports or recover an original Native Builder report. Classic Build completion can resume an interrupted submission and safely repeat a saved result ([#613](https://github.com/rpamis/comet/issues/613)).
 
 - **Native verification capabilities**: Check for a separate session when independent verification is required or selected. Eligible tasks can continue in the current session on platforms without delegation.

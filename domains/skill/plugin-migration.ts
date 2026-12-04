@@ -1,7 +1,15 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { createHash } from 'node:crypto';
+import {
+  hash,
+  contentHash,
+  pathKey,
+  readRegular,
+  installedMigrationHook,
+  codexPluginKey,
+  enabledCodexPlugins,
+} from './plugin-migration-files.js';
 import { parse as parseToml } from 'smol-toml';
 import { pluginMigrationAreas } from '../../platform/install/plugin-migration-paths.js';
 import { withRecoverableFileLock } from '../../platform/fs/recoverable-file-lock.js';
@@ -10,7 +18,6 @@ import {
   atomicWriteContainedText,
   removeContainedFile,
 } from '../workflow-contract/contained-atomic-write.js';
-import { isManagedHookCommand } from './platform-install.js';
 
 interface MigrationAssets {
   schema: string;
@@ -23,50 +30,18 @@ export interface PluginMigrationResult {
   preserved: Array<{ path: string; reason: string }>;
   reportPath?: string;
 }
-const hash = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
-const contentHash = (value: Buffer) => hash(value.toString('utf8').replaceAll('\r\n', '\n'));
-const pathKey = (value: string) =>
-  process.platform === 'win32' ? path.resolve(value).toLowerCase() : path.resolve(value);
-const hookScripts = [
-  'comet/scripts/comet-hook-router.mjs',
-  'comet/scripts/comet-hook-guard.mjs',
-  'comet-native/scripts/comet-native-hook-guard.mjs',
-];
-
-/** 不跟随平台目录或文件链接；共享的 Skill 资源始终保留。 */
-async function readRegular(file: string): Promise<Buffer | null> {
-  const absolute = path.resolve(file);
-  let cursor = path.parse(absolute).root;
-  for (const part of absolute.slice(cursor.length).split(path.sep)) {
-    cursor = path.join(cursor, part);
-    const stat = await fs.lstat(cursor).catch((error) => {
-      if (error.code === 'ENOENT') return null;
-      throw error;
-    });
-    if (!stat) return null;
-    if (stat.isSymbolicLink()) throw new Error('目录或文件为链接，已保留');
-    if (cursor !== absolute && !stat.isDirectory()) throw new Error('父路径不是目录');
-    if (cursor === absolute && !stat.isFile()) throw new Error('路径不是普通文件');
-  }
-  return fs.readFile(absolute);
-}
-
-export async function migratePluginInstallation(options: {
-  platform: 'codex' | 'dsh';
-  pluginRoot: string;
+type MigrationOptions = (
+  { platform: 'codex' | 'dsh'; pluginRoot: string } | { platform: 'claude' }
+) & {
   configRoot: string;
   homeDir?: string;
   projectPath?: string;
   hookExecuted?: boolean;
-}): Promise<PluginMigrationResult> {
-  const result: PluginMigrationResult = { changed: [], backups: [], preserved: [] };
-  const configRoot = path.resolve(options.configRoot);
-  const catalogFile = path.join(
-    await fs.realpath(options.pluginRoot),
-    'rules/migration-assets.json',
-  );
+};
+async function loadCatalog(pluginRoot: string): Promise<MigrationAssets | null> {
+  const catalogFile = path.join(await fs.realpath(pluginRoot), 'rules/migration-assets.json');
   const catalogBytes = await readRegular(catalogFile);
-  if (!catalogBytes) return result;
+  if (!catalogBytes) return null;
   const catalog = JSON.parse(catalogBytes.toString()) as MigrationAssets;
   if (
     catalog.schema !== 'comet.plugin-migration-assets.v1' ||
@@ -81,12 +56,25 @@ export async function migratePluginInstallation(options: {
       hashes.some((h) => !/^\w{64}$/.test(h))
     )
       throw new Error('Comet 迁移 Skill 清单无效');
+  return catalog;
+}
+export async function migratePluginInstallation(
+  options: MigrationOptions,
+): Promise<PluginMigrationResult> {
+  const result: PluginMigrationResult = { changed: [], backups: [], preserved: [] };
+  const configRoot = path.resolve(options.configRoot);
+  const catalog: MigrationAssets | null =
+    options.platform === 'claude'
+      ? { schema: '', skills: {}, rules: [] }
+      : await loadCatalog(options.pluginRoot);
+  if (!catalog) return result;
   await fs.mkdir(configRoot, { recursive: true });
   const areas = await pluginMigrationAreas({
     ...options,
     configRoot,
     homeDir: options.homeDir ?? os.homedir(),
   });
+  const skillRoots = areas.flatMap((area) => area.skills);
   const preserve = (file: string, error: unknown) =>
     result.preserved.push({
       path: file,
@@ -95,11 +83,16 @@ export async function migratePluginInstallation(options: {
   await withRecoverableFileLock(
     path.join(configRoot, 'comet-plugin-setup.lock'),
     async () => {
+      if (options.platform === 'codex') {
+        const key = codexPluginKey(options.pluginRoot);
+        if (key && !(await enabledCodexPlugins(configRoot))?.includes(key)) return;
+      }
       async function change(
         file: string,
         before: Buffer | null,
         after: string | null,
         containedRoot: string,
+        scopedHooks = false,
       ) {
         const relative = path.relative(configRoot, file);
         if (
@@ -132,6 +125,7 @@ export async function migratePluginInstallation(options: {
               beforeHash: before ? hash(before) : null,
               afterHash: after === null ? null : hash(after),
               platform: options.platform,
+              ...(scopedHooks ? { scopedHooks: true } : {}),
             },
             null,
             2,
@@ -223,7 +217,7 @@ export async function migratePluginInstallation(options: {
             config.hooks.PreToolUse = groups.map((group) => {
               if (!group || !Array.isArray(group.hooks)) return group;
               const hooks = group.hooks.filter((hook: { command?: unknown; args?: unknown }) => {
-                if (isManagedHookCommand(hook?.command, hookScripts, hook?.args)) {
+                if (installedMigrationHook(hook, skillRoots, options.platform)) {
                   removed++;
                   return false;
                 }
@@ -232,7 +226,7 @@ export async function migratePluginInstallation(options: {
               return { ...group, hooks };
             });
             if (removed)
-              await change(file, bytes, JSON.stringify(config, null, 2) + '\n', area.root);
+              await change(file, bytes, JSON.stringify(config, null, 2) + '\n', area.root, true);
           } catch (error) {
             preserve(file, error);
           }

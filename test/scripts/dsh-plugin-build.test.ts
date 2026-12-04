@@ -171,7 +171,12 @@ describe('DeepSeek Harness plugin package', () => {
       const inject = vi.fn();
       const agent = { session: { header: { id: 'test-session' } }, inject };
       const signal = new AbortController().signal;
+      const skill = path.join(temporary, '.dsh/skills/comet/SKILL.md');
+      const definition = await readFile(path.join(pluginRoot, 'skills/comet/SKILL.md'));
+      await mkdir(path.dirname(skill), { recursive: true });
+      await writeFile(skill, definition);
       await onStart({ agent, source: 'startup', signal });
+      expect(existsSync(skill)).toBe(false);
       expect(inject).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({
           role: 'user',
@@ -247,7 +252,8 @@ describe('DeepSeek Harness plugin package', () => {
         ),
       ).resolves.toEqual({ kind: 'allow' });
       expect(next).toHaveBeenCalledTimes(2);
-      for (const dispose of disposers.reverse()) dispose();
+      for (const dispose of disposers.reverse()) await dispose();
+      expect(await readFile(skill)).toEqual(definition);
       expect([...listeners]).toEqual([]);
     } finally {
       vi.unstubAllEnvs();

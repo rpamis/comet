@@ -124,6 +124,31 @@ program
     await cometTaskCommand(targetPath, options);
   });
 
+const plugin = program
+  .command('plugin')
+  .description('Manage migration between desktop plugins and file-based installations');
+if (requestedArgs.includes('plugin')) {
+  for (const action of ['migrate', 'restore'] as const) {
+    plugin
+      .command(action + ' [path]')
+      .description(
+        action === 'migrate'
+          ? 'Back up and remove file-based Claude Routers before enabling the plugin'
+          : 'Restore migration-owned skills, rules and hooks after disabling the plugin',
+      )
+      .addOption(
+        new Option('--platform <platform>', 'Agent platform')
+          .choices(action === 'migrate' ? ['claude'] : ['codex', 'dsh', 'claude'])
+          .makeOptionMandatory(),
+      )
+      .option('--json', 'Output as JSON')
+      .action(async (projectPath = '.', options) => {
+        const { pluginCommand } = await import('../commands/plugin.js');
+        await pluginCommand(action, projectPath, options);
+      });
+  }
+}
+
 const workflow = program
   .command('workflow')
   .description('Resolve whether /comet should use the configured Native or Classic workflow');

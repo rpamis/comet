@@ -8,6 +8,7 @@ flowchart LR
     Install --> Host[Agent 平台]
     Assets --> Desktop[桌面插件构建]
     Desktop --> Host
+    Restore[comet plugin restore] -->|读取迁移备份| Install
     Host --> Entry[Comet 入口与 Hook Router]
     Entry --> Native[Native Runtime]
     Entry --> Classic[Classic Runtime]
@@ -16,6 +17,8 @@ flowchart LR
     Host --> App[工作流应用执行端口]
     App --> Dependency[固定的 Skill 依赖]
 ```
+
+Codex、DSH 和 Claude Code 的文件式安装迁移由 [plugin-migration.ts](../../domains/skill/plugin-migration.ts) 记录。独立 CLI 和可执行的停用回调通过 [plugin-restore.ts](../../domains/skill/plugin-restore.ts) 恢复当前发现范围内的迁移内容。ZCode 插件沿用项目 Router。
 
 ## 结构化 Skill 与 Run
 

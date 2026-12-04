@@ -74,13 +74,17 @@ codex plugin add comet@comet-market
 配置中按绝对路径停用已知版本的旧 Skill；原文件保留，其他 Agent 仍可使用。
 不按名称整体停用，插件自己的同名 Skill 继续可用。新会话或重启客户端后加载更新的清单。
 
-迁移覆盖 0.4.0 至 0.5.2 的已知发布版本与当前构建中内容未修改的 Skill。自定义内容、目录链接、
+迁移覆盖 0.4.0 至 0.5.2、0.5.8 的已知发布版本与当前构建中内容未修改的 Skill。自定义内容、目录链接、
 用户明确设置的 Skill 开关、无法解析的配置都会保留，并写明原因；不要求先卸载 CLI。
 共享的 `AGENTS.md`、Runtime 和项目数据保留。旧 Rule 和 Hook 等受信任的新 Hook 实际
 执行后再迁移，迁移前保存原文。备份及记录位于 `CODEX_HOME/comet-plugin/migration-backups/`
-与 `migration-reports/`；`setup_comet_cli` 会返回记录路径。回退时先禁用插件，按备份记录
-核对 `source` 与 `backup` 后恢复文件，并移除带 `comet-plugin-migration` 标记的路径停用项。
-不要用整个旧配置覆盖后来添加的用户设置。
+与 `migration-reports/`；`setup_comet_cli` 会返回记录路径。回到文件式安装时，先禁用或卸载插件。已受信任的旧启动器仍能执行时，会为当前项目恢复迁移内容。插件已移除、使用旧版启动器或其他项目仍缺少入口时，使用 0.5.9 或更新的独立 CLI，在每个受影响项目执行：
+
+```sh
+comet plugin restore . --platform codex
+```
+
+新开会话，在技能选择器确认项目 Skill。命令按当前项目发现路径和用户目录恢复，保留其他项目的路径开关；如报告文件冲突，按该文件对应的备份核对。
 
 ### 发布插件包
 
