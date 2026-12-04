@@ -62,6 +62,27 @@ describe('Dashboard update confirmation and logs', () => {
     expect(checkForUpdate).toHaveBeenCalledTimes(1);
     expect(spawnCometCommand).not.toHaveBeenCalled();
   });
+  it('reports no update when the injected cli version already matches npm latest', async () => {
+    const service = createDashboardUpdateService('/cwd', spawnCometCommand, () => '0.5.1');
+    const status = await service.status();
+    expect(status.currentVersion).toBe('0.5.1');
+    expect(status.hasUpdate).toBe(false);
+    expect(spawnCometCommand).not.toHaveBeenCalled();
+  });
+  it('reports an update when the injected cli version is behind npm latest', async () => {
+    vi.mocked(checkForUpdate).mockResolvedValue({ ...version, latestVersion: '0.5.2' });
+    const service = createDashboardUpdateService('/cwd', spawnCometCommand, () => '0.5.1');
+    const status = await service.status();
+    expect(status.currentVersion).toBe('0.5.1');
+    expect(status.latestVersion).toBe('0.5.2');
+    expect(status.hasUpdate).toBe(true);
+  });
+  it('falls back to checkForUpdate version when cliVersionProvider returns undefined', async () => {
+    const service = createDashboardUpdateService('/cwd', spawnCometCommand, () => undefined);
+    const status = await service.status();
+    expect(status.currentVersion).toBe('0.5.0');
+    expect(status.hasUpdate).toBe(true);
+  });
   it('serves the selected website changelog after the installed version through npm latest', async () => {
     vi.mocked(checkForUpdate).mockResolvedValue({ ...version, latestVersion: '0.5.8' });
     const fetchNotes = vi.fn(async (url: string) => {

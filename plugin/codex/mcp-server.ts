@@ -7,6 +7,7 @@ import {
   type DashboardServerHandle,
 } from '../../domains/dashboard/server.js';
 import { createDefaultDashboardPluginHostFactory } from '../../domains/dashboard/default-plugin-host.js';
+import { spawnInstalledCometCommand } from '../../platform/process/comet-command.js';
 
 export const DASHBOARD_UI_URI = 'ui://comet/dashboard-native';
 
@@ -15,6 +16,10 @@ export function createDashboardMcpServer(options: {
   webRoot: string;
   appHtml: string;
   icon: string;
+  /** Thunk that returns the installed CLI version. Used to keep the update banner
+   *  accurate when the dashboard runs inside a plugin whose bundled version differs
+   *  from the globally installed CLI. */
+  cliVersionProvider?: () => string | undefined;
 }) {
   const server = new McpServer({
     name: 'Comet Dashboard',
@@ -33,6 +38,8 @@ export function createDashboardMcpServer(options: {
       port: 0,
       embedToken,
       pluginHost: createDefaultDashboardPluginHostFactory(),
+      spawnUpdateCommand: spawnInstalledCometCommand,
+      cliVersionProvider: options.cliVersionProvider,
     }).catch((error) => {
       pending = undefined;
       throw error;
