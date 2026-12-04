@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
 import {
+  dashboardLanguageOptions,
   getDashboardLanguage,
   getDashboardLocale,
   localized,
@@ -111,6 +112,25 @@ describe('Dashboard interface language', () => {
     expect(getDashboardLanguage()).toBe('zh');
   });
 
+  it('restores a regional language and translates templates without changing their details', async () => {
+    let saved = 'zh';
+    const storage = {
+      getItem: () => saved,
+      setItem: (_key: string, value: string) => {
+        saved = value;
+      },
+    };
+    await setDashboardLanguage('pt-BR', { storage });
+    expect(readDashboardLanguage(storage)).toBe('pt-BR');
+    expect(getDashboardLocale()).toBe('pt-BR');
+    expect(t('保存')).toBe('Salvar');
+
+    const message = t('更新失败：{0}', ['custom-cli --flag']);
+    expect(message).toBe('Falha na atualização: custom-cli --flag');
+    setDashboardLanguage('en', { persist: false });
+    expect(t(message)).toBe('Update failed: custom-cli --flag');
+  });
+
   it('notifies mounted consumers only when the language changes', () => {
     const listener = vi.fn();
     const unsubscribe = subscribeDashboardLanguage(listener);
@@ -157,6 +177,24 @@ describe('Dashboard interface language', () => {
         source.match(/\{\d+\}/gu)?.sort() ?? [],
       );
       if (source !== '中文') expect(translation, source).not.toMatch(/[\u4e00-\u9fff]/u);
+    }
+  });
+
+  it('ships every translated message with all interpolation slots in each locale', async () => {
+    const sourceKeys = Object.keys(english).sort();
+    const directory = path.resolve('domains/dashboard/web/src');
+    for (const { value } of dashboardLanguageOptions) {
+      if (value === 'zh') continue;
+      const messages = JSON.parse(
+        await fs.readFile(path.join(directory, `messages.${value}.json`), 'utf8'),
+      );
+      expect(Object.keys(messages).sort(), value).toEqual(sourceKeys);
+      for (const [key, translation] of Object.entries<string>(messages)) {
+        expect(translation.trim(), `${value}: ${key}`).not.toBe('');
+        expect(translation.match(/\{\d+\}/gu)?.sort() ?? [], `${value}: ${key}`).toEqual(
+          key.match(/\{\d+\}/gu)?.sort() ?? [],
+        );
+      }
     }
   });
 });

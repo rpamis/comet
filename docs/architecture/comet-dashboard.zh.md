@@ -58,9 +58,13 @@ Native 和 Classic 的浏览器总览用 `/overview?workflow=native` 或 `/overv
 
 Dashboard 的个人记忆默认列出当前有效的条目，本地服务在分页前应用状态和搜索条件。可切换到已替代或历史记录查看旧条目。项目知识新增入口写入项目记忆 Markdown，详情显示作用域、验证命令和实际交付记录。既有 SQLite 记录仍可管理。可观测页展示查询、命中、交付方式、延迟及 Runtime 性能。详见[记忆的写入与交付](memory-mechanism.zh.md)。
 
+## 界面语言
+
+标题栏和外观设置共用 [Dashboard 语言选项与词库](../../domains/dashboard/web/src/dashboard-i18n.js)。浏览器保存界面语言，同一浏览器中的项目沿用该选择。仍支持旧版本保存的中文和英文值。首次选择其他语言时按需载入词库。日期、数字和 Ant Design 的控件文案采用所选语言。项目编写的内容按原文显示。
+
 ## 更新说明
 
-更新窗口打开且 npm 有更新时，浏览器用当前界面语言请求 `/api/dashboard/update/release-notes`。服务端从 `rpamis/comet-website-docs` 的 `master` 分支读取对应语言的 `changelog/index.mdx`，展示当前版本之后、直至 npm 最新版的条目，按版本从新到旧排列。官网暂未收录目标版本或日志读取失败时，弹窗提供对应语言的官网日志链接，更新确认仍可使用。再次点击「检查新版本」会重新读取日志，显示官网补发或更正的说明。
+更新窗口打开且 npm 有更新时，浏览器请求 `/api/dashboard/update/release-notes`。简体中文界面读取中文更新说明，其他界面语言读取英文更新说明。服务端从 `rpamis/comet-website-docs` 的 `master` 分支读取对应语言的 `changelog/index.mdx`，展示当前版本之后、直至 npm 最新版的条目，按版本从新到旧排列。官网暂未收录目标版本或日志读取失败时，弹窗提供对应语言的官网日志链接，更新确认仍可使用。再次点击「检查新版本」会重新读取日志，显示官网补发或更正的说明。
 
 ## 读模型
 

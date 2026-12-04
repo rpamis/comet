@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
+import { selectDashboardLanguage } from '../../helpers/dashboard-browser.js';
 
 type DashboardTestWindow = typeof window & {
   sidebarIconFrames: { x: number; y: number }[][];
@@ -1122,7 +1123,7 @@ test('keeps loaded Observability panels visible when returning to a tab', async 
   await expect(trace.locator('.ant-skeleton')).toHaveCount(0);
   releaseTrace();
   await page.getByRole('tab', { name: '运行性能', exact: true }).click();
-  await page.locator('.comet-language-switch').getByText('EN', { exact: true }).click();
+  await selectDashboardLanguage(page, 'English');
   const englishPerformance = page.getByRole('region', {
     name: 'Runtime performance',
     exact: true,
@@ -1237,7 +1238,7 @@ test('chooses persistent theme cards in Appearance instead of the header', async
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.locator('.comet-language-switch').getByText('EN', { exact: true }).click();
+  await selectDashboardLanguage(page, 'English');
   await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   dialog = page.getByRole('dialog');
@@ -1568,7 +1569,7 @@ test('shows Runtime performance as a separate tab with filters, details and narr
     path: path.join(os.tmpdir(), 'comet-runtime-performance-desktop.png'),
     fullPage: true,
   });
-  await page.locator('.comet-language-switch').getByText('EN', { exact: true }).click();
+  await selectDashboardLanguage(page, 'English');
   await setDashboardTheme(page, 'dark');
   await page.setViewportSize({ width: 390, height: 844 });
   const english = page.getByRole('region', { name: 'Runtime performance', exact: true });
@@ -1602,7 +1603,7 @@ test('shows measurable efficiency and independent Runtime health with honest mis
   );
   await panel.getByRole('region', { name: 'Runtime 健康', exact: true }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: path.join(os.tmpdir(), 'comet-observability-insights.png') });
-  await page.locator('.comet-language-switch').getByText('EN', { exact: true }).click();
+  await selectDashboardLanguage(page, 'English');
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole('region', { name: 'Runtime health', exact: true })).toContainText(
     'Resident requests',
@@ -1808,7 +1809,7 @@ test('keeps missing context usage unknown and localizes the panel', async ({ pag
   await expect(panel.getByRole('button', { name: '查看最近任务' })).toBeDisabled();
   await expect(panel.getByRole('group', { name: '最近请求耗时曲线' })).toHaveCount(0);
   await expect(panel.getByRole('region', { name: '最近检索耗时' })).toContainText('尚无耗时记录');
-  await page.locator('.comet-language-switch').getByText('EN', { exact: true }).click();
+  await selectDashboardLanguage(page, 'English');
   await expect(
     page.getByRole('region', { name: 'Personal memory retrieval and use' }),
   ).toContainText('Statistics unavailable');
@@ -2198,7 +2199,7 @@ test('keeps appearance usable in a narrow English dashboard without project data
     route.fulfill({ json: { projects: [], pages: [] } }),
   );
   await page.goto('/');
-  await page.locator('.comet-language-switch').getByText('EN', { exact: true }).click();
+  await selectDashboardLanguage(page, 'English');
   await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const dialog = page.getByRole('dialog');
@@ -2323,7 +2324,7 @@ test('localizes legacy system metadata while keeping authored knowledge and memo
     return route.fulfill({ json: plugin ?? { items: [], total: 0 } });
   });
   await page.goto('/');
-  await page.locator('.comet-language-switch').getByText('EN', { exact: true }).click();
+  await selectDashboardLanguage(page, 'English');
   await page.getByRole('menuitem', { name: 'Project knowledge' }).click();
   await expect(
     page
@@ -2348,8 +2349,7 @@ test('switches the interface language across workspaces and keeps the choice aft
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/?demo');
-  const language = page.locator('.comet-language-switch');
-  await language.getByText('EN', { exact: true }).click();
+  await selectDashboardLanguage(page, 'English');
   await expect(page.locator('html')).toHaveAttribute('lang', 'en-US');
   await expect(page.getByRole('region', { name: 'Project overview', exact: true })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: 'Project knowledge' })).toBeVisible();
@@ -2361,6 +2361,7 @@ test('switches the interface language across workspaces and keeps the choice aft
       .locator(
         'button, label, [role="tab"], [role="menuitem"], [role="option"], input[placeholder], [aria-label], [title]',
       )
+      .filter({ visible: true })
       .evaluateAll((elements) =>
         elements.flatMap((element) =>
           [
@@ -2405,7 +2406,7 @@ test('switches the interface language across workspaces and keeps the choice aft
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en-US');
   await expect(page.getByRole('tab', { name: 'Project overview', exact: true })).toBeVisible();
-  await language.getByText('中文', { exact: true }).click();
+  await selectDashboardLanguage(page, '简体中文');
   await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
   await expect(page.getByRole('tab', { name: '项目概况', exact: true })).toBeVisible();
 });
@@ -2414,7 +2415,7 @@ test('keeps the language switch accessible in both themes and on narrow screens'
   page,
 }) => {
   await page.goto('/?demo');
-  await page.locator('.comet-language-switch').getByText('EN', { exact: true }).click();
+  await selectDashboardLanguage(page, 'English');
   for (const width of [1440, 1180, 1024, 900, 390]) {
     await page.setViewportSize({ width, height: 900 });
     const control = page.locator('.comet-language-switch');
@@ -2428,7 +2429,7 @@ test('keeps the language switch accessible in both themes and on narrow screens'
   await page.setViewportSize({ width: 1440, height: 900 });
   await setDashboardTheme(page, 'dark');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await page.locator('.comet-language-switch').getByText('中文', { exact: true }).click();
+  await selectDashboardLanguage(page, '简体中文');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 });
 
@@ -5670,8 +5671,9 @@ test('keeps the redesigned header focused on controls rather than helper copy', 
   await expect(header.getByText('工作流', { exact: true })).toHaveCount(0);
   await expect(header.locator('.comet-header-sync')).toHaveCount(0);
   await expect(header).toHaveCSS('min-height', '68px');
-  await expect(header.locator('.ant-segmented')).toHaveCount(1);
-  await expect(header.locator('.comet-language-switch')).toBeVisible();
+  const languageSwitch = header.getByRole('button', { name: '界面语言', exact: true });
+  await expect(languageSwitch).toHaveCount(1);
+  await expect(languageSwitch).toBeVisible();
   const search = header.locator('.comet-header-search');
   const mainWorkspace = page.locator('.dashboard-workbench > section');
   await expect(search).toHaveCSS('position', 'static');

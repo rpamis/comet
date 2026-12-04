@@ -246,7 +246,7 @@ function UpdateReleaseNotes({ currentVersion, latestVersion, language }) {
 }
 
 function DashboardUpdatePanel({ update, open }) {
-  const language = useDashboardLanguage();
+  const language = useDashboardLanguage() === 'zh' ? 'zh' : 'en';
   const { info, job, error, checking, starting, refresh } = update;
   const [follow, setFollow] = useState(true);
   const log = useRef(null);

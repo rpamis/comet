@@ -2609,5 +2609,7 @@
   "控制是否在任务中提供已保存的个人记忆": "Choose whether saved personal memory is delivered during tasks",
   "单独设置当前项目的记忆注入": "Set memory delivery for the current project",
   "最近一次提供": "Latest delivery",
-  "验证命令": "Verification command"
+  "验证命令": "Verification command",
+  "最多展示最近 10 条请求与展开记录。": "Shows up to 10 recent requests and expansion records.",
+  "变更浏览器": "Changes Explorer"
 }

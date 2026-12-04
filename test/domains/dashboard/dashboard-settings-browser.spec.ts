@@ -188,6 +188,30 @@ test('changes the interface language in settings without leaving the panel and p
   await expect(restored.locator('.dashboard-language-select')).toContainText('English');
 });
 
+test('switches to Japanese from the compact header and restores it after reload', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto('/?demo');
+  await page.getByRole('button', { name: '界面语言', exact: true }).click();
+  const menu = page.getByRole('menu');
+  await expect(menu.getByRole('menuitem')).toHaveCount(12);
+  await expect(menu.getByRole('menuitem', { name: 'Español (Latinoamérica)' })).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: 'Español (España)' })).toBeVisible();
+  await menu.getByRole('menuitem', { name: '日本語', exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ja-JP');
+  await expect(page.getByRole('button', { name: '表示言語', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'プロジェクト概要' })).toBeVisible();
+  await expect(page.getByText(/2\s*時間前/u).first()).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1))
+    .toBe(true);
+
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ja-JP');
+  await expect(page.getByRole('button', { name: '表示言語', exact: true })).toBeVisible();
+});
+
 test('scales the type preview once with the font slider and restores its original hierarchy', async ({
   page,
 }) => {

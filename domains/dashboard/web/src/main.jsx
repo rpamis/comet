@@ -18,9 +18,11 @@ import {
   readDashboardLanguage,
   setDashboardLanguage,
 } from './dashboard-i18n.js';
-import { DashboardLanguageSwitch, useDashboardLanguage } from './dashboard-language.jsx';
-import enUS from 'antd/locale/en_US';
-import zhCN from 'antd/locale/zh_CN';
+import {
+  DashboardLanguageSwitch,
+  useDashboardAntDesignLocale,
+  useDashboardLanguage,
+} from './dashboard-language.jsx';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   App as AntApp,
@@ -463,6 +465,7 @@ export function App({
   portalContainer = null,
 }) {
   const language = useDashboardLanguage();
+  const antdLocale = useDashboardAntDesignLocale();
   const { theme, updateTheme } = useTheme({ embedded, themeRoot });
   const appearance = useDashboardFontScale({ embedded, themeRoot });
   const scaledFontTokens = useMemo(() => {
@@ -493,7 +496,7 @@ export function App({
 
   return (
     <ConfigProvider
-      locale={language === 'en' ? enUS : zhCN}
+      locale={antdLocale}
       getPopupContainer={portalContainer ? () => portalContainer : undefined}
       theme={{
         algorithm: theme === 'dark' ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
@@ -4664,6 +4667,10 @@ function formatTimestamp(iso) {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
+  const locale = getDashboardLocale();
+  if (locale !== 'zh-CN' && locale !== 'en-US') {
+    return new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'short' }).format(d);
+  }
   const pad = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
@@ -4817,8 +4824,10 @@ async function copyText(text) {
 
 const dashboardRoot = document.getElementById('root');
 const embeddedDashboardBuild = globalThis.__COMET_DASHBOARD_EMBED__ === true;
-if (dashboardRoot && !embeddedDashboardBuild && !globalThis.__COMET_DASHBOARD_MCP__)
-  createRoot(dashboardRoot).render(<App />);
+if (dashboardRoot && !embeddedDashboardBuild && !globalThis.__COMET_DASHBOARD_MCP__) {
+  const loadLanguage = setDashboardLanguage(readDashboardLanguage(), { persist: false });
+  void Promise.resolve(loadLanguage).then(() => createRoot(dashboardRoot).render(<App />));
+}
 function AntSidebar({
   embedded = false,
   update,
@@ -10006,7 +10015,7 @@ function AntChangesExplorer({
       className="classic-changes-explorer min-w-0"
       title={
         <span>
-          Changes Explorer <Badge count={total} showZero className="ml-2" />
+          {t('变更浏览器')} <Badge count={total} showZero className="ml-2" />
         </span>
       }
     >
