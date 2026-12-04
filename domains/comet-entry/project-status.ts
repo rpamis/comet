@@ -5,6 +5,7 @@ import { promises as fs } from 'fs';
 import path from 'path';
 
 import { latestCommandCheck } from '../comet-classic/classic-command-checks.js';
+import { countClassicTasks, readOpenSpecTaskProgress } from '../comet-classic/classic-tasks.js';
 import { inspectClassicChangeReadOnly } from '../comet-classic/classic-diagnostics.js';
 import { assertClassicLayoutReadable } from '../comet-classic/classic-layout.js';
 import {
@@ -56,10 +57,12 @@ async function inspectChanges<T, R>(items: T[], inspect: (item: T) => Promise<R>
   return results;
 }
 
-async function countTasks(
-  projectRoot: string,
-  tasksPath: string,
-): Promise<{ done: number; total: number }> {
+interface TaskCounts {
+  done: number;
+  total: number;
+}
+
+async function countTasks(projectRoot: string, tasksPath: string): Promise<TaskCounts> {
   let content: string;
   try {
     content = await readClassicProjectFile(projectRoot, tasksPath, {
@@ -70,19 +73,26 @@ async function countTasks(
     if (code === 'ENOENT' || code === 'ENOTDIR') return { done: 0, total: 0 };
     throw error;
   }
-  const lines = content.split('\n');
-  return {
-    done: lines.filter((line) => /^\s*- \[x\]/iu.test(line)).length,
-    total: lines.filter((line) => /^\s*- \[[ x]\]/iu.test(line)).length,
-  };
+  return countClassicTasks(content);
 }
 
-function unmanagedChange(name: string, done: number, total: number): ChangeStatus {
+/**
+ * `confirmed` means the counts came from OpenSpec. Without that, status cannot
+ * tell whether OpenSpec sees open tasks, so it never calls the change ready.
+ * `-y` is only suggested for a ready change, so OpenSpec still asks before
+ * archiving unfinished or unconfirmed work.
+ */
+function unmanagedChange(
+  name: string,
+  { done, total }: TaskCounts,
+  confirmed: boolean,
+): ChangeStatus {
+  const archiveReady = confirmed && total > 0 && done === total;
   return {
     name,
     cometManaged: false,
-    archiveReady: total > 0 && done === total,
-    recommendedArchiveCommand: `comet classic openspec -- archive ${name} -y`,
+    archiveReady,
+    recommendedArchiveCommand: `comet classic openspec -- archive ${name}${archiveReady ? ' -y' : ''}`,
     workflow: null,
     phase: null,
     buildMode: null,
@@ -285,6 +295,7 @@ async function inspectOpenSpecChanges(
   }
   const classic: ChangeStatus[] = [];
   const unmanaged: ChangeStatus[] = [];
+  const plain: Array<{ name: string } & TaskCounts> = [];
   const names = (await fs.readdir(changesDir)).sort();
   await inspectClassicProjectTarget(projectRoot, changesDir, {
     label: 'Classic changes root',
@@ -325,7 +336,7 @@ async function inspectOpenSpecChanges(
         return;
       }
       if (!change.stateExists) {
-        unmanaged.push(unmanagedChange(name, done, total));
+        plain.push({ name, done, total });
         return;
       }
       await inspectClassicProjectTarget(projectRoot, path.join(changeDir, '.comet'), {
@@ -425,6 +436,11 @@ async function inspectOpenSpecChanges(
       classic.push(invalidClassicChange(name, error, done, total));
     }
   });
+  const progress = plain.length > 0 ? await readOpenSpecTaskProgress(projectRoot) : null;
+  for (const { name, done, total } of plain) {
+    const reported = progress?.get(name);
+    unmanaged.push(unmanagedChange(name, reported ?? { done, total }, reported !== undefined));
+  }
   classic.sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
   unmanaged.sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
   return { classic, unmanaged };
