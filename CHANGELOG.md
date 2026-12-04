@@ -10,6 +10,8 @@ All notable changes to @rpamis/comet will be documented in this file.
 
 ### Fixed
 
+- **Classic checkout selection**: Opt in to an exact checkout and change ID with `--checkout` and `--change-id`. Classic resolve and Compat select validate that checkout without scanning sibling worktree configurations ([#618](https://github.com/rpamis/comet/issues/618)).
+
 - **Hook Router project discovery**: Keep ordinary writes working when a registered checkout is offline or when a session starts from the user home directory. Runtime files remain protected even while the checkout is offline.
 - **Status task counts**: `comet status` takes plain OpenSpec task progress from `openspec list --json`, so a change with an open `* [ ]`, `+ [ ]` or empty `- [ ]` item is no longer shown as ready to archive. When OpenSpec cannot confirm the progress, status does not call the change ready. The suggested archive command adds `-y` only for a ready change, and the progress lookup runs OpenSpec with telemetry off. Classic progress counts the same `-` and `*` task items that Classic reads and skips fenced examples ([#596](https://github.com/rpamis/comet/issues/596)).
 

@@ -58380,6 +58380,63 @@
           ]
         }
       ]
+    },
+    {
+      "id": "classic-explicit-checkout-local-state",
+      "behavior": "指定 Classic checkout 时使用该 checkout 的唯一活动 Compat 状态，拒绝身份或分支不匹配。",
+      "sources": ["https://github.com/rpamis/comet/issues/618"],
+      "coverageLevel": "runtime",
+      "reproduction": "同一 Git 仓库存在无配置的同名历史工作树，0.5.8 的无范围解析返回 layout unavailable。",
+      "expected": "显式 resolve/select 使用已绑定的 checkout 和精确 change_id，既有状态字节不变。",
+      "forbidden": "选择同名历史状态、接受双状态文件、错误 ID 或分支绑定。",
+      "rootCause": "旧入口先扫描全部旁支，并在无配置旁支的归档检查中终止。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-workspace-command.test.ts",
+          "namePattern": "^classicWorkspaceCommand pins resolve and Compat select to an explicit checkout and identity$",
+          "requiredNames": [
+            "classicWorkspaceCommand pins resolve and Compat select to an explicit checkout and identity"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-explicit-checkout-no-enumeration",
+      "behavior": "显式 Classic resolve 和 select 不依赖全量 Git 工作树枚举。",
+      "sources": ["https://github.com/rpamis/comet/issues/618"],
+      "coverageLevel": "runtime",
+      "reproduction": "让 git worktree list 上报 ETIMEDOUT，同时保留目标 Git 元数据读取。",
+      "expected": "有效指定 checkout 仍可解析和选择，且不调用工作树枚举。",
+      "forbidden": "把枚举超时解释为有效目标未登记，或在显式模式尝试全量枚举。",
+      "rootCause": "共享枚举函数曾把超时当作空列表。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-workspace-command.test.ts",
+          "namePattern": "^classicWorkspaceCommand does not enumerate worktrees for explicit resolve or select$",
+          "requiredNames": [
+            "classicWorkspaceCommand does not enumerate worktrees for explicit resolve or select"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-explicit-checkout-linked-pointer",
+      "behavior": "显式选择 linked checkout 核对 Git 行政目录反向指针。",
+      "sources": ["https://github.com/rpamis/comet/issues/618"],
+      "coverageLevel": "runtime",
+      "reproduction": "创建正常 linked checkout，再将其 .git 文件复制到另一个目录。",
+      "expected": "正常 linked checkout 可选，借用路径不生成选择。",
+      "forbidden": "通过复制另一个 checkout 的 .git 指针获得其登记身份。",
+      "rootCause": "仅检查 common dir 和分支不足以证明 linked checkout 路径身份。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-workspace-command.test.ts",
+          "namePattern": "^classicWorkspaceCommand requires a linked checkout reverse pointer to identify the same root$",
+          "requiredNames": [
+            "classicWorkspaceCommand requires a linked checkout reverse pointer to identify the same root"
+          ]
+        }
+      ]
     }
   ],
   "historicalTestMigrations": [

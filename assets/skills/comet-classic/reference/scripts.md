@@ -38,6 +38,8 @@ comet resume-probe . --stdin --json
 comet classic intent route --stdin
 ```
 
+When the target checkout in the same Git repository and the existing Compat state’s `change_id` are known, add `--checkout <path> --change-id <id>` to both resolve and select. Use an absolute path or a path relative to the current Comet project root. Explicit mode validates the selected checkout configuration, single state file, and branch binding. An identity mismatch stops selection. Omit both flags to keep the existing workspace discovery behavior.
+
 Run workspace prepare during Open. If the workspace is unknown, changes, or its previous selection is invalid, run workspace resolve, enter the returned projectRoot, then select. For normal phase handoffs, reuse valid selection without rescanning Worktrees. Source writes must belong to the selected change.
 
 Entry check --json returns layout, configuration, nextAction, task summaries, coordination, and delivery. Do not separately query fields already returned. If session recovery lacks context, start with --recover for a summary; add --details only for complete tasks, checkpoints, or evidence. See context-recovery.md.
