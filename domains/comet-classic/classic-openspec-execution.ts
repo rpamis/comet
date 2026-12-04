@@ -10,7 +10,7 @@ import { assertClassicOpenSpecRootHealthy } from './classic-openspec-root.js';
 export async function executeClassicOpenSpec(
   args: readonly string[],
   startPath = process.cwd(),
-  options: { env?: NodeJS.ProcessEnv } = {},
+  options: { env?: NodeJS.ProcessEnv; timeoutMs?: number } = {},
 ): Promise<ClassicCommandResult & { executionStarted?: false; executionCompleted?: boolean }> {
   const openSpecArgs = args[0] === '--' ? args.slice(1) : [...args];
   if (openSpecArgs.length === 0) {
@@ -48,7 +48,8 @@ export async function executeClassicOpenSpec(
     shell: false,
     windowsHide: true,
     // A wedged OpenSpec process must not hang the whole comet command with it.
-    timeout: 120_000,
+    timeout: options.timeoutMs ?? 120_000,
+    ...(options.timeoutMs !== undefined ? { killSignal: 'SIGKILL' } : {}),
     ...((launch.env ?? options.env) ? { env: launch.env ?? options.env } : {}),
   });
   if (result.error) {

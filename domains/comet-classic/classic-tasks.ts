@@ -57,6 +57,7 @@ export async function readOpenSpecTaskProgress(
     // A read-only lookup must not send OpenSpec telemetry or write its user config.
     const result = await executeClassicOpenSpec(['list', '--json'], projectRoot, {
       env: { ...process.env, OPENSPEC_TELEMETRY: '0' },
+      timeoutMs: 3_000,
     });
     if (result.exitCode !== 0 || !result.stdout) return null;
     const changes: unknown = (JSON.parse(result.stdout) as { changes?: unknown } | null)?.changes;

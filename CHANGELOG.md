@@ -31,7 +31,7 @@ All notable changes to @rpamis/comet will be documented in this file.
 - **Codex Supervisor dispatch**: Native SDK Supervisor follows the selected independent-chat path when the tools are available. Switching to subagents requires the user's authorization.
 
 - **Hook Router project discovery**: Keep ordinary writes working when a registered checkout is offline or when a session starts from the user home directory. Runtime files remain protected even while the checkout is offline.
-- **Status task counts**: `comet status` takes plain OpenSpec task progress from `openspec list --json`, so a change with an open `* [ ]`, `+ [ ]` or empty `- [ ]` item is no longer shown as ready to archive. When OpenSpec cannot confirm the progress, status does not call the change ready. The suggested archive command adds `-y` only for a ready change, and the progress lookup runs OpenSpec with telemetry off. Classic progress counts the same `-` and `*` task items that Classic reads and skips fenced examples ([#596](https://github.com/rpamis/comet/issues/596)).
+- **Status task counts**: `comet status` uses OpenSpec task counts for plain changes and suggests `archive -y` only after OpenSpec confirms all tasks are complete. If progress is unavailable, status returns a labeled local estimate in text and JSON. The read-only lookup gives up after 3 seconds. Classic progress uses the same task lines as the Classic parser and skips fenced examples ([#596](https://github.com/rpamis/comet/issues/596)).
 
 ### Removed
 

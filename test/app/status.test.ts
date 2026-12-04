@@ -201,6 +201,7 @@ describe('status command', () => {
       plan: null,
       tasksCompleted: 2,
       tasksTotal: 2,
+      taskProgressSource: 'openspec',
       nextCommand: null,
       currentStep: null,
       runtimeMode: null,
@@ -439,6 +440,7 @@ describe('status command', () => {
     expect(parsed.unmanagedOpenSpec).toEqual([
       expect.objectContaining({
         name: 'done-task',
+        taskProgressSource: 'openspec',
         archiveReady: true,
         recommendedArchiveCommand: 'comet classic openspec -- archive done-task -y',
         tasksCompleted: 1,
@@ -446,6 +448,7 @@ describe('status command', () => {
       }),
       expect.objectContaining({
         name: 'plus-task',
+        taskProgressSource: 'openspec',
         archiveReady: false,
         recommendedArchiveCommand: 'comet classic openspec -- archive plus-task',
         tasksCompleted: 1,
@@ -465,21 +468,67 @@ describe('status command', () => {
     ]);
 
     // Without OpenSpec, status cannot see the `+ [ ]` task: it must not suggest archiving.
-    const unconfirmed = cli(path.join(tmpDir, 'missing-openspec'), '--json');
+    const missingOpenSpec = path.join(tmpDir, 'missing-openspec');
+    const unconfirmed = cli(missingOpenSpec, '--json');
     expect(unconfirmed.status, unconfirmed.stderr).toBe(0);
     expect(JSON.parse(unconfirmed.stdout).unmanagedOpenSpec).toEqual([
       expect.objectContaining({
         name: 'done-task',
+        taskProgressSource: 'local-estimate',
         archiveReady: false,
         recommendedArchiveCommand: 'comet classic openspec -- archive done-task',
       }),
       expect.objectContaining({
         name: 'plus-task',
+        taskProgressSource: 'local-estimate',
+        tasksCompleted: 1,
+        tasksTotal: 1,
         archiveReady: false,
         recommendedArchiveCommand: 'comet classic openspec -- archive plus-task',
       }),
     ]);
+    const unconfirmedText = cli(missingOpenSpec);
+    expect(unconfirmedText.status, unconfirmedText.stderr).toBe(0);
+    expect(unconfirmedText.stdout).toContain(
+      'plus-task [OpenSpec] [plain change [1/1 tasks, local estimate]]',
+    );
+    expect(unconfirmedText.stdout).not.toContain('recommended archive:');
   }, 180_000);
+
+  it('bin/comet.js status stops waiting for a stalled OpenSpec progress query', async () => {
+    const repositoryRoot = path.resolve('.');
+    await ensureCliBuilt(repositoryRoot);
+    const change = path.join(classicChangesDir(tmpDir), 'stalled-change');
+    await fs.mkdir(change, { recursive: true });
+    await fs.writeFile(path.join(change, 'tasks.md'), '- [x] Done\n');
+    const slowOpenSpec = writeFakeOpenSpecList(tmpDir, [
+      { name: 'stalled-change', completedTasks: 1, totalTasks: 1 },
+    ]);
+    await fs.appendFile(
+      path.join(tmpDir, 'fake-openspec-list.mjs'),
+      '\nawait new Promise((resolve) => setTimeout(resolve, 12_000));\n',
+    );
+    const result = spawnSync(
+      process.execPath,
+      [path.join(repositoryRoot, 'bin', 'comet.js'), 'status', '--json'],
+      {
+        cwd: tmpDir,
+        encoding: 'utf8',
+        timeout: 9_000,
+        env: { ...process.env, COMET_OPENSPEC: slowOpenSpec },
+      },
+    );
+    expect(result.error).toBeUndefined();
+    expect(result.status, result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout).unmanagedOpenSpec).toEqual([
+      expect.objectContaining({
+        name: 'stalled-change',
+        taskProgressSource: 'local-estimate',
+        archiveReady: false,
+        recommendedArchiveCommand: 'comet classic openspec -- archive stalled-change',
+      }),
+    ]);
+  }, 30_000);
 
   it('prints the next command for active changes', async () => {
     const changeDir = path.join(classicChangesDir(tmpDir), 'next-build');

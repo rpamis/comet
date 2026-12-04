@@ -59132,6 +59132,44 @@
           ]
         }
       ]
+    },
+    {
+      "id": "status-plain-openspec-labels-local-task-estimate",
+      "behavior": "普通 OpenSpec 变更在文本和 JSON 中区分 OpenSpec 已确认进度与本地任务估算。",
+      "sources": ["https://github.com/rpamis/comet/pull/617#discussion_r4795910474"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在临时项目为普通变更写入一项已完成的减号任务和一项未完成的加号任务。OpenSpec 2.3.0 返回 1/2。移除命令后运行 status，旧版静默显示 1/1。",
+      "expected": "确认值在 JSON 中标记为 openspec；本地 1/1 在文本中标为本地估算，JSON 标记为 local-estimate。未确认时不建议带 -y 的归档。",
+      "forbidden": "把上游未确认的本地计数显示成无标注的进度，或用本地计数确认归档就绪。",
+      "rootCause": "status 序列化回退计数时丢失了计数来源。",
+      "tests": [
+        {
+          "file": "test/app/status.test.ts",
+          "namePattern": "bin/comet.js status reports OpenSpec task progress for plain changes and Classic progress for Classic changes",
+          "requiredNames": [
+            "status command bin/comet.js status reports OpenSpec task progress for plain changes and Classic progress for Classic changes"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "status-plain-openspec-bounds-task-progress-query",
+      "behavior": "普通 OpenSpec 变更的任务进度查询超时时，comet status 返回未确认的进度且不推荐跳过确认的归档。",
+      "sources": ["https://github.com/rpamis/comet/pull/617#discussion_r4795910465"],
+      "coverageLevel": "public-cli",
+      "reproduction": "用会在报告进度后停留 12 秒的 OpenSpec 测试程序运行 bin/comet.js status --json。旧版在 9 秒的测试期限内无法返回。",
+      "expected": "status 在测试期限内正常返回，进度为 local-estimate，archiveReady 为 false，推荐命令不带 -y。",
+      "forbidden": "等待归档命令的两分钟超时，或把超时子进程的输出当作已确认进度。",
+      "rootCause": "只读任务进度查询继承了执行 OpenSpec 归档命令的超时。",
+      "tests": [
+        {
+          "file": "test/app/status.test.ts",
+          "namePattern": "bin/comet.js status stops waiting for a stalled OpenSpec progress query",
+          "requiredNames": [
+            "status command bin/comet.js status stops waiting for a stalled OpenSpec progress query"
+          ]
+        }
+      ]
     }
   ],
   "historicalTestMigrations": [

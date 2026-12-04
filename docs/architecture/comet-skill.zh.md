@@ -26,7 +26,7 @@ flowchart LR
     App --> Dependency[固定的 Skill 依赖]
 ```
 
-Codex、DSH 和 Claude Code 的文件式安装迁移由 [plugin-migration.ts](../../domains/skill/plugin-migration.ts) 记录。独立 CLI 和可执行的停用回调通过 [plugin-restore.ts](../../domains/skill/plugin-restore.ts) 恢复当前发现范围内的迁移内容。ZCode 插件沿用项目 Router。
+Codex、DSH 和 Claude Code 的文件式安装迁移由 [plugin-migration.ts](../../domains/skill/plugin-migration.ts) 记录。独立 CLI 和可执行的停用回调通过 [plugin-restore.ts](../../domains/skill/plugin-restore.ts) 恢复当前发现范围内的迁移内容。ZCode 市场插件随插件启停共享 Router。切回文件式安装时，按平台提示重新启用原有的项目 Router。
 
 ## 结构化 Skill 与 Run
 
@@ -85,6 +85,20 @@ flowchart TD
 | 平台 Hook 输入与输出     | [hook-adapter.ts](../../platform/process/hook-adapter.ts)、[stdin-read.ts](../../platform/process/stdin-read.ts)                                                                                                                       |
 | 桌面插件及 Hook 注册     | [Claude Code 构建](../../scripts/build/build-claude-plugin.mjs)、[Claude Code Hook](../../plugin/claude/hooks/hooks.json)、[ZCode 构建](../../scripts/build/build-zcode-plugin.mjs)、[ZCode Hook](../../plugin/zcode/hooks/hooks.json) |
 | 工作流应用依赖           | [skill-adapter.ts](../../domains/workflow-application/skill-adapter.ts)、[skill-executor.ts](../../domains/workflow-application/skill-executor.ts)                                                                                     |
+
+## 项目状态
+
+```mermaid
+flowchart LR
+    CLI[comet status] --> Entry[Entry 项目状态]
+    Entry -->|Classic 任务| Parser[Classic 任务解析]
+    Entry -->|普通 OpenSpec 变更| Progress[Classic 进度查询]
+    Progress --> OpenSpec[openspec list --json]
+```
+
+`comet status` 通过 [Entry 项目状态](../../domains/comet-entry/project-status.ts) 读取变更。Classic 任务进度复用 [Classic 任务解析](../../domains/comet-classic/classic-tasks.ts) 的任务行规则。项目有普通 OpenSpec 变更时，Entry 通过同一模块的 `readOpenSpecTaskProgress` 调用 [Classic OpenSpec 执行入口](../../domains/comet-classic/classic-openspec-execution.ts)，在归档命令使用的 OpenSpec 项目目录中运行一次 `openspec list --json`。进度查询关闭该子进程的遥测，最多等 3 秒。
+
+普通变更的 `taskProgressSource` 为 `openspec` 时，`tasksCompleted` 和 `tasksTotal` 来自 OpenSpec。命令不可用、超时、输出不可解析或未返回该变更时，文本标明本地估算或进度未确认，JSON 使用 `local-estimate`。本地估算不用于判断归档就绪。只有 OpenSpec 确认至少有一项任务，且全部完成时，`archiveReady` 才为 `true`，建议归档命令才带 `-y`。
 
 ## 任务记忆
 

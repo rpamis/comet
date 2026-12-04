@@ -59,7 +59,15 @@ function displayChangeSection(
 
   for (let i = 0; i < changes.length; i++) {
     const c = changes[i];
-    const taskStr = c.tasksTotal > 0 ? ` [${c.tasksCompleted}/${c.tasksTotal} tasks]` : '';
+    const estimate = c.taskProgressSource === 'local-estimate';
+    const estimateLabel = locale === 'zh-CN' ? '，本地估算' : ', local estimate';
+    let taskStr = '';
+    if (c.tasksTotal > 0) {
+      taskStr = ` [${c.tasksCompleted}/${c.tasksTotal} tasks${estimate ? estimateLabel : ''}]`;
+    } else if (estimate) {
+      taskStr =
+        locale === 'zh-CN' ? ' [OpenSpec 任务进度未确认]' : ' [OpenSpec task progress unconfirmed]';
+    }
     const classification = c.cometManaged ? 'Comet' : 'OpenSpec';
     const phase = c.phase ? `phase: ${c.phase}` : 'plain change';
     console.log(`  ${i + 1}. ${c.name} [${classification}] [${phase}${taskStr}]`);
