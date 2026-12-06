@@ -24,3 +24,13 @@ export function spawnInstalledCometCommand(args: readonly string[], cwd: string)
   const invocation = resolveNodeCliCommand('comet', args, { cwd, env });
   return spawnCommand(invocation.command, invocation.args, { cwd, env: invocation.env ?? env });
 }
+
+/**
+ * Spawn a Comet CLI from an absolute entry path returned by `ensureCodexPluginCli()`.
+ * This avoids PATH lookup and ensures the same installation is used for both version
+ * checks and update jobs.
+ */
+export function spawnCometEntryCommand(entry: string, args: readonly string[], cwd: string) {
+  const env = { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' };
+  return spawnCommand(process.execPath, [entry, ...args], { cwd, env });
+}

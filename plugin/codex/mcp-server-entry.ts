@@ -5,6 +5,10 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { createDashboardMcpServer } from './mcp-server.js';
 import { discoverDashboardProjectRoot } from '../../domains/dashboard/project-root.js';
 import { ensureCodexPluginCli } from '../../platform/install/codex-plugin-cli.js';
+import {
+  spawnCometEntryCommand,
+  spawnInstalledCometCommand,
+} from '../../platform/process/comet-command.js';
 import { preparePluginIntegration } from '../../domains/skill/plugin-integration.js';
 import {
   migratePluginInstallation,
@@ -12,12 +16,17 @@ import {
 } from '../../domains/skill/plugin-migration.js';
 
 let resolvedCliVersion: string | undefined;
+let resolvedCliEntry: string | undefined;
 const application = createDashboardMcpServer({
   projectPath: await discoverDashboardProjectRoot(process.cwd()),
   webRoot: fileURLToPath(new URL('./web/', import.meta.url)),
   appHtml: await fs.readFile(new URL('./dashboard-app.html', import.meta.url), 'utf8'),
   icon: `data:image/png;base64,${await fs.readFile(new URL('../assets/icon.png', import.meta.url), 'base64')}`,
   cliVersionProvider: () => resolvedCliVersion,
+  spawnUpdateCommand: (args, cwd) =>
+    resolvedCliEntry
+      ? spawnCometEntryCommand(resolvedCliEntry, args, cwd)
+      : spawnInstalledCometCommand(args, cwd),
 });
 let cliPreparation: ReturnType<typeof ensureCodexPluginCli> | undefined;
 let migration: PluginMigrationResult | undefined;
@@ -27,6 +36,7 @@ function prepareCli() {
   })
     .then(async (cli) => {
       resolvedCliVersion = cli.version;
+      resolvedCliEntry = cli.entry;
       if (process.env.COMET_PLUGIN_SKIP_INTEGRATION !== '1') {
         const prepared = await preparePluginIntegration({
           platform: 'codex',

@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import path from 'node:path';
 import { existsSync } from 'node:fs';
-import { spawnCometCommand } from '../../platform/process/comet-command.js';
+import { spawnCometCommand, spawnCometEntryCommand } from '../../platform/process/comet-command.js';
 import { spawnCommand } from '../../platform/process/spawn-command.js';
 import { redactCommandOutput } from '../../platform/process/redact-command-output.js';
 
@@ -33,6 +33,19 @@ it('falls back to the installed comet command when no relative CLI entry exists'
   expect(spawnCommand).toHaveBeenCalledWith(
     'comet',
     args,
+    expect.objectContaining({
+      cwd: '/plugin-project',
+      env: expect.objectContaining({ NO_COLOR: '1' }),
+    }),
+  );
+});
+it('uses the absolute entry path and Node executable without a PATH lookup', () => {
+  const args = ['update', '--all-projects', '--yes', '--target-version', '0.5.1'];
+  const entry = '/usr/local/lib/node_modules/@rpamis/comet/bin/comet.js';
+  spawnCometEntryCommand(entry, args, '/plugin-project');
+  expect(spawnCommand).toHaveBeenCalledWith(
+    process.execPath,
+    [entry, ...args],
     expect.objectContaining({
       cwd: '/plugin-project',
       env: expect.objectContaining({ NO_COLOR: '1' }),
