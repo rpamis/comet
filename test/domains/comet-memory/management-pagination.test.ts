@@ -43,6 +43,20 @@ async function fixture(
 }
 
 describe('personal memory management pagination', () => {
+  it('returns a user-authored reason without translating it', async () => {
+    await fixture(async (_repository, service) => {
+      await service.remember({
+        scope: 'global',
+        category: 'preference',
+        text: 'Keep the original wording.',
+        reason: 'Paramètres',
+        language: 'en-US',
+      });
+      const snapshot = await service.manage({ query: 'Keep the original' });
+      expect(snapshot.records).toEqual([expect.objectContaining({ reason: 'Paramètres' })]);
+    }, 0);
+  });
+
   it('paginates current memories without including superseded or forgotten records', async () => {
     await fixture(async (repository, service) => {
       const state = await repository.readState();

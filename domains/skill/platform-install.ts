@@ -314,7 +314,6 @@ function getManagedSkillReplacementPaths(
   const allowed = new Set<string>();
   const managedPaths = [
     ...getManagedSkillPathsForSelection(manifest, workflowSelection),
-    ...RETIRED_SHARED_SKILL_PATHS,
     ...(workflowSelection === 'classic' ? [] : RETIRED_COMET_OWNED_SKILL_PATHS),
   ];
 
@@ -577,6 +576,7 @@ async function removeRetiredCometOwnedSkillPaths(
 ): Promise<{ removed: number; failed: number }> {
   let removed = 0;
   let failed = 0;
+  let retiredMemorySources: Record<string, string[]> | undefined;
 
   for (const skillsRoot of new Set(skillsRoots.map((root) => path.resolve(root)))) {
     const rootStat = await lstatOrNull(skillsRoot);
@@ -588,6 +588,7 @@ async function removeRetiredCometOwnedSkillPaths(
 
     for (const relativePath of retiredPaths) {
       const parts = relativePath.split('/');
+      const retiredMemory = RETIRED_SHARED_SKILL_PATHS.some((file) => file === relativePath);
       let current = skillsRoot;
       let parentMissing = false;
       let unsafeParent = false;
@@ -628,6 +629,12 @@ async function removeRetiredCometOwnedSkillPaths(
               return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
             });
             if (!isManagedTarget) {
+              if (retiredMemory) {
+                console.warn(
+                  `    Preserved unrecognized retired Comet Skill file: ${path.join(skillsRoot, relativePath)}`,
+                );
+                continue;
+              }
               failed++;
               continue;
             }
@@ -641,6 +648,18 @@ async function removeRetiredCometOwnedSkillPaths(
         const target = path.join(skillsRoot, ...parts);
         const targetStat = await lstatOrNull(target);
         if (!targetStat) continue;
+        if (retiredMemory) {
+          retiredMemorySources ??= await readJson<Record<string, string[]>>(
+            path.join(getAssetsDir(), 'retired-comet-memory.json'),
+          );
+          const source = targetStat.isFile()
+            ? (await readFile(target, 'utf8')).replaceAll('\r\n', '\n')
+            : null;
+          if (source === null || !retiredMemorySources[relativePath].includes(source)) {
+            console.warn(`    Preserved unrecognized retired Comet Skill file: ${target}`);
+            continue;
+          }
+        }
         if (!targetStat.isFile() && !targetStat.isSymbolicLink()) {
           failed++;
           continue;

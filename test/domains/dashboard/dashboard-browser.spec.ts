@@ -2281,6 +2281,7 @@ test('localizes legacy system metadata while keeping authored knowledge and memo
     authority: 'explicit',
     category: '项目约定',
     text: '回答问题都用中文',
+    reason: 'Paramètres',
     memoryType: 'collaboration-policy',
     lastApplication: {
       ...base.lastApplication,
@@ -2341,6 +2342,14 @@ test('localizes legacy system metadata while keeping authored knowledge and memo
   await expect(row.locator('.dashboard-memory-why')).toContainText(
     'Requested directly by the user; Explicitly set by the user; Current project matches',
   );
+  await row.getByText('回答问题都用中文', { exact: true }).click();
+  const memoryReason = page.locator('p').filter({ hasText: /^Paramètres$/u });
+  await expect(memoryReason).toBeVisible();
+  await selectDashboardLanguage(page, 'Français');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'fr-FR');
+  await selectDashboardLanguage(page, 'English');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en-US');
+  await expect(memoryReason).toBeVisible();
   expect(writes).toBe(0);
 });
 

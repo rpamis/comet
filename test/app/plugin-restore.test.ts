@@ -2,13 +2,16 @@ import { execFileSync } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
 import { parse } from 'smol-toml';
 import { migratePluginInstallation } from '../../domains/skill/plugin-migration.js';
 import { buildPluginIntegration } from '../../scripts/build/build-plugin-integration.mjs';
 import { buildNodeHookCommand } from '../../platform/process/hook-command.js';
+import { ensureCliBuilt } from '../helpers/ensure-cli-built.js';
 
 let home: string, project: string, plugin: string;
+beforeAll(() => ensureCliBuilt(path.resolve('.')), 120_000);
+
 beforeEach(async () => {
   home = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'comet-612-')));
   project = path.join(home, 'project');

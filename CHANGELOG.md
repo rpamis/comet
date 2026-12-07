@@ -8,7 +8,7 @@ All notable changes to @rpamis/comet will be documented in this file.
 
 - **ZCode plugin Guard**: The market-installed Comet plugin protects workflow writes from the project root and its subdirectories. It checks large `Write` and `Edit` requests that include ZCode's duplicate tool fields, and blocks the write if the Guard process fails. Start a new project with `/comet` without registering a separate project Hook. The plugin's `check_comet` tool identifies old file-based hooks that also match `Write` or `Edit` and points to the right place to disable them when switching to the plugin Guard ([#605](https://github.com/rpamis/comet/issues/605)).
 
-- **Dashboard and README languages**: Choose from 12 interface languages and keep your selection across sessions. The repository README is available in the same languages, and the English documentation uses localized illustrations and installation images ([#616](https://github.com/rpamis/comet/issues/616)).
+- **Dashboard and README languages**: Choose from 12 interface languages and keep your selection across sessions. Project content and personal memory notes retain their original wording. The repository README is available in the same languages, and the English documentation uses localized illustrations and installation images ([#616](https://github.com/rpamis/comet/issues/616)).
 
 ### Changed
 
@@ -26,7 +26,7 @@ All notable changes to @rpamis/comet will be documented in this file.
 
 - **Desktop plugin migration**: Restore standalone Codex and DSH skills and hooks after removing Comet. Claude Code users can back up and restore their file-based Routers when switching installations. Run `comet plugin restore . --platform <platform>` in each affected project ([#612](https://github.com/rpamis/comet/issues/612)).
 
-- **Builder result recovery**: Native Supervisor Child Builders save reports before notifying their Supervisor. Resume on another agent platform to receive those reports or recover an original Native Builder report. Classic Build completion can resume an interrupted submission and safely repeat a saved result ([#613](https://github.com/rpamis/comet/issues/613)).
+- **Builder result recovery**: Native Supervisor Child Builders save reports before notifying their Supervisor. Resume on another agent platform to receive saved reports or recover an original Builder report, including corrections to a rejected Child report. Classic Build completion can resume an interrupted submission and safely repeat a saved result ([#613](https://github.com/rpamis/comet/issues/613)).
 
 - **Native verification capabilities**: Check for a separate session when independent verification is required or selected. Eligible tasks can continue in the current session on platforms without delegation.
 - **Classic check help**: The command group explains that legacy `check run` returns platform execution guidance.
@@ -37,7 +37,7 @@ All notable changes to @rpamis/comet will be documented in this file.
 
 ### Removed
 
-- **Automatic memory observation and review**: Removed `comet memory observe`, the `comet-memory` review Skill and `comet task --learning-check`. Save confirmed preferences with `comet memory remember`.
+- **Automatic memory observation and review**: Removed `comet memory observe`, the `comet-memory` review Skill and `comet task --learning-check`. Updates preserve custom files named `comet-memory`. Save confirmed preferences with `comet memory remember`.
 - **Project review queue**: Removed `comet knowledge review` and the `comet task` options `--learning-file`, `--project-learning-check` and `--memory`. Save reusable lessons with `comet knowledge remember` or Dashboard.
 - **Context outcome feedback**: Removed `comet knowledge feedback` and the `comet task` options `--application`, `--outcome`, `--decision`, `--verification` and `--verification-result`. Use explicit correction or forgetting. Dashboard removes feedback metrics, automatic-learning controls and review status while continuing to show delivery.
 - **Memory maintenance options**: Removed `memory.learning`, `comet memory pause --learning`, `comet memory pause --resume` and `comet memory sync --learning-timeout-ms`. Retrieval uses `memory.retrieval` or `pause --retrieval`.

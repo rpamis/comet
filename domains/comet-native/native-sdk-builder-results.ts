@@ -32,8 +32,20 @@ async function readReport(file: string): Promise<RuntimeOutcome | undefined> {
   return source === undefined ? undefined : parseRuntimeOutcome(JSON.parse(source));
 }
 
-function assertMatchingReport(saved: RuntimeOutcome | undefined, outcome: RuntimeOutcome): void {
-  if (saved?.claimToken === outcome.claimToken && !isDeepStrictEqual(saved, outcome))
+function rejectedBuilderReport(action: RuntimeAction, report: RuntimeOutcome | undefined) {
+  return action.rejectedOutcomes?.find(({ outcome }) => outcome.outcomeId === report?.outcomeId);
+}
+
+function assertMatchingReport(
+  action: RuntimeAction,
+  saved: RuntimeOutcome | undefined,
+  outcome: RuntimeOutcome,
+): void {
+  if (
+    saved?.claimToken === outcome.claimToken &&
+    !isDeepStrictEqual(saved, outcome) &&
+    !rejectedBuilderReport(action, saved)
+  )
     throw new Error('This original Child Action already has a different saved result');
 }
 
@@ -43,7 +55,7 @@ export async function assertSavedChildBuilderResultMatches(
 ): Promise<void> {
   const worktree = childWorktree(action);
   if (action.stepId !== 'supervisor.child.builder' || !worktree) return;
-  assertMatchingReport(await readReport(reportPath(action, worktree)), outcome);
+  assertMatchingReport(action, await readReport(reportPath(action, worktree)), outcome);
 }
 
 export async function saveNativeChildBuilderResult(
@@ -56,7 +68,7 @@ export async function saveNativeChildBuilderResult(
   const file = reportPath(action, worktree);
   const previous = await readReport(file);
   if (isDeepStrictEqual(previous, outcome)) return;
-  assertMatchingReport(previous, outcome);
+  assertMatchingReport(action, previous, outcome);
   await atomicWriteJson(file, outcome);
 }
 
@@ -95,9 +107,7 @@ export async function nativeBuilderResultHandoffs(run: WorkflowRun, projectRoot:
         report = undefined;
         problem = 'Saved report belongs to a different Action or claim';
       }
-      const rejected = action.rejectedOutcomes?.find(
-        ({ outcome }) => outcome.outcomeId === report?.outcomeId,
-      );
+      const rejected = rejectedBuilderReport(action, report);
       return { action, worktree, report, problem: rejected?.reason ?? problem };
     }),
   );

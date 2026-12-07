@@ -28,6 +28,8 @@ flowchart LR
 
 Codex、DSH 和 Claude Code 的文件式安装迁移由 [plugin-migration.ts](../../domains/skill/plugin-migration.ts) 记录。独立 CLI 和可执行的停用回调通过 [plugin-restore.ts](../../domains/skill/plugin-restore.ts) 恢复当前发现范围内的迁移内容。ZCode 市场插件随插件启停共享 Router。切回文件式安装时，按平台提示重新启用原有的项目 Router。
 
+更新时，[文件式安装](../../domains/skill/platform-install.ts) 对照随包提供的[旧版发布内容](../../assets/retired-comet-memory.json) 清理已退役的 `comet-memory` 文件。用户自写、编辑过的同名文件或无法确认来源的链接会保留，并在更新输出中显示路径。
+
 ## 结构化 Skill 与 Run
 
 ```mermaid

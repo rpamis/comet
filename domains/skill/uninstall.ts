@@ -740,11 +740,13 @@ export async function removeLegacyCometSkillsForPlatform(
   const legacyDirs = getPlatformSkillsDirs(platform, scope).filter((dir) => dir !== canonicalDir);
   if (legacyDirs.length === 0) return { removed: 0, failed: 0 };
 
-  const managedSkills = [
-    ...getManagedSkillPaths(await readManifest()),
-    ...RETIRED_SHARED_SKILL_PATHS,
-  ];
-  return removeManagedSkillsFromDirs(baseDir, legacyDirs, managedSkills);
+  const managedSkills = getManagedSkillPaths(await readManifest());
+  const active = await removeManagedSkillsFromDirs(baseDir, legacyDirs, managedSkills);
+  const retired = await removeRetiredCometOwnedSkillPaths(
+    legacyDirs.map((dir) => path.join(baseDir, dir, 'skills')),
+    RETIRED_SHARED_SKILL_PATHS,
+  );
+  return { removed: active.removed + retired.removed, failed: active.failed + retired.failed };
 }
 
 async function removeCometSkillsForPlatform(

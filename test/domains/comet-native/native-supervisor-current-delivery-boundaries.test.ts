@@ -9,7 +9,10 @@ import { defineNativeWorkflowApplication } from '../../../domains/comet-native/n
 import { nativeSdkSupervisorIntegrateExecutor } from '../../../domains/comet-native/native-sdk-supervisor-integrate.js';
 import { inspectNativeSdkRun } from '../../../domains/comet-native/native-runtime-ownership.js';
 
-async function supervisorBuilderFixture(mode: 'dependent' | 'parallel' | 'ordinary' = 'dependent') {
+async function supervisorBuilderFixture(
+  mode: 'dependent' | 'parallel' | 'ordinary' = 'dependent',
+  bundle = process.env.COMET_BUILDER_TEST_BUNDLE,
+) {
   const base = await fs.mkdtemp(path.join(os.tmpdir(), 'native-current-parent-frontier-'));
   roots.push(base);
   const root = path.join(base, 'project');
@@ -33,7 +36,6 @@ async function supervisorBuilderFixture(mode: 'dependent' | 'parallel' | 'ordina
   const name = 'frontier';
   const invoke = async (...args: string[]) => {
     const input = [...args, '--project-root', root, '--json'];
-    const bundle = process.env.COMET_BUILDER_TEST_BUNDLE;
     if (!bundle) return runNativeCli(input);
     const result = spawnSync(process.execPath, [path.resolve(bundle), ...input], {
       cwd: root,
@@ -276,6 +278,77 @@ it.each(['saved report', 'original report'] as const)(
     ).toEqual(verifier);
   },
 );
+
+it.each(['recover-result', 'save-result'] as const)(
+  'accepts a corrected Child report after rejection through --%s',
+  async (command) => {
+    const { root, name, cli, invoke, task, result } = await supervisorBuilderFixture(
+      'dependent',
+      'assets/skills/comet-native/scripts/comet-native-runtime.mjs',
+    );
+    const actionId = task.task.actionId;
+    const worktree = task.workspace.projectRoot;
+    const readRun = async () => (await inspectNativeSdkRun(root, name)).run;
+    const original = (await readRun()).actions.find(({ id }) => id === actionId)!;
+    const git = (...args: string[]) =>
+      execFileSync('git', args, { cwd: worktree, encoding: 'utf8' }).trim();
+    const staleCommit = git('rev-parse', 'HEAD');
+    await fs.writeFile(path.join(worktree, 'api.txt'), 'implementation');
+    git('add', 'api.txt');
+    git(
+      '-c',
+      'user.name=Fixture',
+      '-c',
+      'user.email=fixture@example.test',
+      'commit',
+      '-m',
+      'candidate',
+    );
+    const candidateCommit = git('rev-parse', 'HEAD');
+    const checks = [{ name: 'API check', result: 'passed', note: 'Checked current candidate' }];
+    const writeReport = (commit: string) =>
+      fs.writeFile(
+        result,
+        JSON.stringify({
+          status: 'succeeded',
+          output: { candidateCommit: commit, checks, requireIndependentReview: true },
+        }),
+      );
+    const outcomeArgs = ['next', name, '--action', actionId, '--result', result];
+    const save = [...outcomeArgs, '--session', original.claim!.sessionId!, '--save-result'];
+    const recover = [...outcomeArgs, '--session', 'new-platform-supervisor', '--recover-result'];
+    await writeReport(staleCommit);
+    await cli(...save);
+    await cli('next', name);
+    const waiting = await cli('status', name);
+    expect(waiting.builderResults).toContainEqual(
+      expect.objectContaining({ actionId, state: 'needs-reconciliation' }),
+    );
+    const rejected = (await readRun()).actions.find(({ id }) => id === actionId)!;
+    expect(rejected.outcome).toBeUndefined();
+    expect(rejected.rejectedOutcomes).toHaveLength(1);
+
+    await writeReport(candidateCommit);
+    expect((await invoke(...recover, 'wrong-claim')).exitCode).not.toBe(0);
+    const correct = command === 'save-result' ? save : [...recover, original.claim!.token];
+    await cli(...correct);
+    await cli('next', name);
+    await cli(...correct);
+    const accepted = await readRun();
+    const recorded = accepted.actions.find(({ id }) => id === actionId)!;
+    expect(recorded.claim).toEqual(original.claim);
+    expect(recorded.rejectedOutcomes).toEqual(rejected.rejectedOutcomes);
+    expect(recorded.outcome?.output).toMatchObject({ candidateCommit, checks });
+    if (command === 'recover-result')
+      expect(recorded.outcome?.summary).toContain('new-platform-supervisor');
+    expect(accepted.actions.filter(({ stepId }) => stepId === 'supervisor.child.verifier')).toEqual(
+      [expect.objectContaining({ status: 'pending' })],
+    );
+    await writeReport(staleCommit);
+    expect((await invoke(...correct)).exitCode).not.toBe(0);
+  },
+);
+
 it.each([true, false])(
   'recovers an ordinary Native Builder without a Git commit and keeps its independent Verify choice (%s)',
   async (requireIndependentReview) => {

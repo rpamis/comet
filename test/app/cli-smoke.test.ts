@@ -32,6 +32,65 @@ describe('built CLI smoke', () => {
     await fs.rm(projectRoot, { recursive: true, force: true });
   });
 
+  it('preserves user files with the retired comet-memory paths during update', async () => {
+    const env = {
+      ...process.env,
+      HOME: projectRoot,
+      USERPROFILE: projectRoot,
+      CLAUDE_CONFIG_DIR: path.join(projectRoot, 'claude-home'),
+      APPDATA: path.join(projectRoot, 'AppData/Roaming'),
+      LOCALAPPDATA: path.join(projectRoot, 'AppData/Local'),
+    };
+    const invoke = (...args: string[]) =>
+      spawnSync(process.execPath, [cli, ...args], { cwd: projectRoot, env, encoding: 'utf8' });
+    const initialized = invoke(
+      'init',
+      '.',
+      '--yes',
+      '--platform',
+      'claude',
+      '--workflow',
+      'native',
+    );
+    expect(initialized.status, initialized.stderr || initialized.stdout).toBe(0);
+    const retired = path.join(projectRoot, '.claude', 'skills', 'comet-memory');
+    await fs.mkdir(path.join(retired, 'agents'), { recursive: true });
+    const skill = path.join(retired, 'SKILL.md');
+    const agent = path.join(retired, 'agents', 'openai.yaml');
+    await fs.writeFile(
+      skill,
+      '---\nname: comet-memory\ndescription: My own memory workflow\n---\n',
+    );
+    await fs.writeFile(agent, 'interface:\n  display_name: My memory workflow\n');
+    const args = [
+      'update',
+      '.',
+      '--platform',
+      'claude',
+      '--scope',
+      'project',
+      '--skip-self-update',
+      '--yes',
+      '--json',
+    ];
+    const updated = invoke(...args);
+    expect(updated.status, updated.stderr || updated.stdout).toBe(0);
+    expect(JSON.parse(updated.stdout).skills.cleanupFailed).toBe(0);
+    await expect(fs.readFile(skill, 'utf8')).resolves.toContain('My own memory workflow');
+    await expect(fs.readFile(agent, 'utf8')).resolves.toContain('My memory workflow');
+    expect(updated.stderr).toContain('comet-memory');
+
+    const published = JSON.parse(
+      await fs.readFile(path.join(repositoryRoot, 'assets', 'retired-comet-memory.json'), 'utf8'),
+    ) as Record<string, string[]>;
+    await fs.writeFile(skill, published['comet-memory/SKILL.md'].at(-1)!);
+    await fs.writeFile(agent, published['comet-memory/agents/openai.yaml'].at(-1)!);
+    const cleaned = invoke(...args);
+    expect(cleaned.status, cleaned.stderr || cleaned.stdout).toBe(0);
+    await expect(fs.access(skill)).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(fs.access(agent)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
   it('rejects retired memory observations and completes tasks without recording personal learning', () => {
     const env = {
       ...process.env,

@@ -9695,7 +9695,7 @@ function PersonalMemoryCenter({ data, readOnly = false, demo = false, onInvoke, 
                     <strong>{selectedRecord.applicationCount ?? 0}</strong>
                   </div>
                 </div>
-                {selectedRecord.reason && <p>{systemText(selectedRecord.reason)}</p>}
+                {selectedRecord.reason && <p>{selectedRecord.reason}</p>}
               </section>
             </>
           ) : (

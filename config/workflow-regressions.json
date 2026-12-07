@@ -2,6 +2,73 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "update-preserves-custom-retired-memory-skill",
+      "behavior": "更新清理旧版 comet-memory 时保留自定义同名文件",
+      "sources": ["report:2026-12-07-059-review"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在临时 Claude Native 项目写入自定义的 comet-memory/SKILL.md 和 agents/openai.yaml，再执行 comet update --skip-self-update --yes --json。059 审查基线 2b9f5fdca 返回成功，但删除自定义文件。",
+      "expected": "更新保留自定义文件并报告路径，仍能清理内容与已发布版本一致的旧文件。",
+      "forbidden": "仅依据文件路径删除自定义内容。",
+      "rootCause": "清理名单只核对退役相对路径和文件类型，未验证文件来自旧版 Comet。",
+      "tests": [
+        {
+          "file": "test/app/cli-smoke.test.ts",
+          "namePattern": "^built CLI smoke preserves user files with the retired comet-memory paths during update$",
+          "requiredNames": [
+            "built CLI smoke preserves user files with the retired comet-memory paths during update"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "native-child-builder-corrects-rejected-report",
+      "behavior": "原 Builder 或新会话可修正已拒收的 Child 回报",
+      "sources": ["report:2026-12-07-059-review", "https://github.com/rpamis/comet/issues/613"],
+      "coverageLevel": "public-cli",
+      "reproduction": "用 Native Runtime 公开命令保存包含旧提交的 Child 回报，父 next 拒收后提交匹配当前 worktree 的回报。059 审查基线 2b9f5fdca 的 --save-result 和 --recover-result 均返回 65。",
+      "expected": "原 Builder 可重新保存，新会话可凭原领取补录。两条路径保留原领取和拒收历史，使用正确候选并生成一个独立 Verifier。",
+      "forbidden": "使用错误的领取凭据推进、覆盖已接受的结果或在重放时生成第二个 Verifier。",
+      "rootCause": "Child 本地报告冲突检查没有区分 Run 已拒收的报告与仍待接收的报告。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-supervisor-current-delivery-boundaries.test.ts",
+          "namePattern": "^accepts a corrected Child report after rejection through --(recover|save)-result$",
+          "requiredNames": [
+            "accepts a corrected Child report after rejection through --recover-result",
+            "accepts a corrected Child report after rejection through --save-result"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-memory-language-preserves-authored-reason",
+      "behavior": "Dashboard 切换语言后保留个人记忆说明原文",
+      "sources": ["report:2026-12-07-059-review", "https://github.com/rpamis/comet/issues/616"],
+      "coverageLevel": "unit",
+      "reproduction": "个人记忆说明写入 Paramètres，在 Dashboard 从英语切到法语再切回英语。059 审查基线 2b9f5fdca 显示 Settings。",
+      "expected": "管理结果保存原始说明，Dashboard 切换后仍显示原文，系统检索说明正常翻译。",
+      "forbidden": "把原始说明作为界面文案重新翻译。",
+      "rootCause": "个人记忆的自由说明被传给用于解析系统消息的反向词表。",
+      "tests": [
+        {
+          "file": "test/domains/comet-memory/management-pagination.test.ts",
+          "namePattern": "^personal memory management pagination returns a user-authored reason without translating it$",
+          "requiredNames": [
+            "personal memory management pagination returns a user-authored reason without translating it"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Dashboard Chromium 语言切换",
+          "status": "verified",
+          "evidence": [
+            "Windows Chromium，Playwright 用例 localizes legacy system metadata while keeping authored knowledge and memory unchanged。旧词表渲染在法语切回英语后失败，修复后原文仍在，系统检索说明仍可翻译，且没有向 API 写入。"
+          ]
+        }
+      ]
+    },
+    {
       "id": "plugin-612-codex-skills",
       "behavior": "Codex 卸载后恢复独立 Skill",
       "sources": ["https://github.com/rpamis/comet/issues/612"],
