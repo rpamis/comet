@@ -509,10 +509,37 @@ export async function advanceNativeSdkTask(options: NativeTaskOptions): Promise<
   const owned = await loadOwnedNativeSdkRuntime(options.projectRoot, options.name);
   let run = await owned.runtime.inspect(options.name);
   const originalRun = run;
-  const taskResult = async (...args: Parameters<typeof projectTaskResult>) => ({
-    ...(await projectTaskResult(...args)),
-    workflowCompleted: hasNativeCompletedWork(originalRun, args[1]),
-  });
+  const taskResult = async (...args: Parameters<typeof projectTaskResult>) => {
+    const [, current] = args;
+    const projected = await projectTaskResult(...args);
+    const finalized = current.actions.find(
+      (action) =>
+        action.stepId === 'archive.finalize' &&
+        action.status === 'succeeded' &&
+        !originalRun.actions.some((old) => old.id === action.id && old.status === 'succeeded'),
+    );
+    const receipt = finalized?.outcome?.output as
+      { archiveRef?: string; specs?: readonly { capability: string }[] } | undefined;
+    const root = current.input as { artifactRootRef: string };
+    return {
+      ...projected,
+      workflowCompleted: hasNativeCompletedWork(originalRun, current),
+      ...(current.status === 'completed' && receipt?.archiveRef && projected.exitCode === 0
+        ? {
+            completedArchiveLearning: {
+              changedPaths: (receipt.specs ?? [])
+                .slice(0, 24)
+                .map(({ capability }) =>
+                  path.posix.join(root.artifactRootRef, 'comet', 'specs', capability, 'spec.md'),
+                ),
+              artifactRefs: [
+                path.posix.join(root.artifactRootRef, 'comet', 'archive', receipt.archiveRef),
+              ],
+            },
+          }
+        : {}),
+    };
+  };
   if (owned.application)
     throw new NativeUsageError(
       '当前高层任务入口适用于新建内置 SDK Run；此需求请继续使用原响应中的命令。',

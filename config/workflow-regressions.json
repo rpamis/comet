@@ -2,6 +2,25 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "native-sdk-auto-archive-project-learning",
+      "behavior": "Native SDK 自动归档记录归档事件、正式规格和归档证据，并提示复核项目知识",
+      "sources": ["https://github.com/rpamis/comet/issues/622"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在隔离 Native SDK 项目启用自动归档，通过实际 bin/comet.js 的 native next --result 提交通过的 Verify。",
+      "expected": "Run 完成；记录独立的归档事件及正式规格、归档来源，从事件生成可用知识变更线索，并提示显式维护项目知识；重报不产生重复归档事件。",
+      "forbidden": "仅记录没有归档证据的验收事件，或未经复核自动覆写既有知识。",
+      "rootCause": "CLI 学习桥使用调用命令推断结果，没有消费 SDK Run 中本次完成的归档收据。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-agent-checks.test.ts",
+          "namePattern": "^records the archive event when the native facade closes Verify and Archive$",
+          "requiredNames": [
+            "records the archive event when the native facade closes Verify and Archive"
+          ]
+        }
+      ]
+    },
+    {
       "id": "update-preserves-custom-retired-memory-skill",
       "behavior": "更新清理旧版 comet-memory 时保留自定义同名文件",
       "sources": ["report:2026-12-07-059-review"],

@@ -24,6 +24,8 @@ All notable changes to @rpamis/comet will be documented in this file.
 
 ### Fixed
 
+- **Native project knowledge**: SDK auto-archive records the finalized archive and changed Spec evidence, and prompts a review of related project knowledge without rewriting it automatically ([#622](https://github.com/rpamis/comet/issues/622)).
+
 - **Desktop plugin migration**: Restore standalone Codex and DSH skills and hooks after removing Comet. Claude Code users can back up and restore their file-based Routers when switching installations. Run `comet plugin restore . --platform <platform>` in each affected project ([#612](https://github.com/rpamis/comet/issues/612)).
 
 - **Builder result recovery**: Native Supervisor Child Builders save reports before notifying their Supervisor. Resume on another agent platform to receive saved reports or recover an original Builder report, including corrections to a rejected Child report. Classic Build completion can resume an interrupted submission and safely repeat a saved result ([#613](https://github.com/rpamis/comet/issues/613)).
