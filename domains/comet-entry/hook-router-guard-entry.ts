@@ -17,25 +17,27 @@ export interface ParsedArgs {
 export async function projectRootFrom(
   parsed: ParsedArgs,
   request?: CometHookRequest,
-): Promise<string | null> {
+): Promise<string | CometHookDecision | null> {
   if (parsed.projectRoot) {
     const candidate = request
       ? await resolveCometHookProjectRoot(parsed.projectRoot, request)
       : parsed.projectRoot;
+    if (typeof candidate !== 'string') return candidate;
     if (request && (await inspectCometRuntimeWriteTargets(candidate, request, parsed.projectRoot)))
       return candidate;
     return configuredProjectFrom(candidate);
   }
-  // A Router without --project-root is a legacy/global installation. It must
-  // use the host-provided working directory when one is available; the
-  // process cwd is often the directory where the global Hook was installed,
-  // not the project that owns the current tool request. Without a trusted
-  // request cwd there is no safe project to inspect, so leave the legacy Hook
-  // neutral instead of applying another project's phase guard.
+  // Without an explicit root, project discovery uses the session directory from the Hook event.
   if (!request?.cwd) return null;
 
   const discoveryStart = request.cwd;
   const discovered = await discoverCachedNativeProject(discoveryStart);
+  // ZCode's plugin Hook has no explicit root and can target a sibling checkout.
+  const candidate =
+    parsed.platformId === 'zcode'
+      ? await resolveCometHookProjectRoot(discovered, request, { allowUninitialized: true })
+      : discovered;
+  if (candidate !== discovered) return candidate;
   if (await inspectCometRuntimeWriteTargets(discovered, request)) return discovered;
   return configuredProjectFrom(discoveryStart);
 }
@@ -72,6 +74,7 @@ export async function runCometHookRouterGuard(
   return runWithHookReadCache(async () => {
     const projectRoot = await projectRootFrom(parsed, request);
     if (!projectRoot) return { allowed: true, reason: 'No Comet project discovered' };
+    if (typeof projectRoot !== 'string') return projectRoot;
     if (parsed.projectRoot && projectRoot !== parsed.projectRoot) {
       const runtimeDecision = await inspectCometRuntimeWriteTargets(
         projectRoot,

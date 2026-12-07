@@ -5,7 +5,14 @@ import { spawnCometCommand, spawnCometEntryCommand } from '../../platform/proces
 import { spawnCommand } from '../../platform/process/spawn-command.js';
 import { redactCommandOutput } from '../../platform/process/redact-command-output.js';
 
-vi.mock('../../platform/process/spawn-command.js', () => ({ spawnCommand: vi.fn() }));
+vi.mock('../../platform/process/spawn-command.js', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../../platform/process/spawn-command.js')>();
+  return {
+    ...original,
+    spawnCommand: vi.fn(),
+    resolveWindowsCommand: vi.fn((command: string) => command),
+  };
+});
 vi.mock('node:fs', async (importOriginal) => {
   const original = await importOriginal<typeof import('node:fs')>();
   return { ...original, existsSync: vi.fn(original.existsSync) };

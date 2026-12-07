@@ -2,7 +2,10 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { resolveWorkspaceRuntimeRootSync } from '../../platform/paths/workspace-runtime.js';
 import { readFileRaceSafe } from '../../platform/fs/race-safe-read.js';
-export { resolveWorkspaceRuntimeRootSync };
+export {
+  resolveWorkspaceRuntimeDataRoot,
+  resolveWorkspaceRuntimeRootSync,
+} from '../../platform/paths/workspace-runtime.js';
 
 /** 普通路径解析不创建目录、迁移旧布局或核对目录世代。 */
 export async function resolveWorkspaceRuntimeRoot(projectRoot: string): Promise<string> {

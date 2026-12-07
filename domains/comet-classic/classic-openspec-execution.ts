@@ -10,6 +10,7 @@ import { assertClassicOpenSpecRootHealthy } from './classic-openspec-root.js';
 export async function executeClassicOpenSpec(
   args: readonly string[],
   startPath = process.cwd(),
+  options: { env?: NodeJS.ProcessEnv } = {},
 ): Promise<ClassicCommandResult & { executionStarted?: false; executionCompleted?: boolean }> {
   const openSpecArgs = args[0] === '--' ? args.slice(1) : [...args];
   if (openSpecArgs.length === 0) {
@@ -25,8 +26,14 @@ export async function executeClassicOpenSpec(
   const command = process.env.COMET_OPENSPEC || 'openspec';
   let launch: ReturnType<typeof resolveNodeCliCommand>;
   try {
-    assertNodeCliCommandAvailable(command, openSpecArgs, { cwd: layout.openSpecBase });
-    launch = resolveNodeCliCommand(command, openSpecArgs, { cwd: layout.openSpecBase });
+    assertNodeCliCommandAvailable(command, openSpecArgs, {
+      cwd: layout.openSpecBase,
+      env: options.env,
+    });
+    launch = resolveNodeCliCommand(command, openSpecArgs, {
+      cwd: layout.openSpecBase,
+      env: options.env,
+    });
   } catch (error) {
     // 启动器或其 Node 入口在领取后消失时，尚未调用 spawnSync。
     return {
@@ -42,7 +49,7 @@ export async function executeClassicOpenSpec(
     windowsHide: true,
     // A wedged OpenSpec process must not hang the whole comet command with it.
     timeout: 120_000,
-    ...(launch.env ? { env: launch.env } : {}),
+    ...((launch.env ?? options.env) ? { env: launch.env ?? options.env } : {}),
   });
   if (result.error) {
     const code = (result.error as NodeJS.ErrnoException).code;

@@ -4,12 +4,31 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { createDefaultDashboardPluginHostFactory } from '../../domains/dashboard/default-plugin-host.js';
 import { discoverDashboardProjectRoot } from '../../domains/dashboard/project-root.js';
 import { startDashboardServer } from '../../domains/dashboard/server.js';
-import { spawnInstalledCometCommand } from '../../platform/process/comet-command.js';
+import { discoverCodexPluginCli } from '../../platform/install/codex-plugin-cli.js';
+import {
+  spawnInstalledCometCommand,
+  spawnCometEntryCommand,
+} from '../../platform/process/comet-command.js';
 import { getCurrentVersion } from '../../platform/version/version.js';
 
 const server = new McpServer({ name: 'comet-dashboard', version: getCurrentVersion() });
 let dashboard:
-  Promise<Awaited<ReturnType<typeof startDashboardServer>> & { projectPath: string }> | undefined;
+  | Promise<Awaited<ReturnType<typeof startDashboardServer>> & { projectPath: string }>
+  | undefined;
+
+// Discover the installed CLI so the update banner reports the installed version
+// rather than the bundled plugin version, and updates use the same entry.
+let resolvedCliVersion: string | undefined;
+let resolvedCliEntry: string | undefined;
+const pluginRoot = fileURLToPath(new URL('./', import.meta.url));
+void discoverCodexPluginCli({ pluginRoot })
+  .then((cli) => {
+    if (cli) {
+      resolvedCliVersion = cli.version;
+      resolvedCliEntry = cli.entry;
+    }
+  })
+  .catch(() => undefined);
 
 async function resolveProjectPath(): Promise<string> {
   const fallback = process.env.CLAUDE_PROJECT_DIR ?? process.cwd();
@@ -37,7 +56,11 @@ server.registerTool(
           webRoot: fileURLToPath(new URL('./web/', import.meta.url)),
           port: 0,
           pluginHost: createDefaultDashboardPluginHostFactory(),
-          spawnUpdateCommand: spawnInstalledCometCommand,
+          spawnUpdateCommand: (args, cwd) =>
+            resolvedCliEntry
+              ? spawnCometEntryCommand(resolvedCliEntry, args, cwd)
+              : spawnInstalledCometCommand(args, cwd),
+          cliVersionProvider: () => resolvedCliVersion,
         })),
         projectPath,
       }))

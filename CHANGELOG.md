@@ -2,12 +2,19 @@
 
 All notable changes to @rpamis/comet will be documented in this file.
 
-## What's Changed [0.5.9] - 2026-12-05
+## What's Changed [0.5.9] - 2026-12-02
+
+### Added
+
+- **ZCode plugin Guard**: The market-installed Comet plugin protects workflow writes from the project root and its subdirectories. It checks large `Write` and `Edit` requests that include ZCode's duplicate tool fields, and blocks the write if the Guard process fails. Start a new project with `/comet` without registering a separate project Hook. The plugin's `check_comet` tool identifies old file-based hooks that also match `Write` or `Edit` and points to the right place to disable them when switching to the plugin Guard ([#605](https://github.com/rpamis/comet/issues/605)).
 
 ### Fixed
 
+- **Hook Router project discovery**: Keep ordinary writes working when a registered checkout is offline or when a session starts from the user home directory. Runtime files remain protected even while the checkout is offline.
+- **Status task counts**: `comet status` takes plain OpenSpec task progress from `openspec list --json`, so a change with an open `* [ ]`, `+ [ ]` or empty `- [ ]` item is no longer shown as ready to archive. When OpenSpec cannot confirm the progress, status does not call the change ready. The suggested archive command adds `-y` only for a ready change, and the progress lookup runs OpenSpec with telemetry off. Classic progress counts the same `-` and `*` task items that Classic reads and skips fenced examples ([#596](https://github.com/rpamis/comet/issues/596)).
 - **Codex plugin Dashboard updates**: The update job now uses the absolute CLI entry validated by `ensureCodexPluginCli()` instead of re-resolving `comet` on PATH, so updates work correctly when the global npm bin directory is not in the plugin process's PATH ([#609](https://github.com/rpamis/comet/issues/609)).
-- **Codex plugin Dashboard update banner**: The version banner now compares against the installed CLI version reported by `ensureCodexPluginCli()` rather than the plugin bundle's own version, so the banner clears correctly after installation and reflects upgrades while the process is running ([#609](https://github.com/rpamis/comet/issues/609)).
+- **Codex plugin Dashboard update banner**: The version banner now compares against the installed CLI version rather than the plugin bundle's own version, so the banner clears correctly after installation and reflects upgrades while the process is running. The same CLI entry is used for both version checks and update jobs. With `COMET_PLUGIN_SKIP_CLI_INSTALL=1`, version discovery is read-only and confirmation is enabled once the CLI is located ([#609](https://github.com/rpamis/comet/issues/609)).
+- **Claude plugin Dashboard update banner**: The version banner now reports the installed CLI version instead of the bundled plugin version, consistent with the Codex plugin ([#609](https://github.com/rpamis/comet/issues/609)).
 
 ## What's Changed [0.5.8] - 2026-12-01
 

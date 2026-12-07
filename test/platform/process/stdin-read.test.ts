@@ -82,7 +82,7 @@ describe('stdin read helpers', () => {
 
     const oversized = readStdinTextWithTimeoutAsync(100);
     input.emit('data', Buffer.alloc(1024 * 1024 + 1, 'x'));
-    await expect(oversized).resolves.toEqual({ text: null });
+    await expect(oversized).resolves.toEqual({ text: null, reason: 'byte-limit' });
   });
 
   it('returns null when asynchronous input closes, errors, or times out', async () => {

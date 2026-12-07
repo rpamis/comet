@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
+import { executeClassicOpenSpec } from './classic-openspec-execution.js';
+
 export interface ClassicTask {
   id: string | null;
   text: string;
@@ -10,10 +12,8 @@ export interface ClassicTask {
 const TASK = /^(\s*[-*]\s+\[)([ xX])(\]\s+)(.*)$/u;
 const ID = /\s*<!-- comet-task:([a-zA-Z0-9][a-zA-Z0-9_-]{0,79}) -->\s*$/u;
 
-/** One parser for completion and recovery; fenced examples are not work. */
-export function parseClassicTasks(source: string): ClassicTask[] {
-  const tasks: ClassicTask[] = [];
-  const ids = new Set<string>();
+/** Task checkbox lines outside fenced blocks; fenced examples are not work. */
+function* classicTaskLines(source: string): Generator<{ match: RegExpExecArray; index: number }> {
   let fence: { marker: string; length: number } | null = null;
   for (const [index, line] of source.split(/\r?\n/u).entries()) {
     const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/u.exec(line);
@@ -29,7 +29,60 @@ export function parseClassicTasks(source: string): ClassicTask[] {
     }
     if (fence) continue;
     const match = TASK.exec(line);
-    if (!match) continue;
+    if (match) yield { match, index };
+  }
+}
+
+/** Progress counts for read-only views; same lines as parseClassicTasks, without ID checks. */
+export function countClassicTasks(source: string): { done: number; total: number } {
+  let done = 0;
+  let total = 0;
+  for (const { match } of classicTaskLines(source)) {
+    total++;
+    if (match[2].toLowerCase() === 'x') done++;
+  }
+  return { done, total };
+}
+
+/**
+ * Plain change progress as OpenSpec itself reports it, from the same OpenSpec
+ * CLI that `comet classic openspec -- archive` runs. OpenSpec versions and
+ * custom schemas count tasks differently, so status does not guess. Returns
+ * null when OpenSpec cannot be run or its output is not the expected JSON.
+ */
+export async function readOpenSpecTaskProgress(
+  projectRoot: string,
+): Promise<Map<string, { done: number; total: number }> | null> {
+  try {
+    // A read-only lookup must not send OpenSpec telemetry or write its user config.
+    const result = await executeClassicOpenSpec(['list', '--json'], projectRoot, {
+      env: { ...process.env, OPENSPEC_TELEMETRY: '0' },
+    });
+    if (result.exitCode !== 0 || !result.stdout) return null;
+    const changes: unknown = (JSON.parse(result.stdout) as { changes?: unknown } | null)?.changes;
+    if (!Array.isArray(changes)) return null;
+    const progress = new Map<string, { done: number; total: number }>();
+    for (const change of changes as Array<Record<string, unknown> | null>) {
+      const done = change?.completedTasks;
+      const total = change?.totalTasks;
+      if (
+        typeof change?.name === 'string' &&
+        Number.isSafeInteger(done) &&
+        Number.isSafeInteger(total)
+      )
+        progress.set(change.name, { done: done as number, total: total as number });
+    }
+    return progress;
+  } catch {
+    return null;
+  }
+}
+
+/** One parser for completion and recovery; fenced examples are not work. */
+export function parseClassicTasks(source: string): ClassicTask[] {
+  const tasks: ClassicTask[] = [];
+  const ids = new Set<string>();
+  for (const { match, index } of classicTaskLines(source)) {
     const idMatch = ID.exec(match[4]);
     const id = idMatch?.[1] ?? null;
     if (

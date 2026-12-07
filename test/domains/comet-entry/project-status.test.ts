@@ -19,6 +19,7 @@ import * as portableRuntime from '../../../domains/comet-native/native-portable-
 import * as protectedClassic from '../../../domains/comet-classic/classic-protected-path.js';
 import * as projectConfigReader from '../../../domains/workflow-contract/project-config-reader.js';
 import * as classicStore from '../../../domains/comet-classic/classic-store.js';
+import { writeFakeOpenSpecList } from '../../helpers/openspec-test-utils.js';
 
 const VALID_BRIEF = `# Outcome
 Ship one outcome.
@@ -53,6 +54,12 @@ function bothProjectConfig(nativeRoot: string) {
   config.workflows = ['native', 'classic'];
   config.classic = { artifact_layout: 'legacy', language: 'en' };
   return config;
+}
+
+/** A healthy OpenSpec root, so status can run `openspec list` there. */
+async function writeOpenSpecRoot(projectRoot: string): Promise<void> {
+  await fs.mkdir(path.join(projectRoot, 'openspec', 'specs'), { recursive: true });
+  await fs.writeFile(path.join(projectRoot, 'openspec', 'config.yaml'), 'schema: spec-driven\n');
 }
 
 async function writeClassicOnlyConfig(projectRoot: string): Promise<void> {
@@ -105,12 +112,17 @@ async function snapshotTree(root: string): Promise<Record<string, string>> {
 
 describe('Comet project status', () => {
   let projectRoot: string;
+  const previousOpenSpec = process.env.COMET_OPENSPEC;
 
   beforeEach(async () => {
     projectRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-project-status-'));
+    // No OpenSpec CLI unless a test installs a fake one.
+    process.env.COMET_OPENSPEC = path.join(projectRoot, 'missing-openspec');
   });
 
   afterEach(async () => {
+    if (previousOpenSpec === undefined) delete process.env.COMET_OPENSPEC;
+    else process.env.COMET_OPENSPEC = previousOpenSpec;
     await fs.rm(projectRoot, { recursive: true, force: true });
   });
 
@@ -279,6 +291,10 @@ describe('Comet project status', () => {
     const changeDir = path.join(projectRoot, 'openspec', 'changes', 'plain-change');
     await fs.mkdir(changeDir, { recursive: true });
     await fs.writeFile(path.join(changeDir, 'tasks.md'), '- [x] done\n');
+    await writeOpenSpecRoot(projectRoot);
+    process.env.COMET_OPENSPEC = writeFakeOpenSpecList(projectRoot, [
+      { name: 'plain-change', completedTasks: 1, totalTasks: 1 },
+    ]);
 
     const status = await inspectCometProjectStatus(projectRoot);
 
@@ -295,6 +311,76 @@ describe('Comet project status', () => {
         cometManaged: false,
         archiveReady: true,
         recommendedArchiveCommand: 'comet classic openspec -- archive plain-change -y',
+        tasksCompleted: 1,
+        tasksTotal: 1,
+      }),
+    ]);
+  });
+
+  it('takes plain OpenSpec task progress from openspec list, not from its own line rules', async () => {
+    await writeClassicOnlyConfig(projectRoot);
+    const changesRoot = path.join(projectRoot, 'openspec', 'changes');
+    await fs.mkdir(path.join(changesRoot, 'plus-task'), { recursive: true });
+    // Classic rules see 1/1 here; OpenSpec 2.3.0 reads `+ [ ]` as an open task.
+    await fs.writeFile(
+      path.join(changesRoot, 'plus-task', 'tasks.md'),
+      '- [x] Done\n+ [ ] Still open\n',
+    );
+    await fs.mkdir(path.join(changesRoot, 'done-change'), { recursive: true });
+    await fs.writeFile(path.join(changesRoot, 'done-change', 'tasks.md'), '- [x] done\n');
+    await writeOpenSpecRoot(projectRoot);
+    process.env.COMET_OPENSPEC = writeFakeOpenSpecList(projectRoot, [
+      { name: 'done-change', completedTasks: 1, totalTasks: 1 },
+      { name: 'plus-task', completedTasks: 1, totalTasks: 2 },
+    ]);
+
+    const telemetry = process.env.OPENSPEC_TELEMETRY;
+    delete process.env.OPENSPEC_TELEMETRY;
+    let status: Awaited<ReturnType<typeof inspectCometProjectStatus>>;
+    try {
+      // The fake OpenSpec exits 8 unless its own process has telemetry off.
+      status = await inspectCometProjectStatus(projectRoot);
+      // Telemetry is turned off for the OpenSpec subprocess only.
+      expect(process.env.OPENSPEC_TELEMETRY).toBeUndefined();
+    } finally {
+      if (telemetry === undefined) delete process.env.OPENSPEC_TELEMETRY;
+      else process.env.OPENSPEC_TELEMETRY = telemetry;
+    }
+
+    expect(status.unmanagedOpenSpec).toEqual([
+      expect.objectContaining({
+        name: 'done-change',
+        archiveReady: true,
+        recommendedArchiveCommand: 'comet classic openspec -- archive done-change -y',
+      }),
+      expect.objectContaining({
+        name: 'plus-task',
+        archiveReady: false,
+        recommendedArchiveCommand: 'comet classic openspec -- archive plus-task',
+        tasksCompleted: 1,
+        tasksTotal: 2,
+      }),
+    ]);
+  });
+
+  it.each([
+    ['OpenSpec is missing', null],
+    ['openspec list leaves the change out', [] as const],
+  ])('does not call a plain change ready or suggest -y when %s', async (_label, listed) => {
+    await writeClassicOnlyConfig(projectRoot);
+    const changeDir = path.join(projectRoot, 'openspec', 'changes', 'unconfirmed');
+    await fs.mkdir(changeDir, { recursive: true });
+    await fs.writeFile(path.join(changeDir, 'tasks.md'), '- [x] Done\n*[ ] Still open\n');
+    await writeOpenSpecRoot(projectRoot);
+    if (listed) process.env.COMET_OPENSPEC = writeFakeOpenSpecList(projectRoot, [...listed]);
+
+    const status = await inspectCometProjectStatus(projectRoot);
+
+    expect(status.unmanagedOpenSpec).toEqual([
+      expect.objectContaining({
+        name: 'unconfirmed',
+        archiveReady: false,
+        recommendedArchiveCommand: 'comet classic openspec -- archive unconfirmed',
         tasksCompleted: 1,
         tasksTotal: 1,
       }),
