@@ -35,6 +35,24 @@ export const MAX_WORKFLOW_KNOWLEDGE_INCLUDE_PATTERN_LENGTH = 1024;
 export const MAX_WORKFLOW_KNOWLEDGE_INCLUDE_PATTERN_WILDCARDS = 64;
 export const DEFAULT_WORKFLOW_NATIVE_MAX_VERIFY_FAILURES = 5;
 export const DEFAULT_WORKFLOW_NATIVE_MAX_PARALLEL_CHILDREN = 2;
+export const DEFAULT_TASK_CONTEXT_TIMEOUT_MS = 30_000;
+
+function taskContextTimeout(value: unknown): number {
+  const timeout =
+    projectConfigRecord(value, 'task_context').timeout_ms ?? DEFAULT_TASK_CONTEXT_TIMEOUT_MS;
+  if (
+    typeof timeout !== 'number' ||
+    !Number.isInteger(timeout) ||
+    timeout < 10_000 ||
+    timeout > 60_000 ||
+    timeout % 1000 !== 0
+  )
+    throw new Error(
+      'task_context.timeout_ms must be a whole number of seconds between 10000 and 60000 milliseconds',
+    );
+  return timeout;
+}
+
 export const DEFAULT_WORKFLOW_MEMORY_PROJECT_CONFIG: WorkflowMemoryProjectConfig = {
   retrieval: true,
 };
@@ -964,6 +982,9 @@ function normalizeWorkflowProjectConfig(
     workflows,
     ambient_resume: ambientResume,
     change_walkthrough: normalizeChangeWalkthrough(root.change_walkthrough),
+    ...(root.task_context === undefined
+      ? {}
+      : { task_context: { timeout_ms: taskContextTimeout(root.task_context) } }),
     ...(hook ? { hook } : {}),
     memory,
     knowledge,
@@ -1078,6 +1099,7 @@ export function workflowProjectConfigManagedValue(
     workflows: config.workflows ?? [config.default_workflow],
     ambient_resume: config.ambient_resume,
     change_walkthrough: config.change_walkthrough ?? true,
+    ...(config.task_context ? { task_context: config.task_context } : {}),
     memory: config.memory ?? { ...DEFAULT_WORKFLOW_MEMORY_PROJECT_CONFIG },
     knowledge: {
       provider: knowledge.provider,
@@ -1190,6 +1212,8 @@ export function mergeWorkflowProjectConfigDocument(
     ambient_resume: validated.ambient_resume,
     change_walkthrough: validated.change_walkthrough ?? true,
   };
+  if (validated.task_context)
+    output.task_context = { ...optionalRecord(existing.task_context), ...validated.task_context };
   if (validated.hook) {
     output.hook = {
       ...optionalRecord(existing.hook),

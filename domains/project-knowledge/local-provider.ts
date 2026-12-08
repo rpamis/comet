@@ -579,7 +579,7 @@ export class LocalProjectKnowledgeProvider implements ProjectKnowledgeProvider {
           reads.set(source, read);
         }
         const passage = await read;
-        return passage ? { ...section, ...passage } : section;
+        return passage ? { ...section, ...passage } : null;
       } catch {
         diagnostics.push({
           code: 'local-document',

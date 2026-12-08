@@ -12,6 +12,7 @@ All notable changes to @rpamis/comet will be documented in this file.
 
 ### Changed
 
+- **Task context retrieval**: Set the explicit task lookup timeout to 10–60 seconds in Project Settings (default 30 seconds). A slow knowledge provider can return partial context with completed personal and project memories. Local knowledge includes eligible documents beyond the former 512-file limit and skips rereading unchanged sources on repeated lookups ([#623](https://github.com/rpamis/comet/issues/623)).
 - **Native Supervisor delivery**: After Archive, see which commit reached the change branch, where its worktree is, and which Git delivery options are available. Resume from `comet native status` to keep, merge, push, or open a PR using the existing authorization and Git receipts ([#614](https://github.com/rpamis/comet/issues/614)).
 - **Workflow command discovery**: Classic Skills point Agents to public command help. Native `next --help` starts with claiming and reporting a regular SDK task.
 - **Change walkthrough choices**: Choose an HTML walkthrough or a short summary in the existing Native Shape or Classic Open confirmation. Walkthroughs use the actual Verify results. Classic Build previews are available on request.

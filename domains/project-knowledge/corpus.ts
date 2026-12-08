@@ -16,8 +16,8 @@ import type {
   ProjectKnowledgeDocument,
 } from './types.js';
 
+const STAT_BATCH_SIZE = 16;
 const MAX_REFERENCE_BYTES = 64 * 1024;
-const MAX_CORPUS_FILES = 512;
 const MAX_CORPUS_DISCOVERY_MS = 2_000;
 const BYTES_PER_MB = 1024 * 1024;
 const SUPERPOWER_ROOTS = new Set([
@@ -335,7 +335,7 @@ export async function discoverProjectKnowledgeCorpusSnapshot(
   options: ProjectKnowledgeCorpusOptions,
 ): Promise<ProjectKnowledgeCorpusSnapshot> {
   const projectRoot = path.resolve(options.projectRoot);
-  const selectionDeadline = Date.now() + MAX_CORPUS_DISCOVERY_MS;
+  const selectionDeadline = options.fullDiscovery ? Infinity : Date.now() + MAX_CORPUS_DISCOVERY_MS;
   const budget: DiscoveryBudget = {
     // Leave time to inspect discovered sources even when historical traversal is incomplete.
     deadline: selectionDeadline - 500,
@@ -443,7 +443,7 @@ export async function discoverProjectKnowledgeCorpusSnapshot(
   }
   const bounded: ProjectKnowledgeDocument[] = [];
   let totalBytes = 0;
-  for (const document of [...unique.values()].sort(
+  const ordered = [...unique.values()].sort(
     (left, right) =>
       Number(
         left.kind === 'native-archive' ||
@@ -457,23 +457,24 @@ export async function discoverProjectKnowledgeCorpusSnapshot(
         ) ||
       knowledgeDocumentKindRank(left.kind) - knowledgeDocumentKindRank(right.kind) ||
       left.source.localeCompare(right.source),
-  )) {
+  );
+  let sizes: PromiseSettledResult<number>[] = [];
+  for (const [index, document] of ordered.entries()) {
     if (Date.now() > selectionDeadline) {
       budget.complete = false;
       budget.timedOut = true;
       break;
     }
-    if (bounded.length >= MAX_CORPUS_FILES) {
-      budget.complete = false;
-      report(
-        options.reportDiagnostic,
-        'corpus-limit',
-        `未进入检索：语料文件数量超过 ${MAX_CORPUS_FILES} 个，其余文件当前不会参与召回。`,
+    if (index % STAT_BATCH_SIZE === 0) {
+      sizes = await Promise.allSettled(
+        ordered
+          .slice(index, index + STAT_BATCH_SIZE)
+          .map(async (entry) => (await fs.stat(entry.absolutePath)).size),
       );
-      break;
     }
-    try {
-      const size = (await fs.stat(document.absolutePath)).size;
+    const result = sizes[index % STAT_BATCH_SIZE];
+    if (result.status === 'fulfilled') {
+      const size = result.value;
       if (size > maxFileBytes) {
         report(
           options.reportDiagnostic,
@@ -492,7 +493,7 @@ export async function discoverProjectKnowledgeCorpusSnapshot(
       }
       totalBytes += size;
       bounded.push(document);
-    } catch {
+    } else {
       budget.complete = false;
       report(
         options.reportDiagnostic,

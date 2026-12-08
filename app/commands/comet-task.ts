@@ -1,19 +1,16 @@
 import path from 'node:path';
 import {
-  collectCometTaskContext,
+  collectExplicitTaskContext,
+  type TaskContextDiagnostic,
   recordCometTaskWorkflowResult as recordCometWorkflowResult,
 } from './comet-task-context.js';
 import { withProjectIdentityScope } from '../../platform/paths/project-identity.js';
 
-import {
+import type {
   collectCometPluginContext,
   expandCometPluginContext,
 } from '../../domains/comet-entry/plugin-context.js';
-import {
-  readProjectMemoryEntries,
-  renderProjectMemoryCompletionReminder,
-  type ProjectMemoryCompletionStatus,
-} from '../../domains/project-knowledge/index.js';
+import type { ProjectMemoryCompletionStatus } from '../../domains/project-knowledge/index.js';
 
 export interface CometTaskCommandOptions {
   readonly task?: string;
@@ -31,6 +28,7 @@ export interface CometTaskCommandOptions {
 }
 
 export interface CometTaskCommandResult {
+  readonly retrieval?: TaskContextDiagnostic;
   readonly context: Awaited<ReturnType<typeof collectCometPluginContext>>;
   readonly expansion?: Awaited<ReturnType<typeof expandCometPluginContext>>;
   readonly projectMemory?: ProjectMemoryCompletionStatus;
@@ -82,20 +80,23 @@ async function runCometTaskCommand(
       : { charBudget: contextBudget(options.contextBudget) }),
   };
   const expansion = options.expandContext
-    ? await expandCometPluginContext(projectRoot, options.expandContext, request)
+    ? await (
+        await import('../../domains/comet-entry/plugin-context.js')
+      ).expandCometPluginContext(projectRoot, options.expandContext, request)
     : undefined;
   if (options.expandContext && expansion === null) {
     throw new Error(`Unknown or unavailable context: ${options.expandContext}`);
   }
-  const context =
+  const lookup =
     options.expandContext || options.complete
-      ? []
+      ? undefined
       : (options.workflow === 'native' || options.workflow === 'classic') && options.change
-        ? await collectCometTaskContext(projectRoot, request, {
+        ? await collectExplicitTaskContext(projectRoot, request, {
             workflow: options.workflow,
             change: options.change,
           })
-        : await collectCometTaskContext(projectRoot, request);
+        : await collectExplicitTaskContext(projectRoot, request);
+  const context = lookup?.context ?? [];
   let projectMemory: ProjectMemoryCompletionStatus | undefined;
   if (options.complete) {
     await recordCometWorkflowResult({
@@ -108,6 +109,8 @@ async function runCometTaskCommand(
       ...(options.path === undefined ? {} : { changedPaths: [options.path] }),
     });
     try {
+      const { renderProjectMemoryCompletionReminder, readProjectMemoryEntries } =
+        await import('../../domains/project-knowledge/index.js');
       projectMemory = renderProjectMemoryCompletionReminder(
         await readProjectMemoryEntries(projectRoot),
       );
@@ -121,6 +124,7 @@ async function runCometTaskCommand(
   }
   const result = {
     context,
+    ...(lookup?.diagnostic ? { retrieval: lookup.diagnostic } : {}),
     ...(expansion === undefined ? {} : { expansion }),
     ...(projectMemory === undefined ? {} : { projectMemory }),
   };

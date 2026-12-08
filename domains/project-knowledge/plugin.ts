@@ -236,12 +236,17 @@ async function createProjectKnowledgeModule(
     clearDiagnostic('local-tool-missing');
   };
   const createProvider = async (
-    providerOptions: { readonly discoverCorpus?: boolean } = {},
+    providerOptions: {
+      readonly discoverCorpus?: boolean;
+      readonly fullDiscovery?: boolean;
+      readonly onRemoteIssue?: () => void;
+    } = {},
   ): Promise<ProjectKnowledgeProvider> => {
     const key = options.knowledgeConfig.provider;
     const corpus =
       key === 'local' && providerOptions.discoverCorpus !== false
         ? await discoverProjectKnowledgeCorpusSnapshot({
+            fullDiscovery: providerOptions.fullDiscovery,
             projectRoot: options.projectRoot,
             reportDiagnostic,
           })
@@ -250,7 +255,10 @@ async function createProjectKnowledgeModule(
       ? new RemoteProjectKnowledgeProvider({
           config: options.knowledgeConfig.remote!,
           projectRoot: options.projectRoot,
-          reportDiagnostic,
+          reportDiagnostic: (diagnostic) => {
+            providerOptions.onRemoteIssue?.();
+            reportDiagnostic(diagnostic);
+          },
         })
       : new LocalProjectKnowledgeProvider({
           projectRoot: options.projectRoot,
@@ -688,7 +696,9 @@ async function createProjectKnowledgeModule(
           );
           return summarizeProjectMemory(entry);
         }
-        activeProvider = await createProvider();
+        activeProvider = await createProvider({
+          fullDiscovery: capability === 'refresh' && !value.id,
+        });
         if (capability === 'list' || capability === 'query')
           await ensureProjectModel(activeProvider, capability === 'query');
         if (capability === 'list') {
@@ -806,6 +816,7 @@ async function createProjectKnowledgeModule(
           options.language,
         );
         if (indexCandidate !== null) candidates.push(indexCandidate);
+        if (candidates.length) request.reportPartialContext?.(candidates);
       } catch (error) {
         request.reportRetrievalIssue?.();
         reportDiagnostic({
@@ -816,7 +827,7 @@ async function createProjectKnowledgeModule(
       let activeProvider: ProjectKnowledgeProvider | null = null;
       try {
         const query = createProjectKnowledgeQuery(request);
-        activeProvider = await createProvider();
+        activeProvider = await createProvider({ onRemoteIssue: request.reportRetrievalIssue });
         await ensureProjectModel(activeProvider, true);
         const projectId = request.projectId ?? resolveStableProjectId(options.projectRoot);
         const provider = activeProvider;

@@ -248,6 +248,7 @@ export interface ProjectKnowledgeProvider {
 }
 
 export interface ProjectKnowledgeCorpusOptions {
+  readonly fullDiscovery?: boolean;
   readonly projectRoot: string;
   readonly reportDiagnostic?: ProjectKnowledgeDiagnosticReporter;
 }

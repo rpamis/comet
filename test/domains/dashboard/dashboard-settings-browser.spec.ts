@@ -75,6 +75,11 @@ for (const language of ['zh', 'en'] as const) {
     };
     await page.goto('/');
     let dialog = await openConfig();
+    const timeoutName =
+      language === 'zh' ? '任务上下文超时（秒）' : 'Task context timeout (seconds)';
+    const timeout = dialog.getByRole('spinbutton', { name: timeoutName });
+    await expect(timeout).toHaveValue('30');
+    await timeout.fill('16');
     const switchName = language === 'zh' ? '切换变更说明' : 'Toggle change walkthrough';
     for (const enabled of [false, true]) {
       const control = dialog.getByRole('switch', { name: switchName, exact: true });
@@ -90,6 +95,7 @@ for (const language of ['zh', 'en'] as const) {
       await expect.poll(() => writes.at(-1)).toBe(enabled);
       await page.reload();
       dialog = await openConfig();
+      await expect(dialog.getByRole('spinbutton', { name: timeoutName })).toHaveValue('16');
       await expect(dialog.getByRole('switch', { name: switchName, exact: true })).toBeChecked({
         checked: enabled,
       });

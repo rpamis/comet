@@ -270,8 +270,133 @@ test('a new change still recalls user preferences and persists their application
   expect(await applicationStore.list()).toHaveLength(3);
 });
 
+async function explicitTask(home: string, project: string, task: string, ...flags: string[]) {
+  return execFileAsync(
+    process.execPath,
+    [path.join(root, 'facade-runner.mjs'), project, '--task', task, '--json', ...flags],
+    { env: fixtureEnvironment(home), timeout: 20_000, windowsHide: true },
+  );
+}
+
+test('finds a changed source at the end of a 661-file knowledge corpus', async () => {
+  const { home, project } = await fixture('661-sources');
+  const specs = path.join(project, 'docs/comet/specs');
+  await fs.mkdir(specs, { recursive: true });
+  await fs.mkdir(path.join(project, '.comet'), { recursive: true });
+  await fs.writeFile(
+    path.join(project, '.comet/config.yaml'),
+    'schema: comet.project.v1\ndefault_workflow: native\nnative:\n  artifact_root: docs\n',
+  );
+  const tail = path.join(specs, '660.md');
+  await Promise.all(
+    Array.from({ length: 661 }, (_, index) =>
+      fs.writeFile(
+        path.join(specs, String(index).padStart(3, '0') + '.md'),
+        '# Inventory\n\n' + 'Inventory procedure for this module. '.repeat(119),
+      ),
+    ),
+  );
+  await fs.writeFile(tail, '# RadishNeedle\n\nRadishNeedle uses violet receipts.\n');
+  const query = async (task: string) =>
+    JSON.parse((await explicitTask(home, project, task)).stdout).context;
+  expect(JSON.stringify(await query('RadishNeedle'))).toContain('violet receipts');
+  await fs.writeFile(tail, '# ParsleyNeedle\n\nParsleyNeedle uses orange receipts.\n');
+  expect(JSON.stringify(await query('ParsleyNeedle'))).toContain('orange receipts');
+  expect(JSON.stringify(await query('RadishNeedle'))).not.toContain('violet receipts');
+}, 45_000);
+
+test('returns completed personal and project memory when knowledge exceeds the task deadline', async () => {
+  const { home, project } = await fixture('partial-knowledge');
+  await fs.mkdir(path.join(project, '.comet'), { recursive: true });
+  await fs.mkdir(path.join(home, '.comet/memory'), { recursive: true });
+  await fs.writeFile(
+    path.join(home, '.comet/memory/profile.md'),
+    '# Profile\n\n## Preferences\n\n- Always answer in Spanish.\n',
+  );
+  const remember = path.join(root, 'partial-remember.mjs');
+  await fs.writeFile(
+    remember,
+    "import {projectKnowledgeRememberCommand} from './knowledge.mjs'; await projectKnowledgeRememberCommand(process.argv[2], {title:'Retry policy',text:'Retry after a transient fault.',json:true});",
+  );
+  await execFileAsync(process.execPath, [remember, project], { env: fixtureEnvironment(home) });
+  const server = createServer(() => {});
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const port = (server.address() as { port: number }).port;
+    await fs.writeFile(
+      path.join(project, '.comet/config.yaml'),
+      `schema: comet.project.v1\ndefault_workflow: native\nnative:\n  artifact_root: docs\ntask_context:\n  timeout_ms: 10000\nknowledge:\n  provider: remote\n  remote:\n    endpoint: http://127.0.0.1:${port}\n    timeout_ms: 30000\n`,
+    );
+    const result = await explicitTask(home, project, 'Retry policy', '--session', 'partial');
+    const response = JSON.parse(result.stdout);
+    expect(response.retrieval).toEqual({
+      status: 'incomplete',
+      timeoutMs: 10000,
+      sources: ['comet.project-knowledge'],
+    });
+    expect(response.context[0].text).toContain('Always answer in Spanish.');
+    expect(response.context[0].text).toContain('Retry after a transient fault.');
+    const store = new SqliteAgentContextApplicationStore(
+      path.join(home, '.comet/plugins/storage/context-applications.sqlite'),
+    );
+    expect((await store.list()).map((item) => item.applicationId).sort()).toEqual(
+      response.context[0].applications
+        .map((item: { applicationId: string }) => item.applicationId)
+        .sort(),
+    );
+    expect(result.stderr).toMatch(/10-second deadline/);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+}, 30_000);
+
+test('accepts a knowledge response after ten seconds within the configured task timeout', async () => {
+  const { home, project } = await fixture('slow-knowledge');
+  await fs.mkdir(path.join(project, '.comet'), { recursive: true });
+  let searches = 0;
+  const server = createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    const envelope = JSON.parse(body);
+    const kind = envelope.input.kind;
+    if (kind === 'search') {
+      searches++;
+      await new Promise((resolve) => setTimeout(resolve, 10_500));
+    }
+    res.end(
+      JSON.stringify({
+        schema: envelope.schema,
+        operation: envelope.operation,
+        projectId: envelope.projectId,
+        result: { kind, hits: [], records: [], results: [], truncated: false, diagnostics: [] },
+      }),
+    );
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const port = (server.address() as { port: number }).port;
+    await fs.writeFile(
+      path.join(project, '.comet/config.yaml'),
+      `schema: comet.project.v1\ndefault_workflow: native\nnative:\n  artifact_root: docs\ntask_context:\n  timeout_ms: 16000\nknowledge:\n  provider: remote\n  remote:\n    endpoint: http://127.0.0.1:${port}\n    timeout_ms: 20000\n`,
+    );
+    const result = await explicitTask(home, project, 'Find slow knowledge');
+    expect(searches).toBe(1);
+    expect(JSON.parse(result.stdout)).toEqual({ context: [] });
+    expect(result.stderr).not.toMatch(/canceled|incomplete|unavailable/i);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+}, 30_000);
+
 test('an unresponsive memory provider is canceled without blocking a new task or requiring retry', async () => {
   const { home, project } = await fixture('unavailable');
+  await fs.mkdir(path.join(project, '.comet'), { recursive: true });
+  await fs.writeFile(
+    path.join(project, '.comet/config.yaml'),
+    'schema: comet.project.v1\ndefault_workflow: native\nnative:\n  artifact_root: docs\ntask_context:\n  timeout_ms: 10000\n',
+  );
   let requests = 0;
   const server = createServer(() => {
     requests += 1;
@@ -285,7 +410,10 @@ test('an unresponsive memory provider is canceled without blocking a new task or
   try {
     const result = await run(home, project);
     expect(requests).toBeGreaterThan(0);
-    expect(JSON.parse(result.stdout)).toEqual({ context: [] });
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      context: [],
+      retrieval: { status: 'incomplete', timeoutMs: 10000 },
+    });
     expect(result.stderr).toMatch(/canceled/i);
     expect(result.stderr).toMatch(/continue/i);
     await expect

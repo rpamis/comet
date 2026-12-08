@@ -350,6 +350,7 @@ export class ContextDirector {
   public async select(
     values: readonly AgentContextCandidate[],
     request: AgentContextRequest,
+    deliver?: (selection: AgentContextSelection) => Promise<void>,
   ): Promise<AgentContextSelection> {
     const candidates = values.map(validateAgentContextCandidate);
     const episodeId = `context:${randomUUID()}`;
@@ -495,21 +496,7 @@ export class ContextDirector {
       if (fullDelivery && attempt('full')) continue;
       if ([320, 160, 80, 32, 0].some((limit) => attempt('manifest', limit))) continue;
     }
-    const knownIds = new Set(persisted.map((record) => record.applicationId));
-    const additions = applications.filter(
-      (application) => !knownIds.has(application.applicationId),
-    );
-    if (additions.length > 0) {
-      if (this.applications.appendMany) await this.applications.appendMany(additions);
-      else for (const application of additions) await this.applications.append(application);
-    }
-    for (const application of applications) {
-      delivered.set(
-        applicationKey(application.owner, application.candidateId),
-        application.candidateDigest,
-      );
-    }
-    return {
+    const selection = {
       episodeId,
       coreMemory,
       activePolicies,
@@ -525,6 +512,22 @@ export class ContextDirector {
       ),
       expandHint,
     };
+    if (deliver) await deliver(selection);
+    const knownIds = new Set(persisted.map((record) => record.applicationId));
+    const additions = applications.filter(
+      (application) => !knownIds.has(application.applicationId),
+    );
+    if (additions.length > 0) {
+      if (this.applications.appendMany) await this.applications.appendMany(additions);
+      else for (const application of additions) await this.applications.append(application);
+    }
+    for (const application of applications) {
+      delivered.set(
+        applicationKey(application.owner, application.candidateId),
+        application.candidateDigest,
+      );
+    }
+    return selection;
   }
 
   public expand(

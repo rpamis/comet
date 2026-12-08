@@ -1082,7 +1082,7 @@ describe('project knowledge configuration', () => {
 
 describe('project knowledge corpus and local provider', () => {
   test.each(['native', 'classic'] as const)(
-    'keeps current %s specifications when archives exhaust the corpus limit',
+    'discovers current %s specifications and all eligible archives',
     async (workflow) => {
       const root = await tempProject();
       try {
@@ -1103,8 +1103,8 @@ describe('project knowledge corpus and local provider', () => {
           ),
         );
         const snapshot = await discoverProjectKnowledgeCorpusSnapshot({ projectRoot: root });
-        expect(snapshot.complete).toBe(false);
-        expect(snapshot.documents).toHaveLength(512);
+        expect(snapshot.complete).toBe(true);
+        expect(snapshot.documents).toHaveLength(601);
         expect(snapshot.documents.map((document) => document.source)).toContain(
           `docs/${workflow === 'native' ? 'comet' : 'openspec'}/specs/current.md`,
         );
@@ -1146,8 +1146,20 @@ describe('project knowledge corpus and local provider', () => {
     }
   });
 
-  test('marks corpus discovery incomplete when the file limit truncates results', async () => {
+  test('discovers all 661 eligible specifications', async () => {
     const root = await tempProject();
+    const originalStat = fs.stat;
+    let inFlight = 0;
+    let peak = 0;
+    const stat = vi.spyOn(fs, 'stat').mockImplementation(async (...args) => {
+      if (!String(args[0]).endsWith('.md')) return originalStat(...args);
+      peak = Math.max(peak, ++inFlight);
+      try {
+        return await originalStat(...args);
+      } finally {
+        inFlight--;
+      }
+    });
     try {
       await fs.mkdir(path.join(root, '.comet'), { recursive: true });
       await fs.writeFile(
@@ -1157,16 +1169,19 @@ describe('project knowledge corpus and local provider', () => {
       const specs = path.join(root, 'docs/comet/specs');
       await fs.mkdir(specs, { recursive: true });
       await Promise.all(
-        Array.from({ length: 513 }, (_, index) =>
+        Array.from({ length: 661 }, (_, index) =>
           fs.writeFile(path.join(specs, `${String(index).padStart(3, '0')}.md`), `# ${index}\n`),
         ),
       );
 
       const snapshot = await discoverProjectKnowledgeCorpusSnapshot({ projectRoot: root });
 
-      expect(snapshot.documents).toHaveLength(512);
-      expect(snapshot.complete).toBe(false);
+      expect(snapshot.documents).toHaveLength(661);
+      expect(snapshot.complete).toBe(true);
+      expect(peak).toBeGreaterThan(1);
+      expect(peak).toBeLessThan(snapshot.documents.length);
     } finally {
+      stat.mockRestore();
       await fs.rm(root, { recursive: true, force: true });
     }
   });
@@ -1233,8 +1248,19 @@ describe('project knowledge corpus and local provider', () => {
         },
       ]);
       seeded.close();
-
-      const created = await createProjectKnowledgeProvider({ projectRoot: root, cacheRoot });
+      // An incomplete discovery must retain the previously indexed source even without a file-count limit.
+      const stat = fs.stat;
+      const inspect = vi
+        .spyOn(fs, 'stat')
+        .mockImplementation((...args: Parameters<typeof fs.stat>) => {
+          if (String(args[0]) === path.join(root, omittedSource))
+            throw new Error('source unavailable');
+          return stat(...args);
+        });
+      const created = await createProjectKnowledgeProvider({
+        projectRoot: root,
+        cacheRoot,
+      }).finally(() => inspect.mockRestore());
       if (!(created instanceof LocalProjectKnowledgeProvider))
         throw new Error('local provider expected');
       provider = created;

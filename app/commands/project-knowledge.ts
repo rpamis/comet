@@ -249,7 +249,7 @@ export async function projectKnowledgeRebuildCommand(
 ): Promise<unknown> {
   const projectRoot = path.resolve(targetPath);
   const diagnostics: ProjectKnowledgeDiagnostic[] = [];
-  const provider = await createProvider(projectRoot, options, diagnostics);
+  const provider = await createProvider(projectRoot, options, diagnostics, true);
   try {
     const modelChanged = await ensureProjectKnowledgeReady({
       projectRoot,
@@ -275,8 +275,10 @@ async function createProvider(
   projectRoot: string,
   options: ProjectKnowledgeCommandOptions,
   diagnostics: ProjectKnowledgeDiagnostic[],
+  fullDiscovery = false,
 ): Promise<ProjectKnowledgeProvider> {
   return createProjectKnowledgeProvider({
+    fullDiscovery,
     projectRoot,
     ...(options.cacheRoot ? { cacheRoot: options.cacheRoot } : {}),
     reportDiagnostic: (diagnostic) => diagnostics.push(diagnostic),

@@ -8,6 +8,7 @@ import {
   SqliteAgentContextApplicationStore,
   StorageAgentContextApplicationStore,
   ContextDirector,
+  MemoryAgentContextApplicationStore,
 } from '../../../domains/agent-learning/index.js';
 import type {
   AgentContextApplicationRecord,
@@ -42,6 +43,23 @@ const record = (i: number): AgentContextApplicationRecord => ({
   whyApplied: 'Explicit preference',
   delivery: 'full',
   appliedAt: new Date(1760000000000 + i * 1000).toISOString(),
+});
+
+test('records explicit selections only after they are delivered', async () => {
+  const store = new MemoryAgentContextApplicationStore();
+  const director = new ContextDirector({ applications: store });
+  const request = { task: 'Verify', projectId: 'project', sessionId: 'task' };
+  await expect(
+    director.select([candidate], request, async () => {
+      throw new Error('delivery interrupted');
+    }),
+  ).rejects.toThrow('delivery interrupted');
+  expect(await store.list()).toEqual([]);
+  const recovered = await director.select([candidate], request, async (selection) => {
+    expect(selection.text).toContain('Run focused checks.');
+    expect(await store.list()).toEqual([]);
+  });
+  expect(await store.list()).toEqual(recovered.applications);
 });
 
 test('restores full profile delivery across incremental phases from indexed history only', async () => {

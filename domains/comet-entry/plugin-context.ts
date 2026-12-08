@@ -7,6 +7,7 @@ import {
   createDefaultCometPluginBridge,
   type CometPluginContextContribution,
   type CometPluginContextRequest,
+  type TaskContextBudget,
 } from '../comet-plugin/comet.js';
 import { type AgentContextExpansion } from '../agent-learning/index.js';
 import { resolveStableProjectId } from '../../platform/paths/project-identity.js';
@@ -14,13 +15,13 @@ import { resolveStableProjectId } from '../../platform/paths/project-identity.js
 export async function collectCometPluginContext(
   projectRoot: string,
   request: CometPluginContextRequest,
-  options: { lockTimeoutMs?: number; bestEffortContext?: boolean } = {},
+  options: { lockTimeoutMs?: number; bestEffortContext?: boolean; budget?: TaskContextBudget } = {},
 ): Promise<readonly CometPluginContextContribution[]> {
   const bridge = await createBridge(projectRoot, {
     lockTimeoutMs: options.lockTimeoutMs ?? 750,
     ...(options.bestEffortContext === true ? { bestEffortContext: true } : {}),
   });
-  const contributions = await bridge.collectContext(request);
+  const contributions = await bridge.collectContext(request, options.budget);
   for (const diagnostic of await bridge.diagnostics()) {
     if (diagnostic.pluginId !== 'comet.project-knowledge' || diagnostic.phase !== 'context')
       continue;

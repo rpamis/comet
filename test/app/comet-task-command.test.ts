@@ -11,7 +11,9 @@ vi.mock('../../domains/comet-entry/plugin-context.js', () => ({
 }));
 vi.mock('../../app/commands/comet-task-context.js', () => ({
   recordCometTaskWorkflowResult: recordCometWorkflowResult,
-  collectCometTaskContext: collectCometPluginContext,
+  collectExplicitTaskContext: async (...args: unknown[]) => ({
+    context: await collectCometPluginContext(...args),
+  }),
 }));
 
 describe('ordinary Comet task host', () => {

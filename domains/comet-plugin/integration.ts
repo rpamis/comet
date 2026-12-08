@@ -93,12 +93,33 @@ export interface CometPluginContextRequest {
   readonly charBudget?: number;
 }
 
+export interface TaskContextBudget {
+  readonly deadline: number;
+  readonly deliver?: (context: readonly CometPluginContextContribution[]) => Promise<void>;
+  readonly onIncomplete: (sources: readonly string[], timedOut: boolean) => void;
+}
+
 export interface CometPluginContextContribution {
   readonly pluginId: 'comet.context-director';
   readonly text: string;
   readonly episodeId: string;
   readonly manifest: readonly AgentContextManifestItem[];
   readonly applications: readonly AgentContextApplicationRecord[];
+}
+
+function contextContributions(
+  selection: Awaited<ReturnType<ContextDirector['select']>>,
+): CometPluginContextContribution[] {
+  if (!selection.text) return [];
+  return [
+    {
+      pluginId: 'comet.context-director',
+      text: selection.text,
+      episodeId: selection.episodeId,
+      manifest: selection.manifest,
+      applications: selection.applications,
+    },
+  ];
 }
 
 export class CometPluginBridge {
@@ -126,14 +147,28 @@ export class CometPluginBridge {
 
   public async collectContext(
     request: CometPluginContextRequest,
+    budget?: TaskContextBudget,
   ): Promise<CometPluginContextContribution[]> {
     const samples: ContextQuerySample[] = [];
-    const candidates = await this.collectCandidates(request, (sample) => samples.push(sample));
-    const selection = await this.contextDirector.select(candidates, {
-      ...request,
-      projectId: this.projectId,
-      language: this.language,
-    });
+    const candidates = await this.collectCandidates(
+      request,
+      (sample) => samples.push(sample),
+      budget,
+    );
+    const limited = samples
+      .filter((sample) => sample.status !== 'ok')
+      .map((sample) => sample.owner);
+    if (limited.length) budget?.onIncomplete(limited, false);
+    const deliver = budget?.deliver;
+    const selection = await this.contextDirector.select(
+      candidates,
+      {
+        ...request,
+        projectId: this.projectId,
+        language: this.language,
+      },
+      deliver ? (selection) => deliver(contextContributions(selection)) : undefined,
+    );
     if (this.usageTracker) {
       try {
         await this.usageTracker.record({
@@ -156,17 +191,8 @@ export class CometPluginBridge {
         /* Optional usage statistics must not prevent context delivery. */
       }
     }
-    if (!selection.text) return [];
-    await this.recordContextApplications(selection.applications);
-    return [
-      {
-        pluginId: 'comet.context-director',
-        text: selection.text,
-        episodeId: selection.episodeId,
-        manifest: selection.manifest,
-        applications: selection.applications,
-      },
-    ];
+    if (selection.text) await this.recordContextApplications(selection.applications);
+    return contextContributions(selection);
   }
 
   public async expandContext(
@@ -223,18 +249,54 @@ export class CometPluginBridge {
 
   private async collectCandidates(
     request: CometPluginContextRequest,
-    onQuery?: (sample: ContextQuerySample) => void,
+    onQuery: (sample: ContextQuerySample) => void,
+    budget?: TaskContextBudget,
   ): Promise<AgentContextCandidate[]> {
     const target: PluginScopeContext = { scope: 'project', projectId: this.projectId };
-    const [global, project] = await Promise.all([
-      this.runtime.collectContext({ ...request, projectId: this.projectId }, 'user', onQuery),
-      this.runtime.collectContext({ ...request, projectId: this.projectId }, target, onQuery),
-    ]);
-    const merged = new Map<string, AgentContextCandidate>();
-    for (const candidate of [...global, ...project]) {
-      const key = `${candidate.owner}:${candidate.id}`;
-      if (!merged.has(key)) merged.set(key, candidate);
+    const input = { ...request, projectId: this.projectId };
+    const scopes = ['user', target] as const;
+    const partial = scopes.map(() => new Map<string, AgentContextCandidate>());
+    const pending = new Set(['comet.personal-memory', 'comet.project-knowledge']);
+    const collect = () =>
+      Promise.all(
+        scopes.map(async (scope, index) => {
+          const remember = (values: readonly AgentContextCandidate[]) => {
+            for (const candidate of values)
+              partial[index].set(`${candidate.owner}:${candidate.id}`, candidate);
+          };
+          const values = await this.runtime.collectContext(
+            input,
+            scope,
+            onQuery,
+            budget ? remember : undefined,
+          );
+          partial[index].clear();
+          remember(values);
+          pending.delete(index === 0 ? 'comet.personal-memory' : 'comet.project-knowledge');
+        }),
+      );
+    if (budget) {
+      await withOperationBudget(
+        { timeoutMs: Math.max(1, budget.deadline - Date.now()) },
+        async (signal) => {
+          const expired = new Promise<void>((resolve) =>
+            signal.addEventListener(
+              'abort',
+              () => {
+                if (pending.size) budget.onIncomplete([...pending], true);
+                resolve();
+              },
+              { once: true },
+            ),
+          );
+          await Promise.race([collect(), expired]);
+        },
+      );
+    } else {
+      await collect();
     }
+    const merged = new Map(partial[0]);
+    for (const [key, candidate] of partial[1]) if (!merged.has(key)) merged.set(key, candidate);
     return [...merged.values()];
   }
 

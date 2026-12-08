@@ -5551,6 +5551,7 @@ function toCometConfigDraft(data) {
     workflows: [...data.workflows],
     ambientResume: data.ambientResume,
     changeWalkthrough: data.changeWalkthrough ?? true,
+    taskContextTimeoutSeconds: data.taskContextTimeoutSeconds ?? 30,
     hookAllowPaths: data.hookAllowPaths.join('\n'),
     knowledge: {
       provider: data.knowledge?.provider ?? 'local',
@@ -5633,6 +5634,7 @@ function CometConfigSettings({ data, readOnly = false, onSave }) {
         workflows: draft.workflows,
         ambientResume: draft.ambientResume,
         changeWalkthrough: draft.changeWalkthrough,
+        taskContextTimeoutSeconds: draft.taskContextTimeoutSeconds,
         hookAllowPaths: draft.hookAllowPaths
           .split(/\r?\n/u)
           .map((item) => item.trim())
@@ -5707,6 +5709,23 @@ function CometConfigSettings({ data, readOnly = false, onSave }) {
                   ? current.defaultWorkflow
                   : (workflows[0] ?? current.defaultWorkflow),
               }))
+            }
+          />
+        </div>
+        <div className="dashboard-memory-setting">
+          <div className="dashboard-memory-setting-copy">
+            <strong>{t('任务上下文超时（秒）')}</strong>
+            <span>{t('运行 comet task 时等待记忆与项目知识的总时间，10 至 60 秒。')}</span>
+          </div>
+          <InputNumber
+            aria-label={t('任务上下文超时（秒）')}
+            min={10}
+            max={60}
+            precision={0}
+            disabled={readOnly}
+            value={draft.taskContextTimeoutSeconds}
+            onChange={(value) =>
+              setDraft((current) => ({ ...current, taskContextTimeoutSeconds: value }))
             }
           />
         </div>

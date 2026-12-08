@@ -1,4 +1,6 @@
 {
+  "任务上下文超时（秒）": "Délai de récupération du contexte (secondes)",
+  "运行 comet task 时等待记忆与项目知识的总时间，10 至 60 秒。": "Temps total accordé à comet task pour récupérer les mémoires et les connaissances du projet, de 10 à 60 secondes.",
   "完整流程": "Flux de travail complet",
   "命令入口：{0}": "Entrée de commande : {0}",
   "连接表示定义允许的路径；状态来自实际记录。尚未开始的分支不代表失败，也不计入完成百分比。": "Les connexions affichent les chemins autorisés par la définition ; les statuts proviennent des enregistrements d’exécution. Les branches non démarrées ne sont pas des échecs ni ne font partie d’un pourcentage d’achèvement.",

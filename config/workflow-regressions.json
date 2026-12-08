@@ -2,6 +2,96 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "knowledge-skip-unchanged-source-reads",
+      "behavior": "未变化的本地语料避免重复读取正文，同大小改写后可检索新内容",
+      "sources": ["https://github.com/rpamis/comet/issues/623"],
+      "coverageLevel": "unit",
+      "reproduction": "对同一项目索引连续检索，再用相同大小的内容覆盖文档并还原修改时间，比较刷新读取字节与索引内容。",
+      "expected": "重复刷新不读取未变正文，改写后更新索引。",
+      "forbidden": "所有正文在每次查询时重读，或相同大小的改写被跳过。",
+      "rootCause": "增量刷新直到读取完整正文后才决定是否需要更新。",
+      "tests": [
+        {
+          "file": "test/domains/project-knowledge/project-knowledge-index.test.ts",
+          "namePattern": "stores a content digest and refreshes metadata without treating an mtime-only change as new content",
+          "requiredNames": [
+            "project knowledge section index stores a content digest and refreshes metadata without treating an mtime-only change as new content"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "task-context-knowledge-partial",
+      "behavior": "知识服务超时后仍返回已完成的个人与项目记忆",
+      "sources": ["https://github.com/rpamis/comet/issues/623"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在临时项目中通过 task CLI 门面和真实检索 worker 执行登记用例。",
+      "expected": "返回已完成来源，报告有效期限并只登记实际交付项。",
+      "forbidden": "整个结果退化为空，或记录未交付候选。",
+      "rootCause": "个人与项目记忆可用，知识服务挂起时查询等待全部来源。",
+      "tests": [
+        {
+          "file": "test/app/comet-task-context-process.test.ts",
+          "namePattern": "^returns completed personal and project memory when knowledge exceeds the task deadline$",
+          "requiredNames": [
+            "returns completed personal and project memory when knowledge exceeds the task deadline"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "task-context-project-deadline",
+      "additionalAcceptance": [
+        {
+          "layer": "Dashboard browser",
+          "status": "verified",
+          "evidence": [
+            "Playwright dashboard-settings-browser.spec.ts, Chinese and English: edit the task timeout from 30 to 16 seconds, save the current project settings and reload. The browser tests use the config route fixture. project-config-settings.test.ts separately verifies the real config store."
+          ]
+        }
+      ],
+      "behavior": "按项目配置允许超过十秒的查询",
+      "sources": ["https://github.com/rpamis/comet/issues/623"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在临时项目中通过 task CLI 门面和真实检索 worker 执行登记用例。",
+      "expected": "16 秒配置内完成检索。",
+      "forbidden": "按旧期限取消请求。",
+      "rootCause": "固定十秒截止时间取消耗时 10.5 秒的请求。",
+      "tests": [
+        {
+          "file": "test/app/comet-task-context-process.test.ts",
+          "namePattern": "^accepts a knowledge response after ten seconds within the configured task timeout$",
+          "requiredNames": [
+            "accepts a knowledge response after ten seconds within the configured task timeout"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "task-context-knowledge-large-corpus",
+      "behavior": "在超过 512 个文件的语料中召回并更新末尾来源",
+      "sources": ["https://github.com/rpamis/comet/issues/623"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在临时项目中通过 task CLI 门面和真实检索 worker 执行登记用例。",
+      "expected": "最后一个来源及其更新可召回。",
+      "forbidden": "遗漏合规来源或交付已删除的正文。",
+      "rootCause": "语料发现固定截取前 512 个文件。",
+      "tests": [
+        {
+          "file": "test/app/comet-task-context-process.test.ts",
+          "namePattern": "^finds a changed source at the end of a 661-file knowledge corpus$",
+          "requiredNames": ["finds a changed source at the end of a 661-file knowledge corpus"]
+        },
+        {
+          "file": "test/domains/project-knowledge/project-knowledge.test.ts",
+          "namePattern": "discovers all 661 eligible specifications",
+          "requiredNames": [
+            "project knowledge corpus and local provider discovers all 661 eligible specifications"
+          ]
+        }
+      ]
+    },
+    {
       "id": "native-sdk-auto-archive-project-learning",
       "behavior": "Native SDK 自动归档记录归档事件、正式规格和归档证据，并提示复核项目知识",
       "sources": ["https://github.com/rpamis/comet/issues/622"],

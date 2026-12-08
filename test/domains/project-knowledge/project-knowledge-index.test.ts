@@ -711,6 +711,8 @@ describe('project knowledge section index', () => {
         { absolutePath: file, source, kind: 'native-spec' },
       ]);
 
+      await store.syncCorpus([{ absolutePath: file, source, kind: 'native-spec' }]);
+      expect(store.lastSyncReadBytes).toBe(0);
       const stableStat = await fs.stat(file);
       const changedContent = content.replace('stays', 'holds');
       expect(Buffer.byteLength(changedContent)).toBe(Buffer.byteLength(content));

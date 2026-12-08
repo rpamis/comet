@@ -1,4 +1,6 @@
 {
+  "任务上下文超时（秒）": "Tempo massimo per il contesto dell’attività (secondi)",
+  "运行 comet task 时等待记忆与项目知识的总时间，10 至 60 秒。": "Tempo totale a disposizione di comet task per recuperare la memoria e le conoscenze del progetto, da 10 a 60 secondi.",
   "完整流程": "Flusso di lavoro completo",
   "命令入口：{0}": "Voce di comando: {0}",
   "连接表示定义允许的路径；状态来自实际记录。尚未开始的分支不代表失败，也不计入完成百分比。": "Le connessioni mostrano i percorsi consentiti dalla definizione; gli stati provengono dai record di esecuzione. I rami non avviati non sono errori né fanno parte di una percentuale di completamento.",

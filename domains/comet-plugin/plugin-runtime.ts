@@ -481,6 +481,7 @@ export class PluginRuntime {
     request: PluginContextRequest,
     scope: PluginScopeTarget,
     onQuery?: (sample: ContextQuerySample) => void,
+    onCandidates?: (values: readonly AgentContextCandidate[]) => void,
   ): Promise<AgentContextCandidate[]> {
     if (this.replayPendingLearningOnContext) await this.replayPendingLearning();
     const target = normalizeScopeTarget(scope);
@@ -519,6 +520,16 @@ export class PluginRuntime {
           async () =>
             active.module.provideContext!({
               ...request,
+              ...(onCandidates
+                ? {
+                    reportPartialContext: (values: readonly AgentContextCandidate[]) =>
+                      onCandidates(
+                        values.map((value) =>
+                          validateAgentContextCandidate({ ...value, owner: active.descriptor.id }),
+                        ),
+                      ),
+                  }
+                : {}),
               reportRetrievalIssue: () => {
                 limited = true;
               },
@@ -526,6 +537,7 @@ export class PluginRuntime {
           () => (limited ? 'unknown' : 'succeeded'),
         );
         if (contribution === null) continue;
+        const offset = candidates.length;
         for (const value of Array.isArray(contribution) ? contribution : [contribution]) {
           candidates.push(
             validateAgentContextCandidate({
@@ -535,6 +547,7 @@ export class PluginRuntime {
           );
           returned++;
         }
+        onCandidates?.(candidates.slice(offset));
       } catch (error) {
         limited = true;
         this.recordExecutionFailure(active.descriptor.id, 'context', error);
