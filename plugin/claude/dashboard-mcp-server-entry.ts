@@ -13,8 +13,7 @@ import { getCurrentVersion } from '../../platform/version/version.js';
 
 const server = new McpServer({ name: 'comet-dashboard', version: getCurrentVersion() });
 let dashboard:
-  | Promise<Awaited<ReturnType<typeof startDashboardServer>> & { projectPath: string }>
-  | undefined;
+  Promise<Awaited<ReturnType<typeof startDashboardServer>> & { projectPath: string }> | undefined;
 
 // Discover the installed CLI so the update banner reports the installed version
 // rather than the bundled plugin version, and updates use the same entry.

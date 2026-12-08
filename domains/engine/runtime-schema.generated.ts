@@ -74,15 +74,13 @@ const validator0 = (() => {
         errors++;
       }
       for (const key0 in data) {
-        if (
-          !(
-            key0 === 'action' ||
-            key0 === 'commit' ||
-            key0 === 'prUrl' ||
-            key0 === 'remote' ||
-            key0 === 'targetBranch'
-          )
-        ) {
+        if (!(
+          key0 === 'action' ||
+          key0 === 'commit' ||
+          key0 === 'prUrl' ||
+          key0 === 'remote' ||
+          key0 === 'targetBranch'
+        )) {
           const err3 = {
             instancePath,
             schemaPath: '#/additionalProperties',
@@ -916,15 +914,13 @@ const validator1 = (() => {
       }
       if (data.buildMode !== undefined) {
         let data6 = data.buildMode;
-        if (
-          !(
-            data6 === null ||
-            data6 === 'subagent-driven-development' ||
-            data6 === 'executing-plans' ||
-            data6 === 'direct' ||
-            data6 === 'autonomous'
-          )
-        ) {
+        if (!(
+          data6 === null ||
+          data6 === 'subagent-driven-development' ||
+          data6 === 'executing-plans' ||
+          data6 === 'direct' ||
+          data6 === 'autonomous'
+        )) {
           const err36 = {
             instancePath: instancePath + '/buildMode',
             schemaPath: '#/properties/buildMode/enum',
@@ -1204,9 +1200,12 @@ const validator1 = (() => {
       }
       if (data.isolation !== undefined) {
         let data17 = data.isolation;
-        if (
-          !(data17 === null || data17 === 'current' || data17 === 'branch' || data17 === 'worktree')
-        ) {
+        if (!(
+          data17 === null ||
+          data17 === 'current' ||
+          data17 === 'branch' ||
+          data17 === 'worktree'
+        )) {
           const err51 = {
             instancePath: instancePath + '/isolation',
             schemaPath: '#/properties/isolation/enum',
@@ -1242,15 +1241,13 @@ const validator1 = (() => {
       }
       if (data.phase !== undefined) {
         let data19 = data.phase;
-        if (
-          !(
-            data19 === 'open' ||
-            data19 === 'design' ||
-            data19 === 'build' ||
-            data19 === 'verify' ||
-            data19 === 'archive'
-          )
-        ) {
+        if (!(
+          data19 === 'open' ||
+          data19 === 'design' ||
+          data19 === 'build' ||
+          data19 === 'verify' ||
+          data19 === 'archive'
+        )) {
           const err53 = {
             instancePath: instancePath + '/phase',
             schemaPath: '#/properties/phase/enum',
@@ -1286,9 +1283,12 @@ const validator1 = (() => {
       }
       if (data.reviewMode !== undefined) {
         let data21 = data.reviewMode;
-        if (
-          !(data21 === null || data21 === 'off' || data21 === 'standard' || data21 === 'thorough')
-        ) {
+        if (!(
+          data21 === null ||
+          data21 === 'off' ||
+          data21 === 'standard' ||
+          data21 === 'thorough'
+        )) {
           const err55 = {
             instancePath: instancePath + '/reviewMode',
             schemaPath: '#/properties/reviewMode/enum',
@@ -2128,15 +2128,13 @@ const validator2 = (() => {
       }
       if (data.buildMode !== undefined) {
         let data6 = data.buildMode;
-        if (
-          !(
-            data6 === null ||
-            data6 === 'subagent-driven-development' ||
-            data6 === 'executing-plans' ||
-            data6 === 'direct' ||
-            data6 === 'autonomous'
-          )
-        ) {
+        if (!(
+          data6 === null ||
+          data6 === 'subagent-driven-development' ||
+          data6 === 'executing-plans' ||
+          data6 === 'direct' ||
+          data6 === 'autonomous'
+        )) {
           const err36 = {
             instancePath: instancePath + '/buildMode',
             schemaPath: '#/properties/buildMode/enum',
@@ -2416,9 +2414,12 @@ const validator2 = (() => {
       }
       if (data.isolation !== undefined) {
         let data17 = data.isolation;
-        if (
-          !(data17 === null || data17 === 'current' || data17 === 'branch' || data17 === 'worktree')
-        ) {
+        if (!(
+          data17 === null ||
+          data17 === 'current' ||
+          data17 === 'branch' ||
+          data17 === 'worktree'
+        )) {
           const err51 = {
             instancePath: instancePath + '/isolation',
             schemaPath: '#/properties/isolation/enum',
@@ -2454,15 +2455,13 @@ const validator2 = (() => {
       }
       if (data.phase !== undefined) {
         let data19 = data.phase;
-        if (
-          !(
-            data19 === 'open' ||
-            data19 === 'design' ||
-            data19 === 'build' ||
-            data19 === 'verify' ||
-            data19 === 'archive'
-          )
-        ) {
+        if (!(
+          data19 === 'open' ||
+          data19 === 'design' ||
+          data19 === 'build' ||
+          data19 === 'verify' ||
+          data19 === 'archive'
+        )) {
           const err53 = {
             instancePath: instancePath + '/phase',
             schemaPath: '#/properties/phase/enum',
@@ -2498,9 +2497,12 @@ const validator2 = (() => {
       }
       if (data.reviewMode !== undefined) {
         let data21 = data.reviewMode;
-        if (
-          !(data21 === null || data21 === 'off' || data21 === 'standard' || data21 === 'thorough')
-        ) {
+        if (!(
+          data21 === null ||
+          data21 === 'off' ||
+          data21 === 'standard' ||
+          data21 === 'thorough'
+        )) {
           const err55 = {
             instancePath: instancePath + '/reviewMode',
             schemaPath: '#/properties/reviewMode/enum',
@@ -3341,15 +3343,13 @@ const validator3 = (() => {
       }
       if (data.buildMode !== undefined) {
         let data6 = data.buildMode;
-        if (
-          !(
-            data6 === null ||
-            data6 === 'subagent-driven-development' ||
-            data6 === 'executing-plans' ||
-            data6 === 'direct' ||
-            data6 === 'autonomous'
-          )
-        ) {
+        if (!(
+          data6 === null ||
+          data6 === 'subagent-driven-development' ||
+          data6 === 'executing-plans' ||
+          data6 === 'direct' ||
+          data6 === 'autonomous'
+        )) {
           const err36 = {
             instancePath: instancePath + '/buildMode',
             schemaPath: '#/properties/buildMode/enum',
@@ -3629,9 +3629,12 @@ const validator3 = (() => {
       }
       if (data.isolation !== undefined) {
         let data17 = data.isolation;
-        if (
-          !(data17 === null || data17 === 'current' || data17 === 'branch' || data17 === 'worktree')
-        ) {
+        if (!(
+          data17 === null ||
+          data17 === 'current' ||
+          data17 === 'branch' ||
+          data17 === 'worktree'
+        )) {
           const err51 = {
             instancePath: instancePath + '/isolation',
             schemaPath: '#/properties/isolation/enum',
@@ -3667,15 +3670,13 @@ const validator3 = (() => {
       }
       if (data.phase !== undefined) {
         let data19 = data.phase;
-        if (
-          !(
-            data19 === 'open' ||
-            data19 === 'design' ||
-            data19 === 'build' ||
-            data19 === 'verify' ||
-            data19 === 'archive'
-          )
-        ) {
+        if (!(
+          data19 === 'open' ||
+          data19 === 'design' ||
+          data19 === 'build' ||
+          data19 === 'verify' ||
+          data19 === 'archive'
+        )) {
           const err53 = {
             instancePath: instancePath + '/phase',
             schemaPath: '#/properties/phase/enum',
@@ -3711,9 +3712,12 @@ const validator3 = (() => {
       }
       if (data.reviewMode !== undefined) {
         let data21 = data.reviewMode;
-        if (
-          !(data21 === null || data21 === 'off' || data21 === 'standard' || data21 === 'thorough')
-        ) {
+        if (!(
+          data21 === null ||
+          data21 === 'off' ||
+          data21 === 'standard' ||
+          data21 === 'thorough'
+        )) {
           const err55 = {
             instancePath: instancePath + '/reviewMode',
             schemaPath: '#/properties/reviewMode/enum',
@@ -4106,18 +4110,16 @@ const validator5 = (() => {
         errors++;
       }
       for (const key0 in data) {
-        if (
-          !(
-            key0 === 'baseCommit' ||
-            key0 === 'deliveryAction' ||
-            key0 === 'deliveryPaths' ||
-            key0 === 'prBaseBranch' ||
-            key0 === 'remote' ||
-            key0 === 'remoteIdentity' ||
-            key0 === 'targetBranch' ||
-            key0 === 'verifiedBranch'
-          )
-        ) {
+        if (!(
+          key0 === 'baseCommit' ||
+          key0 === 'deliveryAction' ||
+          key0 === 'deliveryPaths' ||
+          key0 === 'prBaseBranch' ||
+          key0 === 'remote' ||
+          key0 === 'remoteIdentity' ||
+          key0 === 'targetBranch' ||
+          key0 === 'verifiedBranch'
+        )) {
           const err4 = {
             instancePath,
             schemaPath: '#/additionalProperties',
@@ -4518,17 +4520,15 @@ const validator6 = (() => {
         errors++;
       }
       for (const key0 in data) {
-        if (
-          !(
-            key0 === 'boundBranch' ||
-            key0 === 'buildMode' ||
-            key0 === 'directOverride' ||
-            key0 === 'isolation' ||
-            key0 === 'reviewMode' ||
-            key0 === 'subagentDispatch' ||
-            key0 === 'tddMode'
-          )
-        ) {
+        if (!(
+          key0 === 'boundBranch' ||
+          key0 === 'buildMode' ||
+          key0 === 'directOverride' ||
+          key0 === 'isolation' ||
+          key0 === 'reviewMode' ||
+          key0 === 'subagentDispatch' ||
+          key0 === 'tddMode'
+        )) {
           const err4 = {
             instancePath,
             schemaPath: '#/additionalProperties',
@@ -4564,14 +4564,12 @@ const validator6 = (() => {
       }
       if (data.buildMode !== undefined) {
         let data1 = data.buildMode;
-        if (
-          !(
-            data1 === 'subagent-driven-development' ||
-            data1 === 'executing-plans' ||
-            data1 === 'direct' ||
-            data1 === 'autonomous'
-          )
-        ) {
+        if (!(
+          data1 === 'subagent-driven-development' ||
+          data1 === 'executing-plans' ||
+          data1 === 'direct' ||
+          data1 === 'autonomous'
+        )) {
           const err6 = {
             instancePath: instancePath + '/buildMode',
             schemaPath: '#/properties/buildMode/enum',
@@ -4758,15 +4756,13 @@ const validator7 = (() => {
         errors++;
       }
       for (const key0 in data) {
-        if (
-          !(
-            key0 === 'checks' ||
-            key0 === 'checksReason' ||
-            key0 === 'event' ||
-            key0 === 'proposal' ||
-            key0 === 'requirementsEvidence'
-          )
-        ) {
+        if (!(
+          key0 === 'checks' ||
+          key0 === 'checksReason' ||
+          key0 === 'event' ||
+          key0 === 'proposal' ||
+          key0 === 'requirementsEvidence'
+        )) {
           const err1 = {
             instancePath,
             schemaPath: '#/additionalProperties',
@@ -5249,15 +5245,13 @@ const validator8 = (() => {
         errors++;
       }
       for (const key0 in data) {
-        if (
-          !(
-            key0 === 'checks' ||
-            key0 === 'checksReason' ||
-            key0 === 'event' ||
-            key0 === 'reason' ||
-            key0 === 'verificationReport'
-          )
-        ) {
+        if (!(
+          key0 === 'checks' ||
+          key0 === 'checksReason' ||
+          key0 === 'event' ||
+          key0 === 'reason' ||
+          key0 === 'verificationReport'
+        )) {
           const err1 = {
             instancePath,
             schemaPath: '#/additionalProperties',
@@ -5748,15 +5742,13 @@ const validator10 = (() => {
         errors++;
       }
       for (const key0 in data) {
-        if (
-          !(
-            key0 === 'deliveryPaths' ||
-            key0 === 'prBaseBranch' ||
-            key0 === 'remote' ||
-            key0 === 'summary' ||
-            key0 === 'targetBranch'
-          )
-        ) {
+        if (!(
+          key0 === 'deliveryPaths' ||
+          key0 === 'prBaseBranch' ||
+          key0 === 'remote' ||
+          key0 === 'summary' ||
+          key0 === 'targetBranch'
+        )) {
           const err2 = {
             instancePath,
             schemaPath: '#/additionalProperties',
