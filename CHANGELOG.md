@@ -45,6 +45,10 @@ All notable changes to @rpamis/comet will be documented in this file.
 - **Context outcome feedback**: Removed `comet knowledge feedback` and the `comet task` options `--application`, `--outcome`, `--decision`, `--verification` and `--verification-result`. Use explicit correction or forgetting. Dashboard removes feedback metrics, automatic-learning controls and review status while continuing to show delivery.
 - **Memory maintenance options**: Removed `memory.learning`, `comet memory pause --learning`, `comet memory pause --resume` and `comet memory sync --learning-timeout-ms`. Retrieval uses `memory.retrieval` or `pause --retrieval`.
 
+### Security
+
+- **Dependency updates**: Update cross-spawn in the MCP runtime, DOMPurify in Dashboard previews, minimatch in development tooling, and filelock in the optional Python Eval environment to patched versions.
+
 ## What's Changed [0.5.8] - 2026-12-01
 
 ### Added

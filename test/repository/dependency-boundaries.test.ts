@@ -34,18 +34,23 @@ function expectPatchedVersions(versions: string[], minimum: string) {
 describe('resolved dependency boundaries', () => {
   it('bounds optimized glob expansion while preserving ordinary matches', () => {
     // GHSA-g3hv-75wg-m249: repeated **/.. segments must honor the expansion limit.
-    const expanded = new minimatch.Minimatch(Array(8).fill('**/../a/b').join('/'), {
-      optimizationLevel: 2,
-      braceExpandMax: 64,
-    });
-    expect(expanded.set.length).toBeLessThanOrEqual(64);
-    const ordinary = new minimatch.Minimatch('**/../a/b/**/../c/d', { optimizationLevel: 2 });
+    const options = { optimizationLevel: 2, braceExpandMax: 64 };
+    // Patched releases reject an over-budget expansion before returning any partial matcher.
+    expect(() => new minimatch.Minimatch(Array(8).fill('**/../a/b').join('/'), options)).toThrow(
+      new RangeError("optimizationLevel 2: too many patterns from '**/..'"),
+    );
+    const ordinary = new minimatch.Minimatch('**/../a/b/**/../c/d', options);
+    expect(ordinary.set.length).toBeLessThanOrEqual(options.braceExpandMax);
     expect(ordinary.match('../a/b/../c/d')).toBe(true);
     expect(ordinary.match('x/a/b/y/c/d')).toBe(true);
     expect(ordinary.match('x/a/b/y/c/no')).toBe(false);
   });
 
-  it('excludes vulnerable minimatch versions from both Node lockfiles', () => {
+  it.each([
+    ['minimatch', '11.0.10'],
+    ['cross-spawn', '7.1.0'],
+    ['dompurify', '3.5.0'],
+  ])('excludes vulnerable %s versions from both Node lockfiles', (name, minimum) => {
     const npm = JSON.parse(readRepositoryFile('package-lock.json')) as {
       packages: Record<string, { version?: string }>;
     };
@@ -55,20 +60,21 @@ describe('resolved dependency boundaries', () => {
     expectPatchedVersions(
       Object.entries(npm.packages)
         .filter(
-          ([path]) => path.endsWith('/node_modules/minimatch') || path === 'node_modules/minimatch',
+          ([path]) => path === `node_modules/${name}` || path.endsWith(`/node_modules/${name}`),
         )
         .map(([, entry]) => entry.version!),
-      '11.0.1',
+      minimum,
     );
     expectPatchedVersions(
       Object.keys(pnpm.packages)
-        .filter((key) => key.startsWith('minimatch@'))
-        .map((key) => key.slice('minimatch@'.length)),
-      '11.0.1',
+        .filter((key) => key.startsWith(`${name}@`))
+        .map((key) => key.slice(name.length + 1)),
+      minimum,
     );
   });
 
   it.each([
+    ['filelock', '4.3.0'],
     ['opentelemetry-api', '1.45.2'],
     ['langgraph', '1.2.14'],
     ['langgraph-sdk', '0.4.6'],
