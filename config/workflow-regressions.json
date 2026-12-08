@@ -15751,6 +15751,26 @@
       ]
     },
     {
+      "id": "classic-ownerless-portable-branch-rebind",
+      "behavior": "本机没有归属记录时，Classic 重绑定便携 Run 后能在新分支继续同一 Build。",
+      "sources": ["https://github.com/rpamis/comet/issues/624"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在 main 完成 Design 并批准，复制项目状态到 backend-2 的干净检出，依次执行 state rebind、state select 和 state check build --recover。",
+      "expected": "便携 Run 恢复原 Action 和批准；YAML 和检查点同时绑定 backend-2，select 和 check 返回原 Build 入口。",
+      "forbidden": "只修改 YAML 后报告成功；为不一致的检查点登记新的本机归属，或重启原 Run。",
+      "rootCause": "rebind 只查本机 SDK 归属，没有先验证并识别便携 Run，落入只修改 YAML 的兼容路径。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-sdk-rebind.test.ts",
+          "namePattern": "^Classic SDK branch rebinding rebinds only a valid ownerless portable Build checkpoint \\((?:valid|inconsistent)\\)$",
+          "requiredNames": [
+            "Classic SDK branch rebinding rebinds only a valid ownerless portable Build checkpoint (valid)",
+            "Classic SDK branch rebinding rebinds only a valid ownerless portable Build checkpoint (inconsistent)"
+          ]
+        }
+      ]
+    },
+    {
       "id": "native-pending-builder-requirements-revision",
       "behavior": "Native 尚未领取的普通 Builder 支持在原需求中修订要求，拒绝陈旧修订且不执行被取代的任务。",
       "sources": ["report:2026-10-25-low-cost-workflow-recovery"],

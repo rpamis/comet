@@ -2379,11 +2379,20 @@ async function selectChange(
 async function rebind(output: CommandOutput, name: string): Promise<void> {
   validateChangeName(name);
   const projectRoot = classicCommandProjectRoot();
-  if (await readSdkChangeOwner(projectRoot, 'classic', name)) {
+  const assertSdkWorkspace = () => {
     const invocationRoot = inspectGitWorktree(classicCommandInvocationCwd()).currentWorktreeRoot;
     const changeRoot = inspectGitWorktree(projectRoot).currentWorktreeRoot;
     if (!invocationRoot || !changeRoot || !samePath(invocationRoot, changeRoot))
       fail('ERROR: rebind must run in the change workspace');
+  };
+  const owner = await resolveClassicChangeRuntimeOwner(projectRoot, name, {
+    beforePortableRebind: () => {
+      assertSdkWorkspace();
+      if (!liveGitBranch(projectRoot)) fail('ERROR: cannot rebind while HEAD is detached');
+    },
+  });
+  if (owner?.format === 'sdk') {
+    assertSdkWorkspace();
     const run = await rebindClassicSdkWork(projectRoot, name);
     output.stderr.push(
       green(`[REBIND] bound_branch: ${(run.state as unknown as ClassicState).boundBranch}`),

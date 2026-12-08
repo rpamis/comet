@@ -25,6 +25,8 @@ All notable changes to @rpamis/comet will be documented in this file.
 
 ### Fixed
 
+- **Classic branch rebind**: Rebind a valid portable SDK checkpoint in the new checkout even without a local Run record. The original Build and approvals remain available, and inconsistent checkpoints are still rejected ([#624](https://github.com/rpamis/comet/issues/624)).
+
 - **Native project knowledge**: SDK auto-archive records the finalized archive and changed Spec evidence, and prompts a review of related project knowledge without rewriting it automatically ([#622](https://github.com/rpamis/comet/issues/622)).
 
 - **Desktop plugin migration**: Restore standalone Codex and DSH skills and hooks after removing Comet. Claude Code users can back up and restore their file-based Routers when switching installations. Run `comet plugin restore . --platform <platform>` in each affected project ([#612](https://github.com/rpamis/comet/issues/612)).
