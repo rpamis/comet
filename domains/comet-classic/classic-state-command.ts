@@ -2482,8 +2482,10 @@ export const classicStateCommand: ClassicCommandHandler = withProjectContext(
       ) {
         fail('Usage: comet state check <change-name> <phase> [--recover] [--details]');
       }
-      await assertStateChangeNotSdkOwned(subcommand, rest);
-      await assertStateCommandWritable(subcommand);
+      if (!checkoutScope) {
+        await assertStateChangeNotSdkOwned(subcommand, rest);
+        await assertStateCommandWritable(subcommand);
+      }
       if (subcommand === 'tasks' && rest.includes('--assign-ids'))
         await assertStateCommandWritable('set');
       if (subcommand === 'init') {

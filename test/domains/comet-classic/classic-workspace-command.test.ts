@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { classicWorkspaceCommand } from '../../../domains/comet-classic/classic-workspace-command.js';
 import { runClassicCli } from '../../../domains/comet-classic/classic-cli.js';
+import { ensureCliBuilt } from '../../helpers/ensure-cli-built.js';
 
 const { listWorktrees } = vi.hoisted(() => ({ listWorktrees: vi.fn() }));
 vi.mock('../../../platform/paths/git-worktree.js', async (importOriginal) => {
@@ -16,6 +17,14 @@ vi.mock('../../../platform/paths/git-worktree.js', async (importOriginal) => {
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+}
+
+function publicCli(cwd: string, ...args: string[]) {
+  return spawnSync(process.execPath, [path.resolve('bin/comet.js'), ...args, '--json'], {
+    cwd,
+    encoding: 'utf8',
+    env: { ...process.env, COMET_DAEMON: 'off' },
+  });
 }
 
 async function seedChange(root: string, name: string, branch: string): Promise<void> {
@@ -199,6 +208,70 @@ describe('classicWorkspaceCommand', () => {
       code: 'ENOENT',
     });
     expect(await fs.readFile(state)).toEqual(original);
+  }, 180_000);
+
+  it('rejects explicit resolve and select for unrestored managed SDK state', async () => {
+    await ensureCliBuilt(path.resolve('.'));
+    const name = 'unrestored-sdk';
+    const identity = '00000000-0000-4000-8000-000000000619';
+    await seedChange(root, name, 'main');
+    const state = path.join(root, 'openspec', 'changes', name, '.comet.yaml');
+    const managed = `# comet-execution: managed-run\n${await fs.readFile(state, 'utf8')}change_id: ${identity}\n`;
+    await fs.writeFile(state, managed);
+    const scope = [name, '--checkout', root, '--change-id', identity];
+
+    const resolved = publicCli(root, 'classic', 'workspace', 'resolve', ...scope);
+    const selected = publicCli(root, 'state', 'select', ...scope);
+    expect([resolved.status, selected.status], resolved.stdout + selected.stdout).toEqual([70, 70]);
+    expect(resolved.stdout).toContain('requires a Compat change');
+    expect(selected.stdout).toContain('requires a Compat change');
+    await expect(fs.stat(path.join(root, '.comet', 'current-change.json'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+    expect(await fs.readFile(state, 'utf8')).toBe(managed);
+  }, 180_000);
+
+  it('preflights the explicit select target even when the caller has conflicting state', async () => {
+    await ensureCliBuilt(path.resolve('.'));
+    const name = 'target-preflight';
+    const identity = '00000000-0000-4000-8000-000000000619';
+    const target = path.join(root, 'target');
+    git(root, 'worktree', 'add', '-b', 'target', target);
+    worktrees.push(target);
+    await seedChange(root, name, 'main');
+    const relativeDirectory = path.join('openspec', 'changes', name);
+    await fs.copyFile(
+      path.join(root, relativeDirectory, '.comet.yaml'),
+      path.join(root, relativeDirectory, 'comet-state.yaml'),
+    );
+    await seedChange(target, name, 'target');
+    const state = path.join(target, relativeDirectory, '.comet.yaml');
+    await fs.appendFile(state, `change_id: ${identity}\n`);
+    const scoped = [name, '--checkout', target, '--change-id', identity];
+    const selection = path.join(target, '.comet', 'current-change.json');
+
+    expect(publicCli(root, 'state', 'select', name).status).toBe(70);
+    const selected = publicCli(root, 'state', 'select', ...scoped);
+    expect(selected.status, selected.stdout).toBe(0);
+    expect(JSON.parse(await fs.readFile(selection, 'utf8'))).toMatchObject({
+      change: name,
+      branch: 'target',
+    });
+    await expect(fs.stat(path.join(root, '.comet', 'current-change.json'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+    await fs.unlink(selection);
+    const conflict = path.join(target, relativeDirectory, 'comet-state.yaml');
+    await fs.copyFile(state, conflict);
+    const ambiguous = publicCli(root, 'state', 'select', ...scoped);
+    expect(ambiguous.status).toBe(70);
+    expect(ambiguous.stdout).toContain('Classic state files are ambiguous');
+    await fs.unlink(conflict);
+    await fs.writeFile(path.join(target, '.comet', 'classic-root-move.json'), '{}');
+    const blocked = publicCli(root, 'state', 'select', ...scoped);
+    expect(blocked.status).toBe(70);
+    expect(blocked.stdout).toContain('Classic root move transaction is incomplete');
+    await expect(fs.stat(selection)).rejects.toMatchObject({ code: 'ENOENT' });
   }, 180_000);
 
   it('does not enumerate worktrees for explicit resolve or select', async () => {

@@ -37,6 +37,7 @@ import { classicSdkEntryData } from './classic-sdk-output.js';
 import { readSdkChangeOwner } from '../workflow-contract/change-runtime-owner.js';
 import { readClassicProjectFile } from './classic-protected-path.js';
 import { readClassicState } from './classic-store.js';
+import { hasClassicManagedRunMarker } from './classic-state.js';
 
 async function ensureWorkspaceConfig(sourceRoot: string, targetRoot: string): Promise<void> {
   if (samePath(sourceRoot, targetRoot)) return;
@@ -593,9 +594,6 @@ export async function resolveClassicCheckout(
       throw new Error('Classic checkout does not match its Git worktree reverse pointer');
     }
   }
-  if (await readSdkChangeOwner(targetRoot, 'classic', name, { readOnly: true })) {
-    throw new Error('Explicit Classic checkout selection requires a Compat change');
-  }
   const active = await inspectClassicActiveChangeDirectory(name, targetRoot);
   if (!active.stateExists)
     throw new Error(`Active Classic change '${name}' not found in explicit checkout`);
@@ -603,6 +601,12 @@ export async function resolveClassicCheckout(
   const content = await readClassicProjectFile(targetRoot, file, {
     label: 'Explicit Classic checkout state',
   });
+  if (
+    hasClassicManagedRunMarker(content) ||
+    (await readSdkChangeOwner(targetRoot, 'classic', name, { readOnly: true }))
+  ) {
+    throw new Error('Explicit Classic checkout selection requires a Compat change');
+  }
   const document = parseDocument(content);
   if (document.errors.length || document.get('change_id') !== changeId) {
     throw new Error(

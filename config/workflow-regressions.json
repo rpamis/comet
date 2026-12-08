@@ -58437,6 +58437,44 @@
           ]
         }
       ]
+    },
+    {
+      "id": "classic-explicit-checkout-unrestored-sdk",
+      "behavior": "显式 Classic resolve 和 select 拒绝本机尚未恢复的 SDK 状态。",
+      "sources": ["https://github.com/rpamis/comet/pull/619#discussion_r4800271895"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在目标 checkout 放入带 managed-run 标记、没有本机归属记录的状态，再显式解析或选择。",
+      "expected": "两个命令均拒绝该状态，状态文件字节保持不变。",
+      "forbidden": "将 SDK 状态作为 Compat 返回或写入选择。",
+      "rootCause": "显式解析只依据本机归属记录区分运行格式。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-workspace-command.test.ts",
+          "namePattern": "^classicWorkspaceCommand rejects explicit resolve and select for unrestored managed SDK state$",
+          "requiredNames": [
+            "classicWorkspaceCommand rejects explicit resolve and select for unrestored managed SDK state"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-explicit-select-target-preflight",
+      "behavior": "Classic 显式 select 校验目标 checkout 的状态与布局。",
+      "sources": ["https://github.com/rpamis/comet/pull/619#discussion_r4800271903"],
+      "coverageLevel": "public-cli",
+      "reproduction": "调用方有同名双状态文件，显式选择另一个已登记 worktree 中的有效变更。",
+      "expected": "显式选择仅写入目标；目标有双状态文件或未完成根目录迁移时拒绝写入，隐式选择仍校验调用方。",
+      "forbidden": "调用方的状态冲突阻止显式选择有效目标，或让无效目标写入选择。",
+      "rootCause": "显式选择进入目标 resolver 前，无条件按调用方执行状态与布局预检。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-workspace-command.test.ts",
+          "namePattern": "^classicWorkspaceCommand preflights the explicit select target even when the caller has conflicting state$",
+          "requiredNames": [
+            "classicWorkspaceCommand preflights the explicit select target even when the caller has conflicting state"
+          ]
+        }
+      ]
     }
   ],
   "historicalTestMigrations": [
