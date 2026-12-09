@@ -1,6 +1,6 @@
 import React, { useEffect, useSyncExternalStore } from 'react';
 import { Button, Dropdown } from 'antd';
-import { GlobalOutlined } from '@ant-design/icons';
+import { TranslationOutlined } from '@ant-design/icons';
 import deDE from 'antd/locale/de_DE';
 import enUS from 'antd/locale/en_US';
 import esES from 'antd/locale/es_ES';
@@ -85,7 +85,7 @@ export function DashboardLanguageSwitch() {
     >
       <Button
         className="comet-language-switch"
-        icon={<GlobalOutlined />}
+        icon={<TranslationOutlined aria-hidden="true" />}
         aria-label={t('界面语言')}
         aria-haspopup="menu"
         title={t('界面语言')}
