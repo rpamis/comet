@@ -1,17 +1,15 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { parse as parseToml } from 'smol-toml';
+import { enabledCodexPlugins } from './plugin-migration-files.js';
+import { restorePluginInstallation } from './plugin-restore.js';
 import {
   parseCometHookRequest,
   renderCometHookDecision,
 } from '../../platform/process/hook-adapter.js';
 import { readStdinTextWithTimeoutAsync } from '../../platform/process/stdin-read.js';
-import { readNodeHookArguments } from '../../platform/process/hook-command.js';
 import { migratePluginInstallation } from './plugin-migration.js';
 import { hashPluginRuntime } from './plugin-integration.js';
-import { atomicWriteContainedText } from '../workflow-contract/contained-atomic-write.js';
-import { withRecoverableFileLock } from '../../platform/fs/recoverable-file-lock.js';
 
 export async function runPluginHook(
   argv: string[],
@@ -35,60 +33,31 @@ export async function runPluginHook(
       throw error;
     }))
   ) {
-    // 插件已卸载时，只清理引用该安装的配置，不阻塞其他项目或删除用户 Hook。
-    if (platform === 'codex') {
-      const file = path.join(configRoot, 'hooks.json');
-      try {
-        await withRecoverableFileLock(
-          path.join(configRoot, 'comet-plugin-setup.lock'),
-          async () => {
-            const stat = await fs.lstat(file);
-            if (!stat.isFile() || stat.isSymbolicLink()) return;
-            const config = JSON.parse(await fs.readFile(file, 'utf8'));
-            for (const event of ['SessionStart', 'PreToolUse']) {
-              if (!Array.isArray(config.hooks?.[event])) continue;
-              config.hooks[event] = config.hooks[event].flatMap(
-                (group: Record<string, unknown>) => {
-                  if (!Array.isArray(group?.hooks)) return [group];
-                  const hooks = group.hooks.filter((hook: Record<string, unknown>) => {
-                    const invocation = readNodeHookArguments(hook.command);
-                    return (
-                      !invocation ||
-                      !invocation[0]
-                        .replaceAll('\\', '/')
-                        .endsWith('/skills/comet/scripts/comet-plugin-hook.mjs') ||
-                      invocation[invocation.indexOf('--plugin-root') + 1] !== pluginRoot
-                    );
-                  });
-                  return hooks.length === 0 &&
-                    Object.keys(group).every((k) => ['matcher', 'hooks'].includes(k))
-                    ? []
-                    : [{ ...group, hooks }];
-                },
-              );
-            }
-            await atomicWriteContainedText(file, JSON.stringify(config, null, 2) + '\n', {
-              containedRoot: configRoot,
-            });
-          },
-          { timeoutMs: 30_000, retryMs: 50 },
-        );
-      } catch {
-        /* 配置不可读时保持原文件，已卸载插件仍然放行。 */
-      }
-    }
+    if (platform === 'codex') neutral.stderr = await restoreInactiveCodex(pluginRoot);
     return neutral;
   }
-  const pluginKey = args.get('--plugin-key');
-  if (platform === 'codex' && pluginKey) {
+  async function restoreInactiveCodex(removedPluginRoot?: string) {
     try {
-      const config = parseToml(await fs.readFile(path.join(configRoot, 'config.toml'), 'utf8')) as {
-        plugins?: Record<string, { enabled?: boolean }>;
-      };
-      if (config.plugins?.[pluginKey]?.enabled !== true) return neutral;
+      const projectPath = parseCometHookRequest(input).cwd;
+      const result = await restorePluginInstallation({
+        platform: 'codex',
+        configRoot: configRoot!,
+        removedPluginRoot,
+        projectPath,
+      });
+      return result.preserved.map((item) => item.path + ': ' + item.reason).join('\n');
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      return String(error);
     }
+  }
+  const pluginKey = args.get('--plugin-key');
+  if (
+    platform === 'codex' &&
+    pluginKey &&
+    !(await enabledCodexPlugins(configRoot))?.includes(pluginKey)
+  ) {
+    if (args.get('--event') === 'SessionStart') neutral.stderr = await restoreInactiveCodex();
+    return neutral;
   }
   const event = args.get('--event');
   if (event !== 'SessionStart' && event !== 'PreToolUse')

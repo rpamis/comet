@@ -1802,9 +1802,11 @@ Run applicable focused checks.
     expect(root.stdout).toContain('agent.workspace.cwd');
     expect(root.stdout).toContain('comet runtime dispatch --application native');
     expect(root.stdout).toContain('inputOptions');
-    expect(next.stdout).toContain('SDK-owned changes return the current Run Action or Wait');
+    expect(next.stdout).toContain(
+      'Ordinary SDK task responses include the current task, resultTemplate and next',
+    );
     expect(next.stdout).toContain('continuation.inputOptions');
-    expect(next.stdout).toContain('userCommunication');
+    expect(next.stdout).toContain('When it asks for a user decision, obtain the decision');
     expect(next.stdout).toContain('--runner-input <file>');
     expect(next.stdout).toContain('--validate-only');
     expect(next.stdout).toContain('retry-checks');
@@ -1812,7 +1814,8 @@ Run applicable focused checks.
     expect(next.stdout).not.toContain('a passing plan returns the Verifier dispatch immediately');
     expect(next.stdout).toContain('checks contain actual Agent platform reports');
     expect(next.stdout).toContain('--coordination-mode multi-session|single-session');
-    expect(next.stdout).toContain('not trusted identity attestation');
+    expect(next.stdout).toContain('using its real receiving session');
+    expect(next.stdout).toContain('Builder/dispatch identity fields are rejected');
     expect(next.stdout).toContain('--proposal-hash <hash>');
     expect(next.stdout).toContain('--retry-verifier');
     expect(next.stdout).toContain('--continue-builder');

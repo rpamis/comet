@@ -2,6 +2,7 @@ interface NativeHelpEntry {
   usage: string;
   purpose: string;
   agentQuickStart?: readonly string[];
+  advancedUsage?: readonly string[];
   options?: readonly string[];
   output: string;
   examples?: readonly string[];
@@ -189,13 +190,26 @@ const HELP: Readonly<Record<string, NativeHelpEntry>> = Object.freeze({
   },
   next: {
     usage:
-      'comet native next <change-name> --session <actual-session> [--action <id>] [--result <json-file|->] [--review current-session|independent] [--accept-on-pass <authorization-summary>] [--details]\n       comet native next <change-name> --summary <text> [--coordination-mode multi-session|single-session] [--max-parallel <n>] [--expected-state-version <n>] [--expected-action <action>]\n       comet native next <change-name> --summary <text> [--confirmed|--accept-result|--revise-implementation|--revise-requirements|--retry-verifier|--resolve-verifier-blocker] [--expected-state-version <n>] [--expected-action <action>]\n       comet native next <sdk-change> --confirmed --coordination-mode multi-session|single-session --summary <text> --expected-state-version <n> --expected-action confirm-shape\n       comet native next <sdk-change> --accept-result|--revise-implementation|--retry-verifier|--continue-builder|--resolve-verifier-blocker --summary <text> --proposal-hash <hash> --expected-state-version <n> --expected-action <action>\n       comet native next <change-name> --runner-input <json-file> [--validate-only]',
-    purpose:
-      'Advance SDK-owned Runtime actions and bound user decisions, or recover a compat Runtime Agent boundary and use its skill-coordinated Builder/Verifier JSON bridge.',
+      'comet native next <change-name> --session <actual-session> [--action <id>] [--result <json-file|->] [--review current-session|independent] [--accept-on-pass <authorization-summary>] [--details]',
+    purpose: 'Claim or report Native tasks and continue from the current workflow action.',
+    agentQuickStart: [
+      'Claim an ordinary SDK task: comet native next <change-name> --session <actual-session> --json',
+      'Complete the claimed task in its workspace. Fill resultTemplate and submit it with next.commandArgs, preserving the returned --action and the real receiving session.',
+      'Use the response to continue. When it asks for a user decision, obtain the decision before running its returned command.',
+    ],
+    advancedUsage: [
+      'comet native next <change-name> --summary <text> [--coordination-mode multi-session|single-session] [--max-parallel <n>] [--expected-state-version <n>] [--expected-action <action>]',
+      'comet native next <change-name> --summary <text> [--confirmed|--accept-result|--revise-implementation|--revise-requirements|--retry-verifier|--resolve-verifier-blocker] [--expected-state-version <n>] [--expected-action <action>]',
+      'comet native next <sdk-change> --confirmed --coordination-mode multi-session|single-session --summary <text> --expected-state-version <n> --expected-action confirm-shape',
+      'comet native next <sdk-change> --accept-result|--revise-implementation|--retry-verifier|--continue-builder|--resolve-verifier-blocker --summary <text> --proposal-hash <hash> --expected-state-version <n> --expected-action <action>',
+      'comet native next <change-name> --runner-input <json-file> [--validate-only]',
+    ],
     options: [
       '--session <actual-session>  Claim a new ordinary SDK task using its real receiving session.',
       '--action <id>               Preserve the current task ID when claiming or reporting.',
       '--result <json-file|->        Submit one UTF-8 JSON result from a file or stdin (-), run authorized internal steps, and return the next task. Requires --action and --session.',
+      '--save-result                 Save the claimed Child Builder report for the Supervisor to receive with next.',
+      '--recover-result <claim-token>  Submit the original Builder report from the current receiving session.',
       '--review current-session|independent  Continue ordinary Verify in this session or leave it for a separate actual receiver. Honor explicit user requests for independent review.',
       '--accept-on-pass <authorization-summary>  Record explicit delegation for this Verify result. A built-in Native Run also accepts a complete pass when the project sets native.archive_confirmation to automatic.',
       '--details                   With --session, include the full SDK projection alongside the current task.',
@@ -230,7 +244,7 @@ const HELP: Readonly<Record<string, NativeHelpEntry>> = Object.freeze({
       '  supervisor-integrate fields: child, integrationCommit and checks [{name,status,reason}], reporting the actual merge and platform checks.',
     ],
     output:
-      'SDK-owned changes return the current Run Action or Wait and the same continuation as status/show, including current decision guards and pending Action claimRequest templates. Fill the template with the host session and claim token; the successful claim returns the current Action input. Authorized internal business steps and Archive continue from the original Run. Builder and Verifier handoffs use `comet runtime dispatch --application native`; never resubmit running/unknown work. Compat Runtime changes return the portable state, Runner result, continuation.inputOptions, and userCommunication. The compat JSON bridge is not trusted identity attestation: a passing skill-coordinated result waits for explicit user confirmation before Archive.',
+      'Ordinary SDK task responses include the current task, resultTemplate and next. When the continuation supplies a claimRequest, use its returned protocol with the real receiving session; this may call comet runtime dispatch --application native. Continue the original Run and reconcile running or unknown work before resubmitting. Compat changes return portable state, the Runner result and continuation.inputOptions. A passing Compat verification waits for explicit user confirmation before Archive.',
     examples: [
       'comet native next session-timeout --summary "Shape confirmed" --confirmed --expected-state-version <n> --expected-action confirm-shape',
       'comet native next session-timeout --summary "Current result accepted" --accept-result',
@@ -328,6 +342,7 @@ export function nativeHelp(topicParts: readonly string[] = []): {
   if (entry.agentQuickStart) {
     sections.push('', section('Agent Quick Start', entry.agentQuickStart));
   }
+  if (entry.advancedUsage) sections.push('', section('Advanced usage', entry.advancedUsage));
   if (entry.subcommands) sections.push('', section('Commands', entry.subcommands));
   const options = topic === '' ? entry.options : [...(entry.options ?? []), ...GLOBAL_OPTIONS];
   if (options && options.length > 0) sections.push('', section('Options', options));

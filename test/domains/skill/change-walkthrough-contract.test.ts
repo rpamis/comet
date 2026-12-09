@@ -3,6 +3,88 @@ import path from 'path';
 import { describe, expect, it } from 'vitest';
 
 describe('optional walkthrough Skill contract', () => {
+  it.each([
+    [
+      'Chinese',
+      'skills-zh',
+      '选择输出',
+      '生成 HTML 讲解',
+      '只给摘要',
+      '未选时只给摘要',
+      '同一轮确认',
+      '`false` 时只给摘要',
+    ],
+    [
+      'English',
+      'skills',
+      'choose-the-output',
+      'Generate an HTML walkthrough',
+      'Summary only',
+      'Give a summary when no output is selected',
+      'same Native Shape or Classic Open confirmation',
+      'With explicit `false`, give a summary',
+    ],
+  ])(
+    'offers the %s walkthrough choice during existing workflow confirmations',
+    (_language, directory, anchor, html, summary, defaultOutput, sameConfirmation, disabled) => {
+      const root = path.resolve('assets', directory);
+      for (const file of [
+        'comet-native/reference/clarification.md',
+        'comet-open/SKILL.md',
+        'comet-hotfix/SKILL.md',
+        'comet-tweak/SKILL.md',
+      ]) {
+        const source = readFileSync(path.join(root, file), 'utf8');
+        expect(source, file).toContain('change-walkthrough.md#' + anchor);
+      }
+      const guidance = readFileSync(
+        path.join(root, 'comet/reference/change-walkthrough.md'),
+        'utf8',
+      );
+      for (const term of [html, summary, defaultOutput, sameConfirmation, disabled])
+        expect(guidance).toContain(term);
+    },
+  );
+
+  it('generates a chosen Native walkthrough before Verify can archive the change', () => {
+    const native = readFileSync('assets/skills-zh/comet-native/SKILL.md', 'utf8');
+    const verify = native.split('## Verify\n')[1].split('## Archive\n')[0];
+    expect(verify).toContain('提交可能触发自动归档的验收结果前');
+    expect(verify).toContain('用户选择生成 HTML 讲解');
+    expect(verify).toContain('change-walkthrough.md#生成页面');
+    const english = readFileSync('assets/skills/comet-native/SKILL.md', 'utf8');
+    const englishVerify = english.split('## Verify\n')[1].split('## Archive\n')[0];
+    expect(englishVerify).toContain(
+      'Before submitting a Verify result that can trigger automatic Archive',
+    );
+    expect(englishVerify).toContain('the user chose an HTML walkthrough');
+    expect(englishVerify).toContain('change-walkthrough.md#generate-the-page');
+  });
+
+  it.each([
+    ['skills-zh', '用户明确要求在 Build 预览', '用户请求变更说明时', '本次 Verify 已有实际结果'],
+    [
+      'skills',
+      'the user explicitly requests a Build preview',
+      'When the user requests a walkthrough',
+      'actual Verify results',
+    ],
+  ])(
+    'requires a request for Classic previews and uses actual Verify results in %s',
+    (language, preview, request, results) => {
+      for (const skill of ['comet-build', 'comet-hotfix', 'comet-tweak']) {
+        const source = readFileSync(path.resolve('assets', language, skill, 'SKILL.md'), 'utf8');
+        expect(source, skill).toContain(preview);
+      }
+      const verify = readFileSync(
+        path.resolve('assets', language, 'comet-verify', 'SKILL.md'),
+        'utf8',
+      );
+      expect(verify).toContain(request);
+      expect(verify).toContain(results);
+    },
+  );
+
   for (const language of ['skills', 'skills-zh']) {
     it(`${language} loads detailed guidance only when enabled for both workflows`, () => {
       for (const skill of [

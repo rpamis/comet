@@ -64,6 +64,8 @@ Builder 开始本轮实现前、Verifier 开始验收前，复制当前 Action �
 
 进入 Archive 后直接执行当前 continuation 返回的 `native archive <change> --json` 命令；Runtime 会按顺序组合执行可安全推进的 `archive.prepare`、`archive.execute`、`archive.finalize`，并保留每个 Action 的真实结果。仅需预览或诊断时使用 `native archive <change> --dry-run --json`。每次只按返回的最新 continuation 继续，不固定重复 Archive，不用旧状态版本重放。Supervisor 还会有 `supervisor.cleanup`：Runtime 只在目标分支仍是已验收提交、临时 worktree 干净且分支已合入时清理本次创建的 Child 和集成 worktree；遇到脏 worktree 或结果未知，保留现场并按原 Action 核对，不强制删除。只有 SDK Run 为 `completed` 且业务状态为 `done` 才说 SDK 归档完成。merge、push、PR 和非 Supervisor 临时工作区的收尾仍按用户授权分别执行和核对，SDK 归档不自动证明这些外部交付已完成。
 
+普通 Native 或 Supervisor Builder 的原报告未登记时，接手会话使用 `builderResults` 返回的命令补录。填入原 Action 的领取令牌、实际接手会话及可读取的原报告，核对工作区、候选和实际检查。只有领取记录时执行情况未知，不能仅凭 commit 或等待超时提交成功。已保存的 Child 报告直接用父级 `native next <change> --json` 接收。
+
 中断恢复时先读取 `native status <change> --details --json`，必要时用 `runtime dispatch` 的 `inspect` 请求取得完整 Run。待处理 Action 可继续；`running` 或 `unknown` 的平台 Action 先查原平台会话、任务句柄与原 `claimToken`。实际结果已知时由原领取者提交原 Action 的结果；只有权威证据证明未执行，才按 SDK 的 `retry`/reconciliation 协议重新开放。结果未知时保留现场并报告阻塞，不重派 Builder、Verifier 或其他有外部副作用的工作。旧 Runtime 的 `continuation` 和 `--runner-input` 指令不适用于 SDK Run；整个本地 Run 记录丢失时，按主 Skill 的显式恢复步骤处理。
 
 Builder 已部分执行且原 Action 已提交 `failed` 时，保留工作区和原失败结果；不要把它核对成“未执行”后重试，也不要自行重新派发。运行 `native next <change> --json`，从 `pendingBuilderDecisions` 读取对应的 `build.resume`、`supervisor.child.resume` 或 `supervisor.parent.resume` Wait。先向用户说明已完成的修改、失败原因与继续工作的风险，得到明确决定后，填写 `commandArgs` 中的 `--summary` 并原样保留提案摘要、状态版本和预期动作，再执行 `--continue-builder`。Runtime 会创建绑定原失败 Action 的新 Builder Action；在原工作区领取并继续它，完成后重新执行检查和验收。用户尚未决定或提案已过期时停下，重新读取当前 Run，不修改原失败结果。
@@ -90,11 +92,10 @@ comet task <project-root> --task "<用户原始请求>" --phase "<phase>" --sess
 
 若 `<active_policies>` 中包含 `<verification command="...">`，将这些命令加入当前 Verify 的检查，并记录实际结果。只有对应命令成功执行后，Runtime 才会将该策略设为强制执行。
 
-排查可能遇过的故障、核对项目惯例，或刚通过复验且经验值得复用时，参照[按需使用与记录记忆](../../comet/reference/task-learning.md)。优先用下方单项命令；有多项需要合并提交时再用 `comet task --complete --learning-file <file>`。
+排查可能遇过的故障、核对项目惯例，或刚通过复验且经验值得复用时，参照[按需使用与记录记忆](../../comet/reference/memory.md)。
 
-- 用户明确要求长期记住偏好或项目约定时，调用 `comet memory remember <project-root> --text "<偏好或约定>" --scope global|project --json`，立即保存为用户明确指定的记忆。用户明确限定阶段时追加可重复的 `--phase`，例如 `--phase build --phase verify`；纠正适用阶段使用 `comet memory correct <project-root> --id <id> --phase <phase> --json`。保留用户原话，不把当前阶段自动当作长期适用条件。
-- 用户没有提出长期记忆要求，但协作方式已经稳定、可供以后任务复用时，才调用 `comet memory observe <project-root> --text "<协作方式>" --workflow <workflow> --change <change-id> --candidate-key <stable-topic-key> --json`。
-- 两者都不得保存任务摘要、实现进展、命令输出或测试结果。
+- 确认某条偏好或协作习惯能在后续任务复用时，用 `comet memory remember` 保存。保存前运行 `comet memory retrieve` 查找匹配条目，有匹配项就用 `comet memory correct` 更新，或用 `comet memory forget` 移除已失效的条目。按用户确认的范围选择 `--scope global|project`，仅在确认适用阶段后使用 `--phase`。个人记忆只记录可复用的偏好与习惯。
+- 个人记忆不含任务摘要、实现进展、命令输出或测试结果。
 
 ### 项目记忆
 
@@ -106,13 +107,11 @@ comet knowledge remember <project-root> --title "<简明标题>" --text "<现象
 
 同一标题默认更新已有条目。只记录经验证、可复用的经验。`--evidence` 引用支持结论的项目内文件，没有文件依据的协作决策可省略。返回的 `slug` 是写入回执。采用已有经验前，用同一任务参数追加 `--expand-context "project-memory:<slug>"` 展开，再用当前证据核对适用条件。发现来源不可用或结论变化时，复核后更新原条目。任务摘要、一次性命令输出和未验证的猜测不得写入。
 
-只有明确的用户纠正、长期记忆要求或已验证的可复用经验才触发学习提交。没有这些内容时直接记录任务完成，学习标记使用 `not-run`，不另查队列或提交空评审来证明没有观察。已提交内容保留真实回执；待评审和反思队列留给异步维护，学习失败不阻断已完成的开发任务。用户明确要求维护记忆时，再查询和处理相关队列。
+项目学习按需提交，已保存项目经验时保留真实回执。没有可复用的项目经验或当前 change 的待评审项时，直接记录任务完成。学习失败不阻断已完成的开发任务。
 
-观察命令的 JSON `learning.result` 是本次处理结果：`candidate-created` 表示已记录候选，`candidate-promoted` 表示已晋级，`deduplicated` 表示同一 change 重试，`ignored` 或 `skipped` 表示被策略、暂停或安全筛选跳过。若 `status.learning.lastCheck` 显示 `not-run`，说明当前入口没有提交本次学习检查，不能推断为“没有值得学习的内容”。
+发现送达的个人记忆有误或已过时，用 `comet memory correct` 修正或用 `comet memory forget` 移除。发现项目经验有误或已过时，用 `comet knowledge forget` 移除。
 
-实际使用某条上下文后，从 JSON 的 `applications[].applicationId`（Hook 文本中的 `application_id`）取得标识。使用结果明确时，运行 `comet task <project-root> --task "<用户原始请求>" --application "<application-id>" --outcome used-successfully|ignored|overridden|corrected|contributed-to-failure --json` 记录结果；没有实际使用的条目不能标为成功。
-
-验证、编译或 linter 失败时，按错误信息修复并重跑。任务完成时，调用 `comet task <project-root> --task "<用户原始请求>" --complete --workflow native --change <change-id> --json` 保存完成记录。学习状态默认使用 `not-run`；需要提交学习内容时，按[任务学习指引](../../comet/reference/task-learning.md)填写实际回执。命令不可用、没有返回内容或自动检索失败时，继续处理任务。没有 Hook 的平台由本 Skill 调用相同接口；`comet memory context` 只作为兼容入口。
+验证、编译或 linter 失败时，按错误信息修复并重跑。任务完成时，调用 `comet task <project-root> --complete --workflow native --change <change-id> --json` 保存完成记录。学习状态默认使用 `not-run`；需要提交学习内容时，按[任务学习指引](../../comet/reference/memory.md)填写实际回执。命令不可用、没有返回内容或自动检索失败时，继续处理任务。没有 Hook 的平台由本 Skill 调用相同接口；`comet memory context` 只作为兼容入口。
 
 ## 用户 Hook 写入
 
@@ -219,9 +218,18 @@ Verifier 无法完成任务时，区分以下情况：
 
 按[普通命令与检查](../../comet/reference/platform-execution.md)使用平台工具执行普通命令、核对原任务与副作用、判断结果是否适用，并提交实际报告。Comet 不重复执行检查，不维护普通命令的内容快照、进程监管或恢复机制。 旧 `retry-checks` 不再执行命令。失败、超时、未执行和未知结果不能算通过。完成标准是 Runtime 已接受完整结果，返回实际的 Build、Archive、等待、阻塞或完成状态。
 
+## Supervisor 派发方式
+
+适用于 SDK 与 Compat。以确认的推进方式和 Runtime 返回的任务包为准。`single-session` 由当前会话依次处理；`multi-session` 由主 Agent 统筹，只派发 Runtime 允许开始的子任务。
+
+- Codex 多会话指为子任务创建用户可见的独立聊天。先发现并核对当前平台允许使用的创建和监控工具。Codex 桌面有相应工具时，先用 `list_projects` 确定现有项目，再按用户选择用 `create_thread` 在现有项目创建本地聊天。提示词要求新会话进入 Runtime 创建的子任务 worktree，后续文件和 Git 操作都在该目录。主 Agent 保存返回的真实会话标识，用 `wait_threads` 查看进度，必要时发送后续指令。创建结果处于准备中时先等可用标识。会话内的子 Agent 只在已获准的回退路径使用。
+- Claude Code 在交互式会话使用 Agent Teams 时，主 Agent 创建一个团队，为可开始的子任务分配有明确名称的成员。成员进入 Runtime 创建的子任务 worktree，主 Agent 监控进度并负责集成。
+- 独立聊天或 Agent Teams 确实不可用、创建被拒绝时，说明具体原因。已有回退授权则沿用；否则让用户选择保留原安排等待或改用子 Agent，用户授权改用子 Agent 后才派发。已确认的 `coordination_mode` 沿用，子任务的 worktree、Action 和验收规则继续由 Runtime 管理。
+- 恢复时沿用原会话和领取身份，先核对原任务。会话暂时不可访问时，保留原 Action 和 worktree，先核对原任务及其后代是否停止。由当前 Runtime 协议核对结果未知的任务。确认停止后才按原流程准备可重新派发的任务。
+
 ## Supervisor 协作
 
-仅用于 Compat 的 `childSummary`、`readyChildren` 和 Runner 任务包。SDK 的 Child、集成与恢复使用 [SDK Run](#sdk-run) 的 Action 协议。
+下面的 Runner 操作用于 Compat。SDK 的 Child、集成与恢复使用 [SDK Run](#sdk-run) 的 Action 协议。两条路径都按[Supervisor 派发方式](#supervisor-派发方式)使用用户选定的会话类型。
 
 分配任务、接收结果或集成前必须读取本节；首次填写输入或执行 `returnAction` 前必须读取[填写命令输入](#填写命令输入)。
 
@@ -237,12 +245,10 @@ Runtime 为每个子任务返回 worktree、集成分支的当前提交、角色
 
 选择“多会话/Agent Teams”时，当前会话只负责分配任务、检查进度、处理阻塞、集成和 Supervisor 主任务的最终 Verify，不直接实现子任务。需要修改文件的子任务，只能使用 Runtime 为它创建的 worktree。不得为同一子任务另建 worktree，也不得写入 Supervisor 主任务或其他子任务的 worktree。
 
-分配任务时必须说明子任务角色、任务包、worktree、基线提交、`runId`、验收项的编号与引用、依赖关系和停止条件，并明确结果返回主 Agent，由主 Agent 顺序提交。主 Agent 使用实际接收者的会话身份领取，保留原 Action、领取身份和结果模板；子任务只写自己的 worktree，不直接推进父 Run。只启动 `readyChildren` 中列出的任务；不得让独立会话中的 Agent 或团队成员自行领取尚未满足启动条件的子任务。执行期间持续查看各会话的进度。发现实现偏离需求、权限或环境阻塞、需求范围不明确，或出现会改变用户可见结果的新决定时，立即反馈并处理，不等全部任务结束后再检查。
+分配任务时必须说明子任务角色、任务包、worktree、基线提交、`runId`、验收项的编号与引用、依赖关系和停止条件，并说明任务包带 `--save-result` 的 Child Builder 先执行回报命令，主 Agent 再用 `native next` 接收；其余子任务将结果返回主 Agent，由主 Agent 顺序提交。主 Agent 使用实际接收者的会话身份领取，保留原 Action、领取身份和结果模板；子任务只写自己的 worktree，不直接推进父 Run。只启动 `readyChildren` 中列出的任务；不得让独立会话中的 Agent 或团队成员自行领取尚未满足启动条件的子任务。执行期间持续查看各会话的进度。发现实现偏离需求、权限或环境阻塞、需求范围不明确，或出现会改变用户可见结果的新决定时，立即反馈并处理，不等全部任务结束后再检查。
 
 - 等待外部输入时，必须读取恢复参考中的[等待外部输入与监控](recovery.md#等待外部输入与监控)：停止回复消息不等于暂停监控。只保留仍有任务可推进或外部状态需检查的监控，并及时告知用户阻塞原因和恢复条件。
-- 在 Codex 中，如果可以管理用户可见的独立会话，就为每个当前可执行子任务新建一个独立会话，不要只启动当前会话内的 subagent。创建会话时沿用现有项目，不要让 Codex 另外创建 worktree；新会话必须先进入 Runtime 为该子任务创建的 worktree，后续所有文件和 Git 操作只在该目录执行。当前会话保存会话信息，通过等待或读取会话检查进度，并在需要修正或补充信息时发送后续指令。
-- 在 Claude Code 中，如果可以使用 Claude Code Agent Team 且当前为交互式会话，就创建一个 Claude Code Agent Team。当前会话负责统筹，每个当前可执行子任务分配给一个有明确名称的团队成员。团队成员进入 Runtime 为该子任务创建的 worktree；团队任务列表只加入 Runtime 已允许开始的子任务。子任务是否可以开始、是否已经完成，最终以 Runtime 为准。团队成员不得创建新的 Claude Code Agent Team、直接集成父分支或自行扩大范围；当前会话持续读取消息和任务状态并及时引导。
-- 如果 Codex 独立会话或 Claude Code Agent Team 不可用，或者恢复后已经找不到原来的会话或团队，先重新读取 Runtime 状态并说明原因，然后在 `multi-session` 下改用 subagent，不再询问推进方式。尚未分配的任务直接按最新 `readyChildren` 创建任务包。已分配任务的会话丢失时，先运行 `next --summary` 取得全部在途任务的完整任务包（含 `runId`、worktree 和基线提交），再通过原平台核对原执行及其后代是否已停止；会话不可访问和迟到结果被拒收都不能证明执行已停止。只有平台确认原执行及其后代已停止后，才用当前 `runId` 提交 `supervisor-cancel`，按最新 `continuation` 取得新任务包和新 `runId`，交给 subagent 执行。无法确认停止时，保留原 `runId` 和 worktree，报告阻塞原因及所需停止证据，等待核对；不得取消或重新派发，也不得继续修改该 worktree。subagent 也不可用时，如实报告任务无法执行的原因；不得自动改为单会话推进。
+- 尚未分配的任务按最新 `readyChildren` 创建任务包。已分配任务的会话丢失时，运行 `next --summary` 取得全部在途任务的完整任务包（含 `runId`、worktree 和基线提交）。通过原平台核对原执行及其后代是否已停止，会话不可访问和迟到结果被拒收都不能证明执行已停止。只有平台确认原执行及其后代已停止后，才用当前 `runId` 提交 `supervisor-cancel`，按最新 `continuation` 取得新任务包和新 `runId`，再按用户已授权的方式重新派发。无法确认停止时，保留原 `runId` 和 worktree，报告阻塞原因及所需停止证据，等待核对；不得取消或重新派发，也不得继续修改该 worktree。
 
 ### Supervisor 主任务最终验收
 

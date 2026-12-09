@@ -1,0 +1,26 @@
+{
+  "cases": [
+    {
+      "id": "knowledge-get-without-index-refresh",
+      "kind": "feature-removed",
+      "authorization": "https://github.com/rpamis/comet/issues/611",
+      "record": "docs/research/2026-12-03-memory-feedback-retirement/README.zh.md",
+      "tests": [
+        {
+          "file": "test/app/project-knowledge-command.test.ts",
+          "namePattern": "comet knowledge commands lists, gets, corrects, and forgets Records without project files",
+          "requiredNames": [
+            "comet knowledge commands lists, gets, corrects, and forgets Records without project files"
+          ]
+        },
+        {
+          "file": "test/app/cli-smoke.test.ts",
+          "namePattern": "^built CLI smoke rejects retired feedback commands and flags$",
+          "requiredNames": [
+            "built CLI smoke rejects retired feedback commands and flags"
+          ]
+        }
+      ]
+    }
+  ]
+}

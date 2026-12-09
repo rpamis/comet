@@ -274,7 +274,7 @@ describe('Agent Learning Coordinator', () => {
     }
   });
 
-  it('returns structured Learning Deltas for synchronous Reflection', async () => {
+  it('returns structured Learning Deltas for an awaited scheduler', async () => {
     const delta = {
       action: 'create' as const,
       owner: 'personal-memory',
@@ -301,23 +301,13 @@ describe('Agent Learning Coordinator', () => {
     const result = await coordinator.capture(
       event({
         eventId: 'signal-delta',
-        type: 'user.signal',
-        actor: 'user',
-        scope: 'user',
-        projectId: undefined,
-        signal: {
-          kind: 'preference',
-          explicit: true,
-          longTerm: true,
-          text: '始终使用中文回复。',
-        },
       }),
     );
 
     expect(result.deltas).toEqual([delta]);
   });
 
-  it('reflects explicit long-term signals synchronously and schedules ordinary episodes', async () => {
+  it('rejects retired user signals and schedules ordinary episodes', async () => {
     const reflect = vi.fn(async () => []);
     const learner: AgentLearningAdapter = {
       owner: 'personal-memory',
@@ -333,30 +323,15 @@ describe('Agent Learning Coordinator', () => {
     });
 
     await expect(
-      coordinator.capture(
-        event({
-          eventId: 'signal-1',
-          type: 'user.signal',
-          actor: 'user',
-          scope: 'user',
-          projectId: undefined,
-          signal: {
-            kind: 'preference',
-            explicit: true,
-            longTerm: true,
-            text: '以后都用中文回答',
-          },
-        }),
-      ),
-    ).resolves.toMatchObject({ reflectedSynchronously: true });
-    expect(reflect).toHaveBeenCalledTimes(1);
-
+      coordinator.capture(event({ type: 'user.signal' } as Partial<AgentExperienceEvent>)),
+    ).rejects.toThrow(/type/iu);
+    expect(reflect).not.toHaveBeenCalled();
     await expect(coordinator.capture(event({ eventId: 'event-2' }))).resolves.toMatchObject({
       reflectedSynchronously: false,
     });
     expect(scheduled).toHaveLength(1);
     await scheduled[0]!();
-    expect(reflect).toHaveBeenCalledTimes(2);
+    expect(reflect).toHaveBeenCalledTimes(1);
   });
 
   it('chunks by episode evidence rather than rejecting large text by bytes', () => {
@@ -582,87 +557,6 @@ describe('Agent Learning Coordinator', () => {
     expect(consolidate.mock.calls[1]?.[0].deltas[0]?.idempotencyKey).toBe(firstKey);
   });
 
-  it('waits for the submitted host review without retrying unrelated reflection work', async () => {
-    const store = new MemoryAgentExperienceJournalStore();
-    const journal = new AgentExperienceJournal(store);
-    const reflect = vi.fn<AgentLearningAdapter['reflect']>();
-    let submitted = false;
-    reflect.mockImplementation(async () =>
-      submitted
-        ? []
-        : {
-            deltas: [],
-            deferred: true,
-            waitFor: [{ kind: 'host-review', id: 'review-1', workspaceId: 'workspace-1' }],
-          },
-    );
-    const coordinator = () =>
-      new AgentLearningCoordinator({
-        journal,
-        learners: [
-          {
-            owner: 'comet.project-knowledge',
-            supports: () => true,
-            reflect,
-            consolidate: async () => {},
-          },
-        ],
-        schedule: async (task) => task(),
-      });
-
-    await coordinator().capture(event({ eventId: 'review-event' }));
-    expect((await store.read()).reflections['review-event']).toMatchObject({
-      status: 'waiting',
-      attempts: 0,
-    });
-    await coordinator().replayPending();
-    expect(reflect).toHaveBeenCalledTimes(1);
-
-    submitted = true;
-    await coordinator().resumeReview({
-      kind: 'host-review',
-      id: 'review-1',
-      workspaceId: 'workspace-1',
-    });
-    expect((await store.read()).reflections['review-event']).toMatchObject({
-      status: 'processed',
-      attempts: 0,
-    });
-    expect(reflect).toHaveBeenCalledTimes(2);
-  });
-
-  it('rechecks a review submitted before its waiting state was saved', async () => {
-    const store = new MemoryAgentExperienceJournalStore();
-    const journal = new AgentExperienceJournal(store);
-    const review = { kind: 'host-review' as const, id: 'race-review', workspaceId: 'workspace-1' };
-    let submitted = false;
-    const reflect = vi.fn<AgentLearningAdapter['reflect']>(async () => {
-      if (submitted) return [];
-      submitted = true;
-      expect(await coordinator.resumeReview(review)).toBe(0);
-      return { deltas: [], deferred: true, waitFor: [review] };
-    });
-    const coordinator = new AgentLearningCoordinator({
-      journal,
-      learners: [
-        {
-          owner: 'comet.project-knowledge',
-          supports: () => true,
-          reflect,
-          consolidate: async () => {},
-        },
-      ],
-      isWaitingResolved: async () => submitted,
-      schedule: async (task) => task(),
-    });
-    await coordinator.capture(event({ eventId: 'submitted-before-wait' }));
-    expect((await store.read()).reflections['submitted-before-wait']).toMatchObject({
-      status: 'processed',
-      attempts: 0,
-    });
-    expect(reflect).toHaveBeenCalledTimes(2);
-  });
-
   it('backs off repeated reflection failures and keeps exhausted work for explicit retry', async () => {
     const store = new MemoryAgentExperienceJournalStore();
     const journal = new AgentExperienceJournal(store);
@@ -683,54 +577,6 @@ describe('Agent Learning Coordinator', () => {
       status: 'pending',
       attempts: 0,
     });
-  });
-
-  it('resumes only the matching legacy review after the old deferred error exhausted retries', async () => {
-    const store = new MemoryAgentExperienceJournalStore();
-    const journal = new AgentExperienceJournal(store);
-    await journal.capture(event({ eventId: 'legacy-review' }));
-    await journal.capture(event({ eventId: 'other-review', episodeId: 'other-episode' }));
-    for (const id of ['legacy-review', 'other-review']) {
-      await journal.markFailed(id, 'comet.project-knowledge semantic Reflection deferred');
-    }
-    const state = await store.read();
-    await store.write({
-      ...state,
-      reflections: {
-        ...state.reflections,
-        'legacy-review': {
-          ...state.reflections['legacy-review'],
-          status: 'failed',
-          attempts: 1561,
-        },
-      },
-    });
-    const reflect = vi.fn<AgentLearningAdapter['reflect']>(async () => []);
-    const coordinator = new AgentLearningCoordinator({
-      journal,
-      learners: [
-        {
-          owner: 'comet.project-knowledge',
-          supports: () => true,
-          reflect,
-          consolidate: async () => {},
-        },
-      ],
-      schedule: async (task) => task(),
-    });
-    await coordinator.resumeReview(
-      { kind: 'host-review', id: 'selected', workspaceId: 'workspace-1' },
-      async (entry) => entry.eventId === 'legacy-review',
-    );
-    expect((await store.read()).reflections['legacy-review']).toMatchObject({
-      status: 'processed',
-      attempts: 0,
-    });
-    expect((await store.read()).reflections['other-review']).toMatchObject({
-      status: 'pending',
-      attempts: 1,
-    });
-    expect(reflect).toHaveBeenCalledTimes(1);
   });
 
   it('reflects the merged episode and isolates a failing learner from healthy learners', async () => {
@@ -948,52 +794,6 @@ describe('Context Director', () => {
     ).toBeNull();
   });
 
-  it('persists adoption evidence through reload and treats repeat reports idempotently', async () => {
-    let saved: unknown = null;
-    const storage = {
-      read: async () => saved,
-      write: async (value: unknown) => {
-        saved = structuredClone(value);
-      },
-    };
-    const director = new ContextDirector({
-      applications: new StorageAgentContextApplicationStore(storage),
-    });
-    const selection = await director.select([candidate()], { task: 'Fix runtime' });
-    const id = selection.applications[0]!.applicationId;
-    const evidence = {
-      decision: 'Rebuilt the entry bundle after updating the router',
-      verification: { command: 'pnpm check:generated', success: true },
-    };
-    await director.recordOutcome(id, 'used-successfully', undefined, evidence);
-    const reloaded = new ContextDirector({
-      applications: new StorageAgentContextApplicationStore(storage),
-    });
-    expect((await reloaded.applicationHistory())[0]?.outcomeEvents?.[0]?.evidence).toEqual(
-      evidence,
-    );
-    expect(
-      (await reloaded.recordOutcome(id, 'used-successfully', undefined, evidence))?.changed,
-    ).toBe(false);
-    expect(
-      (
-        await reloaded.recordOutcome(id, 'used-successfully', undefined, {
-          ...evidence,
-          decision: 'Checked both source and bundle',
-        })
-      )?.record.outcomeRevision,
-    ).toBe(2);
-    await expect(
-      reloaded.recordOutcome(id, 'used-successfully', undefined, {
-        ...evidence,
-        verification: { command: 'pnpm test', success: false },
-      }),
-    ).rejects.toThrow('failed verification');
-    await expect(
-      reloaded.recordOutcome(id, 'ignored', undefined, { ...evidence, decision: '' }),
-    ).rejects.toThrow('requires a decision');
-  });
-
   it('localizes generated application reasons for English workflows', async () => {
     const director = new ContextDirector();
     const selection = await director.select(
@@ -1103,13 +903,6 @@ describe('Context Director', () => {
     ).toMatchObject({ id: 'plugin.project::shared-id', content: 'Project-specific details' });
   });
 
-  it('routes outcome feedback only to the owner named by the qualified unit reference', () => {
-    const references = ['plugin.personal::shared-id', 'plugin.project::shared-id', 'legacy-id'];
-    expect(contextOutcomeTargetIds(references, 'plugin.personal')).toEqual(['shared-id']);
-    expect(contextOutcomeTargetIds(references, 'plugin.project')).toEqual(['shared-id']);
-    expect(contextOutcomeTargetIds(references, 'plugin.other')).toEqual([]);
-  });
-
   it('delivers stage preferences at each phase and restores snapshots without duplicate applications', async () => {
     const applications = new MemoryAgentContextApplicationStore();
     const policy = candidate({
@@ -1202,7 +995,7 @@ describe('Context Director', () => {
     ).toHaveLength(1);
   });
 
-  it('does not redeliver unchanged units and uses outcome feedback in later ranking', async () => {
+  it('does not redeliver unchanged units', async () => {
     const director = new ContextDirector();
     const first = await director.select(
       [
@@ -1212,67 +1005,6 @@ describe('Context Director', () => {
       { task: 'verify', sessionId: 'session-1' },
     );
     expect(first.applications).toHaveLength(2);
-    await director.recordOutcome(first.applications[0]!.applicationId, 'contributed-to-failure');
-    await expect(
-      director.select(
-        [
-          candidate({ id: 'policy-a', memoryType: 'project-policy', authority: 'repository' }),
-          candidate({ id: 'policy-b', memoryType: 'project-policy', authority: 'repository' }),
-        ],
-        { task: 'verify', sessionId: 'session-1' },
-      ),
-    ).resolves.toMatchObject({ text: '' });
-    const next = await director.select(
-      [
-        candidate({ id: 'policy-a', memoryType: 'project-policy', authority: 'repository' }),
-        candidate({ id: 'policy-b', memoryType: 'project-policy', authority: 'repository' }),
-      ],
-      { task: 'verify', sessionId: 'session-2' },
-    );
-    expect(next.applications[0]?.candidateId).toBe('policy-b');
-  });
-
-  it('records application outcomes as monotonic revisions and ignores exact repeats', async () => {
-    const director = new ContextDirector();
-    const selection = await director.select([candidate()], { task: '回复用户' });
-    const applicationId = selection.applications[0]!.applicationId;
-
-    await expect(director.recordOutcome(applicationId, 'used-successfully')).resolves.toMatchObject(
-      {
-        changed: true,
-        record: { outcome: 'used-successfully', outcomeRevision: 1 },
-      },
-    );
-    await expect(director.recordOutcome(applicationId, 'used-successfully')).resolves.toMatchObject(
-      {
-        changed: false,
-        record: { outcome: 'used-successfully', outcomeRevision: 1 },
-      },
-    );
-    await expect(director.recordOutcome(applicationId, 'corrected')).resolves.toMatchObject({
-      changed: true,
-      previousOutcome: 'used-successfully',
-      record: { outcome: 'corrected', outcomeRevision: 2 },
-    });
-  });
-
-  it('explains successful reuse from the persisted application history', async () => {
-    const applications = new MemoryAgentContextApplicationStore();
-    const director = new ContextDirector({ applications });
-    const first = await director.select([candidate()], {
-      task: '回复用户',
-      sessionId: 'history-first',
-      language: 'zh-CN',
-    });
-    await director.recordOutcome(first.applications[0]!.applicationId, 'used-successfully');
-
-    const reused = await director.select([candidate()], {
-      task: '回复用户',
-      sessionId: 'history-second',
-      language: 'zh-CN',
-    });
-
-    expect(reused.applications[0]?.whyApplied).toContain('最近应用成功');
   });
 
   it('persists session delivery digests across Context Director instances', async () => {
@@ -1401,7 +1133,7 @@ describe('Context Director', () => {
 });
 
 describe('Policy Compiler', () => {
-  it('uses existing verification commands and only proposes skills for stable procedures', () => {
+  it('uses existing verification commands and keeps other policies as context', () => {
     expect(
       compileProjectPolicy({
         kind: 'constraint',
@@ -1409,28 +1141,9 @@ describe('Policy Compiler', () => {
         verification: [{ command: 'pnpm lint' }],
       }),
     ).toEqual({ kind: 'verification', commands: [{ command: 'pnpm lint' }] });
-    expect(
-      compileProjectPolicy({
-        kind: 'procedure',
-        state: 'proven',
-        verification: [],
-        steps: ['inspect', 'edit', 'verify'],
-        applicationCount: 2,
-        successCount: 2,
-        failureCount: 0,
-      }),
-    ).toMatchObject({ kind: 'skill-candidate' });
-    expect(
-      compileProjectPolicy({
-        kind: 'procedure',
-        state: 'proven',
-        verification: [],
-        steps: ['inspect', 'edit', 'verify'],
-        applicationCount: 1,
-        successCount: 1,
-        failureCount: 0,
-      }),
-    ).toEqual({ kind: 'context' });
+    expect(compileProjectPolicy({ kind: 'procedure', state: 'proven', verification: [] })).toEqual({
+      kind: 'context',
+    });
     expect(compileProjectPolicy({ kind: 'decision', state: 'proven', verification: [] })).toEqual({
       kind: 'context',
     });

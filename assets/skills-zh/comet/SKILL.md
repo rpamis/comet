@@ -32,6 +32,6 @@ description: 'Comet 工作流入口。当用户明确调用 /comet，或明确�
 
 对应 Skill 必须按需加载上下文：先通过 `comet task ... --json` 获取 Context Manifest（上下文清单），其中只有摘要、推荐使用的原因和稳定 ID。需要正文、来源或验证方式时，再增加 `--expand-context "<id>"`。
 
-实际采用某条上下文且结果已经明确后，用返回的 application ID 调用 `--application "<application-id>" --outcome used-successfully|ignored|overridden|corrected|contributed-to-failure`，记录真实使用结果。未使用的内容不能记为使用成功。
+发现送达的个人记忆有误或已过时，用 `comet memory correct` 修正或用 `comet memory forget` 移除。发现项目经验有误或已过时，用 `comet knowledge forget` 移除。
 
 不根据任务大小、文件数量、活跃 change 或模型的自行判断更换工作流。Native 与 Classic 分别管理自己的 change、状态和产物。

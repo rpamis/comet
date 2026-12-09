@@ -1,0 +1,25 @@
+{
+  "cases": [
+    {
+      "id": "knowledge-get-without-index-refresh",
+      "behavior": "按 ID 读取已有知识记录不依赖无关全文索引刷新或其时间预算。",
+      "sources": [
+        "https://github.com/rpamis/comet/issues/506"
+      ],
+      "coverageLevel": "runtime",
+      "reproduction": "对真实 Local Provider 注入 refresh 的 index-budget 诊断；修复前 get 也触发该刷新并输出误导诊断。",
+      "expected": "读取相同持久记录且 diagnostics 为空，不调用 refresh；远程策略和记录管理行为保留。",
+      "forbidden": "因无关索引预算阻塞直接读取，或为消除诊断而掩盖查询自身的错误。",
+      "rootCause": "get 和搜索准备共用刷新流程，尽管 get 只读记录存储。",
+      "tests": [
+        {
+          "file": "test/app/project-knowledge-command.test.ts",
+          "namePattern": "comet knowledge commands lists, gets, corrects, and forgets Records without project files",
+          "requiredNames": [
+            "comet knowledge commands lists, gets, corrects, and forgets Records without project files"
+          ]
+        }
+      ]
+    }
+  ]
+}

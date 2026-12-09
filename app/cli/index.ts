@@ -102,8 +102,8 @@ program
 
 program
   .command('task [path]')
-  .description('Select context for a regular Comet Skill task and record its outcome')
-  .requiredOption('--task <text>', '用户原始请求')
+  .description('Select context for a Comet task or record its completion')
+  .option('--task <text>', '用于检索上下文的用户原始请求')
   .option('--path <path>', '当前任务目标路径')
   .option('--phase <phase>', '当前工作阶段，例如 build 或 verify')
   .option('--operation <operation>', '当前操作，例如 edit、review 或 verify')
@@ -115,51 +115,39 @@ program
     ),
   )
   .option('--expand-context <id>', '按 Context Manifest 标识渐进加载完整内容')
-  .option('--application <id>', '记录一次上下文应用结果')
-  .option('--decision <text>', '说明采用这条知识后作出的具体决定')
-  .option('--verification <command>', '与采用决定关联的实际验证命令（记录结果，不执行命令）')
-  .addOption(
-    new Option('--verification-result <result>', '宿主实际执行的验证结果').choices([
-      'passed',
-      'failed',
-    ]),
-  )
-  .addOption(
-    new Option('--outcome <outcome>', '上下文应用结果').choices([
-      'used-successfully',
-      'ignored',
-      'overridden',
-      'corrected',
-      'contributed-to-failure',
-    ]),
-  )
   .option('--complete', '记录成功任务')
-  .option(
-    '--learning-file <file>',
-    '任务结束时批量提交个人观察、项目经验、评审和使用反馈的 JSON 文件',
-  )
-  .addOption(
-    new Option('--learning-check <state>', '任务结束时个人记忆学习检查结果').choices([
-      'submitted',
-      'no-observation',
-      'not-run',
-    ]),
-  )
   .option('--workflow <workflow>', '工作流类型')
-  .addOption(
-    new Option('--project-learning-check <state>', '任务结束时项目经验学习检查结果').choices([
-      'submitted',
-      'no-observation',
-      'not-run',
-    ]),
-  )
-  .option('--memory <slugs>', '本次写入的项目记忆 slug，多个用逗号分隔')
   .option('--change <id>', '当前 change ID')
   .option('--json', 'Output as JSON')
   .action(async (targetPath = '.', options) => {
     const { cometTaskCommand } = await import('../commands/comet-task.js');
     await cometTaskCommand(targetPath, options);
   });
+
+const plugin = program
+  .command('plugin')
+  .description('Manage migration between desktop plugins and file-based installations');
+if (requestedArgs.includes('plugin')) {
+  for (const action of ['migrate', 'restore'] as const) {
+    plugin
+      .command(action + ' [path]')
+      .description(
+        action === 'migrate'
+          ? 'Back up and remove file-based Claude Routers before enabling the plugin'
+          : 'Restore migration-owned skills, rules and hooks after disabling the plugin',
+      )
+      .addOption(
+        new Option('--platform <platform>', 'Agent platform')
+          .choices(action === 'migrate' ? ['claude'] : ['codex', 'dsh', 'claude'])
+          .makeOptionMandatory(),
+      )
+      .option('--json', 'Output as JSON')
+      .action(async (projectPath = '.', options) => {
+        const { pluginCommand } = await import('../commands/plugin.js');
+        await pluginCommand(action, projectPath, options);
+      });
+  }
+}
 
 const workflow = program
   .command('workflow')
@@ -284,21 +272,6 @@ if (requestedArgs.includes('memory')) {
     });
 
   memory
-    .command('observe [path]')
-    .description('记录一次可跨任务复用的用户偏好或稳定协作方式')
-    .requiredOption('--text <text>', '只填写偏好或约定，不填写任务摘要、命令输出或测试结果')
-    .requiredOption('--workflow <workflow>', '工作流类型')
-    .requiredOption('--change <id>', 'Change ID')
-    .requiredOption('--candidate-key <key>', '候选行为标识')
-    .option('--category <category>', '记忆类别')
-    .option('--no-success', '将本次结果记录为失败')
-    .option('--json', 'Output as JSON')
-    .action(async (targetPath = '.', options) => {
-      const { personalMemoryObserveCommand } = await import('../commands/personal-memory.js');
-      await personalMemoryObserveCommand(targetPath, options);
-    });
-
-  memory
     .command('context [path]')
     .description('为当前任务选择应注入的个人记忆')
     .requiredOption('--task <text>', '任务描述')
@@ -315,10 +288,6 @@ if (requestedArgs.includes('memory')) {
     .command('sync [path]')
     .description('同步个人记忆仓库')
     .option('--timeout-ms <milliseconds>', '本次同步总预算，默认 30000 毫秒')
-    .option(
-      '--learning-timeout-ms <milliseconds>',
-      '补学习预算，默认 5000 毫秒，且不超过本次同步总预算',
-    )
     .option('--json', 'Output as JSON')
     .action(async (targetPath = '.', options) => {
       const { personalMemorySyncCommand } = await import('../commands/personal-memory.js');
@@ -337,11 +306,11 @@ if (requestedArgs.includes('memory')) {
 
   memory
     .command('pause [path]')
-    .description('暂停或恢复指定项目的记忆学习/检索')
+    .description('暂停或恢复指定项目的个人记忆检索')
     .option('--project <key>', '项目记忆 key')
-    .option('--learning', '仅暂停学习')
-    .option('--retrieval', '仅暂停检索')
-    .option('--resume', '恢复项目记忆')
+    .addOption(
+      new Option('--retrieval [action]', '暂停检索或用 resume 恢复').choices(['pause', 'resume']),
+    )
     .option('--json', 'Output as JSON')
     .action(async (targetPath = '.', options) => {
       const { personalMemoryPauseCommand } = await import('../commands/personal-memory.js');
@@ -353,20 +322,6 @@ const knowledge = program
   .command('knowledge')
   .description('Inspect and query Project Knowledge for the current project');
 if (requestedArgs.includes('knowledge')) {
-  knowledge
-    .command('review [path]')
-    .description('读取宿主 Agent 待评审经验或提交评审结果')
-    .option('--id <id>', '待评审经验 ID')
-    .option('--file <file>', '评审动作 JSON 文件')
-    .option('--retry-failed', '重新尝试已达到重试上限的经验学习')
-    .option('--workflow <workflow>', '只查看指定工作流和 change 的待评审')
-    .option('--change <id>', '当前 change ID，与 --workflow 一起使用')
-    .option('--json', 'Output as JSON')
-    .action(async (targetPath = '.', options) => {
-      const { projectKnowledgeReviewCommand } = await import('../commands/project-knowledge.js');
-      await projectKnowledgeReviewCommand(targetPath, options);
-    });
-
   knowledge
     .command('status [path]')
     .description('查看 Local 索引或 Remote Provider 状态')
@@ -487,25 +442,6 @@ if (requestedArgs.includes('knowledge')) {
     .action(async (targetPath = '.', options) => {
       const { projectKnowledgeForgetCommand } = await import('../commands/project-knowledge.js');
       await projectKnowledgeForgetCommand(targetPath, options);
-    });
-
-  knowledge
-    .command('feedback [path]')
-    .description('记录一条项目知识在真实任务中的应用结果')
-    .requiredOption('--id <id>', '记录标识')
-    .addOption(
-      new Option('--outcome <outcome>', '应用结果').choices([
-        'used-successfully',
-        'ignored',
-        'overridden',
-        'corrected',
-        'contributed-to-failure',
-      ]),
-    )
-    .option('--json', 'Output as JSON')
-    .action(async (targetPath = '.', options) => {
-      const { projectKnowledgeFeedbackCommand } = await import('../commands/project-knowledge.js');
-      await projectKnowledgeFeedbackCommand(targetPath, options);
     });
 }
 

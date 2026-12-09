@@ -13,32 +13,11 @@ const VALUE_OPTIONS = new Set([
   '--session',
   '--context-budget',
   '--expand-context',
-  '--application',
-  '--decision',
-  '--verification',
-  '--verification-result',
-  '--outcome',
-  '--learning-check',
-  '--project-learning-check',
-  '--memory',
   '--workflow',
   '--change',
 ]);
 
 const FLAG_OPTIONS = new Set(['--complete', '--json']);
-
-const CHOICES: Record<string, readonly string[]> = {
-  '--verification-result': ['passed', 'failed'],
-  '--outcome': [
-    'used-successfully',
-    'ignored',
-    'overridden',
-    'corrected',
-    'contributed-to-failure',
-  ],
-  '--learning-check': ['submitted', 'no-observation', 'not-run'],
-  '--project-learning-check': ['submitted', 'no-observation', 'not-run'],
-};
 
 interface ParsedTaskArgs {
   readonly targetPath: string;
@@ -69,8 +48,6 @@ function parseTaskArgs(args: readonly string[]): ParsedTaskArgs | null {
         value = next;
         index += 1;
       }
-      const allowed = CHOICES[name];
-      if (allowed && !allowed.includes(value)) return null;
       values.set(name, value);
       continue;
     }
@@ -78,12 +55,12 @@ function parseTaskArgs(args: readonly string[]): ParsedTaskArgs | null {
   }
   if (positional.length > 1) return null;
   const task = values.get('--task');
-  if (task === undefined || !task.trim()) return null;
+  if (!flags.has('--complete') && !task?.trim()) return null;
   const value = (name: string): string | undefined => values.get(name);
   return {
     targetPath: positional[0] ?? '.',
     options: {
-      task,
+      ...(task === undefined ? {} : { task }),
       ...(value('--path') !== undefined ? { path: value('--path') } : {}),
       ...(value('--phase') !== undefined ? { phase: value('--phase') } : {}),
       ...(value('--operation') !== undefined ? { operation: value('--operation') } : {}),
@@ -94,27 +71,7 @@ function parseTaskArgs(args: readonly string[]): ParsedTaskArgs | null {
       ...(value('--expand-context') !== undefined
         ? { expandContext: value('--expand-context') }
         : {}),
-      ...(value('--application') !== undefined ? { application: value('--application') } : {}),
-      ...(value('--decision') !== undefined ? { decision: value('--decision') } : {}),
-      ...(value('--verification') !== undefined ? { verification: value('--verification') } : {}),
-      ...(value('--verification-result') !== undefined
-        ? { verificationResult: value('--verification-result') as 'passed' | 'failed' }
-        : {}),
-      ...(value('--outcome') !== undefined
-        ? { outcome: value('--outcome') as CometTaskCommandOptions['outcome'] }
-        : {}),
       ...(flags.has('--complete') ? { complete: true } : {}),
-      ...(value('--learning-check') !== undefined
-        ? { learningCheck: value('--learning-check') as CometTaskCommandOptions['learningCheck'] }
-        : {}),
-      ...(value('--project-learning-check') === undefined
-        ? {}
-        : {
-            projectLearningCheck: value(
-              '--project-learning-check',
-            ) as CometTaskCommandOptions['projectLearningCheck'],
-          }),
-      ...(value('--memory') === undefined ? {} : { memory: value('--memory') }),
       ...(value('--workflow') !== undefined ? { workflow: value('--workflow') } : {}),
       ...(value('--change') !== undefined ? { change: value('--change') } : {}),
       ...(flags.has('--json') ? { json: true } : {}),

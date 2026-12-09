@@ -38,6 +38,7 @@ export interface ChangeStatus {
   plan: string | null;
   tasksCompleted: number;
   tasksTotal: number;
+  taskProgressSource?: 'openspec' | 'local-estimate';
   nextCommand: string | null;
   currentStep: string | null;
   runtimeMode: string | null;

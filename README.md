@@ -8,6 +8,21 @@
 </p>
 
 <p align="center">
+  <a hreflang="zh-CN" href="README-zh.md">简体中文</a> ·
+  <a hreflang="en" href="README.md">English</a> ·
+  <a hreflang="fr" href="docs/readme/README.fr.md">Français</a> ·
+  <a hreflang="de" href="docs/readme/README.de.md">Deutsch</a> ·
+  <a hreflang="hi" href="docs/readme/README.hi.md">हिन्दी</a> ·
+  <a hreflang="id" href="docs/readme/README.id.md">Bahasa Indonesia</a> ·
+  <a hreflang="it" href="docs/readme/README.it.md">Italiano</a> ·
+  <a hreflang="ja" href="docs/readme/README.ja.md">日本語</a> ·
+  <a hreflang="ko" href="docs/readme/README.ko.md">한국어</a> ·
+  <a hreflang="pt-BR" href="docs/readme/README.pt-BR.md">Português (Brasil)</a> ·
+  <a hreflang="es-419" href="docs/readme/README.es-419.md">Español (Latinoamérica)</a> ·
+  <a hreflang="es-ES" href="docs/readme/README.es-ES.md">Español (España)</a>
+</p>
+
+<p align="center">
   <a href="https://github.com/rpamis/comet/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/rpamis/comet/ci.yml?branch=master&style=flat-square&label=CI" /></a>
   <a href="https://app.codecov.io/gh/rpamis/comet/tree/master"><img alt="codecov" src="https://img.shields.io/codecov/c/github/rpamis/comet/master?style=flat-square&label=coverage&color=%23E61A7A" /></a>
   <a href="https://deepwiki.com/rpamis/comet"><img alt="DeepWiki" src="https://img.shields.io/badge/DeepWiki-rpamis%2Fcomet-blue?style=flat-square" /></a>
@@ -25,7 +40,6 @@
 
 ## 💎 Sponsorship
 
-> 中文版：[README-zh.md](README-zh.md)
 > [Bilibili video](https://www.bilibili.com/video/BV1y4Gi6CEo1/?spm_id_from=333.1387.homepage.video_card.click&vd_source=d22726fe6b108647dbebf1c5d8817377)
 > [DouYin](https://www.douyin.com/search/comet?aid=cd8fcc82-498b-4d59-8860-617deb719412&modal_id=7646429015808936293&type=general)
 
@@ -85,7 +99,7 @@ Use Comet Any or the SDK to combine existing Skills and tools into workflows wit
 
 Use Comet Eval to evolve your Skills with scientific **Rubric**, **Pass@k**, and **Pass^k** scoring.
 
-Use Personal Memory and Project Knowledge to learn your preferences over time and retain project knowledge that helps with future tasks.
+Save confirmed preferences in Personal Memory and reusable lessons in Project Memory. The next matching task can use them immediately.
 
 > [!IMPORTANT]
 > **Comet 0.5.0: Create, run, and evaluate Skill workflows with the SDK.**
@@ -100,7 +114,7 @@ Use Personal Memory and Project Knowledge to learn your preferences over time an
 >
 > - **Native workflows for strong models**: After requirements are confirmed, the Agent chooses how to plan, implement, test, and review. Comet handles state checks, acceptance, and resumable archive. Native runs independently of Classic, which retains the OpenSpec + Superpowers five-phase methodology; both share configuration, status, Dashboard, and Eval entry points.
 > - **Parallel delivery for complex requirements**: Supervisor Changes split a goal into dependency-aware child changes. Independent Codex sessions or Claude Code Agent Teams implement and verify them in isolated worktrees, then integrate them in dependency order before the parent change's final acceptance.
-> - **Manageable Personal Memory and Project Knowledge**: Retain collaboration preferences and reusable experience across tasks, and progressively supply context relevant to the current task. You can inspect, correct, forget, or pause it; new lessons start in trial and gain supporting evidence through actual adoption and verification.
+> - **Manageable Personal Memory and Project Knowledge**: Retain collaboration preferences and reusable experience across tasks, and progressively supply context relevant to the current task. You can inspect, correct, forget, or pause it; saved entries take effect in the next matching task.
 > - **Skill creation, delivery, and evaluation**: Create workflows owned by SDK Runs through `/comet-any`, approve a plan, and install or export locally; use `comet eval` to record evidence for the evaluated scope.
 > - **A unified three-pane Dashboard**: Inspect Native and Classic progress, Git worktrees, acceptance results, and archives in your browser, and manage Personal Memory, Project Knowledge, and plugin settings.
 > - **Cross-platform execution and recovery**: A pure Node.js Runtime supports Windows, macOS, and Linux without Bash or WSL. Task state stays in the project so work can resume after interruptions or session changes; CLI output identifies the next step and decisions that need your input.

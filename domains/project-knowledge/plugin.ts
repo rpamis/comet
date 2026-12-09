@@ -9,7 +9,6 @@ import type {
 } from '../comet-plugin/index.js';
 import {
   compileProjectPolicy,
-  contextOutcomeTargetIds,
   contextSelectorsMatch,
   reflectionEvents,
   pageContextApplications,
@@ -25,9 +24,8 @@ import {
 import { createProjectKnowledgeDashboardSnapshot } from './dashboard.js';
 import { LocalProjectKnowledgeProvider } from './local-provider.js';
 import { createProjectKnowledgeQuery } from './query.js';
-import { searchProjectKnowledge } from './retrieval.js';
+import { projectMemoryMatchesScope, searchProjectKnowledge } from './retrieval.js';
 import {
-  createUserProjectKnowledgeRecord,
   projectKnowledgeRecordSourceReferences,
   type ProjectKnowledgeRecord,
   type ProjectKnowledgeRecordSource,
@@ -48,16 +46,19 @@ import type {
   ProjectKnowledgeQueryResult,
   ProjectKnowledgeResult,
 } from './types.js';
-import { ProjectKnowledgeHostReview } from './host-review.js';
 import {
   PROJECT_MEMORY_EXPANSION_PREFIX,
   PROJECT_MEMORY_INDEX_CANDIDATE_ID,
+  isProjectMemoryType,
   readProjectMemory,
   readProjectMemoryEntries,
   readProjectMemoryIndex,
+  readProjectMemorySearchEntries,
   removeProjectMemory,
   renderProjectMemoryIndexContext,
   resolveProjectMemoryDirectory,
+  summarizeProjectMemory,
+  writeProjectMemory,
   type ProjectMemoryEntry,
   type ProjectMemoryIndexEntry,
 } from './project-memory.js';
@@ -73,17 +74,6 @@ import { DEFAULT_WORKFLOW_KNOWLEDGE_LOCAL_CONFIG } from '../workflow-contract/pr
 export const PROJECT_KNOWLEDGE_PLUGIN_ID = 'comet.project-knowledge';
 const MAX_RECENT_DIAGNOSTICS = 3;
 const DASHBOARD_SOURCE_MAX_BYTES = 2 * 1024 * 1024;
-
-const PROJECT_KNOWLEDGE_RECORD_TYPES = new Set<ProjectKnowledgeRecordType>([
-  'topology',
-  'fact',
-  'dependency',
-  'decision',
-  'pattern',
-  'procedure',
-  'constraint',
-  'failure-resolution',
-]);
 
 const PROJECT_POLICY_TYPES = new Set<ProjectPolicyKind>([
   'decision',
@@ -246,12 +236,17 @@ async function createProjectKnowledgeModule(
     clearDiagnostic('local-tool-missing');
   };
   const createProvider = async (
-    providerOptions: { readonly discoverCorpus?: boolean } = {},
+    providerOptions: {
+      readonly discoverCorpus?: boolean;
+      readonly fullDiscovery?: boolean;
+      readonly onRemoteIssue?: () => void;
+    } = {},
   ): Promise<ProjectKnowledgeProvider> => {
     const key = options.knowledgeConfig.provider;
     const corpus =
       key === 'local' && providerOptions.discoverCorpus !== false
         ? await discoverProjectKnowledgeCorpusSnapshot({
+            fullDiscovery: providerOptions.fullDiscovery,
             projectRoot: options.projectRoot,
             reportDiagnostic,
           })
@@ -260,7 +255,10 @@ async function createProjectKnowledgeModule(
       ? new RemoteProjectKnowledgeProvider({
           config: options.knowledgeConfig.remote!,
           projectRoot: options.projectRoot,
-          reportDiagnostic,
+          reportDiagnostic: (diagnostic) => {
+            providerOptions.onRemoteIssue?.();
+            reportDiagnostic(diagnostic);
+          },
         })
       : new LocalProjectKnowledgeProvider({
           projectRoot: options.projectRoot,
@@ -279,9 +277,6 @@ async function createProjectKnowledgeModule(
         projectRoot: options.projectRoot,
         provider: learningProvider,
         language: options.language,
-        reviewer:
-          options.semanticReviewer ??
-          new ProjectKnowledgeHostReview(options.projectRoot, options.cacheRoot),
         reportDiagnostic,
       });
       return await learning.reflectEvent(event);
@@ -378,21 +373,6 @@ async function createProjectKnowledgeModule(
                   : '项目知识暂不可用。',
             },
           ];
-      let pendingHostReviewCount = 0;
-      if (!options.semanticReviewer) {
-        try {
-          pendingHostReviewCount = (
-            await new ProjectKnowledgeHostReview(options.projectRoot, options.cacheRoot).pending()
-          ).length;
-        } catch (error) {
-          const diagnostic = {
-            code: 'host-review-unavailable',
-            message: `待评审知识暂不可用：${error instanceof Error ? error.message : String(error)}`,
-          };
-          reportDiagnostic(diagnostic);
-          diagnostics.push(diagnostic);
-        }
-      }
       let projectMemory: import('./types.js').ProjectMemoryDashboardSummary | undefined;
       try {
         const memoryEntries = await readProjectMemoryEntries(
@@ -433,7 +413,6 @@ async function createProjectKnowledgeModule(
         ...snapshot,
         partial: sectionErrors.length > 0,
         sectionErrors,
-        pendingHostReviewCount,
         status,
         ...(projectMemory === undefined ? {} : { projectMemory }),
         records: dashboardRecords,
@@ -497,18 +476,8 @@ async function createProjectKnowledgeModule(
               summary: record?.summary ?? application.candidateSummary!,
               whyApplied: application.whyApplied,
               applicationCount: record?.applicationCount ?? history.length,
-              successCount:
-                record?.successCount ??
-                history.filter((entry) => entry.outcome === 'used-successfully').length,
-              failureCount:
-                record?.failureCount ??
-                history.filter(
-                  (entry) =>
-                    entry.outcome === 'corrected' || entry.outcome === 'contributed-to-failure',
-                ).length,
               delivery: application.delivery,
               appliedAt: application.appliedAt,
-              ...(application.outcome === undefined ? {} : { outcome: application.outcome }),
               lastApplication: application,
               ...(record?.activation === undefined ? {} : { activation: record.activation }),
             },
@@ -543,6 +512,20 @@ async function createProjectKnowledgeModule(
       if (snapshotProvider instanceof LocalProjectKnowledgeProvider) snapshotProvider.close();
     }
   };
+  async function readVisibleMemoryIndex(
+    entries: readonly ProjectMemoryEntry[],
+    request: Parameters<typeof projectMemoryMatchesScope>[1],
+  ): Promise<readonly ProjectMemoryIndexEntry[]> {
+    const hidden = new Set(
+      entries
+        .filter(
+          (entry) => isManualProjectMemory(entry) && !projectMemoryMatchesScope(entry, request),
+        )
+        .map((entry) => entry.slug),
+    );
+    const index = await readProjectMemoryIndex(options.projectRoot, options.cacheRoot);
+    return index.filter(({ slug }) => !hidden.has(slug));
+  }
   return {
     dashboard: createProjectKnowledgeDashboardContribution(options.language),
     events: [
@@ -551,56 +534,16 @@ async function createProjectKnowledgeModule(
       'failure.resolved',
       'change.archived',
       'repository.changed',
-      'context.outcome',
     ],
     reflect: async (request) => {
       const deltas: AgentLearningDelta[] = [];
-      let deferred = false;
-      const waitFor: import('../agent-learning/experience-journal.js').AgentLearningWait[] = [];
       for (const event of reflectionEvents(request)) {
-        if (event.type === 'context.outcome' && event.outcome !== undefined) {
-          for (const id of contextOutcomeTargetIds(
-            event.outcome.unitIds,
-            PROJECT_KNOWLEDGE_PLUGIN_ID,
-          )) {
-            deltas.push({
-              action: 'update',
-              owner: PROJECT_KNOWLEDGE_PLUGIN_ID,
-              targetId: id,
-              memoryType: 'project-policy',
-              kind: 'application-feedback',
-              statement: event.outcome.summary ?? `Context outcome: ${event.outcome.status}`,
-              applicability: projectExperienceApplicability(event),
-              evidence: event.evidence,
-              ...(event.outcome.applicationId === undefined || event.outcome.revision === undefined
-                ? {}
-                : {
-                    feedback: {
-                      applicationId: event.outcome.applicationId,
-                      status: event.outcome.status,
-                      ...(event.outcome.previousStatus === undefined
-                        ? {}
-                        : { previousStatus: event.outcome.previousStatus }),
-                      revision: event.outcome.revision,
-                    },
-                  }),
-              recommendedState:
-                event.outcome.status === 'corrected' ||
-                event.outcome.status === 'contributed-to-failure'
-                  ? 'superseded'
-                  : 'proven',
-            });
-          }
-          continue;
-        }
         const changedHint = createProjectKnowledgeChangedHint(event);
         if (changedHint !== null) await persistChangedHint(changedHint);
         const result = await reflectProjectKnowledge(event);
-        deferred ||= result.deferred;
-        waitFor.push(...(result.waitFor ?? []));
         deltas.push(...result.deltas);
       }
-      return { deltas, deferred, ...(waitFor.length > 0 ? { waitFor } : {}) };
+      return deltas;
     },
     consolidate: async ({ deltas }) => {
       let consolidationProvider: ProjectKnowledgeProvider | null = null;
@@ -719,7 +662,11 @@ async function createProjectKnowledgeModule(
             options.cacheRoot,
           );
           if (entry === null) throw new Error('项目记忆不存在');
-          return { kind: 'memory', ...entry };
+          const history = await readApplications({
+            candidateId: PROJECT_MEMORY_EXPANSION_PREFIX + entry.slug,
+            limit: 6,
+          });
+          return { kind: 'memory', ...entry, history };
         }
         if (capability === 'forget' && typeof value.memory === 'string' && value.memory.trim()) {
           const slug = value.memory.trim();
@@ -727,7 +674,31 @@ async function createProjectKnowledgeModule(
           if (!removed) throw new Error('项目记忆不存在');
           return { changed: true, memory: slug, removed };
         }
-        activeProvider = await createProvider();
+        if (capability === 'create') {
+          if (!isProjectMemoryType(value.type)) throw new Error('create requires a supported type');
+          if (typeof value.title !== 'string' || !value.title.trim())
+            throw new Error('create requires title');
+          if (typeof value.summary !== 'string' || !value.summary.trim())
+            throw new Error('create requires summary');
+          const { entry } = await writeProjectMemory(
+            options.projectRoot,
+            {
+              type: value.type,
+              title: value.title,
+              text: value.summary,
+              paths: stringList(value.applicablePaths, 'applicablePaths'),
+              operations: stringList(value.operations, 'operations'),
+              phases: stringList(value.phases, 'phases'),
+              evidence: recordSources(value.sources).map(({ source }) => source),
+              verification: recordVerification(value.verification),
+            },
+            { cacheRoot: options.cacheRoot },
+          );
+          return summarizeProjectMemory(entry);
+        }
+        activeProvider = await createProvider({
+          fullDiscovery: capability === 'refresh' && !value.id,
+        });
         if (capability === 'list' || capability === 'query')
           await ensureProjectModel(activeProvider, capability === 'query');
         if (capability === 'list') {
@@ -770,32 +741,6 @@ async function createProjectKnowledgeModule(
           clearRecoveredLocalSearchDiagnostic(response);
           return response;
         }
-        if (capability === 'create') {
-          const type = value.type;
-          if (
-            typeof type !== 'string' ||
-            !PROJECT_KNOWLEDGE_RECORD_TYPES.has(type as ProjectKnowledgeRecordType)
-          )
-            throw new Error('create requires a supported type');
-          if (typeof value.title !== 'string' || !value.title.trim())
-            throw new Error('create requires title');
-          if (typeof value.summary !== 'string' || !value.summary.trim())
-            throw new Error('create requires summary');
-          const record = createUserProjectKnowledgeRecord(
-            {
-              type: type as ProjectKnowledgeRecordType,
-              title: value.title.trim(),
-              summary: value.summary.trim(),
-              applicablePaths: stringList(value.applicablePaths, 'applicablePaths'),
-              operations: stringList(value.operations, 'operations'),
-              phases: stringList(value.phases, 'phases'),
-              sources: recordSources(value.sources),
-              verification: recordVerification(value.verification),
-            },
-            projectId,
-          );
-          return await activeProvider.apply({ kind: 'upsert', record });
-        }
         if (capability === 'correct') {
           if (typeof value.id !== 'string' || !value.id.trim())
             throw new Error('correct requires id');
@@ -816,29 +761,6 @@ async function createProjectKnowledgeModule(
             kind: 'supersede',
             id: value.id.trim(),
             projectId,
-            updatedAt: new Date().toISOString(),
-          });
-        }
-        if (capability === 'feedback') {
-          if (typeof value.id !== 'string' || !value.id.trim())
-            throw new Error('feedback requires id');
-          if (
-            ![
-              'used-successfully',
-              'ignored',
-              'overridden',
-              'corrected',
-              'contributed-to-failure',
-            ].includes(String(value.outcome))
-          ) {
-            throw new Error('feedback requires a supported outcome');
-          }
-          return await activeProvider.apply({
-            kind: 'feedback',
-            id: value.id.trim(),
-            projectId,
-            outcome:
-              value.outcome as import('../agent-learning/index.js').AgentContextOutcomeStatus,
             updatedAt: new Date().toISOString(),
           });
         }
@@ -872,14 +794,29 @@ async function createProjectKnowledgeModule(
       // and keep provider retrieval advisory: report the failure instead of
       // failing the whole context contribution.
       const candidates: AgentContextCandidate[] = [];
+      let memoryEntries: readonly ProjectMemoryEntry[] = [];
       try {
-        const memoryIndex = await readProjectMemoryIndex(options.projectRoot, options.cacheRoot);
+        memoryEntries = await readProjectMemorySearchEntries(
+          options.projectRoot,
+          options.cacheRoot,
+        );
+        candidates.push(
+          ...memoryEntries
+            .filter(
+              (entry) => isManualProjectMemory(entry) && projectMemoryMatchesScope(entry, request),
+            )
+            .map((entry) =>
+              projectMemoryEntryCandidate(entry, request.projectId, options.language),
+            ),
+        );
+        const memoryIndex = await readVisibleMemoryIndex(memoryEntries, request);
         const indexCandidate = projectMemoryIndexCandidate(
           memoryIndex,
           request.projectId,
           options.language,
         );
         if (indexCandidate !== null) candidates.push(indexCandidate);
+        if (candidates.length) request.reportPartialContext?.(candidates);
       } catch (error) {
         request.reportRetrievalIssue?.();
         reportDiagnostic({
@@ -890,17 +827,18 @@ async function createProjectKnowledgeModule(
       let activeProvider: ProjectKnowledgeProvider | null = null;
       try {
         const query = createProjectKnowledgeQuery(request);
-        activeProvider = await createProvider();
+        activeProvider = await createProvider({ onRemoteIssue: request.reportRetrievalIssue });
         await ensureProjectModel(activeProvider, true);
         const projectId = request.projectId ?? resolveStableProjectId(options.projectRoot);
         const provider = activeProvider;
-        const [response, userRecords] = await Promise.all([
+        const [response, userCandidates] = await Promise.all([
           searchProjectKnowledge({
             projectRoot: options.projectRoot,
             cacheRoot: options.cacheRoot,
             provider,
             request: { kind: 'search', query, limit: 8 },
             allowProviderFailure: true,
+            memoryEntries,
           }),
           Promise.resolve()
             .then(async () => {
@@ -926,36 +864,49 @@ async function createProjectKnowledgeModule(
                 message: `项目知识读取失败：${error instanceof Error ? error.message : String(error)}`,
               });
               return [];
+            })
+            .then((records) => {
+              const applicable = records.filter((record) =>
+                contextSelectorsMatch(
+                  {
+                    projectId: record.projectId,
+                    paths: record.applicablePaths,
+                    operations: record.operations,
+                    phases: record.phases,
+                  },
+                  { ...query, projectId },
+                ),
+              );
+              const rules = applicable.map((record, rank) =>
+                projectKnowledgeContextCandidate(
+                  { source: `record:${record.id}`, content: record.summary, record },
+                  request.projectId,
+                  options.language,
+                  rank,
+                ),
+              );
+              if (rules.length) request.reportPartialContext?.(rules);
+              return rules;
             }),
         ]);
         if (response.diagnostics.length > 0) request.reportRetrievalIssue?.();
         for (const diagnostic of response.diagnostics) reportDiagnostic(diagnostic);
         clearRecoveredLocalSearchDiagnostic(response);
-        const applicableUserRecords = userRecords.filter((record) =>
-          contextSelectorsMatch(
-            {
-              projectId: record.projectId,
-              paths: record.applicablePaths,
-              operations: record.operations,
-              phases: record.phases,
-            },
-            { ...query, projectId },
-          ),
+        const userRecordIds = new Set(userCandidates.map((candidate) => candidate.id));
+        const results = response.results.filter(
+          (result) =>
+            (result.record === undefined || !userRecordIds.has(result.record.id)) &&
+            (result.memory === undefined || !isManualProjectMemory(result.memory)),
         );
-        const userRecordIds = new Set(applicableUserRecords.map((record) => record.id));
-        const results = [
-          ...applicableUserRecords.map((record) => ({
-            source: `record:${record.id}`,
-            content: record.summary,
-            record,
-          })),
-          ...response.results.filter(
-            (result) => result.record === undefined || !userRecordIds.has(result.record.id),
-          ),
-        ];
         candidates.push(
+          ...userCandidates,
           ...results.map((result, rank) =>
-            projectKnowledgeContextCandidate(result, request.projectId, options.language, rank),
+            projectKnowledgeContextCandidate(
+              result,
+              request.projectId,
+              options.language,
+              userCandidates.length + rank,
+            ),
           ),
         );
       } catch (error) {
@@ -977,13 +928,17 @@ async function createProjectKnowledgeModule(
     },
     resolveContext: async (id, request) => {
       if (id === PROJECT_MEMORY_INDEX_CANDIDATE_ID) {
-        const entries = await readProjectMemoryIndex(options.projectRoot, options.cacheRoot);
+        const memories = await readProjectMemorySearchEntries(
+          options.projectRoot,
+          options.cacheRoot,
+        );
+        const entries = await readVisibleMemoryIndex(memories, request);
         return projectMemoryIndexCandidate(entries, request.projectId, options.language, true);
       }
       if (id.startsWith(PROJECT_MEMORY_EXPANSION_PREFIX)) {
         const slug = id.slice(PROJECT_MEMORY_EXPANSION_PREFIX.length);
         const entry = await readProjectMemory(options.projectRoot, slug, options.cacheRoot);
-        if (entry === null) return null;
+        if (entry === null || !projectMemoryMatchesScope(entry, request)) return null;
         return withSourceReferenceNotices(
           projectMemoryEntryCandidate(entry, request.projectId, options.language),
           await sourceReferenceNotices(options.projectRoot, entry.evidence ?? [], options.language),
@@ -1080,18 +1035,6 @@ function latestApplicationBatch(
         .sort((left, right) => left.applicationId.localeCompare(right.applicationId));
 }
 
-function projectExperienceApplicability(
-  event: import('../agent-learning/index.js').AgentExperienceEvent,
-) {
-  return {
-    ...(event.projectId === undefined ? {} : { projectId: event.projectId }),
-    ...(event.context.paths === undefined ? {} : { paths: event.context.paths }),
-    ...(event.context.operation === undefined ? {} : { operations: [event.context.operation] }),
-    ...(event.context.phase === undefined ? {} : { phases: [event.context.phase] }),
-    ...(event.context.task === undefined ? {} : { tasks: [event.context.task] }),
-  };
-}
-
 function projectKnowledgeContextCandidate(
   result: ProjectKnowledgeResult,
   projectId: string | undefined,
@@ -1112,7 +1055,7 @@ function projectKnowledgeContextCandidate(
       scope: 'project',
       memoryType: policy ? 'project-policy' : 'project-model',
       kind: record.type,
-      state: record.state,
+      state: record.state === 'trial' ? 'proven' : record.state,
       authority: record.authority === 'automatic' ? 'inferred' : record.authority,
       title: record.title,
       summary: record.summary,
@@ -1151,16 +1094,7 @@ function projectKnowledgeContextCandidate(
                 : '当前策略由项目验证命令强制执行',
             ],
           }
-        : activation?.kind === 'skill-candidate'
-          ? {
-              priority: 20,
-              matchReasons: [
-                language === 'en'
-                  ? 'This stable multi-step procedure can become a Skill after user confirmation.'
-                  : '该流程已形成稳定的多步骤程序，可在用户确认后整理为 Skill。',
-              ],
-            }
-          : {}),
+        : {}),
     };
   }
   const id = `document-${createHash('sha256').update(result.source).digest('hex').slice(0, 24)}`;
@@ -1242,24 +1176,37 @@ function projectMemoryEntryCandidate(
       ? [english ? `Evidence: ${entry.evidence.join(', ')}` : `证据：${entry.evidence.join('、')}`]
       : []),
   ];
+  const manual = isManualProjectMemory(entry);
   return {
     id: `${PROJECT_MEMORY_EXPANSION_PREFIX}${entry.slug}`,
     owner: PROJECT_KNOWLEDGE_PLUGIN_ID,
     scope: 'project',
     memoryType: 'project-policy',
-    kind: 'project-memory',
-    state: 'proven',
+    kind: manual ? entry.type : 'project-memory',
+    state: entry.verification?.length ? 'enforced' : 'proven',
     authority: 'user',
     title: entry.title,
     summary: entry.description,
-    content: `${entry.description}\n\n${header.join('\n')}\n\n${entry.body}`,
-    selectors: { ...(projectId === undefined ? {} : { projectId }), paths: entry.paths },
+    content: manual ? entry.body : `${entry.description}\n\n${header.join('\n')}\n\n${entry.body}`,
+    selectors: {
+      projectId,
+      paths: entry.paths,
+      operations: entry.operations,
+      phases: entry.phases,
+    },
+    ...(manual ? { priority: 40 } : {}),
     sources: [
       ...(entry.source === undefined ? [] : [{ type: 'workflow' as const, source: entry.source }]),
       ...(entry.evidence ?? []).map((source) => ({ type: 'repository' as const, source })),
     ],
-    verification: [],
+    verification: entry.verification ?? [],
   };
+}
+
+function isManualProjectMemory(entry: ProjectMemoryEntry): boolean {
+  return (
+    entry.operations !== undefined || entry.phases !== undefined || entry.verification !== undefined
+  );
 }
 
 async function sourceReferenceNotices(
@@ -1306,20 +1253,10 @@ function projectPolicyActivation(
   record: ProjectKnowledgeRecord,
 ): ProjectPolicyActivation | undefined {
   if (!isProjectPolicyType(record.type)) return undefined;
-  const steps =
-    record.type === 'procedure'
-      ? [...record.conclusions.map((entry) => entry.text), ...record.summary.split(/\r?\n/u)]
-          .map((entry) => entry.replace(/^\s*(?:\d+[.)]|[-*])\s*/u, '').trim())
-          .filter(Boolean)
-      : undefined;
   return compileProjectPolicy({
     kind: record.type,
     state: record.state,
     verification: record.verification,
-    ...(steps === undefined ? {} : { steps }),
-    applicationCount: record.applicationCount,
-    successCount: record.successCount,
-    failureCount: record.failureCount,
   });
 }
 

@@ -8,7 +8,7 @@
 export class CometPluginBridge {
     constructor(runtime: PluginRuntime, projectId: string, language?: MemoryLanguage, contextDirector?: ContextDirector, applicationStore?: AgentContextApplicationStore | undefined, persistContextApplications?: boolean, usageTracker?: ContextUsageTracker | undefined);
     // (undocumented)
-    collectContext(request: CometPluginContextRequest): Promise<CometPluginContextContribution[]>;
+    collectContext(request: CometPluginContextRequest, budget?: TaskContextBudget): Promise<CometPluginContextContribution[]>;
     // (undocumented)
     configureMemoryRemote(url: string): Promise<unknown>;
     // (undocumented)
@@ -31,21 +31,11 @@ export class CometPluginBridge {
     // (undocumented)
     memoryRemote(): Promise<unknown>;
     // (undocumented)
-    observe(input: AgentExperienceEvent): Promise<unknown>;
-    // (undocumented)
-    observeMemory(input: MemoryObservation, options?: {
-        readonly deferReflection?: boolean;
-    }): Promise<MemoryReviewResult>;
-    // (undocumented)
-    pauseProjectLearning(paused: boolean, projectKey?: string): Promise<unknown>;
+    observe(event: AgentExperienceEvent): Promise<unknown>;
     // (undocumented)
     pauseProjectRetrieval(paused: boolean, projectKey?: string): Promise<unknown>;
     // (undocumented)
     get pluginRuntime(): PluginRuntime;
-    // (undocumented)
-    recordContextOutcome(applicationId: string, outcome: AgentContextOutcomeStatus, evidence?: AgentContextOutcomeEvidence): Promise<void>;
-    // (undocumented)
-    recordMemoryLearningCheck(check: MemoryLearningCheckKind, context?: MemoryLearningCheckContext): Promise<MemoryLearningStatus | undefined>;
     // (undocumented)
     remember(input: MemoryInput): Promise<MemoryRecord | null>;
     // (undocumented)
@@ -57,7 +47,6 @@ export class CometPluginBridge {
     // (undocumented)
     syncMemory(options?: {
         readonly timeoutMs?: number;
-        readonly learningTimeoutMs?: number;
         readonly signal?: AbortSignal;
     }): Promise<unknown>;
 }
@@ -78,13 +67,10 @@ export interface CometPluginBridgeOptions {
     readonly memoryProviderConfig?: MemoryProviderConfig;
     // (undocumented)
     readonly memoryRoot?: string;
-    readonly onMemoryReviewNotice?: (notice: string) => void | Promise<void>;
     // (undocumented)
     readonly projectId: string;
     // (undocumented)
     readonly projectRoot: string;
-    readonly runMemoryReview?: MemoryReviewSkillRunner;
-    readonly runProjectKnowledgeReview?: ProjectKnowledgeSemanticReviewer;
     readonly scheduleLearning?: (task: () => Promise<void>) => void | Promise<void>;
     // (undocumented)
     readonly stateRoot?: string;
@@ -124,6 +110,16 @@ export interface CometPluginContextRequest {
 
 // @public (undocumented)
 export function createDefaultCometPluginBridge(options: CometPluginBridgeOptions): Promise<CometPluginBridge>;
+
+// @public (undocumented)
+export interface TaskContextBudget {
+    // (undocumented)
+    readonly deadline: number;
+    // (undocumented)
+    readonly deliver?: (context: readonly CometPluginContextContribution[]) => Promise<void>;
+    // (undocumented)
+    readonly onIncomplete: (sources: readonly string[], timedOut: boolean) => void;
+}
 
 // (No @packageDocumentation comment for this package)
 

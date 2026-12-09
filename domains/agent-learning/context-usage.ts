@@ -4,7 +4,6 @@ import type {
   AgentContextApplicationStorage,
   AgentContextApplicationRecord,
 } from './context-director.js';
-import type { AgentContextOutcomeStatus } from './types.js';
 
 const RETENTION_MS = 7 * 86400000;
 const MAX_RECORDS = 500;
@@ -59,14 +58,6 @@ export interface ContextUsageSnapshot {
   readonly limitedRequests: number;
   readonly fullDeliveries: number;
   readonly recommendations: number;
-  readonly feedbackCount: number;
-  readonly feedbackRate: number | null;
-  readonly successes: number;
-  readonly corrections: number;
-  readonly failures: number;
-  readonly ignored: number;
-  readonly overridden: number;
-  readonly successRate: number | null;
   readonly p95Ms: number | null;
   readonly lastQueryMs: number | null;
   readonly recentTasks: readonly {
@@ -81,7 +72,6 @@ export interface ContextUsageSnapshot {
     readonly items: readonly (UsageItem & {
       readonly title: string;
       readonly whyApplied: string;
-      readonly outcome?: AgentContextOutcomeStatus;
     })[];
   }[];
   readonly samples?: ContextUsageSnapshot['recentTasks'];
@@ -241,7 +231,6 @@ export class ContextUsageTracker {
         ...item,
         title: (application?.candidateTitle ?? item.title ?? item.candidateId).slice(0, 160),
         whyApplied: (application?.whyApplied ?? item.whyApplied ?? '').slice(0, 240),
-        ...(application?.outcome ? { outcome: application.outcome } : {}),
       };
     };
     const items = new Map<string, ReturnType<typeof project>>();
@@ -254,16 +243,10 @@ export class ContextUsageTracker {
           delivery: previous?.delivery === 'full' ? 'full' : item.delivery,
         });
       }
-    const outcomes = [...items.values()];
-    const count = (outcome: AgentContextOutcomeStatus) =>
-      outcomes.filter((item) => item.outcome === outcome).length;
+    const deliveries = [...items.values()];
     const queries = rows.filter((row) => row.counted);
     const timings = queries.map((row) => row.elapsedMs).sort((left, right) => left - right);
     const hits = queries.filter((row) => row.candidateCount > 0).length;
-    const feedbackCount = outcomes.filter((item) => item.outcome !== undefined).length;
-    const successes = count('used-successfully');
-    const corrections = count('corrected');
-    const failures = count('contributed-to-failure');
     const samples = rows.map((row) => ({
       episodeId: row.episodeId,
       requestKey: row.requestKey,
@@ -288,19 +271,8 @@ export class ContextUsageTracker {
       hits,
       hitRate: queries.length ? hits / queries.length : null,
       limitedRequests: queries.filter((row) => row.limited).length,
-      fullDeliveries: outcomes.filter((item) => item.delivery === 'full').length,
-      recommendations: outcomes.length,
-      feedbackCount,
-      feedbackRate: outcomes.length ? feedbackCount / outcomes.length : null,
-      successes,
-      corrections,
-      failures,
-      ignored: count('ignored'),
-      overridden: count('overridden'),
-      successRate:
-        successes + corrections + failures
-          ? successes / (successes + corrections + failures)
-          : null,
+      fullDeliveries: deliveries.filter((item) => item.delivery === 'full').length,
+      recommendations: deliveries.length,
       p95Ms: timings.length ? timings[Math.ceil(timings.length * 0.95) - 1] : null,
       lastQueryMs: queries.at(-1)?.elapsedMs ?? null,
       samples,

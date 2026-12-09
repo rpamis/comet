@@ -10,27 +10,16 @@ import {
 } from '../agent-learning/index.js';
 
 import type {
-  MemoryConflict,
   MemoryClass,
   MemoryCorrection,
   MemoryFileProjection,
   MemoryInput,
-  MemoryLearningCheckKind,
-  MemoryLearningStatus,
-  MemoryLearningCheckContext,
-  MemoryObservationResultKind,
   MemoryLanguage,
-  MemoryManagementConflict,
   MemoryManagementRecord,
   MemoryManagementView,
-  MemoryObservation,
-  MemoryObservationResult,
   MemoryProviderMutation,
   MemoryProviderQuery,
   MemoryQuery,
-  MemoryReviewActionSet,
-  MemoryReviewPacket,
-  MemoryReviewResult,
   MemoryRecord,
   MemoryRepository,
   MemoryRetrieval,
@@ -38,7 +27,6 @@ import type {
   MemoryScope,
   MemorySettings,
   MemorySource,
-  MemoryStoredObservation,
   MemoryTombstone,
   PersonalEpisodeDetails,
   PersonalMemoryOptions,
@@ -46,15 +34,8 @@ import type {
   PersonalMemoryServiceLike,
   PersonalMemoryStatus,
 } from './types.js';
-import { isMemoryClass } from './types.js';
 import { hashMemoryText, memoryFilePath } from './repository.js';
-import {
-  validateMemoryLanguageText,
-  validateMemoryReviewActions,
-  validateMemoryReviewPacket,
-  validateSafeMemoryText,
-} from './review-contract.js';
-
+import { validateCorrection, validateInput } from './memory-input.js';
 const DEFAULT_MAX_ENTRIES = 12;
 const DEFAULT_MAX_BYTES = 8 * 1024;
 const DEFAULT_PROFILE_MAX_CHARS = 2000;
@@ -62,8 +43,6 @@ const DEFAULT_TASK_MAX_CHARS = 6000;
 const DEFAULT_MANAGEMENT_MAX_ENTRIES = 100;
 const DEFAULT_MANAGEMENT_MAX_BYTES = 32 * 1024;
 const MAX_SOURCES = 8;
-const MAX_LEARNING_PROJECTS = 128;
-const MAX_LEARNING_REASON_CHARS = 240;
 
 interface MarkdownBullet {
   readonly category: string;
@@ -73,29 +52,6 @@ interface MarkdownBullet {
 
 interface StoredRecord extends MemoryRecord {
   readonly identity: string;
-}
-
-class AutomaticLearningPausedError extends Error {
-  public constructor(readonly reason: string) {
-    super(reason);
-    this.name = 'AutomaticLearningPausedError';
-  }
-}
-
-function automaticLearningPauseReason(
-  state: MemoryRuntimeState,
-  projectKey: string | undefined,
-  language: MemoryLanguage,
-): string | undefined {
-  if (!state.settings.learningEnabled) {
-    return language === 'en' ? 'Personal memory learning is disabled.' : '个人记忆学习已关闭。';
-  }
-  if (projectKey !== undefined && state.settings.pausedLearningProjects.includes(projectKey)) {
-    return language === 'en'
-      ? 'Personal memory learning is paused for this project.'
-      : '当前项目已暂停个人记忆学习。';
-  }
-  return undefined;
 }
 
 export class PersonalMemoryService implements PersonalMemoryServiceLike, PersonalMemoryProvider {
@@ -134,7 +90,7 @@ export class PersonalMemoryService implements PersonalMemoryServiceLike, Persona
       const state = await this.loadAndReconcile(input.scope, input.projectKey);
       const normalizedInput: MemoryInput = {
         ...input,
-        memoryType: input.memoryType ?? inferPersonalMemoryType(input, 'explicit'),
+        memoryType: input.memoryType ?? inferPersonalMemoryType(input),
       };
       const identity = memoryIdentity(normalizedInput);
       const normalized = normalizeText(input.text);
@@ -157,14 +113,12 @@ export class PersonalMemoryService implements PersonalMemoryServiceLike, Persona
           source,
         };
         state.records = replaceRecord(state.records, refreshed);
-        clearInferredCandidates(state, identity);
         clearTombstone(state, identity, input.text);
         await this.persist(state);
         return cloneRecord(refreshed);
       }
 
-      const record = createRecord(normalizedInput, 'explicit', source, this.timestamp(), identity);
-      clearInferredCandidates(state, identity);
+      const record = createRecord(normalizedInput, source, this.timestamp(), identity);
       clearTombstone(state, identity, input.text);
       state.records = replaceRecord(state.records, record);
       await this.writeRecordMarkdown(state, record);
@@ -172,28 +126,10 @@ export class PersonalMemoryService implements PersonalMemoryServiceLike, Persona
     });
   }
 
-  public async correct(
-    id: string,
-    correction: MemoryCorrection,
-    options: {
-      readonly idempotencyKey?: string;
-      readonly automaticLearning?: {
-        readonly projectKey?: string;
-        readonly language: MemoryLanguage;
-      };
-    } = {},
-  ): Promise<MemoryRecord> {
+  public async correct(id: string, correction: MemoryCorrection): Promise<MemoryRecord> {
     validateCorrection(correction);
     return this.repository.withLock(async () => {
       const state = await this.loadAndReconcileRecord(id);
-      if (options.automaticLearning !== undefined) {
-        const reason = automaticLearningPauseReason(
-          state,
-          options.automaticLearning.projectKey,
-          options.automaticLearning.language,
-        );
-        if (reason !== undefined) throw new AutomaticLearningPausedError(reason);
-      }
       const current = state.records.find((entry) => entry.id === id) as StoredRecord | undefined;
       const userRemoved =
         current !== undefined &&
@@ -203,38 +139,17 @@ export class PersonalMemoryService implements PersonalMemoryServiceLike, Persona
       if (current === undefined || (current.state === 'superseded' && !userRemoved)) {
         throw new Error(`Memory is not available: ${id}`);
       }
-      if (
-        options.idempotencyKey !== undefined &&
-        state.appliedMutationIds.includes(options.idempotencyKey)
-      ) {
-        return cloneRecord(current);
-      }
-      validateCorrection(correction);
       if (memoryCorrectionIsUnchanged(current, correction)) {
-        if (options.idempotencyKey !== undefined) {
-          state.appliedMutationIds = appendBoundedMutationId(
-            state.appliedMutationIds,
-            options.idempotencyKey,
-          );
-          await this.persist(state);
-        }
         return cloneRecord(current);
       }
       pushHistory(state, current);
-      clearInferredCandidates(state, current.identity);
-      const next = this.updateRecordValue(
-        current,
-        { ...current, ...correction, source: { kind: 'user' } },
-        'explicit',
-      );
+      const next = this.updateRecordValue(current, {
+        ...current,
+        ...correction,
+        source: { kind: 'user' },
+      });
       state.records = replaceRecord(state.records, next);
       clearTombstone(state, current.identity, current.text);
-      if (options.idempotencyKey !== undefined) {
-        state.appliedMutationIds = appendBoundedMutationId(
-          state.appliedMutationIds,
-          options.idempotencyKey,
-        );
-      }
       await this.writeRecordMarkdown(state, next, current.text, current.category);
       return cloneRecord(next);
     });
@@ -244,28 +159,10 @@ export class PersonalMemoryService implements PersonalMemoryServiceLike, Persona
     id: string,
     options: {
       readonly permanent?: boolean;
-      readonly idempotencyKey?: string;
-      readonly automaticLearning?: {
-        readonly projectKey?: string;
-        readonly language: MemoryLanguage;
-      };
     } = {},
   ): Promise<void> {
     await this.repository.withLock(async () => {
       const state = await this.loadAndReconcileRecord(id);
-      if (options.automaticLearning !== undefined) {
-        const reason = automaticLearningPauseReason(
-          state,
-          options.automaticLearning.projectKey,
-          options.automaticLearning.language,
-        );
-        if (reason !== undefined) throw new AutomaticLearningPausedError(reason);
-      }
-      if (
-        options.idempotencyKey !== undefined &&
-        state.appliedMutationIds.includes(options.idempotencyKey)
-      )
-        return;
       const current = state.records.find((entry) => entry.id === id) as StoredRecord | undefined;
       if (current === undefined) throw new Error(`Unknown memory: ${id}`);
       let removalProjection:
@@ -314,46 +211,13 @@ export class PersonalMemoryService implements PersonalMemoryServiceLike, Persona
         state.records = state.records.filter((entry) => !removedIds.includes(entry.id));
         for (const removedId of removedIds) {
           delete state.history[removedId];
-          delete state.evidence[removedId];
-          delete state.feedbackState[removedId];
         }
-        for (const [applicationId, outcome] of Object.entries(state.applicationOutcomes)) {
-          if (removedIds.includes(outcome.recordId))
-            delete state.applicationOutcomes[applicationId];
-        }
-        state.observations = state.observations.filter(
-          (entry) =>
-            entry.identity !== current.identity ||
-            normalizedMemoryTextHash(entry.text) !== normalizedMemoryTextHash(current.text),
-        );
-        state.conflicts = state.conflicts.flatMap((conflict) => {
-          if (
-            conflict.identity !== current.identity &&
-            !conflict.recordIds?.some((recordId) => removedIds.includes(recordId))
-          )
-            return [conflict];
-          const remaining = state.records.filter((record) =>
-            conflict.recordIds === undefined
-              ? record.identity === conflict.identity
-              : conflict.recordIds.includes(record.id),
-          );
-          if (new Set(remaining.map((record) => normalizeText(record.text))).size < 2) return [];
-          return [
-            {
-              ...conflict,
-              recordIds: remaining.map((record) => record.id).sort(),
-              texts: [...new Set(remaining.map((record) => record.text))].sort(),
-              updatedAt: this.timestamp(),
-            },
-          ];
-        });
       } else {
         state.records = replaceRecord(state.records, {
           ...current,
           state: 'superseded',
           updatedAt: this.timestamp(),
         });
-        delete state.evidence[id];
       }
       state.tombstones = upsertTombstone(state.tombstones, {
         identity: current.identity,
@@ -365,12 +229,6 @@ export class PersonalMemoryService implements PersonalMemoryServiceLike, Persona
         ...(options.permanent === true ? { permanent: true } : {}),
         removedAt: this.timestamp(),
       });
-      if (options.idempotencyKey !== undefined) {
-        state.appliedMutationIds = appendBoundedMutationId(
-          state.appliedMutationIds,
-          options.idempotencyKey,
-        );
-      }
       if (removalProjection === undefined) {
         await this.persist(state);
       } else {
@@ -408,614 +266,6 @@ export class PersonalMemoryService implements PersonalMemoryServiceLike, Persona
       );
       return cloneRecord(next);
     });
-  }
-
-  public async recordApplicationOutcome(
-    id: string,
-    outcome: import('../agent-learning/index.js').AgentContextOutcomeStatus,
-    options: Omit<import('./types.js').MemoryApplicationFeedback, 'id' | 'outcome'> = {},
-  ): Promise<MemoryRecord | null> {
-    return this.repository.withLock(async () => {
-      const state = await this.loadAndReconcileRecord(id);
-      const current = state.records.find((entry) => entry.id === id) as StoredRecord | undefined;
-      if (current === undefined) return null;
-      if (
-        options.idempotencyKey !== undefined &&
-        state.appliedMutationIds.includes(options.idempotencyKey)
-      ) {
-        return cloneRecord(current);
-      }
-      const applicationId = options.applicationId;
-      const storedOutcome =
-        applicationId === undefined ? undefined : state.applicationOutcomes[applicationId];
-      if (storedOutcome !== undefined && storedOutcome.recordId !== id) {
-        throw new Error(`Context application ${applicationId} belongs to another memory record`);
-      }
-      const revision = options.revision ?? (storedOutcome?.revision ?? 0) + 1;
-      if (storedOutcome !== undefined && revision <= storedOutcome.revision) {
-        if (options.idempotencyKey !== undefined) {
-          state.appliedMutationIds = appendBoundedMutationId(
-            state.appliedMutationIds,
-            options.idempotencyKey,
-          );
-          await this.persist(state);
-        }
-        return cloneRecord(current);
-      }
-      const feedbackState = state.feedbackState[id];
-      if (current.state === 'superseded' && feedbackState === undefined) return null;
-      const successful = outcome === 'used-successfully';
-      const failed = negativeContextOutcome(outcome);
-      const previousSuccessful = storedOutcome?.status === 'used-successfully';
-      const previousFailed = negativeContextOutcome(storedOutcome?.status);
-      if (applicationId !== undefined) {
-        state.applicationOutcomes[applicationId] = { recordId: id, status: outcome, revision };
-      }
-      const hasOtherNegativeOutcome = Object.entries(state.applicationOutcomes).some(
-        ([candidateApplicationId, value]) =>
-          candidateApplicationId !== applicationId &&
-          value.recordId === id &&
-          negativeContextOutcome(value.status),
-      );
-      const shouldRestore =
-        current.kind === 'inferred' &&
-        !failed &&
-        feedbackState !== undefined &&
-        !hasOtherNegativeOutcome;
-      const updatedAt = this.timestamp();
-      const next = {
-        ...current,
-        state:
-          current.kind === 'inferred' && failed
-            ? ('superseded' as const)
-            : shouldRestore
-              ? successful && feedbackState.baseState === 'trial'
-                ? ('proven' as const)
-                : feedbackState.baseState
-              : current.state === 'trial' && successful
-                ? ('proven' as const)
-                : current.state,
-        applicationCount: current.applicationCount + Number(storedOutcome === undefined),
-        successCount: Math.max(
-          0,
-          current.successCount + Number(successful) - Number(previousSuccessful),
-        ),
-        failureCount: Math.max(0, current.failureCount + Number(failed) - Number(previousFailed)),
-        lastAppliedAt: updatedAt,
-        updatedAt,
-      } as StoredRecord;
-      state.records = replaceRecord(state.records, next);
-      if (options.idempotencyKey !== undefined) {
-        state.appliedMutationIds = appendBoundedMutationId(
-          state.appliedMutationIds,
-          options.idempotencyKey,
-        );
-      }
-      let removalProjection:
-        { readonly file: string; readonly projection: MemoryFileProjection } | undefined;
-      if (current.kind === 'inferred' && failed && feedbackState === undefined) {
-        state.feedbackState[id] = {
-          baseState: current.state === 'trial' ? 'trial' : 'proven',
-        };
-        const file = this.resolveMemoryFilePath(state, current.scope, current.projectKey);
-        const content = await this.readStableFile(state, file, current.scope, current.projectKey);
-        if (content !== null) {
-          const nextContent = removeMarkdownBullet(content, current.text, current.category);
-          if (nextContent !== content) {
-            const confirmed = await this.readStableFile(
-              state,
-              file,
-              current.scope,
-              current.projectKey,
-            );
-            if (confirmed !== content) {
-              throw new Error(`Memory file changed during update: ${file}`);
-            }
-          }
-          removalProjection = {
-            file,
-            projection: {
-              content: nextContent,
-              baseHash: memoryFileHash(content),
-              scope: current.scope,
-              ...(current.projectKey === undefined ? {} : { projectKey: current.projectKey }),
-              queuedAt: this.timestamp(),
-            },
-          };
-        }
-        state.tombstones = upsertTombstone(state.tombstones, {
-          identity: current.identity,
-          scope: current.scope,
-          ...(current.projectKey === undefined ? {} : { projectKey: current.projectKey }),
-          recordId: current.id,
-          textHash: normalizedMemoryTextHash(current.text),
-          reason: 'negative-feedback',
-          removedAt: this.timestamp(),
-        });
-      }
-      if (shouldRestore) {
-        delete state.feedbackState[id];
-        state.tombstones = state.tombstones.filter(
-          (entry) => !(entry.recordId === id && entry.reason === 'negative-feedback'),
-        );
-        await this.writeRecordMarkdown(state, next);
-      } else if (current.state === 'trial' && next.state === 'proven') {
-        await this.writeRecordMarkdown(state, next);
-      } else if (removalProjection !== undefined) {
-        await this.persistWithFileProjection(
-          state,
-          removalProjection.file,
-          removalProjection.projection,
-        );
-      } else {
-        await this.persist(state);
-      }
-      return cloneRecord(next);
-    });
-  }
-
-  public async observe(observation: MemoryObservation): Promise<MemoryObservationResult> {
-    validateObservation(observation);
-    if (observation.source?.kind !== 'user' && !isUsefulAutomaticObservation(observation)) {
-      const result: MemoryObservationResult = {
-        deduplicated: false,
-        ignored: true,
-        candidate: false,
-        promoted: false,
-        record: null,
-        result: 'ignored',
-      };
-      await this.recordLearningStatus(
-        result,
-        false,
-        learningContext(observation),
-        observation.reason,
-      );
-      return result;
-    }
-    const result = await this.repository.withLock(async () => {
-      const state = await this.loadAndReconcile(observation.scope, observation.projectKey);
-      const paused =
-        !state.settings.learningEnabled ||
-        (observation.scope === 'project' &&
-          observation.projectKey !== undefined &&
-          state.settings.pausedLearningProjects.includes(observation.projectKey));
-      if (paused) {
-        return {
-          deduplicated: false,
-          ignored: true,
-          candidate: false,
-          promoted: false,
-          record: null,
-          result: 'ignored' as const,
-        };
-      }
-      const projectIdentity = observation.projectIdentity ?? observation.projectKey;
-      const normalizedObservation: MemoryObservation = {
-        ...observation,
-        memoryType: observation.memoryType ?? inferPersonalMemoryType(observation, 'inferred'),
-      };
-      const candidateKey = observation.candidateKey ?? memoryIdentity(normalizedObservation);
-      const key = observationKey(normalizedObservation, projectIdentity, candidateKey);
-      const previous = state.observations.find((entry) => entry.key === key);
-      const previousHasEvidence =
-        previous !== undefined &&
-        Object.values(state.evidence).some((keys) => keys.includes(previous.key));
-      if (
-        previous !== undefined &&
-        previousHasEvidence &&
-        (previous.success || !observation.success)
-      ) {
-        return {
-          deduplicated: true,
-          ignored: false,
-          candidate: false,
-          promoted: false,
-          record: null,
-          result: 'deduplicated' as const,
-        };
-      }
-      const source = observation.source ?? {
-        kind: 'workflow',
-        workflow: observation.workflow,
-        changeId: observation.changeId,
-        projectKey: observation.projectKey,
-      };
-      const stored: MemoryStoredObservation = {
-        key,
-        changeId: observation.changeId.trim(),
-        scope: observation.scope,
-        projectKey: observation.projectKey,
-        ...(projectIdentity === undefined ? {} : { projectIdentity }),
-        candidateKey,
-        identity: memoryIdentity(normalizedObservation),
-        text: observation.text,
-        normalizedText: normalizeText(observation.text),
-        success: observation.success,
-        source,
-        observedAt: observation.observedAt ?? this.timestamp(),
-      };
-      state.observations =
-        previous === undefined
-          ? [...state.observations, stored]
-          : state.observations.map((entry) => (entry.key === key ? stored : entry));
-      const identity = stored.identity;
-      const normalized = stored.normalizedText;
-      const normalizedTextHash = normalizedMemoryTextHash(stored.text);
-      const rawTextHash = hashMemoryText(stored.text);
-      const tombstone = state.tombstones.find(
-        (entry) =>
-          (entry.identity === identity && entry.textHash === undefined) ||
-          (entry.scope === stored.scope &&
-            entry.projectKey === stored.projectKey &&
-            entry.textHash !== undefined &&
-            (entry.textHash === normalizedTextHash || entry.textHash === rawTextHash)),
-      );
-      if (
-        tombstone?.permanent === true ||
-        (tombstone !== undefined && stored.observedAt <= tombstone.removedAt)
-      ) {
-        if (tombstone?.permanent === true) {
-          state.observations = state.observations.filter((entry) => entry.key !== stored.key);
-        }
-        await this.persist(state);
-        return {
-          deduplicated: false,
-          ignored: true,
-          candidate: false,
-          promoted: false,
-          record: null,
-          result: 'ignored' as const,
-        };
-      }
-      if (!observation.success) {
-        await this.persist(state);
-        return {
-          deduplicated: false,
-          ignored: false,
-          candidate: false,
-          promoted: false,
-          record: null,
-          result:
-            !state.settings.learningEnabled || paused ? ('ignored' as const) : ('skipped' as const),
-        };
-      }
-
-      const candidate = state.records.find(
-        (entry) =>
-          (tombstone === undefined || entry.createdAt > tombstone.removedAt) &&
-          entry.state === 'trial' &&
-          entry.kind === 'inferred' &&
-          entry.identity === identity &&
-          normalizeText(entry.text) === normalized,
-      ) as StoredRecord | undefined;
-      const record =
-        candidate ??
-        (createRecord(
-          observationInput(normalizedObservation, source),
-          'inferred',
-          source,
-          stored.observedAt,
-          identity,
-        ) as StoredRecord);
-      state.records = candidate ? state.records : [...state.records, record];
-      const evidence = new Set(state.evidence[record.id] ?? []);
-      evidence.add(key);
-      state.evidence[record.id] = [...evidence];
-      const active = state.records.find(
-        (entry) => entry.state === 'proven' && entry.identity === identity,
-      ) as StoredRecord | undefined;
-      const explicit = state.records.find(
-        (entry) =>
-          entry.state !== 'superseded' &&
-          entry.kind === 'explicit' &&
-          memoryShapeIdentity(entry) === memoryShapeIdentity(normalizedObservation),
-      ) as StoredRecord | undefined;
-      if (explicit !== undefined) {
-        if (normalizeText(explicit.text) !== normalized) {
-          state.conflicts = addConflict(
-            state.conflicts,
-            identity,
-            [explicit, record],
-            this.timestamp(),
-          );
-          await this.persist(state);
-          return {
-            deduplicated: false,
-            ignored: false,
-            candidate: true,
-            promoted: false,
-            record: null,
-            result: 'candidate-created' as const,
-          };
-        }
-        const refreshed = addSource(explicit, source, this.timestamp());
-        state.records = replaceRecord(
-          state.records.filter((entry) => entry.id !== record.id),
-          refreshed,
-        );
-        delete state.evidence[record.id];
-        state.conflicts = state.conflicts.filter((entry) => entry.identity !== identity);
-        await this.persist(state);
-        return {
-          deduplicated: false,
-          ignored: false,
-          candidate: false,
-          promoted: false,
-          record: cloneRecord(refreshed),
-          result: 'skipped' as const,
-        };
-      }
-      const conflicting = state.records.filter(
-        (entry) =>
-          entry.id !== record.id &&
-          entry.identity === identity &&
-          normalizeText(entry.text) !== normalized &&
-          (entry.state !== 'superseded' || (state.evidence[entry.id]?.length ?? 0) > 0),
-      );
-      if (conflicting.length > 0) {
-        state.conflicts = addConflict(
-          state.conflicts,
-          identity,
-          [...conflicting, record],
-          this.timestamp(),
-        );
-        await this.persist(state);
-        return {
-          deduplicated: false,
-          ignored: false,
-          candidate: true,
-          promoted: false,
-          record: null,
-          result: 'candidate-created' as const,
-        };
-      }
-      if (active !== undefined && normalizeText(active.text) === normalized) {
-        const refreshed = addSource(active, source, this.timestamp());
-        state.records = replaceRecord(
-          state.records.filter((entry) => entry.id !== record.id),
-          refreshed,
-        );
-        state.evidence[active.id] = [
-          ...new Set([...(state.evidence[active.id] ?? []), ...evidence]),
-        ];
-        if (record.id !== active.id) delete state.evidence[record.id];
-        await this.persist(state);
-        return {
-          deduplicated: false,
-          ignored: false,
-          candidate: false,
-          promoted: false,
-          record: cloneRecord(refreshed),
-          result: 'skipped' as const,
-        };
-      }
-      const independentEvidence = independentEvidenceCount(
-        observation.scope,
-        state.observations.filter((entry) => evidence.has(entry.key)),
-      );
-      const requiredEvidence = observation.scope === 'global' ? 2 : 2;
-      if (independentEvidence < requiredEvidence) {
-        await this.persist(state);
-        return {
-          deduplicated: false,
-          ignored: false,
-          candidate: true,
-          promoted: false,
-          record: null,
-          result: 'candidate-created' as const,
-        };
-      }
-      if (active !== undefined && active.id !== record.id) {
-        state.conflicts = addConflict(
-          state.conflicts,
-          identity,
-          [active, record],
-          this.timestamp(),
-        );
-        await this.persist(state);
-        return {
-          deduplicated: false,
-          ignored: false,
-          candidate: true,
-          promoted: false,
-          record: null,
-          result: 'candidate-created' as const,
-        };
-      }
-
-      const candidateSources = state.observations
-        .filter((entry) => evidence.has(entry.key))
-        .map((entry) => entry.source);
-      const promoted = {
-        ...record,
-        state: 'proven',
-        source: candidateSources[0] ?? record.source,
-        sources: mergeSources(record.sources, candidateSources),
-        updatedAt: this.timestamp(),
-      } as StoredRecord;
-      state.records = replaceRecord(state.records, promoted);
-      clearTombstone(state, identity, promoted.text);
-      await this.writeRecordMarkdown(state, promoted);
-      return {
-        deduplicated: false,
-        ignored: false,
-        candidate: true,
-        promoted: true,
-        record: cloneRecord(promoted),
-        result: 'candidate-promoted' as const,
-      };
-    });
-    await this.recordLearningStatus(
-      result,
-      result.result === 'candidate-created' ||
-        result.result === 'candidate-promoted' ||
-        result.result === 'deduplicated',
-      learningContext(observation),
-      observation.reason,
-    );
-    return result;
-  }
-
-  private async recordLearningStatus(
-    result: MemoryObservationResult,
-    validObservation: boolean,
-    context?: MemoryLearningCheckContext,
-    reason?: string,
-  ): Promise<void> {
-    await this.repository.withLock(async () => {
-      const projectKey = context?.projectKey ?? this.repository.projectFileBinding?.()?.projectKey;
-      const state = mutableState(await this.repository.readState());
-      const checkedAt = this.timestamp();
-      const scopedContext = projectKey === undefined ? context : { ...(context ?? {}), projectKey };
-      const previousGlobal = state.learning;
-      const previousScoped = previousLearningStatus(state, projectKey);
-      const nextScoped = createLearningSubmissionStatus(
-        previousScoped,
-        result,
-        validObservation,
-        scopedContext,
-        checkedAt,
-        reason,
-      );
-      state.learning = createLearningSubmissionStatus(
-        previousGlobal,
-        result,
-        validObservation,
-        scopedContext,
-        checkedAt,
-        reason,
-      );
-      if (projectKey !== undefined) setProjectLearningStatus(state, projectKey, nextScoped);
-      await this.persist(state);
-    });
-  }
-
-  public async markLearningCheck(
-    check: MemoryLearningCheckKind,
-    result?: MemoryObservationResultKind,
-    context?: MemoryLearningCheckContext,
-    reason?: string,
-  ): Promise<MemoryLearningStatus> {
-    return this.repository.withLock(async () => {
-      const projectKey = context?.projectKey ?? this.repository.projectFileBinding?.()?.projectKey;
-      const state = mutableState(await this.repository.readState());
-      const scopedContext = projectKey === undefined ? context : { ...(context ?? {}), projectKey };
-      const previousGlobal = state.learning;
-      const previousScoped = previousLearningStatus(state, projectKey);
-      const submissionVerified =
-        check === 'not-run' || context?.changeId === undefined
-          ? undefined
-          : (check === 'submitted') ===
-            state.observations.some(
-              (entry) =>
-                entry.changeId === context.changeId &&
-                (projectKey === undefined ||
-                  entry.projectKey === projectKey ||
-                  (entry.scope === 'global' && entry.projectIdentity === projectKey)) &&
-                (context.workflow === undefined || entry.source.workflow === context.workflow),
-            );
-      const checkedAt = this.timestamp();
-      const nextScoped = createLearningCheckStatus(
-        previousScoped,
-        check,
-        result,
-        scopedContext,
-        checkedAt,
-        submissionVerified,
-        reason,
-      );
-      state.learning = createLearningCheckStatus(
-        previousGlobal,
-        check,
-        result,
-        scopedContext,
-        checkedAt,
-        submissionVerified,
-        reason,
-      );
-      if (projectKey !== undefined) setProjectLearningStatus(state, projectKey, nextScoped);
-      await this.persist(state);
-      return nextScoped;
-    });
-  }
-
-  public async reviewAndApply(
-    packet: MemoryReviewPacket,
-    actions: MemoryReviewActionSet,
-  ): Promise<MemoryReviewResult> {
-    const learningState = await this.repository.withLock(async () => {
-      const state = await this.loadAndReconcile(
-        packet.projectKey === undefined ? 'global' : 'project',
-        packet.projectKey,
-      );
-      return {
-        learningEnabled: state.settings.learningEnabled,
-        projectPaused:
-          packet.projectKey !== undefined &&
-          state.settings.pausedLearningProjects.includes(packet.projectKey),
-      };
-    });
-    if (
-      (!learningState.learningEnabled || learningState.projectPaused) &&
-      packet.explicitRequest === undefined
-    ) {
-      const reason = !learningState.learningEnabled
-        ? packet.language === 'en'
-          ? 'Personal memory learning is disabled.'
-          : '个人记忆学习已关闭。'
-        : packet.language === 'en'
-          ? 'Personal memory learning is paused for this project.'
-          : '当前项目已暂停个人记忆学习。';
-      await this.markLearningCheck(
-        'submitted',
-        'ignored',
-        {
-          ...(packet.projectKey === undefined ? {} : { projectKey: packet.projectKey }),
-          workflow: packet.workflow,
-          changeId: packet.changeId,
-        },
-        reason,
-      );
-      return {
-        action: 'skip',
-        persisted: false,
-        reason,
-        observation: {
-          deduplicated: false,
-          ignored: true,
-          candidate: false,
-          promoted: false,
-          record: null,
-          result: 'ignored',
-        },
-      };
-    }
-    // Validate the complete packet and action envelope before touching the repository.
-    const validatedPacket = validateMemoryReviewPacket(packet);
-    const validatedActions = validateMemoryReviewActions(validatedPacket, actions);
-    const results: MemoryReviewResult[] = [];
-    for (const action of validatedActions.actions) {
-      results.push(await this.applyReviewAction(validatedPacket, action));
-    }
-    const first = results[0];
-    if (first === undefined) {
-      return { action: 'skip', persisted: false };
-    }
-    if (results.length === 1) return first;
-    return {
-      action: first.action,
-      persisted: results.some((result) => result.persisted),
-      ...(results.find((result) => result.reason !== undefined)?.reason === undefined
-        ? {}
-        : { reason: results.find((result) => result.reason !== undefined)?.reason }),
-      ...(results.find((result) => result.notification !== undefined)?.notification === undefined
-        ? {}
-        : {
-            notification: results.find((result) => result.notification !== undefined)?.notification,
-          }),
-      results,
-    };
   }
 
   public async query(
@@ -1074,342 +324,7 @@ export class PersonalMemoryService implements PersonalMemoryServiceLike, Persona
       }
       case 'rollback':
         return this.rollback((mutation.input as { readonly id: string }).id);
-      case 'observe':
-        return this.observe(mutation.input as MemoryObservation);
-      case 'review': {
-        const input = mutation.input as {
-          readonly packet: MemoryReviewPacket;
-          readonly actions: MemoryReviewActionSet;
-        };
-        return this.reviewAndApply(input.packet, input.actions);
-      }
-      case 'feedback': {
-        const input = mutation.input as import('./types.js').MemoryApplicationFeedback;
-        return this.recordApplicationOutcome(input.id, input.outcome, {
-          ...(input.previousOutcome === undefined
-            ? {}
-            : { previousOutcome: input.previousOutcome }),
-          ...(input.applicationId === undefined ? {} : { applicationId: input.applicationId }),
-          ...(input.revision === undefined ? {} : { revision: input.revision }),
-          ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
-        });
-      }
-      case 'experience-delta':
-        return this.applyExperienceDelta(
-          mutation.input.delta,
-          mutation.input.idempotencyKey,
-          mutation.input.automaticLearning,
-        );
     }
-  }
-
-  private async applyExperienceDelta(
-    delta: import('../agent-learning/index.js').AgentLearningDelta,
-    idempotencyKey: string,
-    automaticLearning?: {
-      readonly projectKey?: string;
-      readonly language: MemoryLanguage;
-    },
-  ): Promise<unknown> {
-    if (delta.owner !== 'personal-memory' && delta.owner !== 'comet.personal-memory') {
-      throw new Error('Learning Delta owner does not match Personal Memory');
-    }
-    if (await this.mutationWasApplied(idempotencyKey)) return { changed: false };
-    if (delta.feedback !== undefined) {
-      if (!delta.targetId) throw new Error('Learning Delta feedback target is required');
-      const record = await this.recordApplicationOutcome(delta.targetId, delta.feedback.status, {
-        previousOutcome: delta.feedback.previousStatus,
-        applicationId: delta.feedback.applicationId,
-        revision: delta.feedback.revision,
-        idempotencyKey,
-      });
-      return { changed: record !== null, record };
-    }
-    if (delta.action === 'noop') {
-      await this.markMutationApplied(idempotencyKey);
-      return { changed: false };
-    }
-    if (delta.action === 'forget' || delta.action === 'supersede') {
-      if (!delta.targetId) throw new Error('Learning Delta target is required');
-      try {
-        await this.remove(delta.targetId, {
-          permanent: delta.action === 'forget',
-          idempotencyKey,
-          ...(automaticLearning === undefined ? {} : { automaticLearning }),
-        });
-      } catch (error) {
-        if (!(error instanceof AutomaticLearningPausedError)) throw error;
-        return { changed: false, ignored: true, reason: error.reason };
-      }
-      return { changed: true, record: null };
-    }
-    if (delta.action === 'update') {
-      if (!delta.targetId) throw new Error('Learning Delta target is required');
-      let record: MemoryRecord;
-      try {
-        record = await this.correct(
-          delta.targetId,
-          {
-            ...(delta.title === undefined ? {} : { title: delta.title }),
-            text: delta.statement,
-            category: delta.kind,
-            pathPatterns: delta.applicability.paths,
-            taskTypes: delta.applicability.tasks,
-            operations: delta.applicability.operations,
-            phases: delta.applicability.phases,
-          },
-          {
-            idempotencyKey,
-            ...(automaticLearning === undefined ? {} : { automaticLearning }),
-          },
-        );
-      } catch (error) {
-        if (!(error instanceof AutomaticLearningPausedError)) throw error;
-        return { changed: false, ignored: true, reason: error.reason };
-      }
-      return { changed: true, record };
-    }
-    const scope = delta.applicability.projectId === undefined ? 'global' : 'project';
-    const actionPayload = delta.payload?.kind === 'memory-action' ? delta.payload : undefined;
-    const candidateKey =
-      typeof actionPayload?.candidateKey === 'string' ? actionPayload.candidateKey : idempotencyKey;
-    const language =
-      actionPayload?.language === 'en' || actionPayload?.language === 'zh-CN'
-        ? actionPayload.language
-        : undefined;
-    const memoryClass = isMemoryClass(actionPayload?.memoryClass)
-      ? actionPayload.memoryClass
-      : undefined;
-    const memoryType = isPersonalMemoryType(delta.memoryType) ? delta.memoryType : undefined;
-    const reason = typeof actionPayload?.reason === 'string' ? actionPayload.reason : undefined;
-    const episode = personalEpisodeFromPayload(actionPayload?.episode);
-    const record =
-      delta.authority === 'explicit' || delta.authority === 'user'
-        ? await this.remember({
-            scope,
-            ...(delta.applicability.projectId === undefined
-              ? {}
-              : { projectKey: delta.applicability.projectId }),
-            category: delta.kind,
-            ...(delta.title === undefined ? {} : { title: delta.title }),
-            text: delta.statement,
-            pathPatterns: delta.applicability.paths,
-            taskTypes: delta.applicability.tasks,
-            operations: delta.applicability.operations,
-            phases: delta.applicability.phases,
-            evidence: delta.evidence,
-            candidateKey,
-            ...(language === undefined ? {} : { language }),
-            ...(memoryClass === undefined ? {} : { memoryClass }),
-            ...(memoryType === undefined ? {} : { memoryType }),
-            ...(episode === undefined ? {} : { episode }),
-            ...(reason === undefined ? {} : { reason }),
-            source: { kind: 'user' },
-          })
-        : (
-            await this.observe({
-              scope,
-              ...(delta.applicability.projectId === undefined
-                ? {}
-                : { projectKey: delta.applicability.projectId }),
-              category: delta.kind,
-              ...(delta.title === undefined ? {} : { title: delta.title }),
-              text: delta.statement,
-              pathPatterns: delta.applicability.paths,
-              taskTypes: delta.applicability.tasks,
-              operations: delta.applicability.operations,
-              phases: delta.applicability.phases,
-              evidence: delta.evidence,
-              candidateKey,
-              ...(language === undefined ? {} : { language }),
-              ...(memoryClass === undefined ? {} : { memoryClass }),
-              ...(memoryType === undefined ? {} : { memoryType }),
-              ...(episode === undefined ? {} : { episode }),
-              ...(reason === undefined ? {} : { reason }),
-              workflow: 'agent-learning',
-              changeId: idempotencyKey,
-              success: delta.recommendedState !== 'superseded',
-              source: { kind: delta.authority === 'repository' ? 'repository' : 'workflow' },
-            })
-          ).record;
-    await this.markMutationApplied(idempotencyKey);
-    return { changed: record !== null, record };
-  }
-
-  private async mutationWasApplied(idempotencyKey: string): Promise<boolean> {
-    return this.repository.withLock(async () => {
-      const state = mutableState(await this.repository.readState());
-      return state.appliedMutationIds.includes(idempotencyKey);
-    });
-  }
-
-  private async markMutationApplied(idempotencyKey: string): Promise<void> {
-    await this.repository.withLock(async () => {
-      const state = mutableState(await this.repository.readState());
-      if (state.appliedMutationIds.includes(idempotencyKey)) return;
-      state.appliedMutationIds = appendBoundedMutationId(state.appliedMutationIds, idempotencyKey);
-      await this.persist(state);
-    });
-  }
-
-  private async applyReviewAction(
-    packet: MemoryReviewPacket,
-    action: MemoryReviewActionSet['actions'][number],
-  ): Promise<MemoryReviewResult> {
-    if (action.action === 'skip') {
-      return {
-        action: 'skip',
-        persisted: false,
-        ...(action.reason === undefined ? {} : { reason: action.reason }),
-      };
-    }
-    if (action.action === 'create') {
-      if (packet.explicitRequest?.action === 'remember') {
-        const record = await this.remember({
-          scope: action.scope,
-          ...(action.projectKey === undefined ? {} : { projectKey: action.projectKey }),
-          category: action.category,
-          text: action.text,
-          memoryClass: action.memoryClass,
-          title: action.title,
-          reason: action.reason,
-          tags: action.tags,
-          pathPatterns: action.pathPatterns,
-          taskTypes: action.taskTypes,
-          operations: action.operations,
-          phases: action.phases,
-          language: action.language,
-          source: { kind: 'user' },
-        });
-        return {
-          action: 'create',
-          persisted: true,
-          observation: {
-            deduplicated: false,
-            ignored: false,
-            candidate: false,
-            promoted: true,
-            record,
-          },
-        };
-      }
-      const observation = await this.observe({
-        scope: action.scope,
-        ...(action.projectKey === undefined ? {} : { projectKey: action.projectKey }),
-        category: action.category,
-        text: action.text,
-        memoryClass: action.memoryClass,
-        title: action.title,
-        reason: action.reason,
-        tags: action.tags,
-        pathPatterns: action.pathPatterns,
-        taskTypes: action.taskTypes,
-        operations: action.operations,
-        phases: action.phases,
-        language: action.language,
-        projectIdentity: packet.projectIdentity,
-        candidateKey: action.candidateKey,
-        observedAt: packet.createdAt,
-        workflow: packet.workflow,
-        changeId: packet.changeId,
-        success: true,
-        source: {
-          kind: 'review',
-          label: packet.checkpoint,
-          workflow: packet.workflow,
-          changeId: packet.changeId,
-          projectKey: action.projectKey,
-        },
-      });
-      return {
-        action: 'create',
-        persisted:
-          !observation.ignored &&
-          (observation.deduplicated || observation.candidate || observation.promoted),
-        ...(observation.promoted
-          ? {
-              notification:
-                action.language === 'en'
-                  ? 'A reusable workflow preference is now available.'
-                  : '已形成一条可复用的协作偏好。',
-            }
-          : {}),
-        observation,
-      };
-    }
-
-    if (action.action === 'update') {
-      try {
-        await this.correct(
-          action.targetId,
-          {
-            ...(action.text === undefined ? {} : { text: action.text }),
-            ...(action.category === undefined ? {} : { category: action.category }),
-            ...(action.tags === undefined ? {} : { tags: action.tags }),
-            ...(action.pathPatterns === undefined ? {} : { pathPatterns: action.pathPatterns }),
-            ...(action.taskTypes === undefined ? {} : { taskTypes: action.taskTypes }),
-            ...(action.operations === undefined ? {} : { operations: action.operations }),
-            ...(action.phases === undefined ? {} : { phases: action.phases }),
-            ...(action.title === undefined ? {} : { title: action.title }),
-            ...(action.reason === undefined ? {} : { reason: action.reason }),
-            ...(action.memoryClass === undefined ? {} : { memoryClass: action.memoryClass }),
-          },
-          packet.explicitRequest === undefined
-            ? { automaticLearning: { projectKey: packet.projectKey, language: packet.language } }
-            : {},
-        );
-      } catch (error) {
-        if (!(error instanceof AutomaticLearningPausedError)) throw error;
-        return {
-          action: 'skip',
-          persisted: false,
-          reason: error.reason,
-          observation: {
-            deduplicated: false,
-            ignored: true,
-            candidate: false,
-            promoted: false,
-            record: null,
-            result: 'ignored',
-          },
-        };
-      }
-      return {
-        action: 'update',
-        persisted: true,
-        ...(action.reason === undefined ? {} : { reason: action.reason }),
-        observation: undefined,
-      };
-    }
-
-    try {
-      await this.remove(action.targetId, {
-        permanent: action.permanent === true,
-        ...(packet.explicitRequest === undefined
-          ? { automaticLearning: { projectKey: packet.projectKey, language: packet.language } }
-          : {}),
-      });
-    } catch (error) {
-      if (!(error instanceof AutomaticLearningPausedError)) throw error;
-      return {
-        action: 'skip',
-        persisted: false,
-        reason: error.reason,
-        observation: {
-          deduplicated: false,
-          ignored: true,
-          candidate: false,
-          promoted: false,
-          record: null,
-          result: 'ignored',
-        },
-      };
-    }
-    return {
-      action: 'forget',
-      persisted: true,
-      ...(action.reason === undefined ? {} : { reason: action.reason }),
-    };
   }
 
   public async retrieve(query: MemoryQuery): Promise<MemoryRetrieval> {
@@ -1436,12 +351,8 @@ export class PersonalMemoryService implements PersonalMemoryServiceLike, Persona
       const maxEntries = boundedPositive(query.maxEntries ?? this.maxEntries, this.maxEntries);
       const maxBytes = boundedPositive(query.maxBytes ?? this.maxBytes, this.maxBytes);
       const candidates = state.records
-        .filter(
-          (entry) =>
-            entry.state !== 'superseded' &&
-            (entry.state !== 'trial' || trialIsEligibleForRetrieval(state, entry)),
-        )
-        .filter((entry) => !isConflictedInferred(state.conflicts, entry))
+        .filter((entry) => entry.state !== 'superseded')
+
         .filter((entry) => scopeMatches(entry, query))
         .filter((entry) => attributesMatch(entry, query))
         .map((entry, index) => ({ record: entry, score: scoreRecord(entry, query), index }))
@@ -1485,10 +396,19 @@ export class PersonalMemoryService implements PersonalMemoryServiceLike, Persona
       const matchingRecords = state.records
         .filter((entry) => scopeMatches(entry, query))
         .filter((entry) => attributesMatch(entry, query, true));
-      const counts = { all: matchingRecords.length, profile: 0, policy: 0, episode: 0, history: 0 };
+      const counts = {
+        all: matchingRecords.length,
+        profile: 0,
+        policy: 0,
+        episode: 0,
+        history: 0,
+        superseded: 0,
+      };
       for (const entry of matchingRecords) {
-        if (!isVisibleMemoryRecord(state, entry)) counts.history += 1;
-        else if (entry.memoryType === 'core-profile') counts.profile += 1;
+        if (!isVisibleMemoryRecord(state, entry)) {
+          counts.history += 1;
+          if (managementStatus(state, entry) === 'superseded') counts.superseded += 1;
+        } else if (entry.memoryType === 'core-profile') counts.profile += 1;
         else if (entry.memoryType === 'collaboration-policy') counts.policy += 1;
         else counts.episode += 1;
       }
@@ -1496,6 +416,9 @@ export class PersonalMemoryService implements PersonalMemoryServiceLike, Persona
         .filter((entry) => {
           if (!query.managementFilter || query.managementFilter === 'all') return true;
           const active = isVisibleMemoryRecord(state, entry);
+          if (query.managementFilter === 'current') return active;
+          if (query.managementFilter === 'superseded')
+            return managementStatus(state, entry) === 'superseded';
           if (query.managementFilter === 'history') return !active;
           const type = {
             profile: 'core-profile',
@@ -1516,40 +439,28 @@ export class PersonalMemoryService implements PersonalMemoryServiceLike, Persona
         query.maxBytes ?? DEFAULT_MANAGEMENT_MAX_BYTES,
         DEFAULT_MANAGEMENT_MAX_BYTES,
       );
-      const candidateIds = new Set(candidates.map((record) => record.id));
-      const matchingConflicts = state.conflicts.flatMap((conflict) => {
-        const projected = projectManagementConflict(conflict, candidateIds);
-        return projected === null ? [] : [projected];
-      });
-      const total = candidates.length + matchingConflicts.length;
+      const total = candidates.length;
       const offset =
         Number.isSafeInteger(query.offset) && query.offset! >= 0
           ? Math.min(query.offset!, total)
           : 0;
       const records: MemoryManagementRecord[] = [];
-      const conflicts: MemoryManagementConflict[] = [];
       let bytes = 0;
       let nextOffset = offset;
       let requiredBytes: number | undefined;
-      while (nextOffset < total && records.length + conflicts.length < maxEntries) {
-        const record = candidates[nextOffset];
-        const next =
-          record === undefined
-            ? matchingConflicts[nextOffset - candidates.length]!
-            : projectManagementRecord(state, record);
+      while (nextOffset < total && records.length < maxEntries) {
+        const next = projectManagementRecord(state, candidates[nextOffset]!);
         const nextBytes = Buffer.byteLength(JSON.stringify(next), 'utf8');
         if (bytes + nextBytes > maxBytes) {
           if (nextOffset === offset) requiredBytes = nextBytes;
           break;
         }
-        if (record === undefined) conflicts.push(next as MemoryManagementConflict);
-        else records.push(next as MemoryManagementRecord);
+        records.push(next);
         bytes += nextBytes;
         nextOffset += 1;
       }
       return {
         records,
-        conflicts,
         total,
         counts,
         offset,
@@ -1565,7 +476,6 @@ export class PersonalMemoryService implements PersonalMemoryServiceLike, Persona
       const state = await this.loadAndReconcile();
       await this.persist(state);
       const projectKey = this.repository.projectFileBinding?.()?.projectKey;
-      const learning = projectScopedLearningStatus(state, projectKey);
       const scopedRecords =
         projectKey === undefined
           ? state.records
@@ -1577,42 +487,17 @@ export class PersonalMemoryService implements PersonalMemoryServiceLike, Persona
               (entry) => entry.scope === 'global' || entry.projectKey === projectKey,
             );
       return {
-        learningEnabled: state.settings.learningEnabled,
         retrievalEnabled: state.settings.retrievalEnabled,
-        pausedProjects: [...state.settings.pausedProjects],
-        pausedLearningProjects: [...state.settings.pausedLearningProjects],
+        pausedProjects: [...state.settings.pausedRetrievalProjects],
         pausedRetrievalProjects: [...state.settings.pausedRetrievalProjects],
         files: Object.keys(state.files)
           .filter((file) => state.files[file]?.hash !== '')
           .sort(),
         provider: { provider: 'local' as const, configured: true },
         profile: { usedChars: profileUsedChars(state), maxChars: this.profileMaxChars },
-        learning: {
-          ...(learning.lastCheckedAt === undefined
-            ? {}
-            : { lastCheckedAt: learning.lastCheckedAt }),
-          ...(learning.lastCheck === undefined ? {} : { lastCheck: learning.lastCheck }),
-          ...(learning.lastResult === undefined ? {} : { lastResult: learning.lastResult }),
-          ...(learning.lastReason === undefined ? {} : { lastReason: learning.lastReason }),
-          ...(learning.lastProjectKey === undefined
-            ? {}
-            : { lastProjectKey: learning.lastProjectKey }),
-          ...(learning.lastWorkflow === undefined ? {} : { lastWorkflow: learning.lastWorkflow }),
-          ...(learning.lastChangeId === undefined ? {} : { lastChangeId: learning.lastChangeId }),
-          ...(learning.submissionVerified === undefined
-            ? {}
-            : { submissionVerified: learning.submissionVerified }),
-          observedCount: learning.observedCount,
-          validObservationCount: learning.validObservationCount,
-        },
         counts: {
           active: scopedRecords.filter((record) => isVisibleMemoryRecord(state, record)).length,
-          trial: scopedRecords.filter(
-            (record) => isVisibleMemoryRecord(state, record) && record.state === 'trial',
-          ).length,
-          proven: scopedRecords.filter(
-            (record) => isVisibleMemoryRecord(state, record) && record.state === 'proven',
-          ).length,
+          proven: scopedRecords.filter((record) => isVisibleMemoryRecord(state, record)).length,
           history: scopedRecords.filter((record) => !isVisibleMemoryRecord(state, record)).length,
           tombstones: scopedTombstones.length,
         },
@@ -1643,32 +528,8 @@ export class PersonalMemoryService implements PersonalMemoryServiceLike, Persona
     await this.repository.configureRemote(url);
   }
 
-  public async setLearningEnabled(enabled: boolean): Promise<void> {
-    await this.updateSettings((settings) => ({ ...settings, learningEnabled: enabled }));
-  }
-
   public async setRetrievalEnabled(enabled: boolean): Promise<void> {
     await this.updateSettings((settings) => ({ ...settings, retrievalEnabled: enabled }));
-  }
-
-  public async pauseProject(projectKey: string, paused: boolean): Promise<void> {
-    await this.pauseProjectLearning(projectKey, paused);
-    await this.pauseProjectRetrieval(projectKey, paused);
-  }
-
-  public async pauseProjectLearning(projectKey: string, paused: boolean): Promise<void> {
-    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/u.test(projectKey))
-      throw new Error('Project key is invalid');
-    await this.updateSettings((settings) => {
-      const projects = new Set(settings.pausedLearningProjects);
-      if (paused) projects.add(projectKey);
-      else projects.delete(projectKey);
-      return {
-        ...settings,
-        pausedLearningProjects: [...projects].sort(),
-        pausedProjects: mergePausedProjects(projects, new Set(settings.pausedRetrievalProjects)),
-      };
-    });
   }
 
   public async pauseProjectRetrieval(projectKey: string, paused: boolean): Promise<void> {
@@ -1907,11 +768,7 @@ export class PersonalMemoryService implements PersonalMemoryServiceLike, Persona
     return content;
   }
 
-  private updateRecordValue(
-    current: StoredRecord,
-    input: MemoryInput,
-    kind: 'explicit' | 'inferred',
-  ): StoredRecord {
+  private updateRecordValue(current: StoredRecord, input: MemoryInput): StoredRecord {
     const source = input.source ?? current.source;
     const nextInput: MemoryInput = {
       scope: input.scope,
@@ -1945,8 +802,8 @@ export class PersonalMemoryService implements PersonalMemoryServiceLike, Persona
       taskTypes: normalizeArray(nextInput.taskTypes),
       operations: normalizeArray(nextInput.operations),
       phases: normalizeArray(nextInput.phases),
-      kind,
-      authority: kind,
+      kind: 'explicit',
+      authority: 'explicit',
       state: 'proven',
       source,
       sources: mergeSources(current.sources, [source]),
@@ -1971,44 +828,19 @@ interface MutableMemoryState extends Omit<
   MemoryRuntimeState,
   | 'records'
   | 'history'
-  | 'observations'
-  | 'conflicts'
   | 'tombstones'
   | 'settings'
   | 'files'
   | 'projectFiles'
-  | 'appliedMutationIds'
-  | 'applicationOutcomes'
-  | 'feedbackState'
   | 'pendingFileProjections'
-  | 'learning'
-  | 'learningByProject'
 > {
   records: StoredRecord[];
   history: Record<string, StoredRecord[]>;
-  observations: MemoryStoredObservation[];
-  conflicts: MemoryConflict[];
   tombstones: MemoryTombstone[];
   settings: MemorySettings;
   files: Record<string, { hash: string; observedAt: string }>;
   projectFiles: Record<string, string>;
-  evidence: Record<string, string[]>;
-  appliedMutationIds: string[];
-  applicationOutcomes: Record<
-    string,
-    {
-      recordId: string;
-      status: import('../agent-learning/index.js').AgentContextOutcomeStatus;
-      revision: number;
-    }
-  >;
-  feedbackState: Record<
-    string,
-    { baseState: Exclude<import('./types.js').MemoryLifecycleState, 'superseded'> }
-  >;
   pendingFileProjections: Record<string, MemoryFileProjection>;
-  learning?: MemoryLearningStatus;
-  learningByProject: Record<string, MemoryLearningStatus>;
 }
 
 function mutableState(raw: MemoryRuntimeState): MutableMemoryState {
@@ -2037,15 +869,6 @@ function mutableState(raw: MemoryRuntimeState): MutableMemoryState {
     history: Object.fromEntries(
       Object.entries(raw.history).map(([id, entries]) => [id, entries.map(normalizeRecord)]),
     ),
-    observations: raw.observations.map((entry) => ({
-      ...entry,
-      changeId: entry.changeId ?? entry.source.changeId ?? entry.key,
-      candidateKey: entry.candidateKey ?? entry.identity,
-      ...(entry.projectIdentity === undefined && entry.projectKey === undefined
-        ? {}
-        : { projectIdentity: entry.projectIdentity ?? entry.projectKey }),
-    })),
-    conflicts: [...raw.conflicts],
     tombstones: normalizeTombstones(raw),
     settings: {
       learningEnabled: raw.settings.learningEnabled,
@@ -2060,198 +883,18 @@ function mutableState(raw: MemoryRuntimeState): MutableMemoryState {
     },
     files: { ...raw.files },
     projectFiles: { ...(raw.projectFiles ?? {}) },
-    evidence: (raw as MemoryRuntimeState & { evidence?: Record<string, string[]> }).evidence ?? {},
-    appliedMutationIds: [...(raw.appliedMutationIds ?? [])],
-    applicationOutcomes: { ...(raw.applicationOutcomes ?? {}) },
-    feedbackState: { ...(raw.feedbackState ?? {}) },
     pendingFileProjections: { ...(raw.pendingFileProjections ?? {}) },
-    learning: normalizeLearningStatus(raw.learning),
-    learningByProject: normalizeLearningStatusMap(raw),
   };
 }
 
-function inferObservationResult(result: MemoryObservationResult): MemoryObservationResultKind {
-  if (result.promoted) return 'candidate-promoted';
-  if (result.candidate) return 'candidate-created';
-  if (result.deduplicated) return 'deduplicated';
-  if (result.ignored) return 'ignored';
-  return 'skipped';
-}
-
-function learningContext(observation: MemoryObservation): MemoryLearningCheckContext {
-  const projectKey = observation.projectKey ?? observation.projectIdentity;
-  return {
-    ...(projectKey === undefined ? {} : { projectKey }),
-    workflow: observation.workflow,
-    changeId: observation.changeId,
-  };
-}
-
-function normalizeLearningStatus(learning: MemoryLearningStatus | undefined): MemoryLearningStatus {
-  const reason = normalizeLearningReason(learning?.lastReason);
-  return {
-    ...(learning ?? {}),
-    ...(reason === undefined ? {} : { lastReason: reason }),
-    lastCheck: learning?.lastCheck ?? 'not-run',
-    observedCount: learning?.observedCount ?? 0,
-    validObservationCount: learning?.validObservationCount ?? 0,
-  };
-}
-
-function normalizeLearningReason(reason: string | undefined): string | undefined {
-  const normalized = reason?.trim();
-  if (normalized === undefined || normalized.length === 0) return undefined;
-  return normalized.length > MAX_LEARNING_REASON_CHARS
-    ? `${normalized.slice(0, MAX_LEARNING_REASON_CHARS - 1)}…`
-    : normalized;
-}
-
-function normalizeLearningStatusMap(raw: MemoryRuntimeState): Record<string, MemoryLearningStatus> {
-  const map = Object.fromEntries(
-    Object.entries(raw.learningByProject ?? {}).map(([projectKey, learning]) => [
-      projectKey,
-      normalizeLearningStatus(learning),
-    ]),
-  );
-  if (
-    raw.learning?.lastProjectKey !== undefined &&
-    map[raw.learning.lastProjectKey] === undefined
-  ) {
-    map[raw.learning.lastProjectKey] = normalizeLearningStatus(raw.learning);
-  }
-  const keys = Object.keys(map);
-  if (keys.length > MAX_LEARNING_PROJECTS) {
-    keys
-      .sort((left, right) => {
-        const leftCheckedAt = map[left]?.lastCheckedAt ?? '';
-        const rightCheckedAt = map[right]?.lastCheckedAt ?? '';
-        return leftCheckedAt.localeCompare(rightCheckedAt) || left.localeCompare(right);
-      })
-      .slice(0, keys.length - MAX_LEARNING_PROJECTS)
-      .forEach((key) => delete map[key]);
-  }
-  return map;
-}
-
-function previousLearningStatus(
-  state: Pick<MutableMemoryState, 'learning' | 'learningByProject'>,
-  projectKey: string | undefined,
-): MemoryLearningStatus | undefined {
-  if (projectKey === undefined) return state.learning;
-  return (
-    state.learningByProject[projectKey] ??
-    (state.learning?.lastProjectKey === projectKey ? state.learning : undefined)
-  );
-}
-
-function setProjectLearningStatus(
-  state: Pick<MutableMemoryState, 'learningByProject'>,
-  projectKey: string,
-  learning: MemoryLearningStatus,
-): void {
-  state.learningByProject[projectKey] = learning;
-  const keys = Object.keys(state.learningByProject);
-  if (keys.length <= MAX_LEARNING_PROJECTS) return;
-  keys
-    .sort((left, right) => {
-      const leftCheckedAt = state.learningByProject[left]?.lastCheckedAt ?? '';
-      const rightCheckedAt = state.learningByProject[right]?.lastCheckedAt ?? '';
-      return leftCheckedAt.localeCompare(rightCheckedAt) || left.localeCompare(right);
-    })
-    .slice(0, keys.length - MAX_LEARNING_PROJECTS)
-    .forEach((key) => delete state.learningByProject[key]);
-}
-
-function projectScopedLearningStatus(
-  state: Pick<MutableMemoryState, 'learning' | 'learningByProject'>,
-  projectKey: string | undefined,
-): MemoryLearningStatus {
-  const learning = previousLearningStatus(state, projectKey);
-  const counts =
-    projectKey === undefined
-      ? {
-          observedCount: learning?.observedCount ?? state.learning?.observedCount ?? 0,
-          validObservationCount:
-            learning?.validObservationCount ?? state.learning?.validObservationCount ?? 0,
-        }
-      : {
-          observedCount: learning?.observedCount ?? 0,
-          validObservationCount: learning?.validObservationCount ?? 0,
-        };
-  if (learning === undefined) return { ...counts, lastCheck: 'not-run' };
-  return { ...counts, ...learning };
-}
-
-function createLearningSubmissionStatus(
-  previous: MemoryLearningStatus | undefined,
-  result: MemoryObservationResult,
-  validObservation: boolean,
-  context: MemoryLearningCheckContext | undefined,
-  checkedAt: string,
-  reason: string | undefined,
-): MemoryLearningStatus {
-  const normalizedReason = normalizeLearningReason(reason);
-  return {
-    lastCheckedAt: checkedAt,
-    lastCheck: 'submitted',
-    lastResult: result.result ?? inferObservationResult(result),
-    ...(normalizedReason === undefined ? {} : { lastReason: normalizedReason }),
-    ...(context?.projectKey === undefined ? {} : { lastProjectKey: context.projectKey }),
-    ...(context?.workflow === undefined ? {} : { lastWorkflow: context.workflow }),
-    ...(context?.changeId === undefined ? {} : { lastChangeId: context.changeId }),
-    observedCount: (previous?.observedCount ?? 0) + 1,
-    validObservationCount: (previous?.validObservationCount ?? 0) + Number(validObservation),
-  };
-}
-
-function createLearningCheckStatus(
-  previous: MemoryLearningStatus | undefined,
-  check: MemoryLearningCheckKind,
-  result: MemoryObservationResultKind | undefined,
-  context: MemoryLearningCheckContext | undefined,
-  checkedAt: string,
-  submissionVerified: boolean | undefined,
-  reason: string | undefined,
-): MemoryLearningStatus {
-  const normalizedReason = normalizeLearningReason(reason);
-  return {
-    ...(result === undefined
-      ? check === 'submitted' && previous?.lastResult !== undefined
-        ? { lastResult: previous.lastResult }
-        : {}
-      : { lastResult: result }),
-    ...(reason === undefined
-      ? check === 'submitted' && previous?.lastReason !== undefined
-        ? { lastReason: previous.lastReason }
-        : {}
-      : normalizedReason === undefined
-        ? {}
-        : { lastReason: normalizedReason }),
-    lastCheckedAt: checkedAt,
-    lastCheck: check,
-    ...(context?.projectKey === undefined ? {} : { lastProjectKey: context.projectKey }),
-    ...(context?.workflow === undefined ? {} : { lastWorkflow: context.workflow }),
-    ...(context?.changeId === undefined ? {} : { lastChangeId: context.changeId }),
-    ...(submissionVerified === undefined ? {} : { submissionVerified }),
-    observedCount: previous?.observedCount ?? 0,
-    validObservationCount: previous?.validObservationCount ?? 0,
-  };
-}
-
-function negativeContextOutcome(
-  outcome: import('../agent-learning/index.js').AgentContextOutcomeStatus | undefined,
-): boolean {
-  return outcome === 'corrected' || outcome === 'contributed-to-failure';
-}
-
-function appendBoundedMutationId(ids: readonly string[], id: string): string[] {
-  if (ids.includes(id)) return [...ids];
-  return [...ids, id].slice(-10_000);
+function activeMemoryState(record: MemoryRecord): 'proven' | 'superseded' {
+  return record.state === 'superseded' ? 'superseded' : 'proven';
 }
 
 function cloneRecord(record: MemoryRecord): MemoryRecord {
   return {
     ...record,
+    state: activeMemoryState(record),
     tags: [...record.tags],
     pathPatterns: [...record.pathPatterns],
     taskTypes: [...record.taskTypes],
@@ -2264,21 +907,18 @@ function cloneRecord(record: MemoryRecord): MemoryRecord {
   };
 }
 
+function managementStatus(
+  state: MutableMemoryState,
+  record: StoredRecord,
+): MemoryManagementRecord['status'] {
+  const tombstoned = state.tombstones.some((entry) => tombstoneMatchesRecord(entry, record));
+  return tombstoned ? 'tombstoned' : activeMemoryState(record);
+}
+
 function projectManagementRecord(
   state: MutableMemoryState,
   record: StoredRecord,
 ): MemoryManagementRecord {
-  const evidenceKeys = state.evidence[record.id] ?? [];
-  const evidenceDates = state.observations
-    .filter((entry) => evidenceKeys.includes(entry.key))
-    .map((entry) => entry.observedAt);
-  const tombstoned = state.tombstones.some((entry) => tombstoneMatchesRecord(entry, record));
-  const conflicted = isConflictedInferred(state.conflicts, record);
-  const status = tombstoned
-    ? ('tombstoned' as const)
-    : conflicted
-      ? ('conflict' as const)
-      : record.state;
   return {
     id: record.id,
     scope: record.scope,
@@ -2300,43 +940,27 @@ function projectManagementRecord(
     ...(record.episode === undefined ? {} : { episode: { ...record.episode } }),
     memoryType: record.memoryType,
     applicationCount: record.applicationCount,
-    successCount: record.successCount,
-    failureCount: record.failureCount,
     ...(record.lastAppliedAt === undefined ? {} : { lastAppliedAt: record.lastAppliedAt }),
-    status,
-    evidenceCount: evidenceKeys.length,
+    status: managementStatus(state, record),
     sourceKind: record.source.kind,
-    lastConfirmedAt: [...evidenceDates, record.updatedAt].sort().at(-1) ?? record.updatedAt,
+    lastConfirmedAt: record.updatedAt,
     updatedAt: record.updatedAt,
     canRollback: (state.history[record.id]?.length ?? 0) > 0,
   };
 }
 
 function isVisibleMemoryRecord(state: MutableMemoryState, record: StoredRecord): boolean {
-  if (record.state === 'superseded' || isConflictedInferred(state.conflicts, record)) return false;
+  if (record.state === 'superseded') return false;
   return !state.tombstones.some((entry) => tombstoneMatchesRecord(entry, record));
-}
-
-function projectManagementConflict(
-  conflict: MemoryConflict,
-  candidateIds: ReadonlySet<string>,
-): MemoryManagementConflict | null {
-  const recordIds = [...(conflict.recordIds ?? [])].sort();
-  if (recordIds.length === 0 || !recordIds.some((id) => candidateIds.has(id))) return null;
-  return {
-    texts: [...conflict.texts],
-    updatedAt: conflict.updatedAt,
-  };
 }
 
 function createRecord(
   input: MemoryInput,
-  kind: 'explicit' | 'inferred',
   source: MemorySource,
   timestamp: string,
   identity: string,
 ): StoredRecord {
-  const memoryType = input.memoryType ?? inferPersonalMemoryType(input, kind);
+  const memoryType = input.memoryType ?? inferPersonalMemoryType(input);
   return {
     id: createHash('sha256')
       .update(`${identity}\n${normalizeText(input.text)}\n${randomUUID()}`)
@@ -2357,17 +981,15 @@ function createRecord(
     phases: normalizeArray(input.phases),
     ...(input.candidateKey === undefined ? {} : { candidateKey: input.candidateKey }),
     ...(input.language === undefined ? {} : { language: input.language }),
-    kind,
-    authority: kind,
+    kind: 'explicit',
+    authority: 'explicit',
     evidence: normalizeMemoryEvidence(input.evidence, source, input.text, timestamp),
     memoryType,
     ...(memoryType === 'personal-episode'
       ? { episode: normalizePersonalEpisode(input.episode, input) }
       : {}),
-    state: kind === 'explicit' ? 'proven' : 'trial',
+    state: 'proven',
     applicationCount: 0,
-    successCount: 0,
-    failureCount: 0,
     source,
     sources: [source],
     createdAt: timestamp,
@@ -2412,14 +1034,7 @@ function normalizeMemoryEvidence(
     .digest('hex');
   const inferred: AgentExperienceEvidence = {
     id: `memory-evidence:${digest.slice(0, 20)}`,
-    kind:
-      source.kind === 'user'
-        ? 'user'
-        : source.kind === 'repository'
-          ? 'source'
-          : source.kind === 'review'
-            ? 'review'
-            : 'outcome',
+    kind: source.kind === 'user' ? 'user' : source.kind === 'repository' ? 'source' : 'outcome',
     summary: text.slice(0, 500),
     ...(sourceLabel === undefined ? {} : { source: sourceLabel }),
     digest,
@@ -2456,17 +1071,6 @@ function replaceRecord(records: readonly StoredRecord[], next: StoredRecord): St
 
 function pushHistory(state: MutableMemoryState, record: StoredRecord): void {
   state.history[record.id] = [...(state.history[record.id] ?? []), { ...record }].slice(-10);
-}
-
-function clearInferredCandidates(state: MutableMemoryState, identity: string): void {
-  const candidates = state.records.filter(
-    (entry) => entry.identity === identity && entry.kind === 'inferred' && entry.state === 'trial',
-  );
-  for (const candidate of candidates) {
-    state.records = state.records.filter((entry) => entry.id !== candidate.id);
-    delete state.evidence[candidate.id];
-  }
-  state.conflicts = state.conflicts.filter((conflict) => conflict.identity !== identity);
 }
 
 function normalizeText(value: string): string {
@@ -2509,61 +1113,6 @@ function memoryIdentity(
     normalizeArray(input.operations),
     normalizeArray(input.phases),
   ]);
-}
-
-function memoryShapeIdentity(
-  input: Pick<
-    MemoryInput,
-    | 'scope'
-    | 'projectKey'
-    | 'memoryType'
-    | 'memoryClass'
-    | 'category'
-    | 'tags'
-    | 'pathPatterns'
-    | 'taskTypes'
-    | 'operations'
-    | 'phases'
-  >,
-): string {
-  return memoryIdentity({ ...input, candidateKey: undefined });
-}
-
-function observationKey(
-  observation: MemoryObservation,
-  projectIdentity: string | undefined,
-  candidateKey: string,
-): string {
-  // Comet keeps a stable change id while a change is resumed or upgraded
-  // between presets (for example hotfix/tweak -> full).  The workflow label
-  // is retained as source metadata, but must not turn one change into two
-  // independent observations.
-  return JSON.stringify([projectIdentity ?? '', observation.changeId.trim(), candidateKey]);
-}
-
-function observationInput(observation: MemoryObservation, source: MemorySource): MemoryInput {
-  return {
-    scope: observation.scope,
-    ...(observation.scope === 'project' && observation.projectKey !== undefined
-      ? { projectKey: observation.projectKey }
-      : {}),
-    ...(observation.memoryType === undefined ? {} : { memoryType: observation.memoryType }),
-    memoryClass: observation.memoryClass ?? inferMemoryClass(observation),
-    ...(observation.language === undefined ? {} : { language: observation.language }),
-    ...(observation.title === undefined ? {} : { title: observation.title }),
-    ...(observation.reason === undefined ? {} : { reason: observation.reason }),
-    category: observation.category,
-    text: observation.text,
-    tags: observation.tags,
-    pathPatterns: observation.pathPatterns,
-    taskTypes: observation.taskTypes,
-    operations: observation.operations,
-    phases: observation.phases,
-    evidence: observation.evidence,
-    episode: observation.episode,
-    candidateKey: observation.candidateKey,
-    source,
-  };
 }
 
 function fileState(content: string, timestamp: string): { hash: string; observedAt: string } {
@@ -2615,7 +1164,6 @@ function reconcileMarkdown(
         state: 'superseded',
         updatedAt: timestamp,
       });
-      delete state.evidence[record.id];
       state.tombstones = upsertTombstone(state.tombstones, {
         identity: record.identity,
         scope: record.scope,
@@ -2674,13 +1222,7 @@ function reconcileMarkdown(
     };
     const identity = memoryIdentity(input);
     clearTombstone(state, identity, input.text);
-    const record = createRecord(
-      input,
-      'explicit',
-      input.source ?? { kind: 'user' },
-      timestamp,
-      identity,
-    );
+    const record = createRecord(input, input.source ?? { kind: 'user' }, timestamp, identity);
     state.records.push(record);
   }
   state.files[file] = { hash, observedAt: timestamp };
@@ -2818,13 +1360,7 @@ function buildContextRetrieval(
   profileMaxChars: number,
   taskMaxChars: number,
 ): MemoryRetrieval {
-  const active = state.records
-    .filter(
-      (entry) =>
-        entry.state !== 'superseded' &&
-        (entry.state !== 'trial' || trialIsEligibleForRetrieval(state, entry)),
-    )
-    .filter((entry) => !isConflictedInferred(state.conflicts, entry));
+  const active = state.records.filter((entry) => entry.state !== 'superseded');
   const profileCandidates = active
     .filter(isUserProfileRecord)
     .sort(
@@ -2872,15 +1408,10 @@ function buildContextRetrieval(
   };
 }
 
-function trialIsEligibleForRetrieval(state: MutableMemoryState, record: StoredRecord): boolean {
-  const evidenceKeys = state.evidence[record.id] ?? [];
-  return evidenceKeys.length > 0;
-}
-
 function profileUsedChars(state: MutableMemoryState): number {
   const records = state.records
     .filter((entry) => entry.state !== 'superseded')
-    .filter((entry) => !isConflictedInferred(state.conflicts, entry))
+
     .filter(isUserProfileRecord)
     .sort(
       (left, right) =>
@@ -2934,7 +1465,7 @@ function inferMemoryClass(
 
 function inferPersonalMemoryType(
   value: Pick<MemoryInput, 'scope' | 'category' | 'memoryClass'>,
-  kind: 'explicit' | 'inferred',
+  kind: 'explicit' | 'inferred' = 'explicit',
 ): MemoryRecord['memoryType'] {
   const memoryClass = value.memoryClass ?? inferMemoryClass(value);
   if (kind === 'inferred') {
@@ -2945,31 +1476,6 @@ function inferPersonalMemoryType(
   return memoryClass === 'user-fact' || memoryClass === 'user-preference'
     ? 'core-profile'
     : 'collaboration-policy';
-}
-
-function isPersonalMemoryType(value: unknown): value is MemoryRecord['memoryType'] {
-  return (
-    value === 'core-profile' || value === 'collaboration-policy' || value === 'personal-episode'
-  );
-}
-
-function personalEpisodeFromPayload(value: unknown): PersonalEpisodeDetails | undefined {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined;
-  const candidate = value as Partial<Record<keyof PersonalEpisodeDetails, unknown>>;
-  if (
-    typeof candidate.situation !== 'string' ||
-    typeof candidate.actionSummary !== 'string' ||
-    typeof candidate.outcome !== 'string' ||
-    typeof candidate.lesson !== 'string'
-  ) {
-    return undefined;
-  }
-  return {
-    situation: candidate.situation,
-    actionSummary: candidate.actionSummary,
-    outcome: candidate.outcome,
-    lesson: candidate.lesson,
-  };
 }
 
 function selectWithinChars(
@@ -3052,8 +1558,6 @@ function escapeRegExp(value: string): string {
 function scoreRecord(record: StoredRecord, query: MemoryQuery): number {
   let score = record.kind === 'explicit' ? 100 : 60;
   score += record.state === 'proven' ? 200 : 0;
-  score += Math.min(record.successCount, 5) * 20;
-  score -= Math.min(record.failureCount, 5) * 40;
   if (record.scope === 'project') score += 50;
   if (query.task !== undefined && contextTaskMatches(record.taskTypes, query.task)) score += 25;
   if (query.path !== undefined && contextPathMatches(record.pathPatterns, query.path)) score += 25;
@@ -3146,43 +1650,6 @@ function boundedPositive(value: number, fallback: number): number {
   return Number.isSafeInteger(value) && value > 0 ? value : fallback;
 }
 
-function addConflict(
-  conflicts: readonly MemoryConflict[],
-  identity: string,
-  records: readonly StoredRecord[],
-  timestamp: string,
-): MemoryConflict[] {
-  const texts = [
-    ...new Set(
-      records.filter((record) => record.identity === identity).map((record) => record.text),
-    ),
-  ].sort();
-  const recordIds = [...new Set(records.map((record) => record.id))].sort();
-  const next = { identity, texts, recordIds, updatedAt: timestamp };
-  return [...conflicts.filter((conflict) => conflict.identity !== identity), next];
-}
-
-function isConflictedInferred(conflicts: readonly MemoryConflict[], record: StoredRecord): boolean {
-  if (record.kind !== 'inferred') return false;
-  return conflicts.some(
-    (conflict) =>
-      conflict.identity === record.identity &&
-      (conflict.recordIds === undefined || conflict.recordIds.includes(record.id)),
-  );
-}
-
-function independentEvidenceCount(
-  scope: MemoryScope,
-  observations: readonly MemoryStoredObservation[],
-): number {
-  if (scope === 'project') return new Set(observations.map((entry) => entry.changeId)).size;
-  return new Set(
-    observations
-      .map((entry) => entry.projectIdentity ?? entry.projectKey)
-      .filter((identity): identity is string => identity !== undefined && identity.length > 0),
-  ).size;
-}
-
 function upsertTombstone(
   tombstones: readonly MemoryTombstone[],
   next: MemoryTombstone,
@@ -3236,55 +1703,6 @@ function normalizedMemoryTextHash(text: string): string {
   return hashMemoryText(normalizeText(text).replace(/\s+/gu, ''));
 }
 
-function validateInput(input: MemoryInput, configuredLanguage?: MemoryLanguage): void {
-  if (input.scope === 'project' && input.projectKey === undefined)
-    throw new Error('Project memory requires a project key');
-  if (input.scope === 'project' && !/^[A-Za-z0-9][A-Za-z0-9._-]*$/u.test(input.projectKey ?? ''))
-    throw new Error('Project key is invalid');
-  if (input.category.trim().length === 0 || input.text.trim().length === 0)
-    throw new Error('Memory category and text are required');
-  if (
-    input.candidateKey !== undefined &&
-    !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/u.test(input.candidateKey)
-  ) {
-    throw new Error('Memory candidate key is invalid');
-  }
-  validateSafeMemoryText(input.category);
-  validateSafeMemoryText(input.text);
-  for (const [field, value] of [
-    ['title', input.title],
-    ['reason', input.reason],
-  ] as const) {
-    if (value === undefined) continue;
-    if (value.trim().length === 0) throw new Error(`Memory ${field} must not be empty`);
-    validateSafeMemoryText(value);
-    if (configuredLanguage !== undefined) {
-      validateMemoryLanguageText(value, configuredLanguage, field);
-    }
-  }
-  validateMemoryArrays(input);
-  validatePersonalEpisode(input.episode, configuredLanguage);
-}
-
-function validateCorrection(correction: MemoryCorrection, language?: MemoryLanguage): void {
-  for (const [field, value] of [
-    ['title', correction.title],
-    ['reason', correction.reason],
-    ['text', correction.text],
-    ['category', correction.category],
-  ] as const) {
-    if (value === undefined) continue;
-    if (normalizeText(value).length === 0)
-      throw new Error(`Memory correction ${field} must not be empty`);
-    validateSafeMemoryText(value);
-    if (language !== undefined && field !== 'text') {
-      validateMemoryLanguageText(value, language, `correction.${field}`);
-    }
-  }
-  validateMemoryArrays(correction);
-  validatePersonalEpisode(correction.episode, language);
-}
-
 function memoryCorrectionIsUnchanged(record: MemoryRecord, correction: MemoryCorrection): boolean {
   return (
     (correction.title === undefined || correction.title === record.title) &&
@@ -3303,100 +1721,8 @@ function memoryCorrectionIsUnchanged(record: MemoryRecord, correction: MemoryCor
   );
 }
 
-function validatePersonalEpisode(
-  episode: PersonalEpisodeDetails | undefined,
-  language?: MemoryLanguage,
-): void {
-  if (episode === undefined) return;
-  for (const [field, value] of Object.entries(episode)) {
-    if (value.trim().length === 0) throw new Error(`Memory episode ${field} must not be empty`);
-    validateSafeMemoryText(value);
-    if (language !== undefined) validateMemoryLanguageText(value, language, `episode.${field}`);
-  }
-}
-
 function equalStrings(left: readonly string[], right: readonly string[]): boolean {
   return left.length === right.length && left.every((value, index) => value === right[index]);
-}
-
-function validateMemoryArrays(
-  input: Pick<MemoryInput, 'tags' | 'pathPatterns' | 'taskTypes' | 'operations' | 'phases'>,
-): void {
-  for (const [field, values] of [
-    ['tags', input.tags],
-    ['pathPatterns', input.pathPatterns],
-    ['taskTypes', input.taskTypes],
-    ['operations', input.operations],
-    ['phases', input.phases],
-  ] as const) {
-    if (values === undefined) continue;
-    if (values.length > 32) throw new Error(`Memory ${field} exceeds the collection limit`);
-    values.forEach((value) => {
-      validateSafeMemoryText(value);
-    });
-  }
-}
-
-function validateObservation(observation: MemoryObservation): void {
-  validateInput(observation, observation.language);
-  if (observation.workflow.trim().length === 0 || observation.changeId.trim().length === 0)
-    throw new Error('Observation workflow and change ID are required');
-  if (
-    observation.candidateKey !== undefined &&
-    !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/u.test(observation.candidateKey)
-  ) {
-    throw new Error('Observation candidate key is invalid');
-  }
-  if (
-    observation.projectIdentity !== undefined &&
-    observation.projectIdentity.trim().length === 0
-  ) {
-    throw new Error('Observation project identity is invalid');
-  }
-}
-
-function isUsefulAutomaticObservation(observation: MemoryObservation): boolean {
-  if (observation.language === undefined) return false;
-  try {
-    [
-      observation.category,
-      observation.text,
-      ...(observation.tags ?? []),
-      ...(observation.pathPatterns ?? []),
-      ...(observation.taskTypes ?? []),
-      ...(observation.operations ?? []),
-      ...(observation.phases ?? []),
-    ].forEach((value) => validateSafeMemoryText(value));
-    validateMemoryLanguageText(observation.category, observation.language, 'observation.category');
-    validateMemoryLanguageText(observation.text, observation.language, 'observation.text');
-    (observation.tags ?? []).forEach((tag, index) =>
-      validateMemoryLanguageText(tag, observation.language!, `observation.tags[${index}]`),
-    );
-  } catch {
-    return false;
-  }
-  const normalized = normalizeText(
-    [observation.category, observation.text, ...(observation.tags ?? [])].join(' '),
-  );
-  if (Buffer.byteLength(normalized, 'utf8') < 8) return false;
-  if (
-    /(?:diff --git|@@\s+-\d|\+\+\+\s+[ab]\/|---\s+[ab]\/|stack trace|traceback|stderr|stdout|debug log|npm warn)/iu.test(
-      normalized,
-    )
-  ) {
-    return false;
-  }
-  if (
-    /^(?:运行|执行|完成|通过|失败|已完成)?\s*(?:测试|test|命令|command|commit|提交|pull request|pr|issue)(?:\s|$)/iu.test(
-      normalized,
-    )
-  ) {
-    return false;
-  }
-  if (/^(?:change|任务)\s*[:#-]?\s*\S+\s+(?:completed|完成|done)$/iu.test(normalized)) {
-    return false;
-  }
-  return true;
 }
 
 function normalizeTombstones(raw: MemoryRuntimeState): MemoryTombstone[] {

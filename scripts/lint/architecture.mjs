@@ -378,7 +378,6 @@ function collectDependencies(file, content) {
     } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
       const [argument] = node.arguments;
       if (
-        node.arguments.length === 1 &&
         argument &&
         (ts.isStringLiteral(argument) || ts.isNoSubstitutionTemplateLiteral(argument))
       ) {

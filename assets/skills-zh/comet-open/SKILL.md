@@ -23,19 +23,11 @@ description: '创建 Classic change，整理需求并请用户确认。在用户
 
 响应已有 `agent.continuation.mode` 时，先按 `comet-classic/reference/auto-transition.md` 处理；`wait` 按 auto-transition.md 区分手动衔接和原任务等待，不能因兼容字段 `nextAction.kind: reconcile` 再做恢复查询。使用当前响应的命令与输入；Skill 工作实际完成后才使用 `completion` 提交。下文依据 `nextAction.kind` 的恢复规则仅用于没有 `mode` 的旧响应。
 
-恢复已有 change 时，复用同一工作区和 Run 的最新有效 continuation 与归属；冷恢复、外部状态变化或信息缺失时才运行 `comet state next <name> --json`，再按 `data.runtimeFormat` 处理：
+恢复已有 change 时，复用同一工作区和 Run 的最新有效 continuation 与归属。需要重新选择时按 [工作区定位与恢复](../comet-classic/reference/scripts.md#工作区定位与恢复) 选择并复用结果。仅在缺少有效续行时，在绑定目录运行 `comet state next <name> --json`。按 `data.runtimeFormat` 处理：
 
 - `sdk`：复用现有 Run，按 `data.nextAction.kind` 恢复；已领取但结果未明的 Action 先核对原结果，不重新创建 change 或重发外部工作。
 - `compat`：复用原流程和 `.comet.yaml`；不能自动把该 change 改建为 SDK Run。
 - 命令失败：核对错误、归属记录、Run 和实际状态文件。归属冲突或状态格式异常时停止并报告；若本地 Run 记录丢失，先检查状态文件中的 `run_checkpoint`，按 `/comet-classic` 的恢复步骤沿用已保存阶段。旧状态没有检查点且用户明确同意重启时，才回到 Open 重新核对证据和确认。只有证实尚无任何 Runtime 归属、change 目录有效时，才按所选隔离方式准备工作区并初始化。不得因缺少某一个文件名就重新初始化。
-
-SDK 与旧 change 在冷恢复、工作区变化或绑定信息缺失时，通过以下命令核对并绑定工作区；已有有效选择和 projectRoot 时直接复用：
-
-```bash
-comet classic workspace resolve <change-name> --json
-# 进入返回的 projectRoot
-comet state select <change-name>
-```
 
 创建新 change 时，在创建 OpenSpec 基础目录后按步骤 2 一次初始化并选择；初始化前不手工写入选择记录。
 
@@ -214,6 +206,8 @@ comet state check <name> open
 全部 OpenSpec 产物完成且内容完整性检查通过后，使用当前有效响应的 `runtimeFormat`；归属信息缺失或发生外部变化时才运行 `comet state next <name> --json`。SDK change 再运行 `comet guard <change-name> open --json` 取得预检结果、内容摘要和 `data.approvalHash`；预检未通过时先修复问题。随后按 `comet-classic/reference/decision-point.md` 核对授权；没有覆盖当前产物的有效授权时，先请用户决定，再应用阶段守卫。
 
 最终审视核对 change 名称、范围和产物内容是否符合已获授权的要求；名称与范围已明确时，不另加常规摘要或命名确认。
+
+展示 Open 确认时，按[选择输出](../comet/reference/change-walkthrough.md#选择输出)在同一轮提供 HTML 讲解或摘要选项。
 
 按 `comet-classic/reference/decision-point.md` 核对当前产物与已有授权。授权仍覆盖当前内容时，记录依据并继续；需要新决定时才展示待确认内容并等待答复。
 

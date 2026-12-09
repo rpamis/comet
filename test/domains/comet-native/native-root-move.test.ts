@@ -252,7 +252,6 @@ describe('Native artifact root moves', () => {
       ambient_resume: true,
       change_walkthrough: true,
       memory: {
-        learning: true,
         retrieval: true,
       },
       knowledge: {

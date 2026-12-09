@@ -8,97 +8,7 @@ import { PersonalMemoryService } from '../../../domains/comet-memory/index.js';
 import { FileMemoryRepository } from '../../../domains/comet-memory/repository.js';
 
 describe('personal memory experience projection', () => {
-  it('returns a structured result for an automatic observation', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-memory-observe-result-'));
-    try {
-      const projectRoot = path.join(root, 'project');
-      await fs.mkdir(projectRoot, { recursive: true });
-      const { createDefaultCometPluginBridge } =
-        await import('../../../domains/comet-plugin/integration.js');
-      const bridge = await createDefaultCometPluginBridge({
-        projectRoot,
-        projectId: 'observe-result-project',
-        memoryRoot: path.join(root, 'memory'),
-        stateRoot: path.join(root, 'plugins'),
-        scheduleLearning: (task) => task(),
-      });
-
-      const result = await bridge.observeMemory({
-        scope: 'project',
-        projectKey: bridge.currentProjectId,
-        projectIdentity: bridge.currentProjectId,
-        category: '协作习惯',
-        text: '提交前只暂存本次改动文件',
-        language: 'zh-CN',
-        workflow: 'native',
-        changeId: 'change-a',
-        candidateKey: 'staging',
-        success: true,
-      });
-
-      expect(result).toMatchObject({
-        action: 'create',
-        persisted: true,
-        observation: { candidate: true, promoted: false, result: 'candidate-created' },
-      });
-    } finally {
-      await fs.rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it('keeps a review-failed observation for a later process to retry', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-memory-observe-retry-'));
-    try {
-      const projectRoot = path.join(root, 'project');
-      await fs.mkdir(projectRoot, { recursive: true });
-      const { createDefaultCometPluginBridge } =
-        await import('../../../domains/comet-plugin/integration.js');
-      const observation = {
-        scope: 'project' as const,
-        projectKey: 'observe-retry-project',
-        projectIdentity: 'observe-retry-project',
-        category: '协作习惯',
-        text: '提交前只暂存本次改动文件',
-        language: 'zh-CN' as const,
-        workflow: 'native',
-        changeId: 'change-a',
-        candidateKey: 'staging',
-        success: true,
-      };
-      const broken = await createDefaultCometPluginBridge({
-        projectRoot,
-        projectId: observation.projectKey,
-        memoryRoot: path.join(root, 'memory'),
-        stateRoot: path.join(root, 'plugins'),
-        scheduleLearning: (task) => task(),
-        runMemoryReview: () => {
-          throw new Error('review unavailable');
-        },
-      });
-      await expect(broken.observeMemory(observation)).resolves.toMatchObject({
-        persisted: false,
-        reason: '记忆评审暂不可用，已延后处理。',
-      });
-
-      const recovered = await createDefaultCometPluginBridge({
-        projectRoot,
-        projectId: observation.projectKey,
-        memoryRoot: path.join(root, 'memory'),
-        stateRoot: path.join(root, 'plugins'),
-        scheduleLearning: (task) => task(),
-      });
-      await recovered.syncMemory();
-      await expect(recovered.manage({ projectKey: observation.projectKey })).resolves.toMatchObject(
-        {
-          records: [expect.objectContaining({ text: observation.text, status: 'trial' })],
-        },
-      );
-    } finally {
-      await fs.rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it('returns a user-safe management view with evidence and conflict status', async () => {
+  it('returns a user-safe management view without internal source fields', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-memory-experience-'));
     const service = new PersonalMemoryService({
       repository: new FileMemoryRepository(root),
@@ -119,12 +29,10 @@ describe('personal memory experience projection', () => {
       id: record.id,
       text: '使用中文回复',
       status: 'proven',
-      evidenceCount: 0,
       sourceKind: 'user',
       canRollback: false,
     });
     expect(view.records[0]).not.toHaveProperty('source.changeId');
-    expect(view).toHaveProperty('conflicts');
   });
 
   it('provides explicit correction, forget, and rollback commands with short confirmations', async () => {
@@ -283,11 +191,9 @@ describe('personal memory experience projection', () => {
             scope: 'project',
             projectId: bridge.currentProjectId,
           }),
-      })) as { notifications: readonly string[] };
+      })) as { manifestPreview: readonly unknown[] };
 
-    const loaded = await loadPage();
-
-    expect(loaded.notifications).toEqual(['个人记忆已保存。']);
+    expect((await loadPage()).manifestPreview).toEqual([]);
 
     await bridge.pluginRuntime.invoke(
       'comet.personal-memory',
@@ -295,7 +201,11 @@ describe('personal memory experience projection', () => {
       { view: 'combined', projectKey: bridge.currentProjectId },
       { scope: 'project', projectId: bridge.currentProjectId },
     );
-    expect((await loadPage()).notifications).toEqual(['这次任务已应用一条已保存的协作偏好。']);
+    expect((await loadPage()).manifestPreview).toEqual([]);
+    await bridge.collectContext({ task: '使用新增记忆', sessionId: 'receiver' });
+    expect((await loadPage()).manifestPreview).toEqual([
+      expect.objectContaining({ summary: '新增后尚未参与任务的记忆', delivery: 'full' }),
+    ]);
   });
 
   it('does not project a permanently deleted memory into the Dashboard manifest', async () => {
@@ -537,9 +447,9 @@ describe('personal memory experience projection', () => {
             scope: 'project',
             projectId: bridge.currentProjectId,
           }),
-      })) as { policy: { learning: boolean; retrieval: boolean } };
+      })) as { policy: { retrieval: boolean } };
 
-      expect(loaded.policy).toEqual({ learning: false, retrieval: true });
+      expect(loaded.policy).toEqual({ retrieval: true });
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }
@@ -677,30 +587,5 @@ describe('personal memory experience projection', () => {
     expect(logs).toContain('Personal memory paused.');
     expect(logs).toContain('Local memory is available; no remote is configured.');
     expect(logs.every((line) => !line.startsWith('{'))).toBe(true);
-  });
-
-  it('bounds conflict projections without exposing internal record ids', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-memory-experience-conflict-'));
-    const service = new PersonalMemoryService({ repository: new FileMemoryRepository(root) });
-    const base = {
-      scope: 'project' as const,
-      projectKey: 'repo-conflict',
-      category: '构建',
-      language: 'zh-CN' as const,
-      workflow: 'native',
-      success: true,
-    };
-    await service.observe({ ...base, text: '使用 pnpm build', changeId: 'change-a' });
-    await service.observe({ ...base, text: '使用 npm run build', changeId: 'change-b' });
-
-    const view = await service.manage({ projectKey: 'repo-conflict', maxEntries: 10 });
-    expect(view.conflicts[0]).toMatchObject({
-      texts: ['使用 npm run build', '使用 pnpm build'],
-    });
-    expect(view.conflicts[0]).not.toHaveProperty('recordIds');
-
-    const bounded = await service.manage({ projectKey: 'repo-conflict', maxEntries: 1 });
-    expect(bounded.records.length + bounded.conflicts.length).toBeLessThanOrEqual(1);
-    expect(bounded.truncated).toBe(true);
   });
 });

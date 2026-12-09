@@ -32,7 +32,9 @@ Supervisor Change 中由 `readyChildren` 返回的子任务固定使用独立 `w
 
 ## Archive 收尾
 
-SDK：执行 continuation 的 Archive 命令，不携带 Compat 的 finish 或 confirmed 参数。Run completed 与业务 done 只证明 SDK 归档；先读取 Run 保存的交付结果并核对实际 Git，只补未完成动作，不重复已完成的提交或集成。归档后核对当前绑定分支、目标与本 change 改动，显式暂存并审查 staged diff，按已有授权完成提交、merge、push 或 PR。分别核对提交 SHA、目标分支、远端 SHA 和真实 PR；结果未知先只读核对再恢复。保留无关改动与脏工作区。没有外部交付授权时只说明已归档及当前保留位置；已有授权时继续完成，不再询问相同选择。
+SDK：执行 continuation 的 Archive 命令，不携带 Compat 的 finish 或 confirmed 参数。Run completed 与业务 done 只证明 SDK 归档；先读取 Run 保存的交付结果并核对实际 Git，只补未完成动作，不重复已完成的提交或集成。归档后核对当前绑定分支、目标与本 change 改动，显式暂存并审查 staged diff，按已有授权完成提交、merge、push 或 PR。分别核对提交 SHA、目标分支、远端 SHA 和真实 PR；结果未知先只读核对再恢复。保留无关改动与脏工作区。普通 change 没有外部交付授权时只说明已归档及当前保留位置；已有授权时继续完成，不再询问相同选择。
+
+Supervisor 的 `gitDelivery` 列出保留、本地合并、推送和推送后创建 PR 的效果及不可用原因。以后继续交付时，先用 `comet native status <change-name> --json` 读取原收据，核对当前 Git 和已有 PR。推送、创建 PR、删除 change 分支分别需要用户明确授权。用户要求合并后删分支时，先用 `git merge-base --is-ancestor` 确认 change 分支最新提交已在目标分支中，再安全删除并核对结果。
 
 以下收尾选项、workspaceFinishResult 与恢复命令仅用于 Compat。
 
@@ -67,4 +69,4 @@ Supervisor 最终交付后，Runtime 只自动清理没有未提交修改、且�
 
 用户或 Agent 已按授权手动完成 Git 收尾时，先运行 `comet native doctor <change-name> --json`，按返回的恢复命令继续。`doctor --repair` 对本地 keep / merge 收尾只在卷宗身份、提交内容和所选收尾条件得到证明后清理记录；push / pull-request 仍通过 Archive 核对远端和平台结果。Doctor 不代替提交、合并或推送。归档目录存在或 portable 状态为 done 不代表工作区交付完成；以公开状态和收尾结果为准。
 
-完成标准：状态为 `done`，用户授权的工作区收尾结果为已完成（`completed`）或已保留（`kept`）；其他结果按 `continuation` 继续。任务结束时，用启动时保存的原始请求、workflow、change 和同一个 session 调用 `comet task --complete`。不要运行 `printenv COMET_TASK` 或读取其他未声明的环境变量来猜测任务内容。
+完成标准：状态为 `done`，用户授权的工作区收尾结果为已完成（`completed`）或已保留（`kept`）；其他结果按 `continuation` 继续。任务结束时，用当前 workflow 和 change 调用 `comet task --complete`。不要运行 `printenv COMET_TASK` 或读取其他未声明的环境变量来猜测任务内容。

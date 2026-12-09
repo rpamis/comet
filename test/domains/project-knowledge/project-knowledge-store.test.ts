@@ -143,7 +143,7 @@ describe('project knowledge local store', () => {
     }
   });
 
-  test('keeps source-current trial knowledge unproven until successful use', async () => {
+  test('preserves the stored state of legacy trial knowledge during refresh', async () => {
     const root = await temporaryRoot('comet-knowledge-trial-');
     const storageRoot = await temporaryRoot('comet-knowledge-trial-storage-');
     const store = new ProjectKnowledgeLocalStore({ projectRoot: root, storageRoot });
@@ -194,12 +194,18 @@ describe('project knowledge local store', () => {
 
       expect(store.projectCounts('project-comet')).toEqual({
         active: 2,
-        trial: 1,
-        proven: 1,
+        trial: 0,
+        proven: 2,
         enforced: 0,
         superseded: 1,
         total: 3,
       });
+      expect(store.list({ projectId: 'project-comet', state: 'proven' })).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: 'trial', state: 'trial' }),
+          expect.objectContaining({ id: 'proven', state: 'proven' }),
+        ]),
+      );
     } finally {
       store?.close();
       await fs.rm(root, { recursive: true, force: true });
@@ -1143,140 +1149,6 @@ describe('project knowledge local store', () => {
     }
   });
 
-  test('supersedes automatic knowledge after it contributes to a failed outcome', async () => {
-    const root = await temporaryRoot('comet-project-knowledge-feedback-');
-    const storageRoot = await temporaryRoot('comet-project-knowledge-feedback-storage-');
-    let store: ProjectKnowledgeLocalStore | undefined;
-    try {
-      store = new ProjectKnowledgeLocalStore({ projectRoot: root, storageRoot });
-      const automatic = record({ state: 'trial' });
-      await store.apply({ kind: 'upsert', record: automatic });
-
-      await expect(
-        store.apply({
-          kind: 'feedback',
-          id: automatic.id,
-          projectId: automatic.projectId,
-          outcome: 'contributed-to-failure',
-          updatedAt: '2026-08-23T00:01:00.000Z',
-        }),
-      ).resolves.toMatchObject({
-        changed: true,
-        record: expect.objectContaining({
-          state: 'superseded',
-          applicationCount: 1,
-          successCount: 0,
-          failureCount: 1,
-        }),
-      });
-    } finally {
-      store?.close();
-      await fs.rm(root, { recursive: true, force: true });
-      await fs.rm(storageRoot, { recursive: true, force: true });
-    }
-  });
-
-  test('keeps user knowledge authoritative while recording failed outcomes', async () => {
-    const root = await temporaryRoot('comet-project-knowledge-user-feedback-');
-    const storageRoot = await temporaryRoot('comet-project-knowledge-user-feedback-storage-');
-    let store: ProjectKnowledgeLocalStore | undefined;
-    try {
-      store = new ProjectKnowledgeLocalStore({ projectRoot: root, storageRoot });
-      const manual = record({ id: 'manual-rule', authority: 'user' });
-      await store.apply({ kind: 'upsert', record: manual });
-
-      await expect(
-        store.apply({
-          kind: 'feedback',
-          id: manual.id,
-          projectId: manual.projectId,
-          outcome: 'contributed-to-failure',
-          updatedAt: '2026-08-23T00:01:00.000Z',
-        }),
-      ).resolves.toMatchObject({
-        changed: true,
-        record: expect.objectContaining({
-          authority: 'user',
-          state: 'proven',
-          applicationCount: 1,
-          successCount: 0,
-          failureCount: 1,
-        }),
-      });
-    } finally {
-      store?.close();
-      await fs.rm(root, { recursive: true, force: true });
-      await fs.rm(storageRoot, { recursive: true, force: true });
-    }
-  });
-
-  test('applies one outcome revision atomically and replaces its previous counters', async () => {
-    const root = await temporaryRoot('comet-project-knowledge-feedback-revision-');
-    const storageRoot = await temporaryRoot('comet-project-knowledge-feedback-revision-storage-');
-    let store: ProjectKnowledgeLocalStore | undefined;
-    try {
-      store = new ProjectKnowledgeLocalStore({ projectRoot: root, storageRoot });
-      const automatic = record({ id: 'revision-rule', state: 'trial' });
-      await store.apply({ kind: 'upsert', record: automatic });
-
-      const first = {
-        kind: 'feedback' as const,
-        id: automatic.id,
-        projectId: automatic.projectId,
-        outcome: 'used-successfully' as const,
-        applicationId: 'application-revision',
-        revision: 1,
-        idempotencyKey: 'feedback-revision-1',
-        updatedAt: '2026-08-23T00:01:00.000Z',
-      };
-      await expect(store.apply(first)).resolves.toMatchObject({
-        changed: true,
-        record: expect.objectContaining({ applicationCount: 1, successCount: 1, failureCount: 0 }),
-      });
-      await expect(store.apply(first)).resolves.toMatchObject({ changed: false });
-      await expect(
-        store.apply({
-          ...first,
-          outcome: 'corrected',
-          previousOutcome: 'used-successfully',
-          revision: 2,
-          idempotencyKey: 'feedback-revision-2',
-          updatedAt: '2026-08-23T00:02:00.000Z',
-        }),
-      ).resolves.toMatchObject({
-        changed: true,
-        record: expect.objectContaining({
-          state: 'superseded',
-          applicationCount: 1,
-          successCount: 0,
-          failureCount: 1,
-        }),
-      });
-      await expect(
-        store.apply({
-          ...first,
-          outcome: 'used-successfully',
-          previousOutcome: 'corrected',
-          revision: 3,
-          idempotencyKey: 'feedback-revision-3',
-          updatedAt: '2026-08-23T00:03:00.000Z',
-        }),
-      ).resolves.toMatchObject({
-        changed: true,
-        record: expect.objectContaining({
-          state: 'proven',
-          applicationCount: 1,
-          successCount: 1,
-          failureCount: 0,
-        }),
-      });
-    } finally {
-      store?.close();
-      await fs.rm(root, { recursive: true, force: true });
-      await fs.rm(storageRoot, { recursive: true, force: true });
-    }
-  });
-
   test('ranks path-associated matches first and expands only one relation hop with evidence', async () => {
     const root = await temporaryRoot('comet-project-knowledge-store-relations-');
     const storageRoot = await temporaryRoot('comet-project-knowledge-storage-relations-');
@@ -1441,7 +1313,7 @@ describe('project knowledge local store', () => {
     }
   });
 
-  test('ranks lifecycle authority and application feedback before lexical and path bonuses', async () => {
+  test('ranks lifecycle and authority before lexical and path bonuses', async () => {
     const root = await temporaryRoot('comet-project-knowledge-ranking-');
     const storageRoot = await temporaryRoot('comet-project-knowledge-ranking-storage-');
     let store: ProjectKnowledgeLocalStore | undefined;

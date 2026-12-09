@@ -1,29 +1,16 @@
-import type {
-  AgentContextOutcomeStatus,
-  AgentExperienceEvidence,
-} from '../agent-learning/index.js';
+import type { AgentExperienceEvidence } from '../agent-learning/index.js';
 import type {
   MemoryCorrection,
-  MemoryApplicationFeedback,
   MemoryInput,
-  MemoryLearningCheckKind,
-  MemoryLearningCheckContext,
-  MemoryLearningStatus,
-  MemoryObservationResultKind,
   MemoryManagementRecord,
   MemoryManagementView,
   MemoryManifestView,
-  MemoryObservation,
-  MemoryObservationResult,
   MemoryProviderConfig,
   MemoryProviderMutation,
   MemoryProviderQuery,
   MemoryProviderQueryResult,
   MemoryQuery,
   MemoryRecord,
-  MemoryReviewActionSet,
-  MemoryReviewPacket,
-  MemoryReviewResult,
   MemoryRetrieval,
   MemorySyncResult,
   PersonalMemoryProvider,
@@ -31,11 +18,11 @@ import type {
   PersonalMemoryStatus,
 } from './types.js';
 import { isMemoryClass } from './types.js';
+import { validateCorrection, validateInput } from './memory-input.js';
 import { runBoundedHttpRequest } from '../../platform/http/bounded-request.js';
 
 const MAX_REMOTE_RESPONSE_BYTES = 1024 * 1024;
 const MAX_REMOTE_REQUEST_BYTES = 512 * 1024;
-const MAX_LEARNING_REASON_CHARS = 240;
 
 export interface RemotePersonalMemoryServiceOptions extends Partial<
   Pick<MemoryProviderConfig, 'profileCharLimit' | 'taskContextCharLimit'>
@@ -70,10 +57,8 @@ export class RemotePersonalMemoryService
 
   public async status(): Promise<PersonalMemoryStatus> {
     const base: PersonalMemoryStatus = {
-      learningEnabled: undefined,
       retrievalEnabled: undefined,
       pausedProjects: [],
-      pausedLearningProjects: [],
       pausedRetrievalProjects: [],
       files: [],
       remote: null,
@@ -93,13 +78,11 @@ export class RemotePersonalMemoryService
       });
       return { ...base, ...normalizeRemoteStatus(result) };
     } catch (error) {
-      const reason = `Remote learning status unavailable: ${errorMessage(error)}`;
+      const reason = `Remote memory status unavailable: ${errorMessage(error)}`;
       return {
         ...base,
         availability: 'unavailable',
         availabilityReason: reason,
-        learningAvailability: 'unavailable',
-        learningAvailabilityReason: reason,
         sync: {
           status: 'failed',
           retryable: true,
@@ -144,6 +127,7 @@ export class RemotePersonalMemoryService
   }
 
   public async remember(input: MemoryInput): Promise<MemoryRecord> {
+    validateInput(input);
     const result = await this.request<unknown>('apply', {
       operation: 'remember',
       input,
@@ -152,6 +136,7 @@ export class RemotePersonalMemoryService
   }
 
   public async correct(id: string, correction: MemoryCorrection): Promise<MemoryRecord> {
+    validateCorrection(correction);
     const result = await this.request<unknown>('apply', {
       operation: 'correct',
       input: { id, correction },
@@ -173,63 +158,6 @@ export class RemotePersonalMemoryService
       input: { id },
     });
     return requireMutationRecord(result, this.projectKey);
-  }
-
-  public async recordApplicationOutcome(
-    id: string,
-    outcome: AgentContextOutcomeStatus,
-    options: Omit<MemoryApplicationFeedback, 'id' | 'outcome'> = {},
-  ): Promise<MemoryRecord | null> {
-    const result = await this.request<unknown>('apply', {
-      operation: 'feedback',
-      input: { id, outcome, ...options },
-    });
-    if (!isRecord(result) || (result.record !== null && !isRecord(result.record))) {
-      throw new Error('Remote Provider returned an invalid memory feedback result');
-    }
-    return result.record === null
-      ? null
-      : normalizeMemoryRecord(result.record, this.projectKey, false);
-  }
-
-  public async observe(observation: MemoryObservation): Promise<MemoryObservationResult> {
-    const result = await this.request<unknown>('apply', {
-      operation: 'observe',
-      input: observation,
-    });
-    return normalizeObservationResult(result, this.projectKey);
-  }
-
-  public async markLearningCheck(
-    check: MemoryLearningCheckKind,
-    result?: MemoryObservationResultKind,
-    context?: MemoryLearningCheckContext,
-    reason?: string,
-  ): Promise<MemoryLearningStatus | void> {
-    const response = await this.request<unknown>('apply', {
-      operation: 'learning-check',
-      input: {
-        check,
-        ...(result === undefined ? {} : { result }),
-        ...(context === undefined ? {} : { context }),
-        ...(reason === undefined ? {} : { reason }),
-      },
-      ...(this.projectKey === undefined ? {} : { projectKey: this.projectKey }),
-    });
-    normalizeAcknowledgement(response);
-    if (isRecord(response) && isRecord(response.learning)) return normalizeLearningStatus(response);
-    return;
-  }
-
-  public async reviewAndApply(
-    packet: MemoryReviewPacket,
-    actions: MemoryReviewActionSet,
-  ): Promise<MemoryReviewResult> {
-    const result = await this.request<unknown>('apply', {
-      operation: 'review',
-      input: { packet, actions },
-    });
-    return normalizeReviewResult(result, this.projectKey);
   }
 
   public async retrieve(query: MemoryQuery): Promise<MemoryRetrieval> {
@@ -276,24 +204,9 @@ export class RemotePersonalMemoryService
     throw new Error('Remote Provider does not use a Git remote');
   }
 
-  public async setLearningEnabled(enabled: boolean): Promise<void> {
-    normalizeAcknowledgement(
-      await this.request('apply', { operation: 'settings', input: { learningEnabled: enabled } }),
-    );
-  }
-
   public async setRetrievalEnabled(enabled: boolean): Promise<void> {
     normalizeAcknowledgement(
       await this.request('apply', { operation: 'settings', input: { retrievalEnabled: enabled } }),
-    );
-  }
-
-  public async pauseProjectLearning(projectKey: string, paused: boolean): Promise<void> {
-    normalizeAcknowledgement(
-      await this.request('apply', {
-        operation: 'settings',
-        input: { projectKey, pausedLearning: paused },
-      }),
     );
   }
 
@@ -353,84 +266,17 @@ function normalizeMutationResult(
     case 'correct':
     case 'rollback':
       return requireMutationRecord(value, projectKey);
-    case 'observe':
-      return normalizeObservationResult(value, projectKey);
-    case 'review':
-      return normalizeReviewResult(value, projectKey);
     case 'forget':
       return normalizeAcknowledgement(value);
-    case 'feedback':
-      if (!isRecord(value) || (value.record !== null && !isRecord(value.record))) {
-        throw new Error('Remote Provider returned an invalid memory feedback result');
-      }
-      return value.record === null ? null : normalizeMemoryRecord(value.record, projectKey, false);
-    case 'experience-delta':
-      if (!isRecord(value) || typeof value.changed !== 'boolean') {
-        throw new Error('Remote Provider returned an invalid Learning Delta result');
-      }
-      return {
-        changed: value.changed,
-        ...(value.record === undefined || value.record === null
-          ? { record: null }
-          : { record: normalizeMemoryRecord(value.record, projectKey, false) }),
-      };
   }
 }
 
-function normalizeLearningStatus(value: unknown): MemoryLearningStatus {
-  if (!isRecord(value) || !isRecord(value.learning)) {
-    throw new Error('Remote Provider returned no learning status');
-  }
-  const learning = value.learning;
-  const lastCheck = learning.lastCheck;
-  const lastResult = learning.lastResult;
-  if (
-    (lastCheck !== undefined &&
-      lastCheck !== 'submitted' &&
-      lastCheck !== 'no-observation' &&
-      lastCheck !== 'not-run') ||
-    (lastResult !== undefined && !isObservationResultKind(lastResult)) ||
-    (learning.lastReason !== undefined && typeof learning.lastReason !== 'string') ||
-    typeof learning.observedCount !== 'number' ||
-    typeof learning.validObservationCount !== 'number'
-  ) {
-    throw new Error('Remote Provider returned an invalid learning status');
-  }
-  return {
-    ...(typeof learning.lastCheckedAt === 'string'
-      ? { lastCheckedAt: learning.lastCheckedAt }
-      : {}),
-    ...(lastCheck === undefined ? {} : { lastCheck }),
-    ...(lastResult === undefined ? {} : { lastResult }),
-    ...(learning.lastReason === undefined
-      ? {}
-      : { lastReason: normalizeLearningReason(learning.lastReason) }),
-    ...(typeof learning.lastProjectKey === 'string'
-      ? { lastProjectKey: learning.lastProjectKey }
-      : {}),
-    ...(typeof learning.lastWorkflow === 'string' ? { lastWorkflow: learning.lastWorkflow } : {}),
-    ...(typeof learning.lastChangeId === 'string' ? { lastChangeId: learning.lastChangeId } : {}),
-    ...(typeof learning.submissionVerified === 'boolean'
-      ? { submissionVerified: learning.submissionVerified }
-      : {}),
-    observedCount: learning.observedCount,
-    validObservationCount: learning.validObservationCount,
-  };
-}
-
-function normalizeRemoteStatus(value: unknown): Pick<
+function normalizeRemoteStatus(
+  value: unknown,
+): Pick<
   PersonalMemoryStatus,
-  | 'availability'
-  | 'learningEnabled'
-  | 'retrievalEnabled'
-  | 'pausedProjects'
-  | 'pausedLearningProjects'
-  | 'pausedRetrievalProjects'
-> & {
-  readonly learning?: MemoryLearningStatus;
-  readonly learningAvailability: 'available' | 'unavailable';
-  readonly learningAvailabilityReason?: string;
-} {
+  'availability' | 'retrievalEnabled' | 'pausedProjects' | 'pausedRetrievalProjects'
+> {
   if (!isRecord(value)) throw new Error('Remote Provider returned an invalid status');
   const settings = isRecord(value.settings) ? value.settings : undefined;
   const capabilities = isRecord(value.capabilities) ? value.capabilities : undefined;
@@ -453,39 +299,15 @@ function normalizeRemoteStatus(value: unknown): Pick<
     }
     return [...(source[key] as string[])];
   };
-  const learningEnabled = readBoolean('learningEnabled');
   const retrievalEnabled = readBoolean('retrievalEnabled');
   const pausedProjects = readStringArray('pausedProjects');
-  const pausedLearningProjects = readStringArray('pausedLearningProjects');
   const pausedRetrievalProjects = readStringArray('pausedRetrievalProjects');
-  const capabilitiesStatus = {
-    availability: 'available' as const,
-    learningEnabled,
+  return {
+    availability: 'available',
     retrievalEnabled,
     pausedProjects: pausedProjects ?? [],
-    pausedLearningProjects: pausedLearningProjects ?? [],
     pausedRetrievalProjects: pausedRetrievalProjects ?? [],
   };
-  try {
-    return {
-      ...capabilitiesStatus,
-      learningAvailability: 'available',
-      learning: normalizeLearningStatus(value),
-    };
-  } catch (error) {
-    return {
-      ...capabilitiesStatus,
-      learningAvailability: 'unavailable',
-      learningAvailabilityReason: `Remote learning diagnostics unavailable: ${errorMessage(error)}`,
-    };
-  }
-}
-
-function normalizeLearningReason(reason: string): string {
-  const normalized = reason.trim();
-  return normalized.length > MAX_LEARNING_REASON_CHARS
-    ? `${normalized.slice(0, MAX_LEARNING_REASON_CHARS - 1)}…`
-    : normalized;
 }
 
 function normalizeManifest(value: unknown, projectKey?: string): MemoryManifestView {
@@ -544,73 +366,6 @@ function requireMutationRecord(value: unknown, projectKey?: string): MemoryRecor
     throw new Error('Remote Provider returned no memory record');
   }
   return normalizeMemoryRecord(value.record, projectKey, false);
-}
-
-function normalizeObservationResult(value: unknown, projectKey?: string): MemoryObservationResult {
-  if (
-    !isRecord(value) ||
-    typeof value.deduplicated !== 'boolean' ||
-    typeof value.ignored !== 'boolean' ||
-    typeof value.candidate !== 'boolean' ||
-    typeof value.promoted !== 'boolean' ||
-    (value.record !== null && value.record !== undefined && !isRecord(value.record))
-  ) {
-    throw new Error('Remote Provider returned an invalid observation result');
-  }
-  return {
-    deduplicated: value.deduplicated,
-    ignored: value.ignored,
-    candidate: value.candidate,
-    promoted: value.promoted,
-    record:
-      value.record === null || value.record === undefined
-        ? null
-        : normalizeMemoryRecord(value.record, projectKey, false),
-    ...(isObservationResultKind(value.result) ? { result: value.result } : {}),
-  };
-}
-
-function isObservationResultKind(value: unknown): value is MemoryObservationResult['result'] {
-  return (
-    value === 'candidate-created' ||
-    value === 'candidate-promoted' ||
-    value === 'deduplicated' ||
-    value === 'ignored' ||
-    value === 'skipped' ||
-    value === 'deferred'
-  );
-}
-
-function normalizeReviewResult(value: unknown, projectKey?: string): MemoryReviewResult {
-  if (
-    !isRecord(value) ||
-    (value.action !== 'create' &&
-      value.action !== 'update' &&
-      value.action !== 'forget' &&
-      value.action !== 'skip') ||
-    typeof value.persisted !== 'boolean' ||
-    (value.deferred !== undefined && typeof value.deferred !== 'boolean') ||
-    (value.reason !== undefined && typeof value.reason !== 'string') ||
-    (value.notification !== undefined && typeof value.notification !== 'string') ||
-    (value.observation !== undefined && !isRecord(value.observation)) ||
-    (value.results !== undefined &&
-      (!Array.isArray(value.results) || !value.results.every((entry) => isRecord(entry))))
-  ) {
-    throw new Error('Remote Provider returned an invalid review result');
-  }
-  return {
-    action: value.action,
-    persisted: value.persisted,
-    ...(value.deferred === undefined ? {} : { deferred: value.deferred }),
-    ...(value.reason === undefined ? {} : { reason: value.reason }),
-    ...(value.notification === undefined ? {} : { notification: value.notification }),
-    ...(value.observation === undefined
-      ? {}
-      : { observation: normalizeObservationResult(value.observation, projectKey) }),
-    ...(value.results === undefined
-      ? {}
-      : { results: value.results.map((entry) => normalizeReviewResult(entry, projectKey)) }),
-  };
 }
 
 function normalizeAcknowledgement(value: unknown): Record<string, unknown> {
@@ -682,8 +437,6 @@ function normalizeMemoryRecord(
     (value.state !== 'trial' && value.state !== 'proven' && value.state !== 'superseded') ||
     (requireApplicable && value.state === 'superseded') ||
     typeof value.applicationCount !== 'number' ||
-    typeof value.successCount !== 'number' ||
-    typeof value.failureCount !== 'number' ||
     !normalizeSource(value.source) ||
     !Array.isArray(value.sources) ||
     !value.sources.every((entry) => normalizeSource(entry)) ||
@@ -692,7 +445,17 @@ function normalizeMemoryRecord(
   ) {
     throw new Error('Remote Provider returned an invalid memory record');
   }
-  return value as unknown as MemoryRecord;
+  const record = value as unknown as MemoryRecord;
+  return {
+    ...record,
+    state: record.state === 'superseded' ? 'superseded' : 'proven',
+    source: remoteSource(record.source),
+    sources: record.sources.map(remoteSource),
+  };
+}
+
+function remoteSource(source: MemoryRecord['source']): MemoryRecord['source'] {
+  return String(source.kind) === 'review' ? { ...source, kind: 'workflow' } : source;
 }
 
 function normalizeSource(value: unknown): boolean {
@@ -720,22 +483,11 @@ function renderRecords(records: readonly MemoryRecord[]): string {
 }
 
 function normalizeManagement(value: unknown, projectKey?: string): MemoryManagementView {
-  if (!isRecord(value) || !Array.isArray(value.records) || !Array.isArray(value.conflicts)) {
+  if (!isRecord(value) || !Array.isArray(value.records)) {
     throw new Error('Remote Provider returned an invalid management view');
   }
   return {
     records: value.records.map((entry) => normalizeManagementRecord(entry, projectKey)),
-    conflicts: value.conflicts.map((entry) => {
-      if (
-        !isRecord(entry) ||
-        !Array.isArray(entry.texts) ||
-        !entry.texts.every((text) => typeof text === 'string') ||
-        typeof entry.updatedAt !== 'string'
-      ) {
-        throw new Error('Remote Provider returned an invalid management view');
-      }
-      return entry as unknown as MemoryManagementView['conflicts'][number];
-    }),
     truncated: value.truncated === true,
     ...(isRecord(value.counts) &&
     ['all', 'profile', 'policy', 'episode', 'history'].every(
@@ -791,10 +543,6 @@ function normalizeManagementRecord(value: unknown, projectKey?: string): MemoryM
     ((value.memoryType === 'personal-episode' || value.episode !== undefined) &&
       !isPersonalEpisodeDetails(value.episode)) ||
     typeof value.applicationCount !== 'number' ||
-    typeof value.successCount !== 'number' ||
-    typeof value.failureCount !== 'number' ||
-    typeof value.evidenceCount !== 'number' ||
-    value.evidenceCount < 0 ||
     (value.sourceKind !== 'user' &&
       value.sourceKind !== 'workflow' &&
       value.sourceKind !== 'review' &&
@@ -805,7 +553,13 @@ function normalizeManagementRecord(value: unknown, projectKey?: string): MemoryM
   ) {
     throw new Error('Remote Provider returned an invalid management view');
   }
-  return value as unknown as MemoryManagementRecord;
+  const record = value as unknown as MemoryManagementRecord;
+  return {
+    ...record,
+    status:
+      record.status === 'superseded' || record.status === 'tombstoned' ? record.status : 'proven',
+    sourceKind: String(record.sourceKind) === 'review' ? 'workflow' : record.sourceKind,
+  };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

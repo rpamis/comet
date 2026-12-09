@@ -104,6 +104,7 @@ function unmanagedChange(
     plan: null,
     tasksCompleted: done,
     tasksTotal: total,
+    taskProgressSource: confirmed ? 'openspec' : 'local-estimate',
     nextCommand: null,
     currentStep: null,
     runtimeMode: null,

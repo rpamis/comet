@@ -1,4 +1,4 @@
-import { getDashboardLanguage, t } from './dashboard-i18n.js';
+import { getDashboardLanguage, getDashboardLocale, t } from './dashboard-i18n.js';
 import interfaceMessages from './messages.en.json' with { type: 'json' };
 import demoMessages from './demo-messages.en.json' with { type: 'json' };
 
@@ -10,7 +10,16 @@ const resourceCache = new WeakMap();
 
 /** Translate preset examples only; real project content never passes through this helper. */
 export function demoText(source) {
-  if (getDashboardLanguage() !== 'en' || !/\p{Script=Han}/u.test(source)) return source;
+  const language = getDashboardLanguage();
+  if (language === 'zh' || !/\p{Script=Han}/u.test(source)) return source;
+  if (language !== 'en') {
+    const relative = /^(\d+)\s*(小时|天)前$/u.exec(source);
+    if (!relative && source !== '昨天') return t(source);
+    const formatter = new Intl.RelativeTimeFormat(getDashboardLocale(), { numeric: 'auto' });
+    return relative
+      ? formatter.format(-Number(relative[1]), relative[2] === '小时' ? 'hour' : 'day')
+      : formatter.format(-1, 'day');
+  }
   if (textCache.has(source)) return textCache.get(source);
   let text = demoMessages[source] ?? t(source);
   if (/\p{Script=Han}/u.test(text)) {

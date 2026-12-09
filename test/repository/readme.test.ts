@@ -1,9 +1,39 @@
 import { describe, expect, it } from 'vitest';
 import { promises as fs } from 'fs';
+import path from 'node:path';
 
 const readmes = ['README.md', 'README-zh.md'];
 
 describe('README assets', () => {
+  it('links every Dashboard language to the corresponding README from each translation', async () => {
+    const { dashboardLanguageOptions } =
+      await import('../../domains/dashboard/web/src/dashboard-i18n.js');
+    const files = new Map(
+      dashboardLanguageOptions.map(({ value }) => [
+        value === 'zh' ? 'zh-CN' : value,
+        value === 'zh'
+          ? 'README-zh.md'
+          : value === 'en'
+            ? 'README.md'
+            : `docs/readme/README.${value}.md`,
+      ]),
+    );
+    for (const file of files.values()) {
+      const content = await fs.readFile(file, 'utf8');
+      expect(content, file).not.toMatch(/^## undefined$/mu);
+      const linked = new Map(
+        Array.from(
+          content.matchAll(/<a hreflang="([^"]+)" href="([^"]+)">/gu),
+          ([, locale, href]) => [
+            locale,
+            path.posix.normalize(path.posix.join(path.posix.dirname(file), href)),
+          ],
+        ),
+      );
+      expect(linked, file).toEqual(files);
+    }
+  });
+
   it.each(readmes)('uses npm-friendly absolute image URLs in %s', async (readmePath) => {
     const content = await fs.readFile(readmePath, 'utf-8');
 

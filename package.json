@@ -152,9 +152,10 @@
   "packageManager": "pnpm@10.18.3",
   "overrides": {
     "brace-expansion": "5.0.12",
+    "cross-spawn": "7.1.2",
     "fast-uri": "3.1.9",
     "katex": "0.18.2",
-    "minimatch": "11.0.1",
+    "minimatch": "11.0.11",
     "source-map-js": "1.2.2",
     "esbuild": "0.28.2",
     "postcss": "8.5.26",
@@ -163,9 +164,10 @@
   "pnpm": {
     "overrides": {
       "brace-expansion": "5.0.12",
+      "cross-spawn": "7.1.2",
       "fast-uri": "3.1.9",
       "katex": "0.18.2",
-      "minimatch": "11.0.1",
+      "minimatch": "11.0.11",
       "source-map-js": "1.2.2",
       "esbuild": "0.28.2",
       "postcss": "8.5.26",
@@ -191,7 +193,8 @@
     "@vitejs/plugin-react": "^6.1.1",
     "@vitest/coverage-v8": "^4.1.12",
     "antd": "^6.6.2",
-    "dompurify": "^3.4.17",
+    "dayjs": "1.11.21",
+    "dompurify": "^3.5.1",
     "esbuild": "0.28.2",
     "eslint": "^10.4.0",
     "highlight.js": "^11.12.0",

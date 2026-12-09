@@ -1,6 +1,65 @@
 import englishMessages from './messages.en.json' with { type: 'json' };
 
 const STORAGE_KEY = 'comet-dashboard-language';
+const languages = {
+  zh: { label: '简体中文', locale: 'zh-CN' },
+  en: { label: 'English', locale: 'en-US' },
+  fr: {
+    label: 'Français',
+    locale: 'fr-FR',
+    load: () => import('./messages.fr.json', { with: { type: 'json' } }),
+  },
+  de: {
+    label: 'Deutsch',
+    locale: 'de-DE',
+    load: () => import('./messages.de.json', { with: { type: 'json' } }),
+  },
+  hi: {
+    label: 'हिन्दी',
+    locale: 'hi-IN',
+    load: () => import('./messages.hi.json', { with: { type: 'json' } }),
+  },
+  id: {
+    label: 'Bahasa Indonesia',
+    locale: 'id-ID',
+    load: () => import('./messages.id.json', { with: { type: 'json' } }),
+  },
+  it: {
+    label: 'Italiano',
+    locale: 'it-IT',
+    load: () => import('./messages.it.json', { with: { type: 'json' } }),
+  },
+  ja: {
+    label: '日本語',
+    locale: 'ja-JP',
+    load: () => import('./messages.ja.json', { with: { type: 'json' } }),
+  },
+  ko: {
+    label: '한국어',
+    locale: 'ko-KR',
+    load: () => import('./messages.ko.json', { with: { type: 'json' } }),
+  },
+  'pt-BR': {
+    label: 'Português (Brasil)',
+    locale: 'pt-BR',
+    load: () => import('./messages.pt-BR.json', { with: { type: 'json' } }),
+  },
+  'es-419': {
+    label: 'Español (Latinoamérica)',
+    locale: 'es-419',
+    load: () => import('./messages.es-419.json', { with: { type: 'json' } }),
+  },
+  'es-ES': {
+    label: 'Español (España)',
+    locale: 'es-ES',
+    load: () => import('./messages.es-ES.json', { with: { type: 'json' } }),
+  },
+};
+
+export const dashboardLanguageOptions = Object.entries(languages).map(
+  ([value, { label, locale }]) => ({ value, label, locale }),
+);
+
 const listeners = new Set();
 const resourceCache = new WeakMap();
 const presentationFields = new Set([
@@ -14,23 +73,32 @@ const presentationFields = new Set([
 const sourceMessages = new Map(
   Object.entries(englishMessages).map(([source, value]) => [value, source]),
 );
+const templatePatterns = [];
+const catalogs = new Map([
+  ['zh', null],
+  ['en', englishMessages],
+]);
 
 export function readDashboardLanguage(storage) {
   try {
-    return (storage ?? globalThis.localStorage)?.getItem(STORAGE_KEY) === 'en' ? 'en' : 'zh';
+    const value = (storage ?? globalThis.localStorage)?.getItem(STORAGE_KEY);
+    return Object.hasOwn(languages, value) ? value : 'zh';
   } catch {
     return 'zh';
   }
 }
 
-let language = readDashboardLanguage();
+let language = readDashboardLanguage() === 'en' ? 'en' : 'zh';
+let languageRequest = 0;
+indexMessages();
+indexMessages(englishMessages);
 
 export function getDashboardLanguage() {
   return language;
 }
 
 export function getDashboardLocale() {
-  return language === 'en' ? 'en-US' : 'zh-CN';
+  return languages[language].locale;
 }
 
 export function subscribeDashboardLanguage(listener) {
@@ -39,37 +107,59 @@ export function subscribeDashboardLanguage(listener) {
 }
 
 export function setDashboardLanguage(value, { persist = true, storage } = {}) {
-  if (value !== 'zh' && value !== 'en') return;
-  if (persist) {
-    try {
-      (storage ?? globalThis.localStorage)?.setItem(STORAGE_KEY, value);
-    } catch {
-      // Language switching still works when browser storage is unavailable.
+  if (!Object.hasOwn(languages, value)) return;
+  const request = ++languageRequest;
+  const apply = () => {
+    if (languageRequest !== request) return;
+    if (persist) {
+      try {
+        (storage ?? globalThis.localStorage)?.setItem(STORAGE_KEY, value);
+      } catch {
+        // Language switching still works when browser storage is unavailable.
+      }
     }
-  }
-  if (language === value) return;
-  language = value;
-  for (const listener of listeners) listener();
+    if (language === value) return;
+    language = value;
+    for (const listener of listeners) listener();
+  };
+  if (catalogs.has(value)) return apply();
+  return languages[value].load().then(
+    ({ default: messages }) => {
+      if (!catalogs.has(value)) {
+        indexMessages(messages);
+        catalogs.set(value, messages);
+      }
+      apply();
+    },
+    () => {
+      // Leave the working language and saved preference intact when a catalog cannot load.
+    },
+  );
 }
 
-const templatePatterns = Object.entries(englishMessages)
-  .filter(([source]) => /\{\d+\}/u.test(source))
-  .flatMap(([source, english]) =>
-    [source, english].map((template) => {
-      const slots = [];
-      const pattern = template
-        .split(/(\{\d+\})/u)
-        .map((part) => {
-          if (/^\{\d+\}$/u.test(part)) {
-            slots.push(Number(part.slice(1, -1)));
-            return '([\\s\\S]*?)';
-          }
-          return part.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
-        })
-        .join('');
-      return { source, slots, expression: new RegExp(`^${pattern}$`, 'u') };
-    }),
-  );
+function indexMessages(messages) {
+  for (const source of Object.keys(englishMessages)) {
+    const template = messages?.[source] ?? source;
+    if (!sourceMessages.has(template)) sourceMessages.set(template, source);
+    if (!/\{\d+\}/u.test(source)) continue;
+    const slots = [];
+    const pattern = template
+      .split(/(\{\d+\})/u)
+      .map((part) => {
+        if (/^\{\d+\}$/u.test(part)) {
+          slots.push(Number(part.slice(1, -1)));
+          return '([\\s\\S]*?)';
+        }
+        return part.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+      })
+      .join('');
+    templatePatterns.push({ source, slots, expression: new RegExp(`^${pattern}$`, 'u') });
+  }
+}
+
+function messageFor(source) {
+  return language === 'zh' ? source : (catalogs.get(language)?.[source] ?? englishMessages[source]);
+}
 
 function interpolate(template, values) {
   return template.replace(/\{(\d+)\}/gu, (token, index) =>
@@ -87,14 +177,10 @@ export function t(source, values = []) {
       ? key
       : sourceMessages.get(source);
   if (canonical !== undefined) {
-    const translated = interpolate(
-      language === 'en' ? englishMessages[canonical] : canonical,
-      values,
-    );
+    const translated = interpolate(messageFor(canonical), values);
     if (key === source || canonical !== key) return translated;
     return `${source.slice(0, source.indexOf(key))}${translated}${source.slice(source.indexOf(key) + key.length)}`;
   }
-  if (!/[\u4e00-\u9fff\s:：]/u.test(source)) return interpolate(source, values);
   // API diagnostics and previously displayed messages may contain interpolated details.
   for (const entry of templatePatterns) {
     const match = source.match(entry.expression);
@@ -103,10 +189,7 @@ export function t(source, values = []) {
     entry.slots.forEach((slot, index) => {
       parameters[slot] = match[index + 1];
     });
-    return interpolate(
-      language === 'en' ? englishMessages[entry.source] : entry.source,
-      parameters,
-    );
+    return interpolate(messageFor(entry.source), parameters);
   }
   return interpolate(source, values);
 }
@@ -141,7 +224,7 @@ export function systemText(value) {
       const parts = line.split(/；|;\s*/u);
       const translated = parts.map((part) => t(part));
       if (translated.every((part, index) => part === parts[index])) return line;
-      return translated.join(language === 'en' ? '; ' : '；');
+      return translated.join(language === 'zh' || language === 'ja' ? '；' : '; ');
     })
     .join('\n');
 }

@@ -33,11 +33,24 @@ describe('SDK warm continuation instructions', () => {
   );
 
   it.each(['skills', 'skills-zh'])('%s skips a redundant next after selection', async (root) => {
-    for (const name of ['comet-classic', 'comet-open']) {
-      const content = await readFile(path.resolve('assets', root, name, 'SKILL.md'), 'utf8');
+    const [classic, open, recovery] = await Promise.all([
+      readFile(path.resolve('assets', root, 'comet-classic/SKILL.md'), 'utf8'),
+      readFile(path.resolve('assets', root, 'comet-open/SKILL.md'), 'utf8'),
+      readFile(path.resolve('assets', root, 'comet-classic/reference/scripts.md'), 'utf8'),
+    ]);
+    expect(classic).toContain('comet state select');
+    expect(classic).toContain('comet state next');
+    expect(open).toContain('../comet-classic/reference/scripts.md#');
+    expect(open).toContain('comet state next <name> --json');
+    expect(recovery).toContain('comet state select <change-name> --json');
+    expect(recovery).toContain('comet state next <change-name> --json');
+    expect(recovery).toContain(
+      root === 'skills-zh'
+        ? '从返回的续行继续。只有缺少有效续行'
+        : 'continue from the response. Run',
+    );
+    for (const content of [classic, open, recovery]) {
       expect(content).not.toMatch(/comet state select <(?:name|change-name)>\ncomet state next/);
-      expect(content).toContain('comet state select');
-      expect(content).toContain('comet state next');
     }
   });
 

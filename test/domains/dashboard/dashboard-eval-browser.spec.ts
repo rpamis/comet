@@ -2,6 +2,7 @@ import type { Page, Route } from '@playwright/test';
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { readEvalDemoSettings } from '../../../domains/dashboard/web/src/eval-demo.js';
+import { selectDashboardLanguage } from '../../helpers/dashboard-browser.js';
 
 async function setDashboardTheme(page: Page, theme: 'light' | 'dark') {
   const settings = page.getByRole('button', { name: /^(设置|Settings)$/ });
@@ -235,7 +236,7 @@ test.describe('Dashboard Eval', () => {
         },
       }),
     );
-    await page.locator('.comet-language-switch').getByText('EN', { exact: true }).click();
+    await selectDashboardLanguage(page, 'English');
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: /Comet settings/u });
     const heading = dialog.locator('.dashboard-eval-settings > .dashboard-eval-heading');
@@ -866,9 +867,9 @@ test.describe('Dashboard Eval', () => {
     await expect(page.getByRole('tooltip', { name: '1,563.419 秒', exact: true })).toBeVisible();
     await page.getByText('8.76M', { exact: true }).hover();
     await expect(page.getByRole('tooltip', { name: '8,761,234', exact: true })).toBeVisible();
-    await page.locator('.comet-language-switch').getByText('EN', { exact: true }).click();
+    await selectDashboardLanguage(page, 'English');
     await expect(page.getByText('26m 03s', { exact: true })).toBeVisible();
-    await page.locator('.comet-language-switch').getByText('中文', { exact: true }).click();
+    await selectDashboardLanguage(page, '简体中文');
     const workspaceScroll = page.locator('[data-dashboard-scroll="workspace"]');
     const overview = page.getByRole('tabpanel', { name: '结果概览', exact: true });
     await expect(overview.getByText('completeness', { exact: true })).toBeVisible();
@@ -931,7 +932,7 @@ test.describe('Dashboard Eval', () => {
   test('localizes Eval controls while preserving case evidence and report content', async ({
     page,
   }) => {
-    await page.locator('.comet-language-switch').getByText('EN', { exact: true }).click();
+    await selectDashboardLanguage(page, 'English');
     await expect(page.getByRole('button', { name: /New evaluation/u })).toBeVisible();
     await expect(
       page.getByRole('heading', { name: 'Evaluation workspace', exact: true }),
@@ -966,18 +967,18 @@ test.describe('Dashboard Eval', () => {
     await expect(
       page.locator('#target_help').getByText('请选择本地目标路径', { exact: true }),
     ).toBeVisible();
-    await page.locator('.comet-language-switch').getByText('EN', { exact: true }).click();
+    await selectDashboardLanguage(page, 'English');
     await expect(
       page.locator('#target_help').getByText('Select a local target path', { exact: true }),
     ).toBeVisible();
-    await page.locator('.comet-language-switch').getByText('中文', { exact: true }).click();
+    await selectDashboardLanguage(page, '简体中文');
     await page.getByLabel('目标路径', { exact: true }).fill(target);
     await page.getByLabel('评估目的（记录备注）', { exact: true }).fill(goal);
-    await page.locator('.comet-language-switch').getByText('EN', { exact: true }).click();
+    await selectDashboardLanguage(page, 'English');
     await expect(page.getByLabel('Target path', { exact: true })).toHaveValue(target);
     await expect(page.getByLabel('Evaluation purpose (notes)', { exact: true })).toHaveValue(goal);
     await expect(page.getByText('Target and snapshot', { exact: true })).toBeVisible();
-    await page.locator('.comet-language-switch').getByText('中文', { exact: true }).click();
+    await selectDashboardLanguage(page, '简体中文');
     await expect(page.getByLabel('目标路径', { exact: true })).toHaveValue(target);
     await expect(page.getByLabel('评估目的（记录备注）', { exact: true })).toHaveValue(goal);
   });
@@ -1770,8 +1771,7 @@ test.describe('Dashboard Eval', () => {
         });
       });
       await page.reload();
-      if (language === 'en')
-        await page.locator('.comet-language-switch').getByText('EN', { exact: true }).click();
+      if (language === 'en') await selectDashboardLanguage(page, 'English');
       await page.getByRole('button', { name: 'writer', exact: true }).first().click();
       await page
         .getByRole('button', {

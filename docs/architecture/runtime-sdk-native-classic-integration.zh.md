@@ -4,6 +4,10 @@
 
 新建 Native change 创建 SDK Run。Classic full/hotfix/tweak change 默认创建 SDK Run。旧 change 继续由原 Runtime 管理，不自动迁移。两套应用使用同一 SDK 内核的 Run、Action、Wait、命令、证据与恢复机制，各自保留领域状态机。Native 的公开 new/status/select/next/spec remove/Archive/Doctor 已按持久化归属路由；Classic 的公开 state、Guard、check、workspace、交付入口按 SDK 归属推进。新 change 仍在原位置保存 `comet-state.yaml`（Classic 历史 `.comet.yaml` 原地兼容），并随 change 归档；状态文件新增 Runtime 管理的 `run_checkpoint` 字段，保存跨设备恢复所需的 Run 事实，原有阶段字段和读取路径不变。将实际状态文件、文档、引用工件、代码和项目配置一起复制到新设备后，普通 Native 与 Classic change 可从已保存的阶段、Action 和确认继续，本机执行记录会重新建立；结果未明的外部动作需要先核对，不会自动重放。Supervisor Child 的独立 worktree 与未提交代码不包含在父 change 状态文件中，不能仅凭该文件自动接管；可按下述步骤显式转移。旧状态文件若没有检查点，则无法精确恢复；显式确认后可保留正式文档并分别从 Shape 或 Open 重新开始。
 
+同一检出换 Agent 平台时，普通 Native Builder 使用原 Action 回报或补录。多会话 Supervisor 的 Child Builder 先把报告存入其 worktree 专属 Runtime 目录，父级 `status` 只读展示，`next` 串行接收至原 Action。保存报告与 Run 接受结果各有自己的回执。如果 Run 拒收了已保存的 Child 回报，原 Builder 可重新保存修正后的报告，新会话也可凭原领取凭据补录。两条路径都沿用原 Action、保留拒收记录，并核对当前候选；已接受的回报只能原样重放。Classic SDK 用 `state complete-build` 续接原领取，成功后的相同回报沿用已有结果。原领取继续标识 Builder，换会话补录记实际提交者。
+
+Classic 在当前 change 工作区显式执行 `comet state rebind <change>` 时，如果本机没有归属记录，先用原有 SDK 校验恢复便携 Run，再更新原 Run 的绑定并同步状态文件。只允许当前 Git 分支与已保存分支不同；状态字段与检查点本身不一致时仍拒绝。操作不重开 Open，也不把旧分支的交付批准用于新分支。
+
 跨设备转移进行中的 Supervisor Child Builder 时，先停止原设备上的 Supervisor 与 Child Agent，再在原项目执行 `comet native transfer export <change> --output <新目录> --confirmed-stopped`。将整个私有目录复制到目标设备；它包含父 change 文件、临时分支的 Git bundle、各 worktree 的已跟踪修改补丁与原始文件字节，以及非忽略的未跟踪文件，可能包含源代码或敏感内容。目标设备需有同一项目的 Git 检出、相同的项目配置，且目标分支仍指向导出时的提交。执行 `comet native transfer import --input <目录>` 后，Runtime 在目标检出中恢复 Child 与集成 worktree、父状态文件和 SDK Run，并记录原始与导入后的 checkpoint 哈希。原设备已领取但未提交结果的 Builder 在目标设备保持 `unknown`，需检查转移的代码并核对结果后再继续；导入不会把它视为完成，也不会自动重放。当前仅支持 Child Builder 阶段、尚未进入 Child 检查或集成的 Supervisor；忽略文件和外部依赖不在转移包内。目标项目若已有同名 change、目标分支漂移或包内容不匹配，导入会拒绝。只复制父状态文件仍会因缺少 Child worktree 而停止恢复。
 
 本地自动化覆盖 Native 普通 change、Supervisor 双 Child，以及 Classic full/hotfix/tweak 的关键路径、失败/未知结果与跨 worktree 归属。全量测试、生成 Runtime、发布包 E2E、真实平台 Hook、宿主交接和模型 Eval 需要分别记录当前候选的结果，不能沿用旧候选的通过结论；正在运行、超时或证据缺失的项目仍未完成。新 Native change 创建 SDK Run 并在原路径保留状态文件。Classic 默认创建 SDK Run，仍可用 `--runtime compat` 创建旧格式 change，非 Git 协调目录默认走 compat。显式迁移旧 change 尚未实现；是否提供迁移命令应按真实需求单独决定，不是默认切换的前置条件。
@@ -13,6 +17,16 @@
 本机运行状态的目录、旧状态迁移、SDK 文件压缩与跨设备边界见[本机 Runtime 存储说明](./runtime-local-storage.zh.md)。存储位置迁移不改变 change 的 SDK/compat 运行格式，也不会自动重放结果未知的动作。
 
 ## 目标与现状
+
+Supervisor 归档后的 Git 交付由 Agent 按用户指令执行。完成响应和后续 `comet native status <change-name>` 均从原 Run 的交付收据、工作区绑定及当前仓库读取分支、工作区与可用操作。用户可以稍后再决定，Run 保持已完成。[交付选项与 Git 检查](../../domains/comet-native/native-sdk-supervisor-git-delivery.ts)
+
+```mermaid
+flowchart LR
+    Receipt[Supervisor 交付与清理收据] --> Status[归档结果与后续 status]
+    Git[当前分支与 worktree] --> Status
+    Status --> Agent[Agent 核对已有授权或展示交付选择]
+    Agent --> Delivery[执行并验证用户指定的 Git 操作]
+```
 
 Native 和 Classic 应成为两种完整的 Workflow Application：都通过公开 SDK 创建、推进、确认、恢复和结束 Run，分别展示自主的 Native 流程与依赖外部 Skill 的 Classic 流程。SDK 统一承担持久化编排机制；两套流程保留各自的阶段、验收和交互规则。
 
@@ -92,6 +106,14 @@ Native Supervisor 的 SDK 路径沿用同一个父 change 的 Run。`children.ya
 本轮新增 Supervisor 专属的 `supervisor.cleanup` Action：Archive 完成后，先核对已交付的目标提交、Child 与集成 worktree 的身份、干净状态和分支祖先关系，再清理已登记的临时 worktree 与分支。脏 worktree 会在删除前阻止清理；清理已完成或只清理了部分 worktree 时，可从持久化 Run 在新进程完成原 Action。本地集成测试覆盖正常清理、脏 worktree 拒绝、目标分支漂移拒绝及部分清理后的冷恢复；部分清理后目标分支发生漂移时，恢复拒绝继续且保留剩余 worktree。若 Git 分支引用锁在 worktree 已移除后阻止删分支，原 Action 保留为结果未知，锁解除后可冷恢复完成清理。单次清理操作内部的并发漂移等异常仍需补充验证。
 
 冷恢复由 Native 应用函数实现，公开 `native archive <change> --recover` 已能在确认原宿主停止后处理唯一的 `unknown` Supervisor 交付、归档或清理 Action。交付恢复只在目标分支仍精确指向已验证集成提交时提交原 Action 的结果；目标分支漂移或尚未交付时拒绝，绝不重新执行快进。若目标分支引用锁使快进未提交、但 Git 已暂存候选树，`--recover` 仍拒绝将其当作已交付。解除锁并核对原尝试未执行后，可按 SDK reconciliation 协议重试；只有索引精确匹配已验证集成提交且工作区没有额外改动时，Git 才继续快进，无关文件会阻止交付并保留现场。交付和部分清理后的 CLI 恢复已在临时 Git 项目的完整 Supervisor 路径验证；真实平台宿主是否正确判断原执行已停止，仍需平台层验收。
+
+## Classic 具名冷恢复
+
+已知 Classic change 的绑定目录且需要重新选择时，在该目录执行 `comet state select <change-name> --json`。SDK 返回当前 Run 和续行。只有响应缺少有效续行时才在同一目录执行 `comet state next <change-name> --json`。已选且上下文仍有效时直接复用续行。SDK 的目录来自当前续行、恢复指引或已核对的工作区记录。Compat 绑定目录未知时仍可用 `comet classic workspace resolve <change-name> --json` 定位。
+
+2026-12-01 在 Windows 上用 `1d72f1abc` 的公开 CLI，在隔离数据目录和临时 Git linked worktree 中对 SDK、Compat 各执行 5 轮。每轮清除临时选择，执行 `workspace resolve`、`state select` 和用于对比的 `state next`。SDK 的三条命令每轮给出相同续行。已知绑定目录时省掉一次 `workspace resolve`，该调用的本机中位耗时为 5.33 秒、输出 12,690 字节。`state select` 输出 12,523 字节。现有 linked-worktree 回归验证选择只写入目标工作区，主工作区没有被选中；从主工作区自动查找 SDK change 仍被拒绝。Compat 的 `select` 可能缺少续行，按返回结果补查。
+
+`comet classic context-cost` 对当时 SDK 的 `state next` 输出估计为 12,529 字节。测量包含本机进程启动时间，使用临时项目且关闭 daemon。没有真实会话 trace，因此模型输入 token、平台工具往返和端到端会话耗时没有实测。现有入口已经覆盖已知目录的单次选择，改动落在 Skill 入口指引。
 
 ## 实施顺序与验收
 

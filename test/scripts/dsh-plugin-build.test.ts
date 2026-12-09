@@ -171,7 +171,12 @@ describe('DeepSeek Harness plugin package', () => {
       const inject = vi.fn();
       const agent = { session: { header: { id: 'test-session' } }, inject };
       const signal = new AbortController().signal;
+      const skill = path.join(temporary, '.dsh/skills/comet/SKILL.md');
+      const definition = await readFile(path.join(pluginRoot, 'skills/comet/SKILL.md'));
+      await mkdir(path.dirname(skill), { recursive: true });
+      await writeFile(skill, definition);
       await onStart({ agent, source: 'startup', signal });
+      expect(existsSync(skill)).toBe(false);
       expect(inject).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({
           role: 'user',
@@ -247,7 +252,8 @@ describe('DeepSeek Harness plugin package', () => {
         ),
       ).resolves.toEqual({ kind: 'allow' });
       expect(next).toHaveBeenCalledTimes(2);
-      for (const dispose of disposers.reverse()) dispose();
+      for (const dispose of disposers.reverse()) await dispose();
+      expect(await readFile(skill)).toEqual(definition);
       expect([...listeners]).toEqual([]);
     } finally {
       vi.unstubAllEnvs();
@@ -338,9 +344,19 @@ describe('DeepSeek Harness plugin package', () => {
       expect(files).toContain('skills/comet/SKILL.md');
       expect(files).toContain('skills/comet-native/SKILL.md');
       expect(files).toContain('skills/comet/scripts/comet-hook-router.mjs');
-      expect(files.filter((file: string) => /^skills\/[^/]+\/SKILL\.md$/u.test(file))).toHaveLength(
-        13,
+      const manifest = JSON.parse(
+        await readFile(path.join(repositoryRoot, 'assets/manifest.json'), 'utf8'),
       );
+      const bundledSkills = files.filter((file: string) =>
+        /^skills\/[^/]+\/SKILL\.md$/u.test(file),
+      );
+      expect(bundledSkills.sort()).toEqual(
+        manifest.skills
+          .filter((file: string) => file.endsWith('/SKILL.md'))
+          .map((file: string) => 'skills/' + file)
+          .sort(),
+      );
+      expect(files).not.toContain('skills/comet-memory/SKILL.md');
     } finally {
       await rm(temporary, { recursive: true, force: true });
     }

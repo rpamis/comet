@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
@@ -10,6 +10,8 @@ import { inspectClassicSdkRun } from '../../../domains/comet-classic/classic-sdk
 import { readClassicSdkRunRecord } from '../../../domains/comet-classic/classic-sdk-state-store.js';
 import { resolveWorkspaceRuntimeRootSync } from '../../../domains/workflow-contract/workspace-runtime.js';
 import { prepareClassicLegacyProject } from '../../helpers/classic-project.js';
+import { ensureCliBuilt } from '../../helpers/ensure-cli-built.js';
+import { readSdkChangeOwner } from '../../../domains/workflow-contract/change-runtime-owner.js';
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -104,6 +106,126 @@ describe('Classic SDK branch rebinding', () => {
       await f.cold();
       expect((await inspectClassicSdkRun(f.root, 'example')).state.boundBranch).toBe('next');
     },
+  );
+
+  it.each(['valid', 'inconsistent'] as const)(
+    'rebinds only a valid ownerless portable Build checkpoint (%s)',
+    async (kind) => {
+      const repository = process.env.COMET_TEST_PACKAGE_ROOT ?? path.resolve('.');
+      if (!process.env.COMET_TEST_PACKAGE_ROOT) await ensureCliBuilt(repository);
+      const f = await fixture('legacy', 'full');
+      const change = 'openspec/changes/example';
+      const source = path.join(f.root, change);
+      const design = `${change}/design.md`;
+      const ok = async (...args: string[]) => {
+        const result = await f.invoke(...args);
+        expect(result.exitCode, result.stdout || result.stderr).toBe(0);
+        return JSON.parse(result.stdout!).data;
+      };
+      await fs.writeFile(path.join(source, 'proposal.md'), '# Proposal\nKeep the public API.\n');
+      await fs.writeFile(
+        path.join(source, 'tasks.md'),
+        '## 1. Build\n- [ ] 1.1 Adapt the response\n',
+      );
+      const opened = await ok('guard', 'example', 'open');
+      await ok('guard', 'example', 'open', '--apply', '--approval-hash', opened.approvalHash);
+      const proposed = await ok(
+        'state',
+        'propose-design',
+        'example',
+        '--proposal',
+        'Use the adapter.',
+      );
+      const hash = proposed.wait.proposalHash;
+      await ok(
+        'state',
+        'decide-design',
+        'example',
+        '--proposal-hash',
+        hash,
+        '--choice',
+        'approved',
+      );
+      await fs.writeFile(
+        path.join(f.root, design),
+        '---\ncomet_change: example\nrole: technical-design\ncanonical_spec: openspec\n---\n# Technical design\nUse the adapter and keep the public API.\n',
+      );
+      await ok(
+        'state',
+        'complete-design',
+        'example',
+        '--design-doc',
+        design,
+        '--approval-hash',
+        hash,
+      );
+      const before = (await inspectClassicSdkRun(f.root, 'example')).run;
+      const target = path.join(path.dirname(f.root), 'portable');
+      await prepareClassicLegacyProject(target);
+      await fs.cp(source, path.join(target, change), { recursive: true });
+      execFileSync('git', ['init', '-b', 'backend-2'], { cwd: target });
+      execFileSync('git', ['add', '.'], { cwd: target });
+      execFileSync(
+        'git',
+        [
+          '-c',
+          'user.name=Test',
+          '-c',
+          'user.email=test@example.invalid',
+          'commit',
+          '-m',
+          'Copy checkpoint',
+        ],
+        { cwd: target },
+      );
+      expect(await readSdkChangeOwner(target, 'classic', 'example')).toBeNull();
+      const file = path.join(target, change, 'comet-state.yaml');
+      if (kind === 'inconsistent') {
+        const original = await fs.readFile(file, 'utf8');
+        await fs.writeFile(file, original.replace('bound_branch: main', 'bound_branch: another'));
+      }
+      const checkpoint = await fs.readFile(file, 'utf8');
+      const cli = (...args: string[]) =>
+        spawnSync(
+          process.execPath,
+          [path.join(repository, 'bin/comet.js'), 'classic', 'state', ...args, '--json'],
+          {
+            cwd: target,
+            env: { ...process.env, COMET_DAEMON: '0' },
+            encoding: 'utf8',
+            windowsHide: true,
+          },
+        );
+      const rebind = cli('rebind', 'example');
+      if (kind === 'inconsistent') {
+        expect(rebind.status, rebind.stdout || rebind.stderr).not.toBe(0);
+        expect(rebind.stdout).toContain('does not match its state');
+        expect(rebind.stdout).not.toContain('[REBIND]');
+        expect(await fs.readFile(file, 'utf8')).toBe(checkpoint);
+        expect(await readSdkChangeOwner(target, 'classic', 'example')).toBeNull();
+        return;
+      }
+      expect(rebind.status, rebind.stdout || rebind.stderr).toBe(0);
+      expect(rebind.stdout).not.toContain('main →');
+      const selected = cli('select', 'example');
+      const checked = cli('check', 'example', 'build', '--recover');
+      for (const response of [selected, checked]) {
+        expect(response.status, response.stdout || response.stderr).toBe(0);
+        expect(JSON.parse(response.stdout).agent.continuation).toMatchObject({
+          stepId: 'full.build.configure',
+          run: { id: before.runId },
+        });
+      }
+      const after = (await inspectClassicSdkRun(target, 'example')).run;
+      // Exports intentionally replace local claim tokens with portable equivalents.
+      const originalPortableRun = parse(checkpoint).run_checkpoint.run;
+      expect(after.actions).toEqual(originalPortableRun.actions);
+      expect(after.waits).toEqual(originalPortableRun.waits);
+      const document = parse(await fs.readFile(file, 'utf8'));
+      expect(document.bound_branch).toBe('backend-2');
+      expect(document.run_checkpoint.run.state.boundBranch).toBe('backend-2');
+    },
+    120_000,
   );
 
   it('rejects rebinding with an unresolved original Action or detached HEAD', async () => {

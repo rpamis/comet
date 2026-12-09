@@ -91,6 +91,10 @@ async function recordNativeResult(
       ...(evidence.artifactRefs.length > 0 ? { artifactRefs: evidence.artifactRefs } : {}),
     };
     const results = [base];
+    const archive = detailed?.dispatch.completedArchiveLearning;
+    if (command === 'next' && archive && result.exitCode === 0) {
+      results.push({ ...base, ...archive, eventType: 'change.archived' });
+    }
     const outcome = detailed?.experience.outcome ?? parseNativeOutcomeEvidence(result.stdout);
     if (result.exitCode === 0 && outcome.reviewResolved) {
       results.push({

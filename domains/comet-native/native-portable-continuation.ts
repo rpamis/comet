@@ -59,6 +59,22 @@ export interface NativePortableUserCommunication {
 }
 
 export interface NativePortableContinuation {
+  gitDelivery?: {
+    changeBranch: string;
+    targetBranch: string | null;
+    worktree: string | null;
+    archivedWorktree: string;
+    integrationCommit: string;
+    temporaryWorktreesCleaned: boolean;
+    selectedAction: NativePortableState['workspace']['finish'];
+    originalRequest?: string;
+    options: Array<{
+      action: NonNullable<NativePortableState['workspace']['finish']>;
+      label: string;
+      available: boolean;
+      reason: string | null;
+    }>;
+  };
   recovery?: NativeRecovery;
   schema: 'comet.native.continuation.v2';
   skill: 'comet-native';

@@ -1,0 +1,35 @@
+{
+  "cases": [
+    {
+      "id": "manual-personal-memory-next-context",
+      "behavior": "手动保存的个人记忆立即启用，并在同一会话下次匹配的上下文刷新中提供正文。",
+      "sources": [
+        "report:2026-11-30-manual-memory-knowledge-activation"
+      ],
+      "coverageLevel": "runtime",
+      "reproduction": "在隔离项目中先读取 Verify 会话的上下文，再手动保存一条限于 Verify 的个人经验。0.5.7 和 616386c8 均只返回可展开的摘要项。616386c8 的 Dashboard 手动保存后把偏好显示为已验证。",
+      "expected": "匹配的上下文刷新直接提供正文并记录送达，Dashboard 保存后显示已启用。",
+      "forbidden": "仅提供摘要目录、在不匹配的阶段提供内容，或在会话未变化时重复提供同一条记录。",
+      "rootCause": "正文交付按记忆类型判断，遗漏了用户明确保存的任务经验；Dashboard 将持久化记录状态统一解释为已验证。",
+      "tests": [
+        {
+          "file": "test/domains/comet-plugin/context-retrieval.test.ts",
+          "namePattern": "^task context retrieval delivers explicitly remembered task experience in the next matching context refresh$",
+          "requiredNames": [
+            "task context retrieval delivers explicitly remembered task experience in the next matching context refresh"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "Windows Playwright Chromium，dashboard-browser.spec.ts > adds global or project memory, explains application, and permanently deletes records，手动保存的新偏好在本次页面会话显示已启用。",
+            "Windows Playwright Chromium，dashboard-browser.spec.ts > adds global or project memory, explains application, and permanently deletes records，新记忆仍显示已启用；详情显示实际提供的摘要、匹配原因和交付历史。旧学习状态和成功反馈不再显示。"
+          ]
+        }
+      ]
+    }
+  ]
+}

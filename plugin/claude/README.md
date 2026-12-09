@@ -21,7 +21,9 @@ claude plugin install comet@comet-market --scope project
 
 ## 从文件式安装切换
 
-已有 `comet init` 安装时，先保持插件停用。首次激活项目时，`comet workflow resolve . --activate --json` 会从用户级文件式安装复制 Router。因此，有用户级文件式安装的新项目应先运行一次该命令，再按下文移除写入项目的原 Router。已有 Comet 配置的项目可直接检查 Hook。在 Claude Code 的 Hook 界面检查命中的 Comet Router，并按来源检查项目的 `.claude/settings.local.json`、`.claude/settings.json` 和用户的 `~/.claude/settings.json`（或配置目录中的等效文件）。备份对应的设置文件，只移除已确认由原 Comet 安装写入的 `PreToolUse` 项，其中会调用 Comet 下的 `comet-hook-router.mjs` 或旧版 Comet Guard。保留同组的用户 Hook、其他设置和项目中的 `.comet` 数据。启用插件并开启新会话，在 Hook 界面确认 `Write` 和 `Edit` 使用插件的 Router。继续使用文件式安装的项目可保持插件停用。后续升级使用 Claude Code 插件管理界面。针对 Claude Code 运行文件式 `comet init` 或 `comet update` 会重新安装原 Router。
+先停用插件。如果新项目使用用户级文件式安装，运行 `comet workflow resolve . --activate --json` 完成首次项目激活。使用 Comet CLI 0.5.9 或更新版本，在项目中运行 `comet plugin migrate . --platform claude`，核对输出后启用插件并新开 Code 会话。在 Hooks 界面确认 Write 和 Edit 各调用一次插件 Router。命令会备份并移除项目和用户设置中识别出的 Comet Router；迁移用户级 Router 会影响共用它的其他项目。
+
+停用或卸载插件后，在原项目运行 `comet plugin restore . --platform claude`，新开 Code 会话核对文件式入口和 Router。若此前按旧指南手动删除了 Router，请从当时的备份合并对应的 Comet Hook。迁移命令只能恢复已记录的移除。
 
 ## 工作流和 Dashboard
 

@@ -24,13 +24,13 @@ export async function buildPluginIntegration(pluginRoot, language = 'zh') {
       assets.skills.filter((file) => file.endsWith('/SKILL.md')).map((file) => file.split('/')[0]),
     ),
   ];
-  catalog.skills = Object.fromEntries(names.map((name) => [name, catalog.skills[name] ?? []]));
   for (const name of names) {
+    const hashes = (catalog.skills[name] ??= []);
     for (const root of ['assets/skills', 'assets/skills-zh']) {
       const hash = digest(
         await fs.readFile(resolveRepositoryPath(`${root}/${name}/SKILL.md`), 'utf8'),
       );
-      if (!catalog.skills[name].includes(hash)) catalog.skills[name].push(hash);
+      if (!hashes.includes(hash)) hashes.push(hash);
     }
   }
   for (const file of assets.rules ?? []) {

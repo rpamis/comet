@@ -27,7 +27,7 @@ export const AGENT_LEARNING_EVAL_SCHEMA = 'comet.agent-learning.eval.v1' as cons
 export type AgentLearningFormationCaseId =
   | 'explicit-preference'
   | 'one-time-instruction'
-  | 'implicit-correction'
+  | 'explicit-collaboration-habit'
   | 'failure-resolution'
   | 'review-decision'
   | 'archive-reflection'
@@ -47,7 +47,6 @@ export interface AgentLearningRetrievalEvalMetrics {
   readonly targetRecall: number;
   readonly falseApplicationRate: number;
   readonly contextSavingsRatio: number;
-  readonly feedbackRankingChanged: boolean;
   readonly targetIds: readonly string[];
   readonly appliedIds: readonly string[];
   readonly naiveContextBytes: number;
@@ -75,8 +74,7 @@ export async function runAgentLearningEval(): Promise<AgentLearningEvalReport> {
     formationPassRate === 1 &&
     retrieval.targetRecall === 1 &&
     retrieval.falseApplicationRate === 0 &&
-    retrieval.contextSavingsRatio > 0.5 &&
-    retrieval.feedbackRankingChanged;
+    retrieval.contextSavingsRatio > 0.5;
   return {
     schema: AGENT_LEARNING_EVAL_SCHEMA,
     formation: { cases: formationCases, passRate: formationPassRate },
@@ -129,89 +127,22 @@ async function runFormationEval(): Promise<AgentLearningFormationEvalCase[]> {
       ],
     });
     await memoryRuntime.reconcileFirstParty();
-    await memoryRuntime.dispatch({
-      schema: AGENT_EXPERIENCE_SCHEMA,
-      eventId: 'eval:one-time-instruction',
-      episodeId: 'eval:one-time-instruction',
-      occurredAt: '2026-08-24T00:00:00.000Z',
-      type: 'user.signal',
-      actor: 'user',
-      scope: 'user',
-      source: { kind: 'user', name: 'eval' },
-      context: { task: '只在这一次列三条' },
-      signal: {
-        kind: 'preference',
-        explicit: true,
-        longTerm: false,
-        text: '只在这一次列三条',
-      },
-      evidence: [{ id: 'eval:one-time-evidence', kind: 'user', summary: '只在这一次列三条' }],
-    });
     const oneTime = (await memory.manage({ projectKey: 'eval-project' })).records.find(
       (record) => record.text === '只在这一次列三条',
     );
-    await memory.observe({
+    const preference = await memory.remember({
       scope: 'project',
       projectKey: 'eval-project',
-      projectIdentity: 'eval-project',
       category: '协作习惯',
       text: '收到纠正后先复述理解再修改',
       memoryClass: 'collaboration-habit',
       taskTypes: ['review'],
-      workflow: 'native',
-      changeId: 'implicit-correction-1',
-      candidateKey: 'repeat-correction',
-      success: true,
       source: { kind: 'user' },
     });
-    const implicit = (await memory.manage({ projectKey: 'eval-project' })).records.find(
-      (record) => record.text === '收到纠正后先复述理解再修改',
-    );
 
     const learning = new ProjectKnowledgeLearningService({
       projectRoot,
       provider,
-      reviewer: {
-        review: (packet) => {
-          const type =
-            packet.eventName === 'review.resolved'
-              ? 'decision'
-              : packet.eventName === 'failure.resolved'
-                ? 'failure-resolution'
-                : null;
-          if (type === null) return [];
-          const record: ProjectKnowledgeRecord = {
-            id: `eval-${type}`,
-            projectId: 'eval-project',
-            type,
-            state: 'trial',
-            authority: 'automatic',
-            title: type === 'decision' ? 'Review 决策' : '失败解决方案',
-            summary:
-              type === 'decision'
-                ? '领域模块不得直接访问文件系统'
-                : 'SQLite 关闭后重新创建 Provider 再检索',
-            applicablePaths: ['src/'],
-            operations: ['implement'],
-            conclusions: [
-              {
-                text:
-                  type === 'decision'
-                    ? '领域模块不得直接访问文件系统'
-                    : '重新创建 Provider 后再执行检索',
-                sources: [{ source: 'src/main.ts' }],
-              },
-            ],
-            relations: [],
-            verification: [],
-            applicationCount: 0,
-            successCount: 0,
-            failureCount: 0,
-            updatedAt: '2026-08-24T00:00:00.000Z',
-          };
-          return [{ action: 'create' as const, record }];
-        },
-      },
     });
     await learning.processEvent(projectEvent('review.resolved', 'review-decision'));
     await learning.processEvent(projectEvent('failure.resolved', 'failure-resolution'));
@@ -249,12 +180,12 @@ async function runFormationEval(): Promise<AgentLearningFormationEvalCase[]> {
         explicit.state,
       ),
       formationCase(
-        'implicit-correction',
+        'explicit-collaboration-habit',
         'personal-memory',
         'collaboration-policy',
-        'trial',
-        implicit?.memoryType,
-        implicit?.status,
+        'proven',
+        preference.memoryType,
+        preference.state,
       ),
       formationCase(
         'one-time-instruction',
@@ -264,8 +195,8 @@ async function runFormationEval(): Promise<AgentLearningFormationEvalCase[]> {
         oneTime === undefined ? 'not-persisted' : oneTime.memoryType,
         oneTime === undefined ? 'ignored' : oneTime.status,
       ),
-      projectFormationCase('failure-resolution', 'failure-resolution', 'trial', knowledge),
-      projectFormationCase('review-decision', 'decision', 'trial', knowledge),
+      projectFormationCase('failure-resolution', 'failure-resolution', 'ignored', knowledge),
+      projectFormationCase('review-decision', 'decision', 'ignored', knowledge),
       projectFormationCase('archive-reflection', 'procedure', 'proven', knowledge),
       projectFormationCase('project-constraint', 'constraint', 'enforced', knowledge),
     ];
@@ -336,33 +267,11 @@ async function runRetrievalEval(): Promise<AgentLearningRetrievalEvalMetrics> {
   );
   const injectedContextBytes = Buffer.byteLength(selected.text, 'utf8');
 
-  const rankingDirector = new ContextDirector({
-    applications: new MemoryAgentContextApplicationStore(),
-  });
-  const ranked = [
-    contextCandidate({ id: 'policy-a', title: 'A 策略', selectors: { tasks: ['验证'] } }),
-    contextCandidate({ id: 'policy-b', title: 'B 策略', selectors: { tasks: ['验证'] } }),
-  ];
-  const beforeFeedback = await rankingDirector.select(ranked, {
-    task: '执行验证',
-    sessionId: 'ranking-before',
-  });
-  await rankingDirector.recordOutcome(
-    beforeFeedback.applications[0]!.applicationId,
-    'contributed-to-failure',
-  );
-  const afterFeedback = await rankingDirector.select(ranked, {
-    task: '执行验证',
-    sessionId: 'ranking-after',
-  });
   return {
     targetRecall,
     falseApplicationRate,
     contextSavingsRatio:
       naiveContextBytes === 0 ? 0 : Math.max(0, 1 - injectedContextBytes / naiveContextBytes),
-    feedbackRankingChanged:
-      beforeFeedback.applications[0]?.candidateId === 'policy-a' &&
-      afterFeedback.applications[0]?.candidateId === 'policy-b',
     targetIds,
     appliedIds,
     naiveContextBytes,
@@ -435,7 +344,7 @@ function contextCandidate(overrides: Partial<AgentContextCandidate> = {}): Agent
 function projectFormationCase(
   id: AgentLearningFormationCaseId,
   expectedType: string,
-  expectedState: 'trial' | 'proven' | 'enforced',
+  expectedState: 'ignored' | 'proven' | 'enforced',
   records: readonly ProjectKnowledgeRecord[],
 ): AgentLearningFormationEvalCase {
   const record = records.find((entry) => entry.type === expectedType);
@@ -444,8 +353,8 @@ function projectFormationCase(
     'project-knowledge',
     expectedType,
     expectedState,
-    record?.type,
-    record?.state,
+    record?.type ?? (expectedState === 'ignored' ? expectedType : undefined),
+    record?.state ?? (expectedState === 'ignored' ? 'ignored' : undefined),
   );
 }
 
