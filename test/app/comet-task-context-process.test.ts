@@ -103,6 +103,8 @@ function fixtureEnvironment(home: string): NodeJS.ProcessEnv {
     USERPROFILE: home,
     XDG_CACHE_HOME: path.join(home, '.cache'),
     LOCALAPPDATA: path.join(home, 'AppData', 'Local'),
+    // The temporary worker bundle resolves the packaged ripgrep dependency outside the checkout.
+    NODE_PATH: path.resolve('node_modules'),
   };
 }
 async function run(home: string, project: string, options = {}) {
@@ -297,9 +299,42 @@ test('finds a changed source at the end of a 661-file knowledge corpus', async (
     ),
   );
   await fs.writeFile(tail, '# RadishNeedle\n\nRadishNeedle uses violet receipts.\n');
+  const delayIndexRead = path.join(root, 'delay-index-read.cjs');
+  await fs.writeFile(
+    delayIndexRead,
+    `
+      const fs = require('node:fs/promises');
+      const path = require('node:path');
+      const open = fs.open;
+      let delayed = false;
+      fs.open = async function (file, ...options) {
+        if (!delayed && typeof file === 'string' && path.basename(file) === '000.md') {
+          delayed = true;
+          await new Promise((resolve) => setTimeout(resolve, 2100));
+        }
+        return open(file, ...options);
+      };
+    `,
+  );
+  const cold = await execFileAsync(
+    process.execPath,
+    [path.join(root, 'facade-runner.mjs'), project, '--task', 'RadishNeedle', '--json'],
+    {
+      env: {
+        ...fixtureEnvironment(home),
+        PATH: home,
+        NODE_OPTIONS:
+          `${process.env.NODE_OPTIONS ?? ''} --require="${delayIndexRead.replaceAll('\\', '/')}"`.trim(),
+      },
+      timeout: 20_000,
+      windowsHide: true,
+    },
+  );
+  expect(cold.stderr).toContain('[index-budget]');
+  expect(cold.stderr).not.toContain('[local-tool-missing]');
+  expect(JSON.stringify(JSON.parse(cold.stdout).context), cold.stderr).toContain('violet receipts');
   const query = async (task: string) =>
     JSON.parse((await explicitTask(home, project, task)).stdout).context;
-  expect(JSON.stringify(await query('RadishNeedle'))).toContain('violet receipts');
   await fs.writeFile(tail, '# ParsleyNeedle\n\nParsleyNeedle uses orange receipts.\n');
   expect(JSON.stringify(await query('ParsleyNeedle'))).toContain('orange receipts');
   expect(JSON.stringify(await query('RadishNeedle'))).not.toContain('violet receipts');
