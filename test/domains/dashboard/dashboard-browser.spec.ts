@@ -3952,6 +3952,7 @@ test('adds global or project memory, explains application, and permanently delet
       text: '默认使用中文回复',
       evidenceCount: 2,
       applicationCount: 1,
+      contextApplicationCount: 24,
       successCount: 1,
       failureCount: 0,
       lastApplication: {
@@ -4270,6 +4271,16 @@ test('adds global or project memory, explains application, and permanently delet
   ).toBeVisible();
   expect(managedRecords).toHaveLength(1);
   expect(rememberRequest).toBeUndefined();
+  await page
+    .getByRole('region', { name: '个人记忆列表' })
+    .getByText('默认使用中文回复', { exact: true })
+    .click();
+  await expect(
+    page
+      .locator('[data-dashboard-scroll="personal-memory-inspector"]')
+      .getByText('提供给 Agent 的次数', { exact: true })
+      .locator('..'),
+  ).toHaveText('提供给 Agent 的次数24');
   await memorySearch.clear();
   const memorySort = page.getByRole('combobox', { name: '记忆排序方式' });
   const memorySortControl = memorySort.locator(

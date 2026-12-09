@@ -9711,7 +9711,11 @@ function PersonalMemoryCenter({ data, readOnly = false, demo = false, onInvoke, 
                   </div>
                   <div>
                     <span>{t('提供给 Agent 的次数')}</span>
-                    <strong>{selectedRecord.applicationCount ?? 0}</strong>
+                    <strong>
+                      {selectedRecord.contextApplicationCount ??
+                        selectedRecord.applicationHistory?.length ??
+                        0}
+                    </strong>
                   </div>
                 </div>
                 {selectedRecord.reason && <p>{selectedRecord.reason}</p>}

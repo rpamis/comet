@@ -22,13 +22,10 @@ function compressDashboardMcpScript(script) {
     try {
       const bytes = Uint8Array.from(atob(${JSON.stringify(encoded)}), (value) => value.charCodeAt(0));
       const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
-      const code = await new Response(stream).arrayBuffer();
-      const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
-      try {
-        await import(url);
-      } finally {
-        URL.revokeObjectURL(url);
-      }
+      const module = document.createElement('script');
+      module.type = 'module';
+      module.textContent = await new Response(stream).text();
+      document.head.append(module);
     } catch (error) {
       document.getElementById('connection-status').textContent = '无法加载 Comet Dashboard：' + error.message;
     }

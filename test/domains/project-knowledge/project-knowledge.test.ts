@@ -1614,6 +1614,83 @@ describe('project knowledge corpus and local provider', () => {
 });
 
 describe('remote project knowledge provider', () => {
+  test('delivers applicable user rules before remote search finishes', async () => {
+    const root = await tempProject();
+    const projectId = resolveStableProjectId(root);
+    const rule = createUserProjectKnowledgeRecord(
+      {
+        type: 'constraint',
+        title: 'Verify indexed files',
+        summary: 'Run the focused verification for indexed source files.',
+        applicablePaths: ['src/'],
+        operations: [],
+        phases: [],
+        sources: [],
+        verification: [],
+      },
+      projectId,
+    );
+    const reports: string[][] = [];
+    let releaseSearch!: () => void;
+    const pendingSearch = new Promise<void>((resolve) => (releaseSearch = resolve));
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      const { input, operation, projectId } = JSON.parse(String(init.body));
+      if (input.kind === 'search') await pendingSearch;
+      return new Response(
+        JSON.stringify({
+          schema: 'comet.project-knowledge.provider.v1',
+          operation,
+          projectId,
+          result:
+            input.kind === 'list'
+              ? {
+                  kind: 'list',
+                  records: [rule, { ...rule, id: 'other-scope', applicablePaths: ['docs/'] }],
+                  truncated: false,
+                }
+              : { kind: 'search', results: [], records: [], hits: [], truncated: false },
+        }),
+      );
+    });
+    let complete:
+      | ReturnType<
+          NonNullable<Awaited<ReturnType<typeof createProjectKnowledgeModule>>['provideContext']>
+        >
+      | undefined;
+    try {
+      const storage = await new MemoryPluginStorageStore().open(
+        'comet.project-knowledge',
+        'project',
+        projectId,
+      );
+      const module = await createProjectKnowledgeModule(
+        { storage, reportDiagnostic: () => undefined } as never,
+        {
+          projectRoot: root,
+          cacheRoot: root,
+          knowledgeConfig: {
+            provider: 'remote',
+            remote: { endpoint: 'https://example.test/knowledge', timeout_ms: 5000 },
+          },
+        },
+      );
+      complete = module.provideContext!({
+        task: 'Verify indexed files',
+        path: 'src/index.ts',
+        projectId,
+        reportPartialContext: (candidates) => reports.push(candidates.map(({ id }) => id)),
+      });
+      await vi.waitFor(() => expect(reports).toEqual([[rule.id]]));
+      releaseSearch();
+      await expect(complete).resolves.toMatchObject([{ id: rule.id }]);
+    } finally {
+      releaseSearch();
+      await complete;
+      vi.unstubAllGlobals();
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
   test('sends the provider envelope and keeps server order without retry', async () => {
     const fetch = vi.fn(async (_url: string, init: RequestInit) => {
       expect(init.method).toBe('POST');

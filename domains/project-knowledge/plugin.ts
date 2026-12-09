@@ -831,7 +831,7 @@ async function createProjectKnowledgeModule(
         await ensureProjectModel(activeProvider, true);
         const projectId = request.projectId ?? resolveStableProjectId(options.projectRoot);
         const provider = activeProvider;
-        const [response, userRecords] = await Promise.all([
+        const [response, userCandidates] = await Promise.all([
           searchProjectKnowledge({
             projectRoot: options.projectRoot,
             cacheRoot: options.cacheRoot,
@@ -864,38 +864,49 @@ async function createProjectKnowledgeModule(
                 message: `项目知识读取失败：${error instanceof Error ? error.message : String(error)}`,
               });
               return [];
+            })
+            .then((records) => {
+              const applicable = records.filter((record) =>
+                contextSelectorsMatch(
+                  {
+                    projectId: record.projectId,
+                    paths: record.applicablePaths,
+                    operations: record.operations,
+                    phases: record.phases,
+                  },
+                  { ...query, projectId },
+                ),
+              );
+              const rules = applicable.map((record, rank) =>
+                projectKnowledgeContextCandidate(
+                  { source: `record:${record.id}`, content: record.summary, record },
+                  request.projectId,
+                  options.language,
+                  rank,
+                ),
+              );
+              if (rules.length) request.reportPartialContext?.(rules);
+              return rules;
             }),
         ]);
         if (response.diagnostics.length > 0) request.reportRetrievalIssue?.();
         for (const diagnostic of response.diagnostics) reportDiagnostic(diagnostic);
         clearRecoveredLocalSearchDiagnostic(response);
-        const applicableUserRecords = userRecords.filter((record) =>
-          contextSelectorsMatch(
-            {
-              projectId: record.projectId,
-              paths: record.applicablePaths,
-              operations: record.operations,
-              phases: record.phases,
-            },
-            { ...query, projectId },
-          ),
+        const userRecordIds = new Set(userCandidates.map((candidate) => candidate.id));
+        const results = response.results.filter(
+          (result) =>
+            (result.record === undefined || !userRecordIds.has(result.record.id)) &&
+            (result.memory === undefined || !isManualProjectMemory(result.memory)),
         );
-        const userRecordIds = new Set(applicableUserRecords.map((record) => record.id));
-        const results = [
-          ...applicableUserRecords.map((record) => ({
-            source: `record:${record.id}`,
-            content: record.summary,
-            record,
-          })),
-          ...response.results.filter(
-            (result) =>
-              (result.record === undefined || !userRecordIds.has(result.record.id)) &&
-              (result.memory === undefined || !isManualProjectMemory(result.memory)),
-          ),
-        ];
         candidates.push(
+          ...userCandidates,
           ...results.map((result, rank) =>
-            projectKnowledgeContextCandidate(result, request.projectId, options.language, rank),
+            projectKnowledgeContextCandidate(
+              result,
+              request.projectId,
+              options.language,
+              userCandidates.length + rank,
+            ),
           ),
         );
       } catch (error) {
