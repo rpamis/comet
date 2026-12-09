@@ -298,7 +298,8 @@ describe('Comet Native Skills', () => {
             '只有平台确认原执行及其后代已停止后',
             '保留原 `runId` 和 worktree',
             '不得取消或重新派发，也不得继续修改该 worktree',
-            '结果返回主 Agent，由主 Agent 顺序提交',
+            '带 `--save-result` 的 Child Builder 先执行回报命令，主 Agent 再用 `native next` 接收',
+            '其余子任务将结果返回主 Agent，由主 Agent 顺序提交',
             '子任务只写自己的 worktree，不直接推进父 Run',
           ]
         : [
@@ -310,7 +311,8 @@ describe('Comet Native Skills', () => {
             'Only after the platform confirms that the original execution and its descendants have stopped',
             'preserve the original `runId` and worktree',
             'do not cancel or redispatch the task or continue modifying that worktree',
-            'results to return to the parent for sequential submission',
+            'A Child Builder with `--save-result` in its task package saves its report first. The parent receives it with `native next`.',
+            'Other child tasks return their results to the parent for sequential submission.',
             'Children write only their own worktrees and do not advance the parent Run directly',
           ])
         expect(supervisor, language + ': ' + term).toContain(term);

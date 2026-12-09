@@ -20,7 +20,6 @@ describe('internal Skill assets', () => {
   it('binds every Classic entry Skill to an explicit current change', async () => {
     const skillNames = [
       'comet-classic',
-      'comet-open',
       'comet-design',
       'comet-build',
       'comet-verify',
@@ -39,6 +38,14 @@ describe('internal Skill assets', () => {
       expect(english, `${name} English selection protocol`).toContain(
         'comet state select <change-name>',
       );
+    }
+
+    for (const root of ['assets/skills-zh', 'assets/skills']) {
+      const open = await readSkillWithCompat(root, 'comet-open');
+      expect(open).toContain(
+        'comet state init <name> full --isolation <selected-isolation> --select --json',
+      );
+      expect(open).toContain('../comet-classic/reference/scripts.md#');
     }
 
     const [chineseRule, englishRule] = await Promise.all([

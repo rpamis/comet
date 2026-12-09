@@ -912,7 +912,7 @@ describe('Native dispatch CLI presentation', () => {
     expect(compact.data.outcomeRequest).toBeUndefined();
     expect(compact.data.failureOutcomeRequest).toBeUndefined();
     expect(compact.data.continuation.userCommunication.agentInstruction).toContain(
-      'original claimed task',
+      'Execution state is unknown; check the original task or recover its actual report.',
     );
     expect(compact.data.activeActions[0].outcomeRequestRef).toBe('resultRequest');
     expect(compact.data.activeActions[0]).not.toHaveProperty('outcomeRequest');

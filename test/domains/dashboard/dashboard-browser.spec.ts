@@ -1509,7 +1509,8 @@ test('plays usage chart entry once, rolls interwoven mini chart strands and resp
         .every((animation) => previous.includes(animation) && animation.playState === 'finished');
     }),
   ).toBe(true);
-  await panel.locator('.usage-summary-stat-4').screenshot({
+  const latencyMetric = panel.locator('.usage-summary-stat').filter({ hasText: '检索耗时 P95' });
+  await latencyMetric.screenshot({
     path: path.join(os.tmpdir(), 'comet-mini-latency-braid.png'),
   });
   const refreshedFrame = await braid.evaluate((element: HTMLCanvasElement) => element.toDataURL());
@@ -1805,7 +1806,7 @@ test('keeps missing context usage unknown and localizes the panel', async ({ pag
   await page.getByRole('menuitem', { name: '可观测' }).click();
   await page.getByRole('tab', { name: '个人记忆', exact: true }).click();
   const panel = page.getByRole('region', { name: '个人记忆检索与使用' });
-  await expect(panel.locator('dd')).toHaveText(['—', '—', '—', '—', '—']);
+  await expect(panel.locator('dd')).toHaveText(['—', '—', '—']);
   await expect(panel.getByRole('button', { name: '查看最近任务' })).toBeDisabled();
   await expect(panel.getByRole('group', { name: '最近请求耗时曲线' })).toHaveCount(0);
   await expect(panel.getByRole('region', { name: '最近检索耗时' })).toContainText('尚无耗时记录');
@@ -1841,14 +1842,6 @@ test('shows zero activity honestly and charts a single zero-duration request wit
     limitedRequests: 0,
     fullDeliveries: 0,
     recommendations: 0,
-    feedbackCount: 0,
-    feedbackRate: null as number | null,
-    successes: 0,
-    corrections: 0,
-    failures: 0,
-    ignored: 0,
-    overridden: 0,
-    successRate: null,
     p95Ms: null as number | null,
     lastQueryMs: null as number | null,
     recentTasks: [] as Array<Record<string, unknown>>,
@@ -1863,14 +1856,13 @@ test('shows zero activity honestly and charts a single zero-duration request wit
   const panel = page.getByRole('region', { name: '个人记忆检索与使用' });
   await expect(panel.getByRole('group', { name: '最近请求耗时曲线' })).toHaveCount(0);
   await expect(panel).toContainText('统计从后续任务开始，不补造历史数据');
-  await expect(panel.locator('dd')).toHaveText(['—', '0', '—', '—', '—']);
+  await expect(panel.locator('dd')).toHaveText(['—', '0', '—']);
   usage = {
     ...usage,
     requests: 1,
     hits: 1,
     hitRate: 1,
     recommendations: 1,
-    feedbackRate: 0,
     p95Ms: 0,
     lastQueryMs: 0,
     recentTasks: [
@@ -1901,7 +1893,7 @@ test('shows zero activity honestly and charts a single zero-duration request wit
   await expect(chart.getByRole('button')).toHaveCount(1);
   await expect(chart.getByRole('button', { name: '查看检索请求：孤立检索，0 ms' })).toBeVisible();
   await expect(panel).toContainText('仅展示最近 1 条有耗时记录的检索请求，按时间排序。');
-  await expect(panel.locator('dd')).toHaveText(['100%', '0', '0 ms', '—', '0%']);
+  await expect(panel.locator('dd')).toHaveText(['100%', '0', '0 ms']);
   await expect(panel).not.toContainText('NaN');
   await expect(panel).not.toContainText('undefined');
 });
@@ -5527,8 +5519,8 @@ test('keeps personal memory context and application history easy to scan', async
   ).toHaveCSS('font-size', '13px');
   const historyMeta = historyEntry.locator('footer');
   await expect(historyMeta).toContainText('2026-08-29 02:16');
-  await expect(historyMeta).toContainText('应用成功');
   await expect(historyMeta.locator('time')).toHaveCSS('font-size', '13px');
+  await expect(historyMeta.locator('span')).toHaveText('完整内容');
   await expect(historyMeta.locator('span')).toHaveCSS('font-size', '13px');
 
   const memoryInspector = page.getByLabel('记忆应用详情');

@@ -70,7 +70,6 @@ describe('Native project configuration', () => {
       ambient_resume: true,
       change_walkthrough: true,
       memory: {
-        learning: true,
         retrieval: true,
       },
       knowledge: {
@@ -102,6 +101,7 @@ describe('Native project configuration', () => {
     expect(source).toContain('archive_confirmation: automatic');
     expect(source).toContain('max_verify_failures: 5');
     expect(source).not.toMatch(/^\s+snapshot:/mu);
+    expect(source).not.toMatch(/^\s+learning:/mu);
   });
 
   it('does not write Native project config through a linked .comet directory', async () => {

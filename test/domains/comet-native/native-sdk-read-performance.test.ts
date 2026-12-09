@@ -417,7 +417,7 @@ describe('Native SDK read work budgets', () => {
     );
     expect(waiting.pendingAction).toBeUndefined();
     expect(waiting.continuation.userCommunication.agentInstruction).toContain(
-      'original claimed task',
+      'Execution state is unknown; check the original task or recover its actual report.',
     );
     const continued = await advanceNativeSdkChange(root, name);
     expect(continued.exitCode).toBe(0);

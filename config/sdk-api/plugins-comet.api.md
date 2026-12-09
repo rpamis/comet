@@ -8,7 +8,7 @@
 export class CometPluginBridge {
     constructor(runtime: PluginRuntime, projectId: string, language?: MemoryLanguage, contextDirector?: ContextDirector, applicationStore?: AgentContextApplicationStore | undefined, persistContextApplications?: boolean, usageTracker?: ContextUsageTracker | undefined);
     // (undocumented)
-    collectContext(request: CometPluginContextRequest): Promise<CometPluginContextContribution[]>;
+    collectContext(request: CometPluginContextRequest, budget?: TaskContextBudget): Promise<CometPluginContextContribution[]>;
     // (undocumented)
     configureMemoryRemote(url: string): Promise<unknown>;
     // (undocumented)
@@ -110,6 +110,16 @@ export interface CometPluginContextRequest {
 
 // @public (undocumented)
 export function createDefaultCometPluginBridge(options: CometPluginBridgeOptions): Promise<CometPluginBridge>;
+
+// @public (undocumented)
+export interface TaskContextBudget {
+    // (undocumented)
+    readonly deadline: number;
+    // (undocumented)
+    readonly deliver?: (context: readonly CometPluginContextContribution[]) => Promise<void>;
+    // (undocumented)
+    readonly onIncomplete: (sources: readonly string[], timedOut: boolean) => void;
+}
 
 // (No @packageDocumentation comment for this package)
 

@@ -51,6 +51,8 @@ describe('built CLI smoke', () => {
       'claude',
       '--workflow',
       'native',
+      '--codegraph',
+      'skip',
     );
     expect(initialized.status, initialized.stderr || initialized.stdout).toBe(0);
     const retired = path.join(projectRoot, '.claude', 'skills', 'comet-memory');

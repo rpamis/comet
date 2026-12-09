@@ -373,6 +373,7 @@ export interface PluginContextRequest {
     readonly phase?: string;
     // (undocumented)
     readonly projectId?: string;
+    readonly reportPartialContext?: (values: readonly AgentContextCandidate[]) => void;
     readonly reportRetrievalIssue?: () => void;
     // (undocumented)
     readonly sessionId?: string;
@@ -478,7 +479,7 @@ export interface PluginRecord {
 export class PluginRuntime {
     constructor(options: PluginRuntimeOptions);
     // (undocumented)
-    collectContext(request: PluginContextRequest, scope: PluginScopeTarget, onQuery?: (sample: ContextQuerySample) => void): Promise<AgentContextCandidate[]>;
+    collectContext(request: PluginContextRequest, scope: PluginScopeTarget, onQuery?: (sample: ContextQuerySample) => void, onCandidates?: (values: readonly AgentContextCandidate[]) => void): Promise<AgentContextCandidate[]>;
     // (undocumented)
     configure(id: string, config: Readonly<Record<string, unknown>>): Promise<void>;
     // (undocumented)
