@@ -151,6 +151,7 @@ export const readHookCurrentSelection = memoizedHookRead(
 export async function writeCometCurrentSelection(
   projectRoot: string,
   selection: CometCurrentSelection | CometNoSelection,
+  options: { beforeCommit?: () => void | Promise<void> } = {},
 ): Promise<void> {
   const parsed = parseSelection(JSON.stringify(selection));
   if (parsed.legacy) throw new Error('cannot write a legacy current change selection');
@@ -160,6 +161,7 @@ export async function writeCometCurrentSelection(
   await fs.mkdir(path.dirname(file), { recursive: true });
   try {
     await fs.writeFile(temporary, `${JSON.stringify(parsed.selection, null, 2)}\n`, 'utf8');
+    if (options.beforeCommit) await options.beforeCommit();
     await fs.rename(temporary, file);
   } catch (error) {
     await fs.rm(temporary, { force: true });

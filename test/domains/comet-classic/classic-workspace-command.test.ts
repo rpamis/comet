@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { classicWorkspaceCommand } from '../../../domains/comet-classic/classic-workspace-command.js';
 import { runClassicCli } from '../../../domains/comet-classic/classic-cli.js';
+import { readClassicState } from '../../../domains/comet-classic/classic-store.js';
 import { ensureCliBuilt } from '../../helpers/ensure-cli-built.js';
 
 const { listWorktrees } = vi.hoisted(() => ({ listWorktrees: vi.fn() }));
@@ -349,6 +350,71 @@ describe('classicWorkspaceCommand', () => {
     expect(selected.stdout).toMatch(/Malformed Classic task ID/);
     expect(await fs.readFile(selection, 'utf8')).toBe(previous);
   }, 180_000);
+
+  it.each(['branch', 'state'] as const)(
+    'preserves the previous selection when the target %s changes before publication',
+    async (changed) => {
+      const name = 'pending-select';
+      const identity = '00000000-0000-4000-8000-000000000618';
+      const target = path.join(root, 'selection-target');
+      git(root, 'worktree', 'add', '-b', 'target', target);
+      worktrees.push(target);
+      await seedChange(target, name, 'target');
+      const state = path.join(target, 'openspec', 'changes', name, '.comet.yaml');
+      await fs.appendFile(state, 'change_id: ' + identity + '\n');
+      const previousState = await fs.readFile(state, 'utf8');
+      const cometDir = path.join(target, '.comet');
+      const selection = path.join(cometDir, 'current-change.json');
+      const previousSelection = JSON.stringify({
+        schema: 'comet.selection.v2',
+        workflow: 'classic',
+        change: 'previous',
+        branch: 'target',
+      });
+      await fs.writeFile(selection, previousSelection);
+
+      const write = fs.writeFile.bind(fs);
+      const stage = vi.spyOn(fs, 'writeFile').mockImplementation(async (file, content, options) => {
+        await write(file, content, options);
+        if (!String(file).startsWith(selection + '.') || !String(file).endsWith('.tmp')) return;
+        if (changed === 'branch') git(target, 'switch', '-c', 'during-selection');
+        else await write(state, previousState.replace('phase: build', 'phase: verify'));
+      });
+      try {
+        const result = await runClassicCli(
+          ['state', 'select', name, '--checkout', target, '--change-id', identity, '--json'],
+          undefined,
+          { invocationCwd: root, projectRoot: root },
+        );
+        expect(result.exitCode).not.toBe(0);
+        expect(result.stdout).toContain(
+          'Classic ' + changed + ' changed during explicit checkout selection',
+        );
+        expect(await fs.readFile(selection, 'utf8')).toBe(previousSelection);
+        expect((await fs.readdir(cometDir)).sort()).toEqual(['config.yaml', 'current-change.json']);
+        await expect(
+          fs.stat(path.join(root, '.comet', 'current-change.json')),
+        ).rejects.toMatchObject({
+          code: 'ENOENT',
+        });
+      } finally {
+        stage.mockRestore();
+      }
+    },
+  );
+
+  it('rejects a Classic state projection based on a different document snapshot', async () => {
+    const name = 'checked-state';
+    await seedChange(root, name, 'main');
+    const directory = path.join(root, 'openspec', 'changes', name);
+    const file = path.join(directory, '.comet.yaml');
+    const snapshot = await fs.readFile(file, 'utf8');
+    await fs.writeFile(file, snapshot.replace('phase: build', 'phase: verify'));
+
+    await expect(
+      readClassicState(directory, { migrate: false, expectedSource: snapshot }),
+    ).rejects.toThrow('Classic state changed during explicit checkout validation');
+  });
 
   it('rejects a replacement state when reading an explicit Classic selection', async () => {
     await ensureCliBuilt(path.resolve('.'));

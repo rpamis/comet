@@ -250,23 +250,32 @@ export async function selectClassicCheckout(
     details,
     run,
   );
-  if (
-    (await readSdkChangeOwner(workspace.projectRoot, 'classic', changeName, { readOnly: true })) ||
-    (await readClassicChangeIdentity(workspace.projectRoot, directory)).source !== source
-  )
-    throw new Error('Classic state changed during explicit checkout selection');
-  if (
-    runGitCommand(workspace.projectRoot, ['symbolic-ref', '--quiet', '--short', 'HEAD']) !==
-    workspace.branch
-  )
-    throw new Error('Classic branch changed during explicit checkout selection');
-  await writeCometCurrentSelection(workspace.projectRoot, {
-    schema: 'comet.selection.v2',
-    workflow: 'classic',
-    change: changeName,
-    branch: workspace.branch,
-    changeId: workspace.changeId,
-  });
+  await writeCometCurrentSelection(
+    workspace.projectRoot,
+    {
+      schema: 'comet.selection.v2',
+      workflow: 'classic',
+      change: changeName,
+      branch: workspace.branch,
+      changeId: workspace.changeId,
+    },
+    {
+      beforeCommit: async () => {
+        if (
+          (await readSdkChangeOwner(workspace.projectRoot, 'classic', changeName, {
+            readOnly: true,
+          })) ||
+          (await readClassicChangeIdentity(workspace.projectRoot, directory)).source !== source
+        )
+          throw new Error('Classic state changed during explicit checkout selection');
+        if (
+          runGitCommand(workspace.projectRoot, ['symbolic-ref', '--quiet', '--short', 'HEAD']) !==
+          workspace.branch
+        )
+          throw new Error('Classic branch changed during explicit checkout selection');
+      },
+    },
+  );
   return { workspace, state, recovery };
 }
 
