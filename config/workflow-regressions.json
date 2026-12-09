@@ -58532,6 +58532,108 @@
           ]
         }
       ]
+    },
+    {
+      "id": "classic-explicit-checkout-selection-read",
+      "behavior": "读取选择文件失败时拒绝裸选，允许 ENOENT 冷启动。",
+      "sources": ["https://github.com/rpamis/comet/pull/619#discussion_r4859207351"],
+      "coverageLevel": "public-cli",
+      "reproduction": "损坏 JSON 被裸选成功覆盖。",
+      "expected": "报读取或格式错误，保留原文件，缺失时允许选择。",
+      "forbidden": "把异常当作不存在并替换原选择。",
+      "rootCause": "显式选择读取吞掉所有错误。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-workspace-command.test.ts",
+          "namePattern": "^classicWorkspaceCommand preserves a malformed selection instead of selecting implicitly$",
+          "requiredNames": [
+            "classicWorkspaceCommand preserves a malformed selection instead of selecting implicitly"
+          ]
+        },
+        {
+          "file": "test/domains/comet-classic/classic-workspace-command.test.ts",
+          "namePattern": "^classicWorkspaceCommand preserves an unreadable selection instead of selecting implicitly$",
+          "requiredNames": [
+            "classicWorkspaceCommand preserves an unreadable selection instead of selecting implicitly"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-explicit-checkout-rebind-reselect",
+      "behavior": "重绑后提示可保留原 changeId 的同 checkout 重新选择。",
+      "sources": ["https://github.com/rpamis/comet/pull/619#discussion_r4859207363"],
+      "coverageLevel": "public-cli",
+      "reproduction": "重绑成功后 next 报分支不匹配，未给出可执行路径。",
+      "expected": "诊断提示裸 select；执行后保留原身份并继续归档。",
+      "forbidden": "自动改写选择或重新选中另一 worktree 的同名状态。",
+      "rootCause": "旧选择仍带原分支，校验错误未给出续接操作。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-workspace-command.test.ts",
+          "namePattern": "^classicWorkspaceCommand retains explicit identity when rebinding and resuming pending archive delivery$",
+          "requiredNames": [
+            "classicWorkspaceCommand retains explicit identity when rebinding and resuming pending archive delivery"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-explicit-checkout-auto-transition",
+      "behavior": "旧状态缺省 auto_transition 时使用目标配置。",
+      "sources": ["https://github.com/rpamis/comet/pull/619#discussion_r4859207374"],
+      "coverageLevel": "public-cli",
+      "reproduction": "目标配置为 false，显式 next 的 continuation 和文本仍提示自动执行。",
+      "expected": "缺省时按目标配置，显式布尔值优先。",
+      "forbidden": "在配置或显示中把 false 当作缺省。",
+      "rootCause": "显式 next 硬编码了缺省 true。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-workspace-command.test.ts",
+          "namePattern": "^classicWorkspaceCommand uses target project auto_transition for legacy explicit next and prefers saved state$",
+          "requiredNames": [
+            "classicWorkspaceCommand uses target project auto_transition for legacy explicit next and prefers saved state"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-explicit-checkout-delivery-done",
+      "behavior": "确认交付终态后不提供可执行归档续行。",
+      "sources": ["https://github.com/rpamis/comet/pull/619#discussion_r4859207392"],
+      "coverageLevel": "public-cli",
+      "reproduction": "真实本地归档提交已可验证，nextAction 为 done，仍带 delivery continuation。",
+      "expected": "仅提供终态，待交付时保留归档续行。",
+      "forbidden": "终态暴露可执行归档 Skill。",
+      "rootCause": "显式 next 将旧 recovery continuation 与终态一起输出。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-workspace-command.test.ts",
+          "namePattern": "^classicWorkspaceCommand reports completed explicit archive delivery without runnable continuation$",
+          "requiredNames": [
+            "classicWorkspaceCommand reports completed explicit archive delivery without runnable continuation"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-explicit-checkout-language",
+      "behavior": "旧状态缺省 language 时使用目标配置。",
+      "sources": ["https://github.com/rpamis/comet/pull/619#discussion_r4859207411"],
+      "coverageLevel": "public-cli",
+      "reproduction": "目标配置为 zh-CN，旧状态显式 next 仍输出英文摘要。",
+      "expected": "缺省时按目标配置，状态中显式语言优先。",
+      "forbidden": "无条件回退到英文或改写状态。",
+      "rootCause": "显式 next 将缺省字段直接传入 locale 映射。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-workspace-command.test.ts",
+          "namePattern": "^classicWorkspaceCommand uses target project language for legacy explicit next and prefers saved state$",
+          "requiredNames": [
+            "classicWorkspaceCommand uses target project language for legacy explicit next and prefers saved state"
+          ]
+        }
+      ]
     }
   ],
   "historicalTestMigrations": [

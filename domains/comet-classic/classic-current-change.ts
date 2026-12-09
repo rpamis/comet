@@ -199,9 +199,9 @@ async function validateSelectableChange(projectRoot: string, changeName: string)
 }
 
 export async function readExplicitClassicSelection(projectRoot: string, name: string) {
-  const current = await readCometCurrentSelection(projectRoot).catch(() => undefined);
+  const current = await readCometCurrentSelection(projectRoot);
   if (
-    current?.status === 'selected' &&
+    current.status === 'selected' &&
     current.selection.workflow === 'classic' &&
     current.selection.change === name &&
     current.selection.changeId
@@ -225,7 +225,9 @@ export async function resolveExplicitClassicSelection(
     allowArchived,
   );
   if (checked.workspace.branch !== selection.branch)
-    throw new Error('Classic selection no longer matches the checkout branch');
+    throw new Error(
+      `Classic selection no longer matches the checkout branch. Run 'comet state select ${selection.change}' in this checkout to select the same change again.`,
+    );
   return checked;
 }
 

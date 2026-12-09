@@ -424,8 +424,9 @@ function sparseClassicState(record: Record<string, unknown>): ClassicState {
 }
 async function projectConfigValue(
   field: 'context_compression' | 'auto_transition' | 'review_mode' | 'language',
+  projectRoot = classicCommandProjectRoot(),
 ): Promise<string | null> {
-  return (await readClassicConfigValue(field, { cwd: classicCommandProjectRoot() }))?.value ?? null;
+  return (await readClassicConfigValue(field, { cwd: projectRoot }))?.value ?? null;
 }
 export async function projectLanguageDefault(
   projectRoot = classicCommandProjectRoot(),
@@ -448,9 +449,11 @@ async function contextCompression(): Promise<string> {
   }
   return value;
 }
-async function autoTransition(): Promise<string> {
+async function autoTransition(projectRoot = classicCommandProjectRoot()): Promise<string> {
   const value =
-    process.env.COMET_AUTO_TRANSITION ?? (await projectConfigValue('auto_transition')) ?? 'true';
+    process.env.COMET_AUTO_TRANSITION ??
+    (await projectConfigValue('auto_transition', projectRoot)) ??
+    'true';
   if (!['true', 'false'].includes(value)) {
     fail(`ERROR: Invalid auto_transition: '${value}'\nValid values: true, false`);
   }
@@ -1143,7 +1146,7 @@ async function next(
       explicitSelection,
       true,
     );
-    const recovery = await classicRecoveryContext(
+    const { continuation, ...recovery } = await classicRecoveryContext(
       workspace.projectRoot,
       directory,
       state,
@@ -1156,9 +1159,12 @@ async function next(
     const complete = Boolean(
       delivery && ['complete', 'local-verified'].includes(delivery.verification.status),
     );
-    const automatic = state.archived ? true : (state.autoTransition ?? true);
+    const automatic =
+      state.autoTransition ??
+      (state.archived || (await autoTransition(workspace.projectRoot)) === 'true');
     output.data = {
       ...recovery,
+      ...(complete ? {} : { continuation: { ...continuation, automatic } }),
       change: name,
       changeId: workspace.changeId,
       runtimeFormat: 'compat',
@@ -1166,13 +1172,15 @@ async function next(
       configuration: state,
       ...(delivery ? { delivery, nextAction: { kind: complete ? 'done' : 'delivery' } } : {}),
     };
-    const skill = complete ? '' : recovery.continuation.skill;
+    const skill = complete ? '' : continuation.skill;
     output.envelope = classicNextEnvelope({
       name,
       phase: complete ? 'done' : state.phase,
       skill,
-      automatic,
-      locale: classicLocale(state.language),
+      automatic: state.archived || automatic,
+      locale: classicLocale(
+        state.language ?? (await projectLanguageDefault(workspace.projectRoot)),
+      ),
     });
     output.stdout.push(
       output.envelope.summary,
