@@ -2,7 +2,8 @@ import { execFileSync } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { pluginCommand } from '../../app/commands/plugin.js';
 import { parse } from 'smol-toml';
 import { migratePluginInstallation } from '../../domains/skill/plugin-migration.js';
 import { buildPluginIntegration } from '../../scripts/build/build-plugin-integration.mjs';
@@ -155,3 +156,49 @@ it('round trips Claude Router settings while retaining custom hooks and project 
   }
   expect(await fs.readFile(state, 'utf8')).toBe('{"existing":true}');
 });
+
+it.each([false, true])(
+  'reports Claude Router restoration and preserves conflicting edits (%s)',
+  async (conflict) => {
+    const file = path.join(project, '.claude/settings.local.json');
+    const router = {
+      type: 'command',
+      command: buildNodeHookCommand([
+        path.join(project, '.claude/skills/comet/scripts/comet-hook-router.mjs'),
+        '--platform',
+        'claude',
+      ]),
+    };
+    const original = { hooks: { PreToolUse: [{ matcher: 'Write|Edit', hooks: [router] }] } };
+    await put(file, JSON.stringify(original));
+
+    const exitCode = process.exitCode;
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.stubEnv('HOME', home);
+    vi.stubEnv('USERPROFILE', home);
+    vi.stubEnv('CLAUDE_CONFIG_DIR', path.join(home, '.claude'));
+    try {
+      await pluginCommand('migrate', project, { platform: 'claude', json: true });
+      expect(JSON.parse(String(log.mock.calls.at(-1)?.[0])).changed).toContain(file);
+      log.mockClear();
+      if (conflict) await put(file, '{ invalid user edit');
+
+      await pluginCommand('restore', project, { platform: 'claude' });
+      if (conflict) {
+        expect(log).toHaveBeenCalledWith('Changed 0 files; preserved 1 for review.');
+        expect(log).toHaveBeenCalledWith(expect.stringContaining(file));
+        expect(await fs.readFile(file, 'utf8')).toBe('{ invalid user edit');
+        expect(process.exitCode).toBe(1);
+      } else {
+        expect(log).toHaveBeenCalledWith('Changed 1 files; preserved 0 for review.');
+        expect(log).toHaveBeenCalledWith(file);
+        expect(JSON.parse(await fs.readFile(file, 'utf8'))).toEqual(original);
+        expect(process.exitCode).toBe(exitCode);
+      }
+    } finally {
+      vi.unstubAllEnvs();
+      log.mockRestore();
+      process.exitCode = exitCode;
+    }
+  },
+);
