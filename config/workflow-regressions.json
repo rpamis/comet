@@ -58458,6 +58458,63 @@
       ]
     },
     {
+      "id": "classic-explicit-checkout-unbound-compat",
+      "behavior": "尚未选择隔离方式的 Classic Compat 状态可以显式解析和选择。",
+      "sources": ["https://github.com/rpamis/comet/pull/619#discussion_r4849581917"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在带空格和中文的 linked checkout 中初始化无隔离方式的 Compat 状态，98fbcc2 的 resolve 和 select 均返回 70。",
+      "expected": "绝对和相对 checkout 路径都定位到同一状态，选择和下一步保留任务进度。",
+      "forbidden": "要求未配置隔离方式的状态补写分支绑定，或者改变状态和任务。",
+      "rootCause": "将没有分支绑定的 Compat 状态和必须绑定的状态一律与当前分支比较。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-workspace-command.test.ts",
+          "namePattern": "^classicWorkspaceCommand resolves and selects an explicitly checked out Compat change before isolation is chosen$",
+          "requiredNames": [
+            "classicWorkspaceCommand resolves and selects an explicitly checked out Compat change before isolation is chosen"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-explicit-checkout-preserve-selection-on-context-error",
+      "behavior": "显式 Classic select 无法读取恢复信息时保留原选择。",
+      "sources": ["https://github.com/rpamis/comet/pull/619#discussion_r4849439632"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在已有 selection 的 checkout 中选择引用非法任务 ID 的 Compat 状态，98fbcc2 在提示 SELECTED 后报错。",
+      "expected": "公开 CLI 返回计划错误，原 current-change.json 字节不变。",
+      "forbidden": "命令返回恢复错误时把原 selection 替换成目标。",
+      "rootCause": "在读取 Classic 恢复上下文之前已落盘选择。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-workspace-command.test.ts",
+          "namePattern": "^classicWorkspaceCommand preserves the previous selection when explicit recovery cannot read the plan$",
+          "requiredNames": [
+            "classicWorkspaceCommand preserves the previous selection when explicit recovery cannot read the plan"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-explicit-checkout-replacement-identity",
+      "behavior": "读取显式 Classic selection 时拒绝同名同分支的替代状态。",
+      "sources": ["https://github.com/rpamis/comet/pull/619#discussion_r4849439623"],
+      "coverageLevel": "public-cli",
+      "reproduction": "显式选择后仅替换 change_id，98fbcc2 的 state current 仍以成功读取该名称。",
+      "expected": "state current 对原 ID 成功，对换过 ID 的同名状态报告原选择已失效。",
+      "forbidden": "让同名的新状态继承显式选择。",
+      "rootCause": "选择文件只记录名称和分支。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-workspace-command.test.ts",
+          "namePattern": "^classicWorkspaceCommand rejects a replacement state when reading an explicit Classic selection$",
+          "requiredNames": [
+            "classicWorkspaceCommand rejects a replacement state when reading an explicit Classic selection"
+          ]
+        }
+      ]
+    },
+    {
       "id": "classic-explicit-select-target-preflight",
       "behavior": "Classic 显式 select 校验目标 checkout 的状态与布局。",
       "sources": ["https://github.com/rpamis/comet/pull/619#discussion_r4800271903"],

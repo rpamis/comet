@@ -45,6 +45,8 @@ import {
   clearCurrentChangeIf,
   resolveCurrentChange,
   selectClassicCheckout,
+  readExplicitClassicSelection,
+  resolveExplicitClassicSelection,
   selectCurrentChange,
 } from './classic-current-change.js';
 import { collectClassicEvidence } from './classic-evidence.js';
@@ -1130,6 +1132,56 @@ async function next(
 ): Promise<void> {
   validateChangeName(name);
   const projectRoot = classicCommandProjectRoot();
+  const explicitSelection = await readExplicitClassicSelection(projectRoot, name);
+  if (explicitSelection) {
+    if (continueRun)
+      fail(
+        '--continue requires the current built-in Classic SDK Run; use the Compat continuation command.',
+      );
+    const { workspace, directory, state, run } = await resolveExplicitClassicSelection(
+      projectRoot,
+      explicitSelection,
+      true,
+    );
+    const recovery = await classicRecoveryContext(
+      workspace.projectRoot,
+      directory,
+      state,
+      details,
+      run,
+    );
+    const delivery = state.archived
+      ? await readClassicDelivery(workspace.projectRoot, directory)
+      : null;
+    const complete = Boolean(
+      delivery && ['complete', 'local-verified'].includes(delivery.verification.status),
+    );
+    const automatic = state.archived ? true : (state.autoTransition ?? true);
+    output.data = {
+      ...recovery,
+      change: name,
+      changeId: workspace.changeId,
+      runtimeFormat: 'compat',
+      phase: state.phase,
+      configuration: state,
+      ...(delivery ? { delivery, nextAction: { kind: complete ? 'done' : 'delivery' } } : {}),
+    };
+    const skill = complete ? '' : recovery.continuation.skill;
+    output.envelope = classicNextEnvelope({
+      name,
+      phase: complete ? 'done' : state.phase,
+      skill,
+      automatic,
+      locale: classicLocale(state.language),
+    });
+    output.stdout.push(
+      output.envelope.summary,
+      'NEXT: ' +
+        (state.archived ? (complete ? 'done' : 'delivery') : automatic ? 'auto' : 'manual'),
+      ...(skill ? ['SKILL: ' + skill] : []),
+    );
+    return;
+  }
   const owner = readOnly
     ? await readChangeRuntimeOwner(projectRoot, 'classic', name, { readOnly: true })
     : await resolveClassicChangeRuntimeOwner(projectRoot, name);
@@ -2440,7 +2492,17 @@ export const classicStateCommand: ClassicCommandHandler = withProjectContext(
       const [subcommand, ...rest] = args;
       let initializedSdk = false;
       let selectedWithEntry = false;
-      const checkoutScope = subcommand === 'select' ? takeClassicCheckoutScope(rest) : undefined;
+      const suppliedScope = subcommand === 'select' ? takeClassicCheckoutScope(rest) : undefined;
+      const previousExplicit =
+        subcommand === 'select' && !suppliedScope && rest[0]
+          ? await readExplicitClassicSelection(classicCommandProjectRoot(), rest[0])
+          : undefined;
+      const checkoutScope =
+        suppliedScope ??
+        (previousExplicit && {
+          checkout: classicCommandProjectRoot(),
+          changeId: previousExplicit.changeId,
+        });
       const arity: Record<string, number> = {
         scale: 1,
         'task-checkoff': 2,
@@ -3121,10 +3183,12 @@ export const classicStateCommand: ClassicCommandHandler = withProjectContext(
         await rebind(output, rest[0]);
       } else if (subcommand === 'select') {
         if (checkoutScope) {
-          const { workspace, directory, state, run } = await selectClassicCheckout(
+          const { workspace, state, recovery } = await selectClassicCheckout(
             classicCommandProjectRoot(),
             rest[0],
             checkoutScope,
+            rest.includes('--details'),
+            previousExplicit !== undefined,
           );
           output.stderr.push(
             green(
@@ -3132,13 +3196,7 @@ export const classicStateCommand: ClassicCommandHandler = withProjectContext(
             ),
           );
           output.data = {
-            ...(await classicRecoveryContext(
-              workspace.projectRoot,
-              directory,
-              state,
-              rest.includes('--details'),
-              run,
-            )),
+            ...recovery,
             change: rest[0],
             changeId: workspace.changeId,
             phase: state.phase,

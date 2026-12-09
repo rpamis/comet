@@ -17,6 +17,7 @@ export interface CometCurrentSelection {
   change: string;
   branch: string | null;
   applicationId?: string;
+  changeId?: string;
 }
 
 export type CometCurrentSelectionRead =
@@ -79,6 +80,12 @@ function parseSelection(source: string): {
 
   if (value.schema !== COMET_CURRENT_SELECTION_SCHEMA) {
     throw new Error(`current change selection schema must be ${COMET_CURRENT_SELECTION_SCHEMA}`);
+  }
+  if (
+    value.changeId !== undefined &&
+    (value.workflow !== 'classic' || typeof value.changeId !== 'string' || !value.changeId.trim())
+  ) {
+    throw new Error('Only Classic current change selection supports a nonempty changeId');
   }
   if (value.workflow === 'none') {
     if (value.change !== null || value.branch !== null || value.applicationId !== undefined)

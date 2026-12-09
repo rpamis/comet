@@ -37,6 +37,7 @@ import { classicSdkEntryData } from './classic-sdk-output.js';
 import { readSdkChangeOwner } from '../workflow-contract/change-runtime-owner.js';
 import { readClassicProjectFile } from './classic-protected-path.js';
 import { readClassicState } from './classic-store.js';
+import { requiresBranchBinding } from './classic-branch-binding.js';
 import { hasClassicManagedRunMarker } from './classic-state.js';
 
 async function ensureWorkspaceConfig(sourceRoot: string, targetRoot: string): Promise<void> {
@@ -549,6 +550,7 @@ export async function resolveClassicCheckout(
   projectRoot: string,
   name: string,
   { checkout, changeId }: ClassicCheckoutScope,
+  allowArchived = false,
 ) {
   assertOpenSpecChangeName(name);
   const requestedRoot = await fs.realpath(projectRoot);
@@ -595,9 +597,14 @@ export async function resolveClassicCheckout(
     }
   }
   const active = await inspectClassicActiveChangeDirectory(name, targetRoot);
-  if (!active.stateExists)
+  const archived =
+    !active.stateExists && allowArchived
+      ? await findClassicArchiveChangeDirectory(name, targetRoot)
+      : null;
+  if (!active.stateExists && !archived)
     throw new Error(`Active Classic change '${name}' not found in explicit checkout`);
-  const file = await resolveClassicStateFile(active.directory);
+  const directory = archived?.directory ?? active.directory;
+  const file = await resolveClassicStateFile(directory);
   const content = await readClassicProjectFile(targetRoot, file, {
     label: 'Explicit Classic checkout state',
   });
@@ -613,12 +620,18 @@ export async function resolveClassicCheckout(
       `Classic change '${name}' does not match the requested change_id in explicit checkout`,
     );
   }
-  const projection = await readClassicState(active.directory, { migrate: false });
+  const projection = await readClassicState(directory, {
+    migrate: false,
+    expectedSource: content,
+  });
   const state = projection.classic;
-  if (!state || state.archived)
-    throw new Error('Explicit Classic checkout requires an active Compat state');
+  if (!state || state.archived !== Boolean(archived))
+    throw new Error('Explicit Classic checkout requires a matching Compat state');
   const currentBranch = runGitCommand(targetRoot, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
-  if (state.boundBranch !== currentBranch) {
+  if (
+    (state.boundBranch !== null || requiresBranchBinding(state.isolation)) &&
+    state.boundBranch !== currentBranch
+  ) {
     throw new Error(
       `Classic branch binding does not match explicit checkout branch '${currentBranch}'`,
     );
@@ -633,7 +646,7 @@ export async function resolveClassicCheckout(
     routed: !samePath(targetRoot, requestedRoot),
     recreatedWorktree: false,
   };
-  return { workspace, directory: active.directory, state, run: projection.run };
+  return { workspace, directory, state, run: projection.run, source: content };
 }
 
 export async function resolveClassicWorkspace(options: {

@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { parse } from 'yaml';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { classicWorkspaceCommand } from '../../../domains/comet-classic/classic-workspace-command.js';
@@ -182,7 +183,15 @@ describe('classicWorkspaceCommand', () => {
       original.toString().replace('bound_branch: main', 'bound_branch: history'),
     );
     await rejectBoth(scope);
+    await fs.writeFile(
+      state,
+      original.toString().replace('bound_branch: main', 'bound_branch: null'),
+    );
+    await rejectBoth(scope);
     await fs.writeFile(state, original);
+    git(root, 'switch', '--detach');
+    await rejectBoth(scope);
+    git(root, 'switch', 'main');
     const duplicate = path.join(path.dirname(state), 'comet-state.yaml');
     await fs.copyFile(state, duplicate);
     await rejectBoth(scope);
@@ -208,6 +217,240 @@ describe('classicWorkspaceCommand', () => {
       code: 'ENOENT',
     });
     expect(await fs.readFile(state)).toEqual(original);
+  }, 180_000);
+
+  it('resolves and selects an explicitly checked out Compat change before isolation is chosen', async () => {
+    await ensureCliBuilt(path.resolve('.'));
+    const name = 'unbound-compat';
+    const target = path.join(root, 'target checkout 测试');
+    git(root, 'worktree', 'add', '-b', 'target', target);
+    worktrees.push(target);
+
+    const initialized = publicCli(target, 'state', 'init', name, 'full', '--runtime', 'compat');
+    expect(initialized.status, initialized.stdout + initialized.stderr).toBe(0);
+    const directory = path.join(target, 'openspec', 'changes', name);
+    const state = path.join(directory, '.comet.yaml');
+    const tasks = path.join(directory, 'tasks.md');
+    await fs.writeFile(tasks, '## 1. Implementation\n\n- [x] 1.1 Done\n- [ ] 1.2 Remaining\n');
+    const originalState = await fs.readFile(state);
+    const originalTasks = await fs.readFile(tasks);
+    const {
+      change_id: changeId,
+      isolation,
+      bound_branch: boundBranch,
+    } = parse(originalState.toString());
+    expect(isolation).toBeNull();
+    expect(boundBranch ?? null).toBeNull();
+
+    const selection = path.join(target, '.comet', 'current-change.json');
+    const scope = [name, '--checkout', target, '--change-id', changeId];
+    const status = (cwd: string) => git(cwd, 'status', '--porcelain', '--untracked-files=all');
+    const originalTarget = status(target);
+    const originalCaller = status(root);
+    const trace = path.join(root, '.git', 'explicit-checkout.trace');
+    vi.stubEnv('GIT_TRACE', trace);
+    try {
+      const resolved = publicCli(
+        root,
+        'classic',
+        'workspace',
+        'resolve',
+        name,
+        '--checkout',
+        path.relative(root, target),
+        '--change-id',
+        changeId,
+      );
+      const afterResolve = status(target);
+      const beforeSelect = await fs
+        .stat(selection)
+        .catch((error: NodeJS.ErrnoException) => error.code);
+      const selected = publicCli(root, 'state', 'select', ...scope);
+      expect([resolved.status, selected.status], resolved.stdout + selected.stdout).toEqual([0, 0]);
+      expect(JSON.parse(resolved.stdout).data).toMatchObject({
+        projectRoot: await fs.realpath(target),
+        branch: 'target',
+        changeId,
+        isolation: null,
+      });
+      expect(afterResolve).toBe(originalTarget);
+      expect(beforeSelect).toBe('ENOENT');
+      const recovery = {
+        runtimeFormat: 'compat',
+        workspace: { projectRoot: await fs.realpath(target) },
+        taskState: { completed: 1, total: 2 },
+        phase: 'open',
+        nextAction: { kind: 'continue-phase' },
+      };
+      expect(JSON.parse(selected.stdout).data).toMatchObject({ ...recovery, changeId });
+      const current = publicCli(target, 'state', 'current');
+      expect(current.status, current.stdout + current.stderr).toBe(0);
+      const next = publicCli(target, 'state', 'next', name, '--details');
+      expect(next.status, next.stdout + next.stderr).toBe(0);
+      expect(JSON.parse(next.stdout).data).toMatchObject(recovery);
+      expect(JSON.parse(await fs.readFile(selection, 'utf8'))).toMatchObject({
+        change: name,
+        branch: 'target',
+        changeId,
+      });
+      expect(status(target).split('\n').sort()).toEqual(
+        [...originalTarget.split('\n'), '?? .comet/current-change.json'].sort(),
+      );
+      expect(status(root)).toBe(originalCaller);
+      expect(await fs.readFile(state)).toEqual(originalState);
+      expect(await fs.readFile(tasks)).toEqual(originalTasks);
+      const gitTrace = await fs.readFile(trace, 'utf8');
+      expect(gitTrace).toContain('rev-parse');
+      expect(gitTrace).not.toMatch(/\bworktree\s+list\b/);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  }, 180_000);
+
+  it('preserves the previous selection when explicit recovery cannot read the plan', async () => {
+    await ensureCliBuilt(path.resolve('.'));
+    const name = 'invalid-plan';
+    const identity = '00000000-0000-4000-8000-000000000618';
+    await seedChange(root, name, 'main');
+    const directory = path.join(root, 'openspec', 'changes', name);
+    const state = path.join(directory, '.comet.yaml');
+    const plan = path.join(directory, 'plan.md');
+    await fs.writeFile(plan, '- [ ] 1.1 Example <!-- comet-task:invalid marker -->\n');
+    await fs.writeFile(
+      state,
+      (await fs.readFile(state, 'utf8')).replace(
+        'plan: null',
+        'plan: openspec/changes/invalid-plan/plan.md',
+      ) +
+        'change_id: ' +
+        identity +
+        '\n',
+    );
+    const selection = path.join(root, '.comet', 'current-change.json');
+    const previous = JSON.stringify({
+      schema: 'comet.selection.v2',
+      workflow: 'classic',
+      change: 'previous',
+      branch: 'main',
+    });
+    await fs.writeFile(selection, previous);
+
+    const selected = publicCli(
+      root,
+      'state',
+      'select',
+      name,
+      '--checkout',
+      root,
+      '--change-id',
+      identity,
+    );
+    expect(selected.status).not.toBe(0);
+    expect(selected.stdout).toMatch(/Malformed Classic task ID/);
+    expect(await fs.readFile(selection, 'utf8')).toBe(previous);
+  }, 180_000);
+
+  it('rejects a replacement state when reading an explicit Classic selection', async () => {
+    await ensureCliBuilt(path.resolve('.'));
+    const name = 'replacement';
+    const identity = '00000000-0000-4000-8000-000000000618';
+    await seedChange(root, name, 'main');
+    const state = path.join(root, 'openspec', 'changes', name, '.comet.yaml');
+    await fs.appendFile(state, 'change_id: ' + identity + '\n');
+    const selected = publicCli(
+      root,
+      'state',
+      'select',
+      name,
+      '--checkout',
+      root,
+      '--change-id',
+      identity,
+    );
+    expect(selected.status, selected.stdout + selected.stderr).toBe(0);
+    const current = publicCli(root, 'state', 'current');
+    expect(current.status, current.stdout + current.stderr).toBe(0);
+    const reselected = publicCli(root, 'state', 'select', name);
+    expect(reselected.status, reselected.stdout + reselected.stderr).toBe(0);
+    const original = await fs.readFile(state, 'utf8');
+    await fs.writeFile(state, original.replace('bound_branch: main', 'bound_branch: null'));
+    const unbound = publicCli(root, 'state', 'next', name);
+    expect(unbound.status).not.toBe(0);
+    expect(unbound.stdout).toMatch(/branch binding/);
+    await fs.writeFile(state, original.replace(identity, '00000000-0000-4000-8000-000000000619'));
+
+    for (const subcommand of [['current'], ['next', name], ['select', name]]) {
+      const replaced = publicCli(root, 'state', ...subcommand);
+      expect(replaced.status).not.toBe(0);
+      expect(replaced.stdout).toMatch(/requested change_id/);
+    }
+  }, 180_000);
+
+  it('retains explicit identity when rebinding and resuming pending archive delivery', async () => {
+    await ensureCliBuilt(path.resolve('.'));
+    const name = 'archive-recovery';
+    const identity = '00000000-0000-4000-8000-000000000618';
+    await seedChange(root, name, 'main');
+    const source = path.join(root, 'openspec', 'changes', name);
+    const state = path.join(source, '.comet.yaml');
+    const selection = path.join(root, '.comet', 'current-change.json');
+    await fs.appendFile(state, 'change_id: ' + identity + '\n');
+    const selected = publicCli(
+      root,
+      'state',
+      'select',
+      name,
+      '--checkout',
+      root,
+      '--change-id',
+      identity,
+    );
+    expect(selected.status, selected.stdout + selected.stderr).toBe(0);
+
+    git(root, 'switch', '-c', 'rebound');
+    const rebind = publicCli(root, 'state', 'rebind', name);
+    expect(rebind.status, rebind.stdout + rebind.stderr).toBe(0);
+    const reselected = publicCli(root, 'state', 'select', name);
+    expect(reselected.status, reselected.stdout + reselected.stderr).toBe(0);
+    expect(JSON.parse(await fs.readFile(selection, 'utf8'))).toMatchObject({
+      changeId: identity,
+      branch: 'rebound',
+    });
+
+    const archive = path.join(root, 'openspec', 'changes', 'archive');
+    await fs.mkdir(archive);
+    const archived = path.join(archive, '2026-01-01-' + name);
+    await fs.writeFile(
+      state,
+      (await fs.readFile(state, 'utf8'))
+        .replace('phase: build', 'phase: archive')
+        .replace('archived: false', 'archived: true'),
+    );
+    await fs.rename(source, archived);
+    const next = publicCli(root, 'state', 'next', name);
+    expect(next.status, next.stdout + next.stderr).toBe(0);
+    expect(JSON.parse(next.stdout).data).toMatchObject({
+      changeId: identity,
+      phase: 'archive',
+      nextAction: { kind: 'delivery' },
+    });
+    const resumed = publicCli(root, 'state', 'select', name);
+    expect(resumed.status, resumed.stdout + resumed.stderr).toBe(0);
+    expect(JSON.parse(await fs.readFile(selection, 'utf8'))).toMatchObject({
+      changeId: identity,
+      branch: 'rebound',
+    });
+    const explicit = publicCli(
+      root,
+      'state',
+      'select',
+      name,
+      '--checkout',
+      root,
+      '--change-id',
+      identity,
+    );
+    expect(explicit.status).not.toBe(0);
   }, 180_000);
 
   it('rejects explicit resolve and select for unrestored managed SDK state', async () => {
@@ -334,7 +577,16 @@ describe('classicWorkspaceCommand', () => {
 
     await fs.mkdir(borrowed);
     await fs.copyFile(path.join(linked, '.git'), path.join(borrowed, '.git'));
-    expect((await run(borrowed)).exitCode).not.toBe(0);
+    await fs.cp(path.join(linked, '.comet'), path.join(borrowed, '.comet'), {
+      recursive: true,
+      filter: (entry) => path.basename(entry) !== 'current-change.json',
+    });
+    await fs.cp(path.join(linked, 'openspec'), path.join(borrowed, 'openspec'), {
+      recursive: true,
+    });
+    const rejected = await run(borrowed);
+    expect(rejected.exitCode).not.toBe(0);
+    expect(rejected.stdout).toContain('does not match its Git worktree reverse pointer');
     await expect(
       fs.stat(path.join(borrowed, '.comet', 'current-change.json')),
     ).rejects.toMatchObject({ code: 'ENOENT' });

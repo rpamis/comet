@@ -212,7 +212,7 @@ function stripLegacyCommandFields(document: Document): boolean {
   return changed;
 }
 
-async function readDocument(file: string): Promise<Document> {
+async function readDocument(file: string, expectedSource?: string): Promise<Document> {
   let source: string;
   try {
     source = (
@@ -227,9 +227,12 @@ async function readDocument(file: string): Promise<Document> {
     ).bytes.toString('utf8');
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-    return new Document({});
+    if (expectedSource === undefined) return new Document({});
+    throw error;
   }
 
+  if (expectedSource !== undefined && source !== expectedSource)
+    throw new Error('Classic state changed during explicit checkout validation');
   const document = parseDocument(source);
   if (document.errors.length > 0) {
     throw new Error(`Invalid Classic state document: ${document.errors[0].message}`);
@@ -238,9 +241,8 @@ async function readDocument(file: string): Promise<Document> {
   return document;
 }
 
-export interface ReadClassicStateOptions {
-  migrate?: boolean;
-}
+export type ReadClassicStateOptions =
+  { migrate?: true } | { migrate: false; expectedSource?: string };
 
 const cachedReadClassicStateWithoutMigration = memoizedHookRead(
   'classicStateProjection',
@@ -251,12 +253,17 @@ export async function readClassicState(
   changeDir: string,
   options: ReadClassicStateOptions = {},
 ): Promise<ClassicStateProjection> {
-  if (options.migrate === false) return cachedReadClassicStateWithoutMigration(changeDir);
+  if (options.migrate === false) {
+    return options.expectedSource === undefined
+      ? cachedReadClassicStateWithoutMigration(changeDir)
+      : readClassicStateWithoutMigration(changeDir, options.expectedSource);
+  }
   return withClassicStateMutation(changeDir, () => readClassicStateForUpdate(changeDir, options));
 }
 
 async function readClassicStateWithoutMigration(
   changeDir: string,
+  expectedSource?: string,
 ): Promise<ClassicStateProjection> {
   const runtime = await resolveClassicRunDirectoryForRead(changeDir);
   if (runtime === null) return parseClassicStateDocument({});
@@ -271,7 +278,7 @@ async function readClassicStateWithoutMigration(
     throw new Error(
       'Classic state transaction is incomplete; use an explicit state operation to recover it',
     );
-  const document = await readDocument(await resolveClassicStateFile(changeDir));
+  const document = await readDocument(await resolveClassicStateFile(changeDir), expectedSource);
   stripLegacyCommandFields(document);
   const doc = documentRecord(document);
   let run = await readRunState(runtime);
