@@ -43,7 +43,7 @@
 > [Bilibili の動画](https://www.bilibili.com/video/BV1y4Gi6CEo1/?spm_id_from=333.1387.homepage.video_card.click&vd_source=d22726fe6b108647dbebf1c5d8817377)
 > [Douyin（抖音）](https://www.douyin.com/search/comet?aid=cd8fcc82-498b-4d59-8860-617deb719412&modal_id=7646429015808936293&type=general)
 
-このプロジェクトは [PackyCode](https://www.packyapi.ai/register?aff=DIId)、[Cubence](https://cubence.com?source=comet) などのスポンサーに支えられています。
+このプロジェクトは [Cubence](https://cubence.com?source=comet) の協賛を受けています。
 
 > [スポンサー掲載のお問い合わせ](mailto:benyuanming@gmail.com)
 
@@ -51,16 +51,6 @@
 <summary>クリックして閉じる</summary>
 
 <table width="100%">
-  <tr>
-    <td width="25%" align="center" valign="middle">
-      <a href="https://www.packyapi.ai/register?aff=DIId">
-        <img src="https://github.com/rpamis/comet/blob/master/img/PackyCode.png" alt="スポンサー PackyCode" width="180">
-      </a>
-    </td>
-    <td width="75%" align="left" valign="middle">
-      PackyCode は主要な大規模言語モデルに一行で接続できる、安定した高速 API 中継サービスです。ドメインとキーを一本化し、障害時には接続先を自動で切り替えます。可用性は 97% です。人民元で 1:1 のチャージができ、為替差額や手数料はかかりません。新規ユーザーには初回チャージ割引と 1 ドル分の無料お試しクレジットがあります。グループ別の割引は最大 80% で、Codex と Claude Code 専用の高速回線も利用できます。<a href="https://www.packyapi.ai/register?aff=DIId">こちらから登録して利用を開始できます。</a>
-    </td>
-  </tr>
   <tr>
     <td width="25%" align="center" valign="middle">
       <a href="https://cubence.com?source=comet">

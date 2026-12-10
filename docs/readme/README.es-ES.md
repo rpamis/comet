@@ -43,7 +43,7 @@
 > [Vídeo en Bilibili](https://www.bilibili.com/video/BV1y4Gi6CEo1/?spm_id_from=333.1387.homepage.video_card.click&vd_source=d22726fe6b108647dbebf1c5d8817377)
 > [Douyin](https://www.douyin.com/search/comet?aid=cd8fcc82-498b-4d59-8860-617deb719412&modal_id=7646429015808936293&type=general)
 
-Este proyecto cuenta con el apoyo de [PackyCode](https://www.packyapi.ai/register?aff=DIId), [Cubence](https://cubence.com?source=comet) y otros patrocinadores.
+Este proyecto cuenta con el apoyo de [Cubence](https://cubence.com?source=comet).
 
 > [¿Quieres aparecer aquí?](mailto:benyuanming@gmail.com)
 
@@ -51,16 +51,6 @@ Este proyecto cuenta con el apoyo de [PackyCode](https://www.packyapi.ai/registe
 <summary>Contraer esta sección</summary>
 
 <table width="100%">
-  <tr>
-    <td width="25%" align="center" valign="middle">
-      <a href="https://www.packyapi.ai/register?aff=DIId">
-        <img src="https://github.com/rpamis/comet/blob/master/img/PackyCode.png" alt="Patrocinador PackyCode" width="180">
-      </a>
-    </td>
-    <td width="75%" align="left" valign="middle">
-      PackyCode ofrece un servicio de retransmisión de API estable y eficiente que permite acceder a los principales modelos de lenguaje con una sola línea. Usa un solo dominio y una sola clave, con conmutación automática ante fallos y una disponibilidad del 97 %. Las recargas en yuanes se acreditan en proporción 1:1, sin comisiones ni costes por conversión de moneda. Los nuevos usuarios reciben un descuento en su primera recarga y 1 USD de crédito de prueba. Hay descuentos de hasta el 80 % según el grupo y canales de alta velocidad dedicados a Codex y Claude Code. <a href="https://www.packyapi.ai/register?aff=DIId">Regístrate aquí para empezar.</a>
-    </td>
-  </tr>
   <tr>
     <td width="25%" align="center" valign="middle">
       <a href="https://cubence.com?source=comet">

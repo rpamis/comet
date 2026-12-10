@@ -43,7 +43,7 @@
 > [Bilibili पर वीडियो](https://www.bilibili.com/video/BV1y4Gi6CEo1/?spm_id_from=333.1387.homepage.video_card.click&vd_source=d22726fe6b108647dbebf1c5d8817377)
 > [Douyin](https://www.douyin.com/search/comet?aid=cd8fcc82-498b-4d59-8860-617deb719412&modal_id=7646429015808936293&type=general)
 
-इस परियोजना को [PackyCode](https://www.packyapi.ai/register?aff=DIId), [Cubence](https://cubence.com?source=comet) और अन्य प्रायोजकों का सहयोग मिलता है।
+इस परियोजना को [Cubence](https://cubence.com?source=comet) का सहयोग मिलता है।
 
 > [यहाँ अपना नाम देखना चाहते हैं?](mailto:benyuanming@gmail.com)
 
@@ -51,16 +51,6 @@
 <summary>विवरण समेटें</summary>
 
 <table width="100%">
-  <tr>
-    <td width="25%" align="center" valign="middle">
-      <a href="https://www.packyapi.ai/register?aff=DIId">
-        <img src="https://github.com/rpamis/comet/blob/master/img/PackyCode.png" alt="प्रायोजक PackyCode" width="180">
-      </a>
-    </td>
-    <td width="75%" align="left" valign="middle">
-      PackyCode एक स्थिर और तेज़ API रिले सेवा है। इसकी मदद से एक पंक्ति में प्रमुख बड़े भाषा मॉडलों से जुड़ सकते हैं। सभी मॉडलों के लिए एक डोमेन और एक कुंजी है। सेवा में खराबी आने पर कनेक्शन अपने आप दूसरे विकल्प पर चला जाता है। उपलब्धता 97% है। युआन में 1:1 की दर से रिचार्ज होता है, बिना विनिमय दर के अतिरिक्त खर्च या शुल्क के। नए उपयोगकर्ताओं को पहले रिचार्ज पर छूट और आज़माने के लिए 1 अमेरिकी डॉलर का मुफ़्त क्रेडिट मिलता है। समूह के अनुसार 80% तक छूट और Codex व Claude Code के लिए समर्पित तेज़ चैनल उपलब्ध हैं। <a href="https://www.packyapi.ai/register?aff=DIId">शुरू करने के लिए यहाँ पंजीकरण करें।</a>
-    </td>
-  </tr>
   <tr>
     <td width="25%" align="center" valign="middle">
       <a href="https://cubence.com?source=comet">

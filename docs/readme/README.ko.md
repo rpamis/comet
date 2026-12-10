@@ -43,7 +43,7 @@
 > [Bilibili 영상](https://www.bilibili.com/video/BV1y4Gi6CEo1/?spm_id_from=333.1387.homepage.video_card.click&vd_source=d22726fe6b108647dbebf1c5d8817377)
 > [더우인](https://www.douyin.com/search/comet?aid=cd8fcc82-498b-4d59-8860-617deb719412&modal_id=7646429015808936293&type=general)
 
-[PackyCode](https://www.packyapi.ai/register?aff=DIId), [Cubence](https://cubence.com?source=comet) 등의 후원사가 이 프로젝트를 지원합니다.
+[Cubence](https://cubence.com?source=comet)가 이 프로젝트를 후원합니다.
 
 > [후원사로 참여하고 싶으신가요?](mailto:benyuanming@gmail.com)
 
@@ -51,16 +51,6 @@
 <summary>후원사 소개 접기</summary>
 
 <table width="100%">
-  <tr>
-    <td width="25%" align="center" valign="middle">
-      <a href="https://www.packyapi.ai/register?aff=DIId">
-        <img src="https://github.com/rpamis/comet/blob/master/img/PackyCode.png" alt="후원사 PackyCode" width="180">
-      </a>
-    </td>
-    <td width="75%" align="left" valign="middle">
-      PackyCode는 한 줄로 주요 대규모 언어 모델에 연결할 수 있는 안정적이고 효율적인 API 중계 서비스입니다. 단일 도메인과 키를 사용하며, 장애 시 자동으로 전환해 97%의 가용성을 제공합니다. 위안화 충전액이 1:1로 적립되며 환전 비용이나 수수료가 없습니다. 신규 사용자는 첫 충전 할인과 1달러의 무료 체험 크레딧을 받습니다. 그룹에 따라 최대 80% 할인을 제공하며, Codex와 Claude Code 전용 고속 채널도 있습니다. <a href="https://www.packyapi.ai/register?aff=DIId">여기서 가입하고 시작하세요.</a>
-    </td>
-  </tr>
   <tr>
     <td width="25%" align="center" valign="middle">
       <a href="https://cubence.com?source=comet">
