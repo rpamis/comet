@@ -63,7 +63,7 @@ export interface DashboardServerOptions {
    * bundled version. Pass a thunk so plugin processes can resolve it lazily
    * (after ensureCodexPluginCli completes) without blocking server startup.
    */
-  cliVersionProvider?: () => string | undefined;
+  cliVersionProvider?: () => Promise<string | undefined>;
   /** 每个 MCP 进程生成的临时入口令牌，仅允许跨来源 iframe 首次导航。 */
   embedToken?: string;
 }

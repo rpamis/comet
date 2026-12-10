@@ -1,5 +1,7 @@
+import { execFile } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { createDashboardMcpServer } from './mcp-server.js';
@@ -15,7 +17,8 @@ import {
   type PluginMigrationResult,
 } from '../../domains/skill/plugin-migration.js';
 
-let resolvedCliVersion: string | undefined;
+const execute = promisify(execFile);
+
 let resolvedCliEntry: string | undefined;
 
 const pluginRoot = fileURLToPath(new URL('../', import.meta.url));
@@ -25,7 +28,19 @@ const application = createDashboardMcpServer({
   webRoot: fileURLToPath(new URL('./web/', import.meta.url)),
   appHtml: await fs.readFile(new URL('./dashboard-app.html', import.meta.url), 'utf8'),
   icon: `data:image/png;base64,${await fs.readFile(new URL('../assets/icon.png', import.meta.url), 'base64')}`,
-  cliVersionProvider: () => resolvedCliVersion,
+  cliVersionProvider: async () => {
+    if (!resolvedCliEntry) return undefined;
+    try {
+      const result = await execute(process.execPath, [resolvedCliEntry, '--version'], {
+        env: { ...process.env, COMET_NO_HINTS: '1' },
+        windowsHide: true,
+        timeout: 10_000,
+      });
+      return result.stdout.trim() || undefined;
+    } catch {
+      return undefined;
+    }
+  },
   spawnUpdateCommand: (args, cwd) => {
     if (!resolvedCliEntry) {
       // CLI preparation has not finished yet (or SKIP_CLI_INSTALL is set and
@@ -43,7 +58,6 @@ let migration: PluginMigrationResult | undefined;
 function prepareCli() {
   cliPreparation ??= ensureCodexPluginCli({ pluginRoot })
     .then(async (cli) => {
-      resolvedCliVersion = cli.version;
       resolvedCliEntry = cli.entry;
       if (process.env.COMET_PLUGIN_SKIP_INTEGRATION !== '1') {
         const prepared = await preparePluginIntegration({
@@ -76,7 +90,6 @@ if (!skipInstall) {
   void discoverCodexPluginCli({ pluginRoot })
     .then((cli) => {
       if (cli) {
-        resolvedCliVersion = cli.version;
         resolvedCliEntry = cli.entry;
       }
     })

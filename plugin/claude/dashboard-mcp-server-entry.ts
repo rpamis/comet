@@ -1,3 +1,5 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -5,11 +7,14 @@ import { createDefaultDashboardPluginHostFactory } from '../../domains/dashboard
 import { discoverDashboardProjectRoot } from '../../domains/dashboard/project-root.js';
 import { startDashboardServer } from '../../domains/dashboard/server.js';
 import { discoverCodexPluginCli } from '../../platform/install/codex-plugin-cli.js';
+import { resolveNodeCliCommand } from '../../platform/process/node-cli-command.js';
 import {
   spawnInstalledCometCommand,
   spawnCometEntryCommand,
 } from '../../platform/process/comet-command.js';
 import { getCurrentVersion } from '../../platform/version/version.js';
+
+const execute = promisify(execFile);
 
 const server = new McpServer({ name: 'comet-dashboard', version: getCurrentVersion() });
 let dashboard:
@@ -17,13 +22,11 @@ let dashboard:
 
 // Discover the installed CLI so the update banner reports the installed version
 // rather than the bundled plugin version, and updates use the same entry.
-let resolvedCliVersion: string | undefined;
 let resolvedCliEntry: string | undefined;
 const pluginRoot = fileURLToPath(new URL('./', import.meta.url));
 void discoverCodexPluginCli({ pluginRoot })
   .then((cli) => {
     if (cli) {
-      resolvedCliVersion = cli.version;
       resolvedCliEntry = cli.entry;
     }
   })
@@ -59,7 +62,37 @@ server.registerTool(
             resolvedCliEntry
               ? spawnCometEntryCommand(resolvedCliEntry, args, cwd)
               : spawnInstalledCometCommand(args, cwd),
-          cliVersionProvider: () => resolvedCliVersion,
+          cliVersionProvider: async () => {
+            const env = { ...process.env, COMET_NO_HINTS: '1' };
+            if (resolvedCliEntry) {
+              // Known absolute entry: run it directly for an accurate version.
+              try {
+                const result = await execute(process.execPath, [resolvedCliEntry, '--version'], {
+                  env,
+                  windowsHide: true,
+                  timeout: 10_000,
+                });
+                return result.stdout.trim() || undefined;
+              } catch {
+                return undefined;
+              }
+            }
+            // PATH fallback: resolve the same way as spawnInstalledCometCommand.
+            try {
+              const invocation = resolveNodeCliCommand('comet', ['--version'], {
+                cwd: process.cwd(),
+                env,
+              });
+              const result = await execute(invocation.command, invocation.args, {
+                env: invocation.env ?? env,
+                windowsHide: true,
+                timeout: 10_000,
+              });
+              return result.stdout.trim() || undefined;
+            } catch {
+              return undefined;
+            }
+          },
         })),
         projectPath,
       }))

@@ -42,7 +42,7 @@ export type DashboardUpdateCommand = typeof spawnCometCommand;
 export function createDashboardUpdateService(
   cwd: string,
   spawnUpdateCommand: DashboardUpdateCommand = spawnCometCommand,
-  cliVersionProvider?: () => string | undefined,
+  cliVersionProvider?: () => Promise<string | undefined>,
 ) {
   let version: VersionCheckResult | null = null;
   let checkedAt = 0;
@@ -65,7 +65,7 @@ export function createDashboardUpdateService(
     const base = checking ? await checking : version!;
     // When a CLI version provider is set (e.g. inside a plugin process), compare the
     // installed CLI version against npm latest rather than the plugin bundle's version.
-    const injected = cliVersionProvider?.();
+    const injected = cliVersionProvider ? await cliVersionProvider() : undefined;
     if (!injected) return base;
     return {
       ...base,

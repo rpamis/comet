@@ -20,7 +20,7 @@ export function createDashboardMcpServer(options: {
   /** Thunk that returns the installed CLI version. Used to keep the update banner
    *  accurate when the dashboard runs inside a plugin whose bundled version differs
    *  from the globally installed CLI. */
-  cliVersionProvider?: () => string | undefined;
+  cliVersionProvider?: () => Promise<string | undefined>;
   /**
    * Overrides the command used to launch the update job. When provided, the plugin
    * passes the validated CLI entry from `ensureCodexPluginCli()` so updates always
