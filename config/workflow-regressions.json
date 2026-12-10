@@ -2,6 +2,107 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "workflow-platform-question-card-routing",
+      "behavior": "需要用户选择时，按当前会话工具能力调用同题单选或多选卡片。",
+      "sources": ["report:2026-12-10-comet-structured-choice-cards"],
+      "coverageLevel": "unit",
+      "reproduction": "用 0.5.9 发布 Skill 的中文内容执行定向契约，Classic 只指定 AskUserQuestion，Native 没有给出等价工具的匹配规则。原聊天里的工具调用尚未复现。",
+      "expected": "Native 和 Classic 使用同一平台能力参考，支持单选或同题多选时直接调用对应工具。",
+      "forbidden": "只按 AskUserQuestion 的有无判断所有平台的卡片能力，或有可用的多选工具仍主动改用文字。",
+      "rootCause": "共享决策指令点名 Claude Code 的工具，缺少跨平台题型和工具入口映射。",
+      "tests": [
+        {
+          "file": "test/domains/skill/workflow-optimization-contract.test.ts",
+          "namePattern": "^Chinese Classic efficiency contracts routes Chinese workflow decisions to the available single-select or multi-select card$",
+          "requiredNames": [
+            "Chinese Classic efficiency contracts routes Chinese workflow decisions to the available single-select or multi-select card"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        { "layer": "真实平台卡片和模型遵循", "status": "pending", "evidence": [] }
+      ]
+    },
+    {
+      "id": "native-batch-retain-compatible-question-cards",
+      "behavior": "Native Batch 的单题超出工具能力时，仍用卡片呈现本轮匹配的其他题。",
+      "sources": ["report:2026-12-10-comet-structured-choice-cards"],
+      "coverageLevel": "unit",
+      "reproduction": "用 0.5.9 发布 Skill 的中文内容执行定向契约，Batch 明确要求工具装不下整轮时整批使用文本。原聊天里的批次内容尚未复现。",
+      "expected": "同一批次沿用稳定题号，兼容题使用卡片，其余题收到实际答复后按原协议记录决定。",
+      "forbidden": "因单题超限或不支持该题型，将同批兼容题也改为文本，或把未答题写为已决定。",
+      "rootCause": "原 Batch 规则把本轮问题集合限制为一次工具请求，超限时统一回退。",
+      "tests": [
+        {
+          "file": "test/domains/skill/workflow-optimization-contract.test.ts",
+          "namePattern": "^Chinese Classic efficiency contracts retains compatible Native Batch questions in cards when another question does not fit$",
+          "requiredNames": [
+            "Chinese Classic efficiency contracts retains compatible Native Batch questions in cards when another question does not fit"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        { "layer": "真实平台混合批次卡片和模型遵循", "status": "pending", "evidence": [] }
+      ]
+    },
+    {
+      "id": "native-rebind-preserves-delivery-branch",
+      "behavior": "Native 接管工作分支时保留仍存在的原交付分支",
+      "sources": ["https://github.com/rpamis/comet/issues/628"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在 master 创建并确认 Native Shape，切到新 feature 分支后执行打包 Runtime 的 select --rebind。0.5.9 会把 status 和持久化状态的交付目标改成 feature。",
+      "expected": "同一 Run 在 feature 继续 Build，status、状态文件与 checkpoint 都保留 master 作为交付目标，并保留原 Action 和批准。",
+      "forbidden": "随机改写交付目标、推进执行、重置原批准，或更改 master 的 Git 提交。",
+      "rootCause": "旧规则在工作分支与交付分支相同时总是把目标改为当前分支，没有区分仍存在的本地分支与分支重命名。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-branch-rebind.test.ts",
+          "namePattern": "^packaged Native branch rebind preserves the existing delivery branch when taking over an approved Run$",
+          "requiredNames": [
+            "packaged Native branch rebind preserves the existing delivery branch when taking over an approved Run"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "native-rebind-publishes-workspace-checkpoint",
+      "behavior": "Native 在 Shape 准备前重绑时立即发布工作区和 checkpoint",
+      "sources": ["https://github.com/rpamis/comet/issues/628"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在 master 创建 Native Run，重命名分支后立即执行打包 Runtime 的 select --rebind。0.5.9 返回新分支，但状态文件和 checkpoint 都仍保存 master。",
+      "expected": "重绑完成时由同一 Run 写出新的顶层工作区和 checkpoint，分支重命名仍可续行，重复重绑保持相同状态。",
+      "forbidden": "报告重绑成功却在持久化记录中留下旧分支，或在重复重绑时推进 Run。",
+      "rootCause": "Shape 尚未到通常写入便携 checkpoint 的边界，显式重绑提交后也被延迟写入。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-branch-rebind.test.ts",
+          "namePattern": "^packaged Native branch rebind persists the rebound workspace and checkpoint before Shape preparation$",
+          "requiredNames": [
+            "packaged Native branch rebind persists the rebound workspace and checkpoint before Shape preparation"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "native-rebind-repairs-recorded-delivery-branch",
+      "behavior": "Native 空闲 Run 可以显式修正交付分支，继续使用已绑定的工作分支",
+      "sources": ["https://github.com/rpamis/comet/issues/628"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在 feature 创建一个工作分支和目标分支都是 feature 的 Run，执行打包 Runtime 的 select --rebind --target-branch master。0.5.9 拒绝参数。",
+      "expected": "合法目标分支同步写入原 Run 及其 checkpoint，原工作分支和 Run 身份不变。",
+      "forbidden": "未启用重绑或传入不存在的本地目标时改写状态。",
+      "rootCause": "重绑命令原来只能读取当前工作分支，无法单独设置交付目标。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-branch-rebind.test.ts",
+          "namePattern": "^packaged Native branch rebind repairs an existing self-targeted Run with an explicit delivery branch$",
+          "requiredNames": [
+            "packaged Native branch rebind repairs an existing self-targeted Run with an explicit delivery branch"
+          ]
+        }
+      ]
+    },
+    {
       "id": "knowledge-skip-unchanged-source-reads",
       "behavior": "未变化的本地语料避免重复读取正文，同大小改写后可检索新内容",
       "sources": ["https://github.com/rpamis/comet/issues/623"],

@@ -508,7 +508,7 @@ export function createNativeSdkStateStore(
     else await store.restoreCheckpoint!(runId, interrupted ? 1 : null, restored);
     return store.read(runId);
   }
-  async function syncBoundaryCheckpoint(run: WorkflowRun, publish: boolean): Promise<WorkflowRun> {
+  async function syncPortableCheckpoint(run: WorkflowRun, publish: boolean): Promise<WorkflowRun> {
     const state = parseNativePortableState(run.state);
     const input = run.input as {
       name?: unknown;
@@ -523,7 +523,8 @@ export function createNativeSdkStateStore(
     const config = await readProjectConfig(projectRoot);
     if (config && config.native.artifact_root !== input.artifactRootRef)
       throw new Error('Native artifact root changed after Run creation');
-    if (!publish || !nativeSdkCheckpointBoundary(run)) return run;
+    // Explicit rebind publishes the new workspace even before the next handoff.
+    if (!publish || (!options.allowBranchRebind && !nativeSdkCheckpointBoundary(run))) return run;
 
     const current = run;
     const currentState = state;
@@ -615,7 +616,7 @@ export function createNativeSdkStateStore(
         run = await recoverFromPortableFile(runId, interrupted, false);
       }
     }
-    return run ? syncBoundaryCheckpoint(run, publishCheckpoint && !options.readOnly) : null;
+    return run ? syncPortableCheckpoint(run, publishCheckpoint && !options.readOnly) : null;
   }
   return {
     queryScope: store.queryScope,
@@ -729,7 +730,7 @@ export function createNativeSdkStateStore(
               })
             : await commit();
       if (committed) {
-        await syncBoundaryCheckpoint(next, true);
+        await syncPortableCheckpoint(next, true);
         if (next.status === 'cancelled') {
           await settleNativeSdkCancellation({ projectRoot, run: next });
         }

@@ -2,6 +2,12 @@
 
 All notable changes to @rpamis/comet will be documented in this file.
 
+## What's Changed [0.6.0] - 2026-12-10
+
+### Fixed
+
+- **Native branch rebind**: Keep an existing delivery branch when continuing a change on a different working branch. Rebind saves the updated workspace and checkpoint immediately. Use `select --rebind --target-branch <branch>` to correct an existing change's delivery target ([#628](https://github.com/rpamis/comet/issues/628)).
+
 ## What's Changed [0.5.9] - 2026-12-09
 
 ### Added

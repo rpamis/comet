@@ -2913,12 +2913,8 @@ describe('skills', () => {
       expect(zhScripts).toContain('comet classic intent route --stdin');
       expect(zhScripts).not.toContain('<comet-intent-script>');
       expect(zhComet).toContain('`comet-classic/reference/decision-point.md`');
-      expect(zhDecisionPoint).toContain('存在 `AskUserQuestion` 就使用它展示单选/多选选项');
-      expect(zhDecisionPoint).toContain('若无法使用 `AskUserQuestion`');
-      expect(zhDecisionPoint).toContain('本会话后续决策点不得反复重试它');
-      expect(zhDecisionPoint).toContain('否则在对话中提出明确选项');
-      expect(zhDecisionPoint).toContain('结束当前回复');
-      expect(zhDecisionPoint).toContain('需要提问时');
+      expect(zhDecisionPoint).toContain('host-check.md#用户提问与审批');
+      expect(zhDecisionPoint).toContain('在对话中提出明确选项并结束当前回复');
       expect(zhDecisionPoint).toContain('等待实际答复后再执行依赖该决定的命令');
       expect(zhDecisionPoint).toContain('不得用推荐规则、默认值、历史偏好');
       expect(zhOpen).toContain('### 1b. 整理需求并确定 Change 名称');
@@ -3202,7 +3198,7 @@ describe('skills', () => {
       );
 
       // Entries may name the preferred tool; the shared protocol owns platform fallback.
-      expect(zhComet).toContain('`AskUserQuestion` 优先规则');
+      expect(zhComet).toContain('原生卡片');
       for (const phase of [zhOpen, zhDesign, zhBuild, zhVerify, zhArchive, zhHotfix, zhTweak]) {
         expect(phase).toContain('comet-classic/reference/decision-point.md');
         expect(phase).not.toContain('本会话结构化提问不可用');

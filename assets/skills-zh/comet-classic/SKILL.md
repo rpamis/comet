@@ -68,7 +68,7 @@ Classic 分为 Open → Design → Build → Verify → Archive 五个阶段。O
 
 阶段退出检查通过后，按 `comet-classic/reference/auto-transition.md` 读取成功结果中的 `agent.continuation`，只加载它指定的下一 Skill。没有可复用的状态信息、会话恢复时缺少上下文，或发生外部变化时，才重新查询。`auto_transition: false` 只控制是否调用下一 Skill，不改变 Guard 已更新的 phase；`NEXT: manual` 时按 HINT 提示用户并结束本次调用，不追加确认。
 
-先核对已有批准、委托授权和用户要求的确认方式；需要新决定时，等待明确答复后再继续。首次需要向用户澄清或确认时，必须先读取 `comet-classic/reference/decision-point.md`，按其中的选项式提问、推荐理由、每项影响和 `AskUserQuestion` 优先规则执行；已在当前上下文中时直接复用。以下事项按该协议核对授权；已有授权仍覆盖时继续，需要新决定时才提问：
+先核对已有批准、委托授权和用户要求的确认方式；需要新决定时，等待明确答复后再继续。首次需要向用户澄清或确认时，必须先读取 `comet-classic/reference/decision-point.md`，按其中的原生卡片、推荐理由与各选项影响规则执行；已在当前上下文中时直接复用。以下事项按该协议核对授权；已有授权仍覆盖时继续，需要新决定时才提问：
 
 - 目标 change、PRD 拆分与工作区隔离仍需要用户选择时，把相关问题放在一起询问，并等待选择。
 - Open 产物完成后，请用户最终确认名称、范围和产物；Design 形成方案后，请用户确认正式设计。两者都按已有授权核对当前内容；需要用户决定时，提供可检查的结果并等待答复。

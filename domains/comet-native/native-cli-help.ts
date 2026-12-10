@@ -180,9 +180,11 @@ const HELP: Readonly<Record<string, NativeHelpEntry>> = Object.freeze({
     ],
   },
   select: {
-    usage: 'comet native select <change-name> [--rebind]\n       comet native select --none',
+    usage:
+      'comet native select <change-name> [--rebind [--target-branch <branch>]]\n       comet native select --none',
     options: [
-      '--rebind  Explicitly bind the same idle SDK Run to the current Git branch; preserve work and approvals, and reject unresolved executions.',
+      '--rebind  Bind the same idle SDK Run to the current Git branch. Preserve work, approvals, and any existing delivery branch.',
+      '--target-branch <branch>  With --rebind, set the delivery target to an existing local Git branch, even when the work branch is unchanged.',
       '--none  After the user chooses independent work, allow ordinary edits in this workspace and stop ambient resume. All sessions in this workspace share this choice. Workflow artifacts remain protected. Resume with select <change-name>. Cannot combine with a name or --rebind.',
     ],
     purpose: 'Select one Native change after validating its workspace binding.',

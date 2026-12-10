@@ -194,8 +194,7 @@ describe('Chinese Classic efficiency contracts', () => {
     ]) {
       expect(presentation).toContain(requirement);
     }
-    expect(decisions).toContain('需要提问时，存在 `AskUserQuestion` 就使用它展示单选/多选选项');
-    expect(decisions).toContain('本会话后续决策点不得反复重试它');
+    expect(decisions).toContain('host-check.md#用户提问与审批');
     expect(presentation).toContain('待定决定保持未确认');
     expect(decisions).toContain('用户明确要求逐阶段确认时遵守该要求');
     expect(decisions).toContain('核对授权的对象、范围和条件与当前内容是否一致');
@@ -203,7 +202,7 @@ describe('Chinese Classic efficiency contracts', () => {
     for (const name of ['comet-classic', 'comet-open', 'comet-design']) {
       const skill = await readSkill(zhSkillRoot, name);
       expect(skill, name).toContain('comet-classic/reference/decision-point.md');
-      expect(skill, name).toContain('AskUserQuestion');
+      expect(skill, name).toContain('卡片');
     }
     const open = await readSkill(zhSkillRoot, 'comet-open');
     const explore = section(open, '### 1. 探索想法与需求澄清', '### 1a.');
@@ -212,6 +211,53 @@ describe('Chinese Classic efficiency contracts', () => {
     const brainstorming = section(design, '### 1b. 执行 Brainstorming', '### 1c.');
     expect(brainstorming).toContain('逐问给出明确问题');
     expect(brainstorming).toContain('推荐及基于当前约束的理由');
+  });
+
+  it('routes Chinese workflow decisions to the available single-select or multi-select card', async () => {
+    const shared = await fs.readFile(
+      path.join(zhSkillRoot, 'comet/reference/host-check.md'),
+      'utf8',
+    );
+    const classic = await readChineseReference('decision-point');
+    const native = await readSkill(zhSkillRoot, 'comet-native');
+    expect(classic).toContain('host-check.md#用户提问与审批');
+    expect(native).toContain('host-check.md#用户提问与审批');
+    expect(shared).toContain('先调用匹配的工具');
+    expect(shared).toContain('单选卡');
+    expect(shared).toContain('多选卡');
+    expect(shared).toContain('MCP 表单');
+    expect(shared).toContain('`multiSelect: true`');
+    expect(shared).toContain('`multiple: true`');
+    expect(shared).toContain('只把该题改为文字');
+  });
+
+  it('retains compatible Native Batch questions in cards when another question does not fit', async () => {
+    const clarification = await fs.readFile(
+      path.join(zhSkillRoot, 'comet-native/reference/clarification.md'),
+      'utf8',
+    );
+    const batch = section(clarification, '#### Batch 模式', '### 最终确认');
+    expect(batch).toContain('能用卡片的题继续用卡片');
+    expect(batch).toContain('稳定标识');
+    expect(batch).toContain('部分、模糊或未回答的问题保留原标识及 `[blocking]`');
+    expect(clarification).not.toContain('整批使用文本');
+  });
+
+  it('binds Chinese approval cards to actual decisions and keeps output preference separate', async () => {
+    const [shared, walkthrough, clarification] = await Promise.all([
+      fs.readFile(path.join(zhSkillRoot, 'comet/reference/host-check.md'), 'utf8'),
+      fs.readFile(path.join(zhSkillRoot, 'comet/reference/change-walkthrough.md'), 'utf8'),
+      fs.readFile(path.join(zhSkillRoot, 'comet-native/reference/clarification.md'), 'utf8'),
+    ]);
+    const shape = section(clarification, '### 最终确认', '### 需求变化后的重新确认');
+    expect(shared).toContain('审批卡');
+    expect(shared).toContain('仅授权该工具动作');
+    expect(shared).toContain('等待用户实际答复');
+    expect(shared).toContain('拒绝、取消、超时或空答复');
+    expect(shape).toContain('卡片');
+    expect(shape).toContain('next.askUser');
+    expect(walkthrough).toContain('单选卡');
+    expect(walkthrough).toContain('独立于业务批准');
   });
 
   it('keeps phase confirmations reachable and preserves the selected preset initialization', async () => {

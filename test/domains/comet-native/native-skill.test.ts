@@ -638,9 +638,9 @@ describe('Comet Native Skills', () => {
           '实现选择',
           '建立并持续维护一棵决策树',
           '可以将彼此独立的事实调查委派给 subagent',
-          '优先使用结构化提问',
+          'host-check.md#用户提问与审批',
           'Sequential 模式一次提交一个单选或多选问题',
-          'Batch 模式在一次请求中提交本轮完整的问题集合',
+          'Batch 模式先确定本轮完整的问题集合',
           '`prepare-shape-confirmation`',
           '不要为最终确认再写一条 `[blocking]`',
         ],
@@ -689,7 +689,7 @@ describe('Comet Native Skills', () => {
     const batch = section(clarification, 'batch-模式');
     expect(batch.indexOf('保存 `- [blocking] Q1:')).toBeGreaterThan(-1);
     expect(batch.indexOf('保存 `- [blocking] Q1:')).toBeLessThan(
-      batch.indexOf('一次提出本轮全部问题'),
+      batch.indexOf('用工具提交本轮问题'),
     );
     expect(batch).toContain('每个独立决定保留为单独问题');
     expect(batch).toContain('后续轮次不把已有标识改用于其他问题');
@@ -1087,7 +1087,7 @@ describe('Comet Native Skills', () => {
         language === 'zh'
           ? [
               '用户已指定交付方式时直接执行并核对',
-              '无单选工具时用简短文字菜单',
+              '单选卡',
               '推送、创建 PR、删除 change 分支分别需要用户明确授权',
             ]
           : [

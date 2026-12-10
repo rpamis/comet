@@ -10,6 +10,8 @@ disable-model-invocation: true
 
 Agent 编写入口 Skill、业务 Rule、执行端口与验证器；SDK 保留正文，追加执行协议和通用保护规则，并装配 Runtime。业务 Rule 描述业务约束，Runtime 与 Guard 控制动作、批准和写入权限。安装使用 SDK 正式分发。
 
+需要用户决定目标、方案、验证方式或安装时，按[用户提问与审批](../comet/reference/host-check.md#用户提问与审批)调用匹配的卡片，再把实际答复提交给当前 Action。
+
 ## 开始或继续
 
 1. 已知创作名称时运行 `comet creator status <name> --project <项目> --json`，再执行 `comet creator next <name> --project <项目> --json`。保留原名称与 Run；中断后先查询原 Action，不重复发起已完成工作。

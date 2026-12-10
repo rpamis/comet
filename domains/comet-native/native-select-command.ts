@@ -1,12 +1,18 @@
-import { inspectGitWorktree, samePath } from '../../platform/paths/git-worktree.js';
+import {
+  inspectGitWorktree,
+  isLocalGitBranch,
+  samePath,
+} from '../../platform/paths/git-worktree.js';
 import type { RuntimeValue, WorkflowRun } from '../engine/runtime.js';
 import { readSdkChangeOwner } from '../workflow-contract/change-runtime-owner.js';
 import {
   assertNoArguments,
   configuredPaths,
+  NativeUsageError,
   requiredPositional,
   success,
   takeFlag,
+  takeOption,
   type DispatchResult,
 } from './native-cli-shared.js';
 import { parseNativePortableState } from './native-portable-state.js';
@@ -22,7 +28,11 @@ import {
 } from './native-status-discovery.js';
 
 /** 明确接管当前分支；只改变绑定，原执行和批准仍由同一个 Run 保存。 */
-async function rebindNativeSdkWork(projectRoot: string, name: string): Promise<WorkflowRun> {
+async function rebindNativeSdkWork(
+  projectRoot: string,
+  name: string,
+  requestedTarget?: string,
+): Promise<WorkflowRun> {
   const git = inspectGitWorktree(projectRoot);
   if (
     !git.currentBranch ||
@@ -32,6 +42,9 @@ async function rebindNativeSdkWork(projectRoot: string, name: string): Promise<W
     throw new Error(
       'Native rebind requires the checked-out branch in the original working directory',
     );
+  if (requestedTarget !== undefined && !isLocalGitBranch(projectRoot, requestedTarget)) {
+    throw new Error(`Native target branch is not a verified local branch: ${requestedTarget}`);
+  }
   const owner = await readSdkChangeOwner(projectRoot, 'native', name, { readOnly: true });
   if (owner?.application !== 'native' || owner.runId !== name)
     throw new Error('Native rebind requires the original built-in Native Run');
@@ -46,7 +59,13 @@ async function rebindNativeSdkWork(projectRoot: string, name: string): Promise<W
     run.actions.some((action) => ['running', 'unknown'].includes(action.status))
   )
     throw new Error('Native rebind requires the original claimed and unknown tasks to be settled');
-  if (state.workspace.change_branch === git.currentBranch) return run;
+  const { change_branch: previousBranch, target_branch: previousTarget } = state.workspace;
+  const followsRenamedBranch =
+    previousTarget === previousBranch &&
+    (previousTarget === null || !isLocalGitBranch(projectRoot, previousTarget));
+  const targetBranch =
+    requestedTarget ?? (followsRenamedBranch ? git.currentBranch : previousTarget);
+  if (previousBranch === git.currentBranch && previousTarget === targetBranch) return run;
   if (
     state.children_contract_ref &&
     run.actions.some(
@@ -62,10 +81,7 @@ async function rebindNativeSdkWork(projectRoot: string, name: string): Promise<W
     workspace: {
       ...state.workspace,
       change_branch: git.currentBranch,
-      target_branch:
-        state.workspace.target_branch === state.workspace.change_branch
-          ? git.currentBranch
-          : state.workspace.target_branch,
+      target_branch: targetBranch,
     },
   });
   const next = { ...run, revision: run.revision + 1, state: nextState as unknown as RuntimeValue };
@@ -92,9 +108,13 @@ export async function nativeSelectCommand(
   }
   const name = requiredPositional(args, 'change name');
   const rebind = takeFlag(args, '--rebind');
+  const targetBranch = takeOption(args, '--target-branch');
   assertNoArguments(args);
+  if (targetBranch !== undefined && !rebind) {
+    throw new NativeUsageError('--target-branch requires --rebind');
+  }
   await configuredPaths(projectRoot);
-  if (rebind) await rebindNativeSdkWork(projectRoot, name);
+  if (rebind) await rebindNativeSdkWork(projectRoot, name, targetBranch);
   const executionCwd = projectRoot;
   const inspect = () => inspectDiscoveredNativeStatus({ projectRoot, name });
   let status;

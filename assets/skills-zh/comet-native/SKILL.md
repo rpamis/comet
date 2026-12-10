@@ -16,7 +16,7 @@ Native 在项目中保存需求和验收结论。先确认 change 的运行格�
 - 通过 PATH 中公开的 `comet native` 命令推进，用户不手工执行命令。命令不可用时报告安装不完整并停止；参数以 `comet native <command> --help` 为准。
 - 新建 change 走 CLI 并使用响应路径；拒绝后按信息中的命令或目标修正并重试；自定义 Hook、非 Comet 工作和普通同名文件保持中立。
 - Builder 提交本轮待验收的代码和相关文件，称为“候选实现”。Verify 覆盖全部验收项，复用仍与当前候选匹配的检查，只补缺失或失效证据。当前 Action 的 `sessionRequirements.independent` 为 `false` 时，由当前 Agent 根据不确定性和用户要求决定是否另请只读 Verifier；为 `true` 时使用独立会话。失败、阻塞、未执行和超时不能算通过。
-- 只有用户明确确认完整 Shape、接受最终结果或选择相应交付方式后，才执行对应的确认命令。沿用已确认的需求范围和 Runtime 保存的用户选择。归档、merge、push、PR 和工作区清理各自需要的授权不能互相代替。
+- 需要用户选择或批准时，先按[用户提问与审批](../comet/reference/host-check.md#用户提问与审批)调用匹配的卡片。只有用户明确确认完整 Shape、接受最终结果或选择相应交付方式后，才执行对应的确认命令。沿用已确认的需求范围和 Runtime 保存的用户选择。归档、merge、push、PR 和工作区清理各自需要的授权不能互相代替。
 - Native 主流程由本 Skill 和 Runtime 完成，不依赖外部 Skill；不改变已确认的需求和约束时，实现方法由 Agent 自行选择。
 
 ## 开始或恢复
@@ -119,7 +119,7 @@ Verifier 独立判断全部验收项，同时核对 brief 中登记的产物位�
 
 ## Archive
 
-SDK 接受结果后由 Runtime 连续完成归档。返回 Archive 命令时执行该命令，有阻塞时先按响应恢复。Supervisor 归档完成后，按 `gitDelivery` 报告分支、工作区和已完成的操作。用户已指定交付方式时直接执行并核对；尚未指定时，用平台单选工具展示可用选项及效果，无单选工具时用简短文字菜单。用户选择保留或稍后决定即可结束。交付和恢复细节见[Archive 收尾](reference/workspace.md#archive-收尾)。
+SDK 接受结果后由 Runtime 连续完成归档。返回 Archive 命令时执行该命令，有阻塞时先按响应恢复。Supervisor 归档完成后，按 `gitDelivery` 报告分支、工作区和已完成的操作。用户已指定交付方式时直接执行并核对；尚未指定时，按[用户提问与审批](../comet/reference/host-check.md#用户提问与审批)用单选卡展示可用选项及效果。用户选择保留或稍后决定即可结束。交付和恢复细节见[Archive 收尾](reference/workspace.md#archive-收尾)。
 
 只提交本 change 的实现和正式产物，保留无关修改。Compat 检查 `workspaceFinishResult`，阻塞时按 `recoveryArgs` 保留现场并恢复；SDK 以 Run 与实际 Git 结果分别核对归档和交付。已有授权足以处理的提交说明和本地阻塞由 Agent 修复后继续，不要求用户再次说“重试”；需要新增授权或外部信息时才询问。
 

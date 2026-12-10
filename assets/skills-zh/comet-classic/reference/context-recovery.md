@@ -36,7 +36,7 @@ comet state check <change-name> <phase> --recover --details --json
 
 ## Ambient Resume
 
-用户未明确调用 Classic，但仓库可能存在未归档的 change 时，按 scripts.md 将当前请求通过 stdin 传给 `comet resume-probe . --stdin --json`。返回 auto_resume 才自动恢复；返回 ask_user 时按 `reason` 选择下面的问题和选项提问（遵循 `comet-classic/reference/decision-point.md`，优先使用 AskUserQuestion；选项必须是真实可选的动作，不得问没有选项的"是否继续"）；返回 out_of_scope/none 时不进入流程。
+用户未明确调用 Classic，但仓库可能存在未归档的 change 时，按 scripts.md 将当前请求通过 stdin 传给 `comet resume-probe . --stdin --json`。返回 auto_resume 才自动恢复；返回 ask_user 时按 `reason` 选择下面的问题，按 `comet-classic/reference/decision-point.md` 调用匹配的卡片并展示实际可选动作；返回 out_of_scope/none 时不进入流程。
 
 | reason                          | 问题与选项                                                                                                             |
 | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |

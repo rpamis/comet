@@ -51,7 +51,7 @@ OpenSpec Sources: <classic-change-dir>/proposal.md, design.md, tasks.md, specs/*
 
 你的任务是基于原需求材料做技术设计：实现方案、技术风险、测试策略、边界条件。
 如发现目标、范围、非目标、验收场景或关键约束仍不清楚，先澄清缺口；信息已足够时直接形成设计方案，不设置最低问答轮数。
-需要提问时，先读取 comet-classic/reference/decision-point.md，逐问给出明确问题、推荐及基于当前约束的理由、各选项影响，优先使用可用的 AskUserQuestion，并等待回答。无法形成真实选项的缺失事实明确请求补充。已有有效确认不重复询问；技术方案唯一不替代 Step 1c 的正式设计确认。
+需要提问时，先读取 comet-classic/reference/decision-point.md，调用当前平台匹配的卡片，逐问给出明确问题、推荐及基于当前约束的理由、各选项影响，并等待回答。无法形成真实选项的缺失事实明确请求补充。已有有效确认不重复询问；技术方案唯一不替代 Step 1c 的正式设计确认。
 不要重写 proposal/spec。如发现 OpenSpec delta spec 缺少验收场景，只能提出 Spec Patch，并回写 OpenSpec delta spec，不能在 Design Doc 中创建第二份需求规格。Spec Patch 仅限于补充验收场景、修正歧义描述或添加边界条件，不得大幅重写 delta spec 的结构或范围。如需大幅修改，应记录设计阶段发现的需求问题，回到 brainstorming 请用户确认。
 
 按项目约定组织 Design Doc，Agent 判断设计是否覆盖已确认要求；不添加用于通过 Guard 的 frontmatter。
