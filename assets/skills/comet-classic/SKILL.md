@@ -15,17 +15,12 @@ Before starting or resuming, resolve artifact paths with `comet-classic/referenc
 
 - When Classic was not explicitly invoked and existing work may need to resume: read Ambient Resume in `comet-classic/reference/context-recovery.md` and follow `comet resume-probe . --stdin --json`. Only `auto_resume` enters automatically; for `ask_user` ask by `reason` using the Ambient Resume table's question and options; `out_of_scope`/`none` does not enter.
 - When starting a new request or the target change is unclear: read the minimal example and target-selection rules in `comet-classic/reference/intent-frame.md`. List active changes, fill a CometIntentFrame, and run `comet classic intent route --stdin`. The Agent extracts intent fields from evidence; Runtime computes the route. Follow its result without inventing a separate set of prose scoring rules.
-- When the target change is explicit and Runtime has initialized it, bind its workspace below. New SDK changes use `comet-state.yaml`; historical `.comet.yaml` files are read and written in place, and compat initialization still uses the old name. Use Runtime ownership returned by `state next`, not the mere presence of the state file, to choose the recovery path. Bind only after selecting among active changes. A new change goes to `/comet-open` or the matching preset Skill, which prepares the workspace before initializing; `workspace resolve` reports not-found for an uninitialized change.
-
-```bash
-comet classic workspace resolve <change-name> --json
-# Enter the returned projectRoot before selecting the change
-comet state select <change-name> --json
-```
+- For a known, initialized change, reuse its valid workspace, selection, and continuation. If selection is needed and the bound directory is known, run `comet state select <change-name> --json` there. When the directory is missing, follow [Workspace location and recovery](reference/scripts.md#workspace-location-and-recovery). Choose the target before binding when several changes are possible. Start a new change with `/comet-open` or the matching preset Skill, which prepares the workspace before initialization.
+- New SDK changes use `comet-state.yaml`. Historical `.comet.yaml` files are read and written in place, and Compat initialization still uses the old filename. Follow the Runtime ownership returned by the CLI.
 
 If both `comet-state.yaml` and `.comet.yaml` exist, including dangling symlinks, stop, preserve both, and check their origins; never silently select, overwrite, or rename either.
 
-Continue from selection when it supplies Runtime ownership, phase, revision, and nextAction. Run `comet state next <change-name> --json` only for missing information, external changes, or an expired response.
+Reuse the Runtime ownership, phase, revision, and continuation from selection. Run `comet state next <change-name> --json` in the same workspace only when continuation is missing or external changes have made it stale.
 
 Transfer the actual state file, change documents, referenced artifacts, code, and project configuration together; checkpoints omit separate child worktrees and uncommitted code. For a copied SDK change with `run_checkpoint`, named `state select` or `state next` restores its saved phase, Actions, and approvals. Confirm the original device's execution stopped before continuing external work; reconcile unknown outcomes before retrying. Only if an older state has no checkpoint and the entry reports missing Run history, inspect formal documents, explain that restoration returns to Open and needs fresh approvals/checks, and obtain consent before `comet state restore <change-name> --confirmed`.
 

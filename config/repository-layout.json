@@ -29,8 +29,8 @@
     "comet/reference/change-walkthrough.md",
     "comet/reference/edit-review.md",
     "comet/reference/host-check.md",
-    "comet/reference/platform-execution.md",
-    "comet/reference/task-learning.md"
+    "comet/reference/memory.md",
+    "comet/reference/platform-execution.md"
   ],
   "classicRuntime": {
     "entries": {
@@ -248,19 +248,11 @@
       },
       {
         "from": "comet-entry",
-        "to": "comet-memory"
-      },
-      {
-        "from": "comet-entry",
         "to": "engine"
       },
       {
         "from": "comet-entry",
         "to": "integrations"
-      },
-      {
-        "from": "comet-entry",
-        "to": "project-knowledge"
       },
       {
         "from": "comet-entry",
@@ -551,9 +543,7 @@
       "domains/integrations/openspec.ts",
       "domains/integrations/superpowers.ts",
       "domains/project-knowledge/capability-discovery.ts",
-      "domains/project-knowledge/host-review.ts",
       "domains/project-knowledge/index.ts",
-      "domains/project-knowledge/learning.ts",
       "domains/project-knowledge/remote-provider.ts",
       "domains/project-knowledge/types.ts",
       "domains/skill/dsh-adapter.ts",

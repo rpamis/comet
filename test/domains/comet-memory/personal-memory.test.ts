@@ -74,33 +74,31 @@ function service(root: string, git?: MemoryGitSync): PersonalMemoryService {
 }
 
 describe('PersonalMemoryService', () => {
-  it('records global learning receipts without treating repository identity as a memory file path', async () => {
+  it('retrieves legacy trial memories without an observation index', async () => {
     await withTempRepository(async (root) => {
-      const service = new PersonalMemoryService({ repository: new FileMemoryRepository(root) });
-      const projectIdentity = 'https://example.invalid/team/project.git';
-      const result = await service.observe({
+      const repository = new FileMemoryRepository(root);
+      const memory = new PersonalMemoryService({ repository });
+      const record = await memory.remember({
         scope: 'global',
-        projectIdentity,
-        category: '沟通偏好',
-        text: '使用中文回复',
-        language: 'zh-CN',
-        candidateKey: 'language',
-        taskTypes: ['communication'],
-        workflow: 'native',
-        changeId: 'receipt-check',
-        success: true,
+        category: '偏好',
+        text: '使用简洁中文',
       });
-      expect(result.candidate).toBe(true);
-      const check = await service.markLearningCheck('submitted', undefined, {
-        projectKey: projectIdentity,
-        workflow: 'native',
-        changeId: 'receipt-check',
+      const state = await repository.readState();
+      await repository.writeState({
+        ...state,
+        records: [{ ...record, state: 'trial', kind: 'inferred', authority: 'inferred' }],
       });
-      expect(check.submissionVerified).toBe(true);
+      await expect(memory.retrieve({ scope: 'global' })).resolves.toMatchObject({
+        records: [{ id: record.id, state: 'proven' }],
+      });
+      await expect(memory.manage({ scope: 'global' })).resolves.toMatchObject({
+        records: [{ id: record.id, status: 'proven' }],
+      });
+      expect((await memory.status()).counts).not.toHaveProperty('trial');
     });
   });
 
-  it('keeps another project pending projection from blocking current reads, writes, and completion', async () => {
+  it('keeps another project pending projection from blocking current reads and writes', async () => {
     await withTempRepository(async (root) => {
       const repository = new FileMemoryRepository(root);
       const memories = new PersonalMemoryService({ repository });
@@ -127,12 +125,6 @@ describe('PersonalMemoryService', () => {
           records: [expect.objectContaining({ text: 'A uses focused checks.' })],
         });
         await expect(memories.get(original.id)).resolves.toMatchObject({ id: original.id });
-        await expect(
-          memories.recordApplicationOutcome(original.id, 'used-successfully', {
-            applicationId: 'a-use',
-            idempotencyKey: 'a-once',
-          }),
-        ).resolves.toMatchObject({ applicationCount: 1 });
         await memories.correct(original.id, { text: 'A changed its rule.' });
         await expect(memories.rollback(original.id)).resolves.toMatchObject({
           text: 'A uses focused checks.',
@@ -146,13 +138,6 @@ describe('PersonalMemoryService', () => {
         expect(await readFile(path.join(root, 'projects/project-a.md'), 'utf8')).toContain(
           'A also records evidence.',
         );
-        await expect(
-          memories.markLearningCheck('no-observation', undefined, {
-            projectKey: 'project-a',
-            workflow: 'native',
-            changeId: 'task-a',
-          }),
-        ).resolves.toMatchObject({ submissionVerified: true });
         expect(Object.keys((await repository.readState()).pendingFileProjections ?? {})).toEqual([
           'projects/project-b.md',
         ]);
@@ -166,7 +151,7 @@ describe('PersonalMemoryService', () => {
     });
   });
 
-  it('retrieves and completes learning for the current project without opening unrelated files', async () => {
+  it('reads and writes memories for the current project without opening unrelated files', async () => {
     await withTempRepository(async (root) => {
       const memories = service(root);
       await memories.remember({
@@ -190,78 +175,13 @@ describe('PersonalMemoryService', () => {
       });
       expect(result.records.map((entry) => entry.text)).toContain('当前项目优先运行聚焦测试。');
       await expect(
-        memories.markLearningCheck('no-observation', undefined, {
-          projectKey: 'project-a',
-          workflow: 'native',
-          changeId: 'current-task',
-        }),
-      ).resolves.toMatchObject({ submissionVerified: true });
-      await expect(
-        memories.observe({
+        memories.remember({
           scope: 'project',
           projectKey: 'project-a',
           category: '偏好',
           text: '每次验收都说明实际运行的检查。',
-          source: { kind: 'user' },
-          workflow: 'native',
-          changeId: 'current-task',
-          success: true,
         }),
-      ).resolves.toMatchObject({ ignored: false });
-      await expect(
-        memories.observe({
-          scope: 'global',
-          projectIdentity: 'project-a',
-          category: '偏好',
-          text: '所有项目都说明未执行的验证。',
-          source: { kind: 'user' },
-          workflow: 'native',
-          changeId: 'current-task',
-          success: true,
-        }),
-      ).resolves.toMatchObject({ ignored: false });
-    });
-  });
-  it('preserves surviving conflicts after permanently removing one of three inferred memories', async () => {
-    await withTempRepository(async (root) => {
-      const memories = service(root);
-      const input = {
-        scope: 'project' as const,
-        projectKey: 'project-a',
-        category: '工作习惯',
-        workflow: 'native',
-        success: true,
-        source: { kind: 'user' as const },
-      };
-      for (const [index, text] of [
-        '先执行单元测试',
-        '先执行集成测试',
-        '先执行端到端测试',
-      ].entries()) {
-        await memories.observe({ ...input, text, changeId: `conflict-${index}` });
-      }
-      const repository = new FileMemoryRepository(root);
-      const before = await repository.readState();
-      const [removed, second, third] = before.records;
-      expect(before.conflicts[0]?.recordIds).toHaveLength(3);
-      await memories.remove(removed!.id, { permanent: true });
-      const after = await repository.readState();
-      expect(after.conflicts).toEqual([
-        expect.objectContaining({
-          recordIds: [second!.id, third!.id].sort(),
-          texts: [second!.text, third!.text].sort(),
-        }),
-      ]);
-      expect((await memories.manage({ projectKey: 'project-a' })).records).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: second!.id, status: 'conflict' }),
-          expect.objectContaining({ id: third!.id, status: 'conflict' }),
-        ]),
-      );
-      expect(JSON.stringify(after)).not.toContain(removed!.text);
-      await expect(memories.status()).resolves.toMatchObject({ counts: { active: 0 } });
-      await memories.remove(second!.id, { permanent: true });
-      expect((await repository.readState()).conflicts).toEqual([]);
+      ).resolves.toMatchObject({ state: 'proven' });
     });
   });
   it('permanently removes only the selected text while preserving same-identity siblings', async () => {
@@ -274,61 +194,12 @@ describe('PersonalMemoryService', () => {
       expect(
         (await memories.retrieve({ projectKey: 'project-a' })).records.map((record) => record.id),
       ).toContain(sibling.id);
-      const observation = await memories.observe({
-        ...input,
-        text: '评审时检查事实',
-        source: { kind: 'user' },
-        changeId: 'new',
-        workflow: 'native',
-        success: true,
+      await expect(memories.remember({ ...input, text: '评审时检查事实' })).resolves.toMatchObject({
+        state: 'proven',
       });
-      expect(observation.ignored).toBe(false);
       const state = await new FileMemoryRepository(root).readState();
       expect(state.records.some((record) => record.id === sibling.id)).toBe(true);
       expect(JSON.stringify(state)).not.toContain(first.text);
-    });
-  });
-  it('keeps repeated successful observations in one proven record and purges their plaintext on permanent removal', async () => {
-    await withTempRepository(async (root) => {
-      const memories = service(root);
-      const observation = {
-        scope: 'project' as const,
-        projectKey: 'project-a',
-        category: '工作习惯',
-        text: '先运行相关测试',
-        language: 'zh-CN' as const,
-        workflow: 'native',
-        success: true,
-        candidateKey: 'tests',
-      };
-      for (const changeId of ['one', 'two', 'three', 'four']) {
-        await memories.observe({ ...observation, changeId });
-      }
-      const records = (await memories.retrieve({ projectKey: 'project-a' })).records;
-      expect(records).toEqual([
-        expect.objectContaining({ text: observation.text, state: 'proven' }),
-      ]);
-      const repository = new FileMemoryRepository(root);
-      const legacy = await repository.readState();
-      legacy.records.push({ ...legacy.records[0]!, id: 'legacy-duplicate', state: 'trial' });
-      await repository.writeState({
-        ...legacy,
-        applicationOutcomes: {
-          'old-application': { recordId: records[0]!.id, status: 'used-successfully', revision: 1 },
-        },
-        feedbackState: { [records[0]!.id]: { baseState: 'trial' } },
-      });
-      await memories.remove(records[0]!.id, { permanent: true });
-      const state = await new FileMemoryRepository(root).readState();
-      expect(JSON.stringify(state)).not.toContain(observation.text);
-      expect(state.tombstones).toHaveLength(1);
-      expect(state.applicationOutcomes).toEqual({});
-      expect(state.feedbackState).toEqual({});
-      expect((await memories.observe({ ...observation, changeId: 'five' })).ignored).toBe(true);
-      await memories.observe({ ...observation, changeId: 'six', success: false });
-      expect(JSON.stringify(await new FileMemoryRepository(root).readState())).not.toContain(
-        observation.text,
-      );
     });
   });
 
@@ -475,110 +346,6 @@ describe('PersonalMemoryService', () => {
     });
   });
 
-  it('applies only validated semantic review actions and skips noise without persistence', async () => {
-    await withTempRepository(async (root) => {
-      const memories = service(root) as PersonalMemoryService & {
-        reviewAndApply(packet: unknown, actions: unknown): Promise<unknown>;
-      };
-      const packet = {
-        schema: 'comet.memory.review.v1',
-        language: 'zh-CN',
-        projectIdentity: 'repo-a',
-        projectKey: 'project-a',
-        workflow: 'native',
-        changeId: 'change-noise',
-        createdAt: '2026-08-14T00:00:00.000Z',
-        checkpoint: 'task.completed',
-        userEvidence: [],
-        evidence: [
-          {
-            key: 'checkpoint:change-noise',
-            scope: 'project',
-            projectIdentity: 'repo-a',
-            projectKey: 'project-a',
-            candidateKey: 'native:build',
-            changeId: 'change-noise',
-            success: true,
-            observedAt: '2026-08-14T00:00:00.000Z',
-            text: '完成命令检查点',
-          },
-        ],
-        memories: [],
-        budget: { maxActions: 4, maxEvidence: 8, maxBytes: 4096 },
-      };
-      const result = await memories.reviewAndApply(packet, {
-        schema: 'comet.memory.actions.v1',
-        actions: [{ action: 'skip', language: 'zh-CN', reason: '没有长期可复用内容' }],
-      });
-
-      expect(result).toMatchObject({ action: 'skip', persisted: false });
-      expect((await memories.manage({ projectKey: 'project-a' })).records).toHaveLength(0);
-      expect((await memories.status()).files).toEqual([]);
-    });
-  });
-
-  it('persists localized title and reason from a validated semantic create action', async () => {
-    await withTempRepository(async (root) => {
-      const memories = service(root) as PersonalMemoryService & {
-        reviewAndApply(packet: unknown, actions: unknown): Promise<unknown>;
-      };
-      const packet = {
-        schema: 'comet.memory.review.v1',
-        language: 'zh-CN',
-        projectIdentity: 'repo-a',
-        projectKey: 'project-a',
-        workflow: 'native',
-        changeId: 'change-useful',
-        createdAt: '2026-08-14T00:00:00.000Z',
-        checkpoint: 'verification.completed',
-        userEvidence: ['提交前只暂存本次改动文件'],
-        evidence: [
-          {
-            key: 'preference:staging:change-useful',
-            scope: 'project',
-            projectIdentity: 'repo-a',
-            projectKey: 'project-a',
-            candidateKey: 'staging',
-            changeId: 'change-useful',
-            success: true,
-            observedAt: '2026-08-14T00:00:00.000Z',
-            text: '提交前只暂存本次改动文件',
-          },
-        ],
-        memories: [],
-        budget: { maxActions: 4, maxEvidence: 8, maxBytes: 4096 },
-      };
-      const result = await memories.reviewAndApply(packet, {
-        schema: 'comet.memory.actions.v1',
-        actions: [
-          {
-            action: 'create',
-            language: 'zh-CN',
-            scope: 'project',
-            projectKey: 'project-a',
-            candidateKey: 'staging',
-            category: '协作习惯',
-            text: '提交前只暂存本次改动文件',
-            title: '提交范围偏好',
-            reason: '已在成功变更中重复验证，后续任务可复用',
-            evidenceKeys: ['preference:staging:change-useful'],
-          },
-        ],
-      });
-
-      expect(result).toMatchObject({ action: 'create', persisted: true });
-      const managed = await memories.manage({ projectKey: 'project-a' });
-      expect(managed.records).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            title: '提交范围偏好',
-            reason: '已在成功变更中重复验证，后续任务可复用',
-          }),
-        ]),
-      );
-    });
-  });
-
   it('writes explicit global and project memories only when they first exist', async () => {
     await withTempRepository(async (root) => {
       const memories = service(root);
@@ -662,141 +429,6 @@ describe('PersonalMemoryService', () => {
     });
   });
 
-  it('keeps permanently forgotten memories from being reactivated by later observations', async () => {
-    await withTempRepository(async (root) => {
-      const memories = service(root);
-      const record = await memories.remember({
-        scope: 'project',
-        projectKey: 'project-a',
-        category: '构建',
-        text: '使用 pnpm build',
-      });
-
-      await memories.remove(record.id, { permanent: true });
-
-      const observation = {
-        scope: 'project' as const,
-        projectKey: 'project-a',
-        category: '构建',
-        text: '使用 pnpm build',
-        language: 'zh-CN' as const,
-        workflow: 'native',
-        success: true,
-      };
-      await expect(
-        memories.observe({
-          ...observation,
-          changeId: 'change-after-forget-1',
-          observedAt: '2026-08-15T00:00:00.000Z',
-        }),
-      ).resolves.toMatchObject({ ignored: true, candidate: false, promoted: false });
-      await expect(
-        memories.observe({
-          ...observation,
-          changeId: 'change-after-forget-2',
-          observedAt: '2026-08-16T00:00:00.000Z',
-        }),
-      ).resolves.toMatchObject({ ignored: true, candidate: false, promoted: false });
-
-      expect(await memories.get(record.id)).toBeNull();
-      expect((await memories.retrieve({ projectKey: 'project-a', task: 'build' })).records).toEqual(
-        [],
-      );
-    });
-  });
-
-  it('requires two independent successful changes before inferred memory becomes active', async () => {
-    await withTempRepository(async (root) => {
-      const memories = service(root);
-      const observation = {
-        scope: 'project' as const,
-        category: '工作习惯',
-        text: '只暂存本次改动文件',
-        projectKey: 'project-a',
-        language: 'zh-CN' as const,
-        workflow: 'native',
-        success: true,
-      };
-
-      await expect(
-        memories.observe({ ...observation, changeId: 'change-1' }),
-      ).resolves.toMatchObject({ candidate: true, promoted: false });
-      expect((await memories.manage({ projectKey: 'project-a' })).records).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            text: observation.text,
-            kind: 'inferred',
-            memoryType: 'collaboration-policy',
-            status: 'trial',
-          }),
-        ]),
-      );
-      await expect(
-        memories.observe({ ...observation, changeId: 'change-1' }),
-      ).resolves.toMatchObject({ deduplicated: true, promoted: false });
-      await expect(
-        memories.observe({ ...observation, changeId: 'failed', success: false }),
-      ).resolves.toMatchObject({ candidate: false, promoted: false });
-      await expect(
-        memories.observe({ ...observation, changeId: 'change-2' }),
-      ).resolves.toMatchObject({ candidate: true, promoted: true });
-
-      const result = await memories.retrieve({ projectKey: 'project-a', task: 'work' });
-      expect(result.records).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ text: observation.text, kind: 'inferred', state: 'proven' }),
-        ]),
-      );
-      expect(await readFile(path.join(root, 'projects/project-a.md'), 'utf8')).toContain(
-        observation.text,
-      );
-    });
-  });
-
-  it('supersedes inferred memory after it contributes to a failed outcome', async () => {
-    await withTempRepository(async (root) => {
-      const memories = service(root);
-      const observation = {
-        scope: 'project' as const,
-        category: '工作习惯',
-        text: '所有改动都跳过最小相关测试',
-        projectKey: 'project-a',
-        language: 'zh-CN' as const,
-        workflow: 'native',
-        success: true,
-      };
-
-      await memories.observe({ ...observation, changeId: 'change-1' });
-      const promoted = await memories.observe({ ...observation, changeId: 'change-2' });
-      expect(promoted.record).toMatchObject({ kind: 'inferred', state: 'proven' });
-
-      await expect(
-        memories.recordApplicationOutcome(promoted.record!.id, 'contributed-to-failure'),
-      ).resolves.toMatchObject({
-        state: 'superseded',
-        applicationCount: 1,
-        successCount: 0,
-        failureCount: 1,
-      });
-      const file = path.join(root, 'projects/project-a.md');
-      expect(await readFile(file, 'utf8')).not.toContain(observation.text);
-      await writeFile(file, `${await readFile(file, 'utf8')}\n## 其他\n\n- 保留无关内容\n`);
-      await expect(memories.manage({ projectKey: 'project-a' })).resolves.toMatchObject({
-        records: expect.arrayContaining([
-          expect.objectContaining({ id: promoted.record!.id, status: 'tombstoned' }),
-        ]),
-      });
-      expect(
-        (await memories.retrieve({ projectKey: 'project-a' })).records.map((record) => record.id),
-      ).not.toContain(promoted.record!.id);
-      await writeFile(file, `${await readFile(file, 'utf8')}\n- ${observation.text}\n`);
-      await memories.manage({ projectKey: 'project-a' });
-      const reconciled = await readFile(file, 'utf8');
-      expect(reconciled).not.toContain(observation.text);
-      expect(reconciled).toContain('保留无关内容');
-    });
-  });
-
   it('does not count forgotten records as active memory', async () => {
     await withTempRepository(async (root) => {
       const memories = service(root);
@@ -811,7 +443,6 @@ describe('PersonalMemoryService', () => {
       await expect(memories.status()).resolves.toMatchObject({
         counts: {
           active: 0,
-          trial: 0,
           proven: 0,
           history: 1,
           tombstones: 1,
@@ -845,51 +476,6 @@ describe('PersonalMemoryService', () => {
         expect.arrayContaining([
           expect.objectContaining({ id: replacement.id, category: '当前习惯', text }),
         ]),
-      );
-    });
-  });
-
-  it('restores inferred memory when a newer outcome revision replaces negative feedback', async () => {
-    await withTempRepository(async (root) => {
-      const memories = service(root);
-      const observation = {
-        scope: 'project' as const,
-        category: '工作习惯',
-        text: '修改解析器后运行聚焦测试',
-        projectKey: 'project-a',
-        language: 'zh-CN' as const,
-        workflow: 'native',
-        success: true,
-        changeId: 'feedback-revision-change',
-      };
-      await memories.observe(observation);
-      const trial = (await memories.manage({ projectKey: 'project-a' })).records.find(
-        (record) => record.text === observation.text,
-      );
-      expect(trial).toMatchObject({ status: 'trial' });
-
-      await expect(
-        memories.recordApplicationOutcome(trial!.id, 'corrected', {
-          applicationId: 'memory-application-revision',
-          revision: 1,
-          idempotencyKey: 'memory-feedback-revision-1',
-        }),
-      ).resolves.toMatchObject({ state: 'superseded', applicationCount: 1, failureCount: 1 });
-      await expect(
-        memories.recordApplicationOutcome(trial!.id, 'used-successfully', {
-          applicationId: 'memory-application-revision',
-          revision: 2,
-          previousOutcome: 'corrected',
-          idempotencyKey: 'memory-feedback-revision-2',
-        }),
-      ).resolves.toMatchObject({
-        state: 'proven',
-        applicationCount: 1,
-        successCount: 1,
-        failureCount: 0,
-      });
-      expect(await readFile(path.join(root, 'projects', 'project-a.md'), 'utf8')).toContain(
-        observation.text,
       );
     });
   });
@@ -1014,28 +600,11 @@ describe('PersonalMemoryService', () => {
         category: '构建',
         text: '使用 npm run build',
       });
-      const update = {
-        operation: 'experience-delta',
-        input: {
-          idempotencyKey: 'crash-safe-memory-update',
-          delta: {
-            action: 'update',
-            owner: 'personal-memory',
-            targetId: original.id,
-            memoryType: 'collaboration-policy',
-            kind: 'build-policy',
-            statement: '使用 pnpm build',
-            applicability: {},
-            evidence: [],
-            recommendedState: 'proven',
-          },
-        },
-      } as const;
-
+      const correction = { text: '使用 pnpm build' };
       repository.failStateWriteIn(2);
-      await expect(memories.apply(update)).resolves.toMatchObject({
-        changed: true,
-        record: { id: original.id, text: '使用 pnpm build' },
+      await expect(memories.correct(original.id, correction)).resolves.toMatchObject({
+        id: original.id,
+        text: correction.text,
       });
       expect(await readFile(path.join(root, 'profile.md'), 'utf8')).toContain('使用 pnpm build');
       expect(
@@ -1044,11 +613,13 @@ describe('PersonalMemoryService', () => {
         ),
       ).toMatchObject({
         records: [expect.objectContaining({ id: original.id, text: '使用 pnpm build' })],
-        appliedMutationIds: ['crash-safe-memory-update'],
         pendingFileProjections: { 'profile.md': expect.objectContaining({ scope: 'global' }) },
       });
 
-      await expect(memories.apply(update)).resolves.toEqual({ changed: false });
+      await expect(memories.correct(original.id, correction)).resolves.toMatchObject({
+        id: original.id,
+        text: correction.text,
+      });
       await expect(memories.get(original.id)).resolves.toMatchObject({
         id: original.id,
         text: '使用 pnpm build',
@@ -1059,96 +630,6 @@ describe('PersonalMemoryService', () => {
           await readFile(path.join(root, '.comet', 'runtime', 'memory-state.json'), 'utf8'),
         ),
       ).toMatchObject({ pendingFileProjections: {} });
-    });
-  });
-
-  it('replays a pending Markdown projection when negative feedback crashes after file removal', async () => {
-    await withTempRepository(async (root) => {
-      const repository = new FailNthStateWriteRepository(root);
-      const memories = new PersonalMemoryService({
-        repository,
-        now: () => new Date('2026-08-14T00:00:00.000Z'),
-      });
-      const observation = {
-        scope: 'project' as const,
-        projectKey: 'project-a',
-        category: '工作习惯',
-        text: '修改解析器后运行聚焦测试',
-        language: 'zh-CN' as const,
-        workflow: 'native',
-        success: true,
-      };
-      await memories.observe({ ...observation, changeId: 'projection-evidence-1' });
-      const promoted = await memories.observe({
-        ...observation,
-        changeId: 'projection-evidence-2',
-      });
-      const record = promoted.record!;
-      const feedback = {
-        operation: 'experience-delta',
-        input: {
-          idempotencyKey: 'crash-safe-negative-feedback',
-          delta: {
-            action: 'noop',
-            owner: 'personal-memory',
-            targetId: record.id,
-            memoryType: 'collaboration-policy',
-            kind: 'collaboration-habit',
-            statement: record.text,
-            applicability: { projectId: 'project-a' },
-            evidence: [],
-            feedback: {
-              applicationId: 'crash-safe-application',
-              status: 'corrected',
-              revision: 1,
-            },
-            recommendedState: 'superseded',
-          },
-        },
-      } as const;
-
-      repository.failStateWriteIn(2);
-      await expect(memories.apply(feedback)).resolves.toMatchObject({
-        changed: true,
-        record: { id: record.id, state: 'superseded' },
-      });
-      expect(await readFile(path.join(root, 'projects', 'project-a.md'), 'utf8')).not.toContain(
-        record.text,
-      );
-      expect(
-        JSON.parse(
-          await readFile(path.join(root, '.comet', 'runtime', 'memory-state.json'), 'utf8'),
-        ),
-      ).toMatchObject({
-        records: [
-          expect.objectContaining({
-            id: record.id,
-            state: 'superseded',
-            applicationCount: 1,
-            failureCount: 1,
-          }),
-        ],
-        appliedMutationIds: ['crash-safe-negative-feedback'],
-        pendingFileProjections: {
-          'projects/project-a.md': expect.objectContaining({
-            scope: 'project',
-            projectKey: 'project-a',
-          }),
-        },
-      });
-
-      await expect(memories.apply(feedback)).resolves.toEqual({ changed: false });
-      await expect(memories.get(record.id)).resolves.toMatchObject({
-        id: record.id,
-        state: 'superseded',
-        applicationCount: 1,
-        failureCount: 1,
-      });
-      const recoveredState = JSON.parse(
-        await readFile(path.join(root, '.comet', 'runtime', 'memory-state.json'), 'utf8'),
-      ) as { records: Array<{ id: string }>; pendingFileProjections: Record<string, unknown> };
-      expect(recoveredState.records.filter((entry) => entry.id === record.id)).toHaveLength(1);
-      expect(recoveredState.pendingFileProjections).toEqual({});
     });
   });
 
@@ -1217,79 +698,6 @@ describe('PersonalMemoryService', () => {
     });
   });
 
-  it('keeps explicit memory authoritative while recording failed outcomes', async () => {
-    await withTempRepository(async (root) => {
-      const memories = service(root);
-      const record = await memories.remember({
-        scope: 'global',
-        category: '沟通偏好',
-        text: '始终使用中文回复',
-      });
-
-      await expect(
-        memories.recordApplicationOutcome(record.id, 'contributed-to-failure'),
-      ).resolves.toMatchObject({
-        kind: 'explicit',
-        state: 'proven',
-        applicationCount: 1,
-        successCount: 0,
-        failureCount: 1,
-      });
-    });
-  });
-
-  it('deduplicates one change when its workflow is upgraded in place', async () => {
-    await withTempRepository(async (root) => {
-      const memories = service(root);
-      const base = {
-        scope: 'project' as const,
-        projectKey: 'project-a',
-        category: '工作习惯',
-        text: '只暂存本次改动文件',
-        language: 'zh-CN' as const,
-        success: true,
-      };
-
-      await expect(
-        memories.observe({ ...base, workflow: 'hotfix', changeId: 'change-1' }),
-      ).resolves.toMatchObject({ candidate: true, promoted: false });
-      await expect(
-        memories.observe({ ...base, workflow: 'native', changeId: 'change-1' }),
-      ).resolves.toMatchObject({ deduplicated: true, promoted: false });
-      await expect(
-        memories.observe({ ...base, workflow: 'tweak', changeId: 'change-2' }),
-      ).resolves.toMatchObject({ candidate: true, promoted: true });
-    });
-  });
-
-  it('upgrades a failed observation when the same change later succeeds', async () => {
-    await withTempRepository(async (root) => {
-      const memories = service(root);
-      const base = {
-        scope: 'project' as const,
-        projectKey: 'project-a',
-        category: '工作习惯',
-        text: '只暂存本次改动文件',
-        language: 'zh-CN' as const,
-        workflow: 'native',
-        changeId: 'change-1',
-      };
-
-      await expect(memories.observe({ ...base, success: false })).resolves.toMatchObject({
-        candidate: false,
-        promoted: false,
-      });
-      await expect(memories.observe({ ...base, success: true })).resolves.toMatchObject({
-        deduplicated: false,
-        candidate: true,
-        promoted: false,
-      });
-      await expect(
-        memories.observe({ ...base, changeId: 'change-2', success: true }),
-      ).resolves.toMatchObject({ candidate: true, promoted: true });
-    });
-  });
-
   it('reconciles a manually edited project file before id-based management', async () => {
     await withTempRepository(async (root) => {
       const memories = service(root);
@@ -1327,299 +735,6 @@ describe('PersonalMemoryService', () => {
     });
   });
 
-  it('does not activate conflicting inferred behavior', async () => {
-    await withTempRepository(async (root) => {
-      const memories = service(root);
-      const base = {
-        scope: 'project' as const,
-        projectKey: 'project-a',
-        category: '构建',
-        workflow: 'classic',
-        language: 'zh-CN' as const,
-        success: true,
-      };
-      await memories.observe({ ...base, text: '使用 pnpm build', changeId: 'one' });
-      const result = await memories.observe({
-        ...base,
-        text: '使用 npm run build',
-        changeId: 'two',
-      });
-      expect(result.promoted).toBe(false);
-      expect(
-        (await memories.retrieve({ projectKey: 'project-a', task: 'build' })).records,
-      ).toHaveLength(0);
-      await expect(memories.status()).resolves.toMatchObject({
-        counts: { active: 0, history: 2 },
-      });
-    });
-  });
-
-  it('preserves an explicit preference when later inferred behavior conflicts', async () => {
-    await withTempRepository(async (root) => {
-      const memories = service(root);
-      const old = await memories.remember({
-        scope: 'project',
-        projectKey: 'project-a',
-        category: '构建',
-        text: '使用 pnpm build',
-      });
-      await memories.observe({
-        scope: 'project',
-        projectKey: 'project-a',
-        category: '构建',
-        text: '使用 npm run build',
-        language: 'zh-CN',
-        workflow: 'native',
-        changeId: 'one',
-        candidateKey: 'build-command',
-        success: true,
-      });
-      const result = await memories.observe({
-        scope: 'project',
-        projectKey: 'project-a',
-        category: '构建',
-        text: '使用 npm run build',
-        language: 'zh-CN',
-        workflow: 'native',
-        changeId: 'two',
-        candidateKey: 'build-command',
-        success: true,
-      });
-      expect(result).toMatchObject({ candidate: true, promoted: false });
-      expect((await memories.get(old.id))?.text).toBe('使用 pnpm build');
-      expect((await memories.retrieve({ projectKey: 'project-a', task: 'build' })).records).toEqual(
-        expect.arrayContaining([expect.objectContaining({ text: '使用 pnpm build' })]),
-      );
-      expect(
-        (await memories.retrieve({ projectKey: 'project-a', task: 'build' })).records,
-      ).not.toEqual(
-        expect.arrayContaining([expect.objectContaining({ text: '使用 npm run build' })]),
-      );
-    });
-  });
-
-  it('keeps candidate keys independent while deduplicating the same candidate retry', async () => {
-    await withTempRepository(async (root) => {
-      const memories = service(root);
-      const base = {
-        scope: 'project' as const,
-        projectKey: 'project-a',
-        workflow: 'native',
-        language: 'zh-CN' as const,
-        success: true,
-      };
-      await expect(
-        memories.observe({
-          ...base,
-          category: '沟通偏好',
-          text: '使用中文回复',
-          changeId: 'change-1',
-          candidateKey: 'language',
-        }),
-      ).resolves.toMatchObject({ candidate: true, promoted: false });
-      await expect(
-        memories.observe({
-          ...base,
-          category: '协作习惯',
-          text: '只暂存本次改动文件',
-          changeId: 'change-1',
-          candidateKey: 'staging',
-        }),
-      ).resolves.toMatchObject({ candidate: true, promoted: false });
-      await expect(
-        memories.observe({
-          ...base,
-          category: '沟通偏好',
-          text: '使用中文回复',
-          changeId: 'change-1',
-          candidateKey: 'language',
-        }),
-      ).resolves.toMatchObject({ deduplicated: true });
-      await expect(
-        memories.observe({
-          ...base,
-          category: '沟通偏好',
-          text: '使用中文回复',
-          changeId: 'change-2',
-          candidateKey: 'language',
-        }),
-      ).resolves.toMatchObject({ promoted: true });
-      await expect(
-        memories.observe({
-          ...base,
-          category: '协作习惯',
-          text: '只暂存本次改动文件',
-          changeId: 'change-2',
-          candidateKey: 'staging',
-        }),
-      ).resolves.toMatchObject({ promoted: true });
-    });
-  });
-
-  it('records the last learning check and distinguishes submitted observations', async () => {
-    await withTempRepository(async (root) => {
-      const memories = service(root);
-      await memories.observe({
-        scope: 'project',
-        projectKey: 'project-a',
-        category: '协作习惯',
-        text: '提交前只暂存本次改动文件',
-        language: 'zh-CN',
-        workflow: 'native',
-        changeId: 'change-a',
-        candidateKey: 'staging',
-        success: true,
-      });
-
-      await expect(memories.status()).resolves.toMatchObject({
-        learning: {
-          lastCheck: 'submitted',
-          lastResult: 'candidate-created',
-          observedCount: 1,
-          validObservationCount: 1,
-        },
-      });
-
-      await memories.markLearningCheck('no-observation');
-      await expect(memories.status()).resolves.toMatchObject({
-        learning: { lastCheck: 'no-observation', observedCount: 1 },
-      });
-      await expect(memories.status()).resolves.not.toMatchObject({
-        learning: { lastResult: expect.any(String) },
-      });
-    });
-  });
-
-  it('keeps learning diagnostics for each project when a second project submits a check', async () => {
-    await withTempRepository(async (root) => {
-      const projectA = new PersonalMemoryService({
-        repository: new FileMemoryRepository(root, {
-          projectKey: 'project-a',
-          projectName: 'project-a',
-        }),
-      });
-      const projectB = new PersonalMemoryService({
-        repository: new FileMemoryRepository(root, {
-          projectKey: 'project-b',
-          projectName: 'project-b',
-        }),
-      });
-
-      await projectA.observe({
-        scope: 'project',
-        projectKey: 'project-a',
-        category: '协作习惯',
-        text: '提交前只暂存本次改动文件',
-        workflow: 'native',
-        changeId: 'change-a',
-        candidateKey: 'staging',
-        success: true,
-      });
-      await projectB.markLearningCheck('no-observation');
-
-      await expect(projectA.status()).resolves.toMatchObject({
-        learning: {
-          lastCheck: 'submitted',
-          lastProjectKey: 'project-a',
-          lastChangeId: 'change-a',
-        },
-      });
-      await expect(projectB.status()).resolves.toMatchObject({
-        learning: { lastCheck: 'no-observation', lastProjectKey: 'project-b' },
-      });
-
-      const projectC = new PersonalMemoryService({
-        repository: new FileMemoryRepository(root, {
-          projectKey: 'project-c',
-          projectName: 'project-c',
-        }),
-      });
-      await expect(projectC.status()).resolves.toMatchObject({
-        learning: { lastCheck: 'not-run', observedCount: 0, validObservationCount: 0 },
-      });
-    });
-  });
-
-  it('persists the short reason for the latest learning result', async () => {
-    await withTempRepository(async (root) => {
-      const memories = service(root);
-      await memories.observe({
-        scope: 'project',
-        projectKey: 'project-a',
-        category: '协作习惯',
-        text: '这次只做一次性的改动',
-        reason: '仅适用于当前任务',
-        workflow: 'native',
-        changeId: 'change-once',
-        candidateKey: 'one-off',
-        success: true,
-        source: { kind: 'user' },
-      });
-
-      await expect(memories.status()).resolves.toMatchObject({
-        learning: { lastReason: '仅适用于当前任务' },
-      });
-    });
-  });
-
-  it('does not treat submitted as verified when the current change has no observation', async () => {
-    await withTempRepository(async (root) => {
-      const memories = service(root);
-      await memories.observe({
-        scope: 'project',
-        projectKey: 'project-a',
-        category: '协作习惯',
-        text: '提交前只暂存本次改动文件',
-        language: 'zh-CN',
-        workflow: 'native',
-        changeId: 'change-a',
-        candidateKey: 'staging',
-        success: true,
-      });
-
-      await memories.markLearningCheck('submitted', undefined, {
-        projectKey: 'project-a',
-        workflow: 'native',
-        changeId: 'change-b',
-      });
-
-      await expect(memories.status()).resolves.toMatchObject({
-        learning: {
-          lastCheck: 'submitted',
-          lastChangeId: 'change-b',
-          submissionVerified: false,
-        },
-      });
-    });
-  });
-
-  it('does not count failed or skipped observations as valid evidence', async () => {
-    await withTempRepository(async (root) => {
-      const memories = service(root);
-      await expect(
-        memories.observe({
-          scope: 'project',
-          projectKey: 'project-a',
-          category: '协作习惯',
-          text: '这次失败的临时尝试',
-          language: 'zh-CN',
-          workflow: 'native',
-          changeId: 'failed-change',
-          candidateKey: 'temporary',
-          success: false,
-        }),
-      ).resolves.toMatchObject({ result: 'skipped', ignored: false });
-
-      await expect(memories.status()).resolves.toMatchObject({
-        learning: {
-          lastResult: 'skipped',
-          observedCount: 1,
-          validObservationCount: 0,
-        },
-      });
-    });
-  });
-
   it('keeps distinct preference keys independent when they share a category', async () => {
     await withTempRepository(async (root) => {
       const memories = service(root);
@@ -1627,28 +742,16 @@ describe('PersonalMemoryService', () => {
         scope: 'project' as const,
         projectKey: 'project-a',
         category: '协作偏好',
-        workflow: 'native',
         language: 'zh-CN' as const,
-        success: true,
       };
-
-      for (const changeId of ['change-1', 'change-2']) {
-        await memories.observe({
-          ...base,
-          text: '使用中文回复',
-          changeId,
-          candidateKey: 'response-language',
-        });
-        await memories.observe({
-          ...base,
-          text: '提交前只暂存本次改动文件',
-          changeId,
-          candidateKey: 'staging-scope',
-        });
-      }
+      await memories.remember({ ...base, text: '使用中文回复', candidateKey: 'response-language' });
+      await memories.remember({
+        ...base,
+        text: '提交前只暂存本次改动文件',
+        candidateKey: 'staging-scope',
+      });
 
       const managed = await memories.manage({ projectKey: 'project-a' });
-      expect(managed.conflicts).toHaveLength(0);
       expect(managed.records).toEqual(
         expect.arrayContaining([
           expect.objectContaining({ text: '使用中文回复', status: 'proven' }),
@@ -1682,18 +785,16 @@ describe('PersonalMemoryService', () => {
       });
 
       await expect(
-        memories.observe({
+        memories.remember({
           scope: 'project',
           projectKey: 'project-a',
           category: '协作偏好',
           text: '提交前只暂存本次改动文件',
           language: 'zh-CN',
-          workflow: 'native',
-          changeId: 'new-change',
           candidateKey: 'staging-scope',
-          success: true,
         }),
-      ).resolves.toMatchObject({ ignored: false, candidate: true });
+      ).resolves.toMatchObject({ state: 'proven' });
+      expect((await memories.retrieve({ projectKey: 'project-a' })).records).toHaveLength(1);
     });
   });
 
@@ -1753,56 +854,11 @@ describe('PersonalMemoryService', () => {
     });
   });
 
-  it('retrieves a reusable inferred global memory as trial before cross-project promotion', async () => {
-    await withTempRepository(async (root) => {
-      const memories = service(root);
-      const base = {
-        scope: 'global' as const,
-        category: '沟通偏好',
-        text: '使用中文回复',
-        language: 'zh-CN' as const,
-        workflow: 'native',
-        success: true,
-        candidateKey: 'language',
-      };
-      await expect(
-        memories.observe({
-          ...base,
-          projectKey: 'project-a',
-          projectIdentity: 'repo-a',
-          changeId: 'change-1',
-        }),
-      ).resolves.toMatchObject({ candidate: true, promoted: false });
-      expect((await memories.retrieve({ scope: 'global' })).records).toEqual([
-        expect.objectContaining({ state: 'trial', text: '使用中文回复' }),
-      ]);
-      await expect(
-        memories.observe({
-          ...base,
-          projectKey: 'project-a',
-          projectIdentity: 'repo-a',
-          changeId: 'change-2',
-        }),
-      ).resolves.toMatchObject({ candidate: true, promoted: false });
-      await expect(
-        memories.observe({
-          ...base,
-          projectKey: 'project-b',
-          projectIdentity: 'repo-b',
-          changeId: 'change-3',
-        }),
-      ).resolves.toMatchObject({ candidate: true, promoted: true });
-      const retrieved = await memories.retrieve({ scope: 'global' });
-      expect(retrieved.records[0]?.scope).toBe('global');
-      expect(retrieved.records[0]?.projectKey).toBeUndefined();
-    });
-  });
-
   it('persists structured Personal Episode fields without hidden reasoning', async () => {
     await withTempRepository(async (root) => {
       const memories = service(root);
 
-      await memories.observe({
+      await memories.remember({
         scope: 'project',
         projectKey: 'project-a',
         memoryType: 'personal-episode',
@@ -1811,16 +867,13 @@ describe('PersonalMemoryService', () => {
         title: '索引恢复经验',
         reason: '失败已解决',
         language: 'zh-CN',
-        workflow: 'native',
-        changeId: 'repair-index',
         candidateKey: 'repair-index',
-        success: true,
         evidence: [
           {
             id: 'failure-index',
             kind: 'failure',
-            summary: '索引失效导致检索失败，刷新后复验成功。',
             success: true,
+            summary: '索引失效导致检索失败，刷新后复验成功。',
           },
         ],
       });
@@ -1837,55 +890,6 @@ describe('PersonalMemoryService', () => {
     });
   });
 
-  it('ranks proven Personal Memory ahead of newer trial records before applying the context budget', async () => {
-    await withTempRepository(async (root) => {
-      let current = new Date('2026-08-14T00:00:00.000Z');
-      const memories = new PersonalMemoryService({
-        repository: new FileMemoryRepository(root),
-        now: () => current,
-        taskMaxChars: 38,
-      });
-      const base = {
-        scope: 'project' as const,
-        projectKey: 'project-a',
-        language: 'en' as const,
-        workflow: 'native',
-        success: true,
-        taskTypes: ['build'],
-      };
-
-      await memories.observe({
-        ...base,
-        category: 'Build',
-        text: 'Use proven build rule',
-        changeId: 'proven-change',
-        candidateKey: 'proven-build',
-      });
-      const proven = (await memories.manage({ projectKey: 'project-a' })).records.find(
-        (record) => record.text === 'Use proven build rule',
-      );
-      await memories.recordApplicationOutcome(proven!.id, 'used-successfully');
-
-      current = new Date('2026-08-15T00:00:00.000Z');
-      await memories.observe({
-        ...base,
-        category: 'Build',
-        text: 'Use newer trial rule',
-        changeId: 'trial-change',
-        candidateKey: 'trial-build',
-      });
-
-      const retrieval = await memories.retrieve({
-        view: 'task',
-        projectKey: 'project-a',
-        task: 'build',
-      });
-      expect(retrieval.taskRecords?.map((record) => record.text)).toEqual([
-        'Use proven build rule',
-      ]);
-    });
-  });
-
   it('keeps Personal Episodes out of the directly injected Core Profile section', async () => {
     await withTempRepository(async (root) => {
       const memories = service(root);
@@ -1894,22 +898,19 @@ describe('PersonalMemoryService', () => {
         category: '沟通偏好',
         text: '始终使用中文回复。',
       });
-      await memories.observe({
+      await memories.remember({
         scope: 'global',
         memoryType: 'personal-episode',
         category: '审查经验',
         text: '先给风险摘要，再展开具体问题。',
-        workflow: 'native',
-        changeId: 'review-episode',
         candidateKey: 'review-episode',
-        success: true,
         source: { kind: 'user' },
         evidence: [
           {
             id: 'review-episode-evidence',
             kind: 'user',
-            summary: '用户接受了先摘要后展开的审查方式。',
             success: true,
+            summary: '用户接受了先摘要后展开的审查方式。',
           },
         ],
       });
@@ -1921,62 +922,6 @@ describe('PersonalMemoryService', () => {
       expect(retrieval.taskRecords?.map((record) => record.memoryType)).toContain(
         'personal-episode',
       );
-    });
-  });
-
-  it('does not resurrect forgotten memory from old evidence but accepts later new evidence', async () => {
-    await withTempRepository(async (root) => {
-      const memories = service(root);
-      const remembered = await memories.remember({
-        scope: 'project',
-        projectKey: 'project-a',
-        category: '协作习惯',
-        text: '只暂存本次改动文件',
-      });
-      await memories.remove(remembered.id);
-
-      await expect(
-        memories.observe({
-          scope: 'project',
-          projectKey: 'project-a',
-          category: '协作习惯',
-          text: '只暂存本次改动文件',
-          workflow: 'native',
-          language: 'zh-CN',
-          changeId: 'old-change',
-          candidateKey: 'staging',
-          observedAt: '2026-08-13T00:00:00.000Z',
-          success: true,
-        }),
-      ).resolves.toMatchObject({ ignored: true, promoted: false });
-      await expect(
-        memories.observe({
-          scope: 'project',
-          projectKey: 'project-a',
-          category: '协作习惯',
-          text: '只暂存本次改动文件',
-          workflow: 'native',
-          language: 'zh-CN',
-          changeId: 'new-change-1',
-          candidateKey: 'staging',
-          observedAt: '2026-08-15T00:00:00.000Z',
-          success: true,
-        }),
-      ).resolves.toMatchObject({ candidate: true, promoted: false });
-      await expect(
-        memories.observe({
-          scope: 'project',
-          projectKey: 'project-a',
-          category: '协作习惯',
-          text: '只暂存本次改动文件',
-          workflow: 'native',
-          language: 'zh-CN',
-          changeId: 'new-change-2',
-          candidateKey: 'staging',
-          observedAt: '2026-08-16T00:00:00.000Z',
-          success: true,
-        }),
-      ).resolves.toMatchObject({ candidate: true, promoted: true });
     });
   });
 
@@ -2043,35 +988,6 @@ describe('PersonalMemoryService', () => {
     });
   });
 
-  it('rejects automatic observations whose language conflicts with user configuration', async () => {
-    await withTempRepository(async (root) => {
-      const memories = service(root);
-      await expect(
-        memories.observe({
-          scope: 'project',
-          projectKey: 'project-a',
-          category: '沟通偏好',
-          text: '使用中文回复',
-          workflow: 'native',
-          changeId: 'missing-language',
-          success: true,
-        }),
-      ).resolves.toMatchObject({ ignored: true, promoted: false });
-      await expect(
-        memories.observe({
-          scope: 'project',
-          projectKey: 'project-a',
-          category: '沟通偏好',
-          text: 'use English responses',
-          language: 'zh-CN',
-          workflow: 'native',
-          changeId: 'change-1',
-          success: true,
-        }),
-      ).resolves.toMatchObject({ ignored: true, promoted: false });
-    });
-  });
-
   it('filters retrieval by category and tags independently from keyword search', async () => {
     await withTempRepository(async (root) => {
       const memories = service(root);
@@ -2129,23 +1045,10 @@ describe('PersonalMemoryService', () => {
         expect.arrayContaining([expect.objectContaining({ text: '使用 gradle build' })]),
       );
 
-      await memories.setLearningEnabled(false);
-      await expect(
-        memories.observe({
-          scope: 'project',
-          projectKey: 'project-b',
-          category: '习惯',
-          text: '只改相关文件',
-          workflow: 'native',
-          changeId: 'one',
-          success: true,
-        }),
-      ).resolves.toMatchObject({ ignored: true });
       await memories.remember({ scope: 'global', category: '习惯', text: '显式记忆仍可写入' });
       await memories.setRetrievalEnabled(false);
       expect((await memories.retrieve({ projectKey: 'project-a' })).records).toEqual([]);
       await memories.setRetrievalEnabled(true);
-      await memories.pauseProjectLearning('project-a', true);
       expect((await memories.retrieve({ projectKey: 'project-a' })).records).not.toEqual([]);
       await memories.pauseProjectRetrieval('project-a', true);
       expect((await memories.retrieve({ projectKey: 'project-a' })).records).toEqual([]);
@@ -2153,7 +1056,7 @@ describe('PersonalMemoryService', () => {
     });
   });
 
-  it('keeps phase selectors and exposes manifest, expand, and experience-delta provider seams', async () => {
+  it('keeps phase selectors and exposes manifest, expand and provider seams', async () => {
     await withTempRepository(async (root) => {
       const memories = service(root);
       const record = await memories.remember({
@@ -2213,26 +1116,10 @@ describe('PersonalMemoryService', () => {
         }),
       ).resolves.toEqual({ kind: 'expand', record: null });
 
-      const forgetDelta = {
-        operation: 'experience-delta',
-        input: {
-          idempotencyKey: 'forget-project-policy',
-          delta: {
-            action: 'forget',
-            owner: 'personal-memory',
-            targetId: record.id,
-            memoryType: 'collaboration-policy',
-            kind: 'project-convention',
-            statement: record.text,
-            applicability: { projectId: 'project-a', phases: ['verify'] },
-            evidence: [],
-            recommendedState: 'superseded',
-          },
-        },
-      } as const;
-      await expect(memories.apply(forgetDelta)).resolves.toMatchObject({ changed: true });
-      await expect(memories.get(record.id)).resolves.toBeNull();
-      await expect(memories.apply(forgetDelta)).resolves.toEqual({ changed: false });
+      await memories.remove(record.id, { permanent: true });
+      await expect(
+        memories.query({ view: 'expand', query: { id: record.id, projectKey: 'project-a' } }),
+      ).resolves.toEqual({ kind: 'expand', record: null });
     });
   });
 
@@ -2397,7 +1284,6 @@ describe('PersonalMemoryService', () => {
   it('routes personal memory management actions through the plugin API', async () => {
     await withTempRepository(async (root) => {
       const memoryService = service(root);
-      const reviewAndApply = vi.spyOn(memoryService, 'reviewAndApply');
       const descriptor = createPersonalMemoryPluginDescriptor({
         createService: () => memoryService,
       });
@@ -2413,20 +1299,17 @@ describe('PersonalMemoryService', () => {
         category: '沟通偏好',
         text: '使用中文回复',
       })) as { id: string };
-      await runtime.invoke('comet.personal-memory', 'correct', {
-        id: record.id,
-        correction: { text: '始终使用中文回复' },
-      });
+      await expect(
+        runtime.invoke('comet.personal-memory', 'correct', {
+          id: record.id,
+          correction: { text: '始终使用中文回复' },
+        }),
+      ).resolves.toMatchObject({ id: record.id, text: '始终使用中文回复' });
       await runtime.invoke('comet.personal-memory', 'remove', { id: record.id });
-      await runtime.invoke('comet.personal-memory', 'rollback', { id: record.id });
-      expect(reviewAndApply).toHaveBeenCalledTimes(3);
-      expect(
-        reviewAndApply.mock.calls.map(
-          ([packet]) =>
-            (packet as { explicitRequest?: { action: string } }).explicitRequest?.action,
-        ),
-      ).toEqual(['remember', 'correct', 'forget']);
-      await runtime.invoke('comet.personal-memory', 'set-learning', { enabled: false });
+      await expect(memoryService.get(record.id)).resolves.toMatchObject({ state: 'superseded' });
+      await expect(
+        runtime.invoke('comet.personal-memory', 'rollback', { id: record.id }),
+      ).resolves.toMatchObject({ id: record.id, text: '始终使用中文回复', state: 'proven' });
       await runtime.invoke('comet.personal-memory', 'set-retrieval', { enabled: false });
 
       await expect(
@@ -2436,13 +1319,12 @@ describe('PersonalMemoryService', () => {
         status: 'local-only',
       });
       await expect(runtime.invoke('comet.personal-memory', 'status', {})).resolves.toMatchObject({
-        learningEnabled: false,
         retrievalEnabled: false,
       });
     });
   });
 
-  it('saves explicit memory without serializing unrelated records into the review packet', async () => {
+  it('saves and corrects an explicit memory in a populated repository', async () => {
     await withTempRepository(async (root) => {
       const memoryService = service(root);
       for (let index = 0; index < 16; index += 1) {
@@ -2534,11 +1416,11 @@ describe('PersonalMemoryService', () => {
     });
   });
 
-  it('routes plugin memory reads and writes through the Provider interface', async () => {
+  it('queries the provider and writes directly through the memory service', async () => {
     await withTempRepository(async (root) => {
       const memoryService = service(root);
       const query = vi.spyOn(memoryService, 'query');
-      const apply = vi.spyOn(memoryService, 'apply');
+      const remember = vi.spyOn(memoryService, 'remember');
       const descriptor = createPersonalMemoryPluginDescriptor({
         createService: () => memoryService,
       });
@@ -2556,7 +1438,7 @@ describe('PersonalMemoryService', () => {
       });
       await runtime.invoke('comet.personal-memory', 'retrieve', { view: 'combined' });
 
-      expect(apply).toHaveBeenCalledWith(expect.objectContaining({ operation: 'review' }));
+      expect(remember).toHaveBeenCalledWith(expect.objectContaining({ text: '使用中文回复' }));
       expect(query).toHaveBeenCalledWith(expect.objectContaining({ view: 'combined' }));
     });
   });
@@ -2728,129 +1610,6 @@ describe('PersonalMemoryService', () => {
       await expect(memories.retrieve({ view: 'profile' })).resolves.toMatchObject({
         records: [],
         truncated: true,
-      });
-    });
-  });
-
-  it('does not persist paused observations and allows the same observation after resume', async () => {
-    await withTempRepository(async (root) => {
-      const repository = new FileMemoryRepository(root);
-      const memories = new PersonalMemoryService({ repository });
-      const observation = {
-        scope: 'project' as const,
-        projectKey: 'paused-project',
-        projectIdentity: 'paused-project',
-        category: '协作偏好',
-        text: '以后先说明结论，再列出步骤',
-        language: 'zh-CN' as const,
-        workflow: 'native',
-        changeId: 'paused-change',
-        candidateKey: 'conclusion-first',
-        success: true,
-      };
-
-      await memories.pauseProjectLearning('paused-project', true);
-      await expect(memories.observe(observation)).resolves.toMatchObject({
-        result: 'ignored',
-        ignored: true,
-        deduplicated: false,
-      });
-      await expect(repository.readState()).resolves.toMatchObject({
-        records: [],
-        observations: [],
-      });
-
-      await memories.pauseProjectLearning('paused-project', false);
-      await expect(memories.observe(observation)).resolves.toMatchObject({
-        result: 'candidate-created',
-        candidate: true,
-        deduplicated: false,
-      });
-    });
-  });
-
-  it('does not let an unaccepted legacy observation block the first retry', async () => {
-    await withTempRepository(async (root) => {
-      const repository = new FileMemoryRepository(root);
-      const memories = new PersonalMemoryService({ repository });
-      const observation = {
-        scope: 'project' as const,
-        projectKey: 'legacy-paused-project',
-        projectIdentity: 'legacy-paused-project',
-        category: '协作偏好',
-        text: '恢复后仍应正常学习',
-        language: 'zh-CN' as const,
-        workflow: 'native',
-        changeId: 'legacy-paused-change',
-        candidateKey: 'legacy-retry',
-        success: true,
-      };
-
-      await expect(memories.observe(observation)).resolves.toMatchObject({ candidate: true });
-      const state = await repository.readState();
-      await repository.writeState({
-        ...state,
-        records: [],
-        evidence: {},
-        settings: {
-          ...state.settings,
-          pausedLearningProjects: ['legacy-paused-project'],
-          pausedProjects: ['legacy-paused-project'],
-        },
-      });
-
-      await memories.pauseProjectLearning('legacy-paused-project', false);
-      await expect(memories.observe(observation)).resolves.toMatchObject({
-        result: 'candidate-created',
-        candidate: true,
-        deduplicated: false,
-      });
-    });
-  });
-
-  it('does not apply automatic experience deltas after project learning is paused', async () => {
-    await withTempRepository(async (root) => {
-      const repository = new FileMemoryRepository(root);
-      const memories = new PersonalMemoryService({ repository });
-      const record = await memories.remember({
-        scope: 'project',
-        projectKey: 'delta-paused-project',
-        category: '协作偏好',
-        text: '暂停前的内容',
-      });
-      const delta = {
-        operation: 'experience-delta' as const,
-        input: {
-          idempotencyKey: 'delta-pause-race',
-          automaticLearning: {
-            projectKey: 'delta-paused-project',
-            language: 'zh-CN' as const,
-          },
-          delta: {
-            action: 'update' as const,
-            owner: 'personal-memory' as const,
-            targetId: record.id,
-            memoryType: 'collaboration-policy' as const,
-            kind: '协作偏好',
-            statement: '暂停期间不应写入',
-            applicability: { projectId: 'delta-paused-project' },
-            evidence: [],
-            recommendedState: 'proven' as const,
-          },
-        },
-      };
-
-      await memories.pauseProjectLearning('delta-paused-project', true);
-      await expect(memories.apply(delta)).resolves.toMatchObject({
-        changed: false,
-        ignored: true,
-      });
-      await expect(memories.get(record.id)).resolves.toMatchObject({ text: '暂停前的内容' });
-
-      await memories.pauseProjectLearning('delta-paused-project', false);
-      await expect(memories.apply(delta)).resolves.toMatchObject({
-        changed: true,
-        record: { text: '暂停期间不应写入' },
       });
     });
   });

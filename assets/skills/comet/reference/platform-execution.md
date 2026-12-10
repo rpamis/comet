@@ -4,7 +4,7 @@ Use Agent platform tools directly for development, tests, and ordinary commands 
 
 ## Execution and results
 
-- One parent Agent writes Comet state for each workspace and Run, waiting for each write command to finish before submitting the next. Parallel children edit only their isolated worktrees and return results to the parent. The parent submits each result and task completion in sequence, preserving the original Action, actual child session, claim identity, and result template. Do not substitute the parent session or reclaim completed tasks. Ordinary workflows do not create locks or run lock recovery.
+- One parent Agent writes Comet state for each workspace and Run, waiting for each write command to finish before submitting the next. Parallel children edit only their isolated worktrees. Native Child Builders save their reports as directed by their task packages. The parent receives the saved reports in sequence. Other parallel children return results to the parent. The parent submits each result and task completion in sequence, preserving the original Action, actual child session, claim identity, and result template. Do not substitute the parent session or reclaim completed tasks. Ordinary workflows do not create locks or run lock recovery.
 - Start with checks covering the change. Complete acceptance covers every requirement for the current candidate; it does not mean the repository's full test suite. Preserve the user's execution, TDD, review, and independent-session choices.
 - The Agent judges whether previous results still apply after implementation, input, or environment changes. Keep commands, working directories, actual results, and log references. Run only missing or invalidated checks; do not repeat commands to submit a Comet report.
 - Follow the same platform task and actual session after dispatch. A wait-tool timeout does not establish failure or termination. Inspect the original task through the platform. On cancellation, use platform cancellation and verify cleanup before recording business cancellation; never fabricate a pass or a stopped process.
@@ -27,7 +27,7 @@ For Native, submit actual `checks` and acceptance results with the current Actio
 }
 ```
 
-Use `failed` for failures and `not-run` with a reason for omitted checks. If no check applies, use empty `checks` and explain `checksReason`. Unrun, timed-out, and unknown checks cannot pass. Build submits with `comet state complete-build <change> --checks <checks-json-file>`; Verify uses `comet guard <change> verify --report <report-ref> --apply --checks <checks-json-file>`. Runtime still validates tasks, approvals, candidates, and acceptance requirements. Follow its current business continuation on failure.
+Use `failed` for failures and `not-run` with a reason for omitted checks. If no check applies, use empty `checks` and explain `checksReason`. Unrun, timed-out, and unknown checks cannot pass. Build submits with `comet state complete-build <change> --checks <checks-json-file>`. When switching sessions with a claimed Build, check the original report and add `--recover-action <action-id> --session <actual-receiving-session>` to that command. Verify uses `comet guard <change> verify --report <report-ref> --apply --checks <checks-json-file>`. Runtime still validates tasks, approvals, candidates, and acceptance requirements. Follow its current business continuation on failure.
 
 For Classic Compat, record the actual platform result after execution:
 

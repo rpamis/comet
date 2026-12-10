@@ -30,6 +30,11 @@ import {
   hashRuntimeValue,
 } from '../../../domains/engine/runtime.js';
 import * as sdkReport from '../../../domains/comet-native/native-sdk-report.js';
+import { ensureCliBuilt } from '../../helpers/ensure-cli-built.js';
+import { JsonFilePluginStorageStore } from '../../../platform/fs/plugin-store.js';
+import { resolveStableProjectId } from '../../../platform/paths/project-identity.js';
+import { StorageAgentExperienceJournalStore } from '../../../domains/agent-learning/index.js';
+import { createProjectKnowledgeChangedHint } from '../../../domains/project-knowledge/learning.js';
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -528,6 +533,75 @@ it.each([
     ]);
   },
 );
+
+it('records the archive event when the native facade closes Verify and Archive', async () => {
+  const f = await builderFixture('source', 'archive-learning', 'automatic');
+  const built = await f.submit(f.builder.task.actionId, {
+    summary: 'Implemented.',
+    addressedAcceptanceIds: ['A1'],
+    checks: [],
+    knownLimits: [],
+  });
+  expect(built.exitCode, built.stdout).toBe(0);
+  const output = built.envelope.data.resultTemplate.output;
+  Object.assign(output.response.result, {
+    verdict: 'pass',
+    acceptance: [{ id: 'A1', result: 'passed', reason: 'Observed actual behavior.' }],
+    risks: [],
+    summary: 'Verified.',
+  });
+  const file = path.join(f.root, 'final-result.json');
+  await fs.writeFile(file, JSON.stringify({ status: 'succeeded', output }));
+  await ensureCliBuilt(path.resolve('.'));
+  const submit = () =>
+    spawnSync(
+      process.execPath,
+      [
+        path.resolve('bin/comet.js'),
+        'native',
+        'next',
+        f.name,
+        '--action',
+        built.envelope.data.task.actionId,
+        '--session',
+        'actual-agent',
+        '--result',
+        file,
+        '--project-root',
+        f.root,
+        '--json',
+      ],
+      { cwd: f.root, encoding: 'utf8', windowsHide: true },
+    );
+  const result = submit();
+  expect(result.status, result.stderr || result.stdout).toBe(0);
+  expect(JSON.parse(result.stdout).data.next.instruction).toContain('Review project knowledge');
+  const run = await f.runtime.inspect(f.name);
+  expect(run.status).toBe('completed');
+  expect(run.state).toMatchObject({ phase: 'archive', archived: true });
+  const store = new JsonFilePluginStorageStore(path.join(os.homedir(), '.comet/plugins/storage'));
+  const journal = new StorageAgentExperienceJournalStore(
+    await store.open('comet.agent-learning', 'project', resolveStableProjectId(f.root)),
+  );
+  const after = (await journal.read()).events;
+  expect(after.filter(({ type }) => type === 'verification.completed')).toHaveLength(1);
+  const archived = after.filter(({ type }) => type === 'change.archived');
+  expect(archived).toHaveLength(1);
+  expect(archived[0]!.evidence).toContainEqual(
+    expect.objectContaining({
+      kind: 'source',
+      source: expect.stringMatching(/^docs\/comet\/archive\/.*-agent-report$/u),
+    }),
+  );
+  expect(archived[0]!.evidence).toContainEqual(
+    expect.objectContaining({ kind: 'source', source: 'docs/comet/specs/workflow/spec.md' }),
+  );
+  expect(createProjectKnowledgeChangedHint(archived[0]!)).not.toBeNull();
+  submit();
+  expect(
+    (await journal.read()).events.filter(({ type }) => type === 'change.archived'),
+  ).toHaveLength(1);
+}, 120_000);
 
 it('waits for user acceptance and rejects another session reporting the original task', async () => {
   const f = await builderFixture();

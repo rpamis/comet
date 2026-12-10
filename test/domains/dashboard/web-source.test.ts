@@ -314,7 +314,7 @@ describe('dashboard web source contracts', () => {
     expect(page?.[0]).toContain('仍会保留在历史记录中');
     expect(page?.[0]).toContain("['history', t('历史版本')]");
     expect(page?.[0]).toContain('纠正并恢复');
-    expect(page?.[0]).toContain('重新检查来源');
+    expect(page?.[0]).not.toContain('重新检查来源');
     expect(page?.[0]).toContain('保存后立即启用，在匹配的任务上下文中提供给 Agent。');
     expect(page?.[0]).toContain('尚未关联来源文件');
     expect(page?.[0]).not.toContain('建议补充证据，方便后续维护');

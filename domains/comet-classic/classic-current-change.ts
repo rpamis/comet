@@ -31,19 +31,9 @@ import {
 } from './classic-paths.js';
 import { readClassicDelivery } from './classic-progress.js';
 import { readClassicState } from './classic-store.js';
-import { runGitCommand } from '../../platform/process/git.js';
-import { classicRecoveryContext } from './classic-recovery.js';
 import { readClassicChangeIdentity } from './classic-runtime-paths.js';
-import {
-  resolveClassicCheckout,
-  resolveClassicWorkspace,
-  type ClassicCheckoutScope,
-} from './classic-workspace.js';
-import {
-  ClassicLayoutUnavailableError,
-  assertClassicLayoutReadable,
-  assertClassicLayoutWritable,
-} from './classic-layout.js';
+import { resolveClassicCheckout, resolveClassicWorkspace } from './classic-workspace.js';
+import { ClassicLayoutUnavailableError, assertClassicLayoutReadable } from './classic-layout.js';
 
 // Share the current-selection read with the router layer when both execute
 // inside one Hook decision. The clear/write paths below keep the raw reader
@@ -229,56 +219,6 @@ export async function resolveExplicitClassicSelection(
       `Classic selection no longer matches the checkout branch. Run 'comet state select ${selection.change}' in this checkout to select the same change again.`,
     );
   return checked;
-}
-
-export async function selectClassicCheckout(
-  projectRoot: string,
-  changeName: string,
-  scope: ClassicCheckoutScope,
-  details: boolean,
-  allowArchived = false,
-) {
-  const { workspace, directory, state, run, source } = await resolveClassicCheckout(
-    projectRoot,
-    changeName,
-    scope,
-    allowArchived,
-  );
-  await assertClassicLayoutWritable(workspace.projectRoot);
-  const recovery = await classicRecoveryContext(
-    workspace.projectRoot,
-    directory,
-    state,
-    details,
-    run,
-  );
-  await writeCometCurrentSelection(
-    workspace.projectRoot,
-    {
-      schema: 'comet.selection.v2',
-      workflow: 'classic',
-      change: changeName,
-      branch: workspace.branch,
-      changeId: workspace.changeId,
-    },
-    {
-      beforeCommit: async () => {
-        if (
-          (await readSdkChangeOwner(workspace.projectRoot, 'classic', changeName, {
-            readOnly: true,
-          })) ||
-          (await readClassicChangeIdentity(workspace.projectRoot, directory)).source !== source
-        )
-          throw new Error('Classic state changed during explicit checkout selection');
-        if (
-          runGitCommand(workspace.projectRoot, ['symbolic-ref', '--quiet', '--short', 'HEAD']) !==
-          workspace.branch
-        )
-          throw new Error('Classic branch changed during explicit checkout selection');
-      },
-    },
-  );
-  return { workspace, state, recovery };
 }
 
 export async function selectCurrentChange(

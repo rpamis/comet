@@ -129,7 +129,7 @@ const context = await bridge.collectContext({
 
 默认集成保留 `comet.personal-memory`、`comet.project-knowledge`。额外描述符通过同一个 `PluginRuntime` 参与上下文、事件和能力调用；重复 ID 会拒绝创建，不能替换内置插件。插件返回的上下文候选会由 Runtime 绑定到其注册 ID；默认集成再通过 Context Director 进行匹配、预算选择和应用记录。已验证的项目规则可以直接进入正文，不一定出现在候选目录中。
 
-用户明确保存的个人记忆和项目知识从下一次匹配的上下文请求起可用。手动项目记录按项目、路径、操作和阶段读取，来源文件与验证命令可选。Context Director 在预算内优先提供匹配记录的正文，并记下实际提供方式供 Dashboard 查询。作用域信息不完整时，相关性检索仍可给出待展开的项目规则摘要。自动学习的知识继续按任务相关性检索。
+个人记忆的显式写入直接调用本地服务或 Remote Provider。Dashboard 新建项目规则写入项目记忆的 Markdown。Context Director 在预算内提供匹配的规则，并记录实际交付方式。旧试用记录读取时按有效条目处理。详见[记忆的写入与交付](memory-mechanism.zh.md)。
 
 `config` 是以插件 ID 为键的运行时配置，`configure` 更新当前 Runtime 的配置并释放旧实例；这些配置不会自动写成供应商设置。配置和 `invoke` 输入通过 JSON 克隆，应使用可 JSON 序列化的值；函数、连接和运行器应由描述符或宿主选项提供。宿主应在每次创建时重新提供配置，敏感信息不要写进状态文件。内置记忆和知识的供应商设置仍使用原有配置路径。
 

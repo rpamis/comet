@@ -156,16 +156,13 @@ to receive updated rules.
 plugin registers runtime Skills; under the DSH precedence rules, same-name Skills in the
 project directory win. When the new Hook executes, it backs up and removes recognized
 legacy `SKILL.md` entry points from discovery so the plugin can take over. Content hashes
-cover unmodified known releases from 0.4.0 through 0.5.2 and current-build definitions. Runtime, references, shared
+cover unmodified known releases from 0.4.0 through 0.5.2, 0.5.8, and current-build definitions. Runtime, references, shared
 Skills, project data and other platforms remain. Customized or unknown entries are kept
 and reported. Only Comet-owned Hook definitions and matching `COMET:DSH` rule blocks are
 migrated; user content outside them remains. Repeated migration is safe and no global CLI
 uninstall is needed.
 
-Backups and reports live under `DSH_HOME/comet-plugin/migration-backups/` and
-`migration-reports/`. Use a new session or restart to load the updated Skill inventory.
-For rollback, disable the plugin, review each receipt's `source` and `backup`, then restore
-the entry. Merge Comet portions of mixed configuration instead of overwriting later edits.
+On disposal the plugin restores the file-based entries in workspaces it handled. After an interrupted shutdown or an earlier migration, disable the plugin and run `comet plugin restore . --platform dsh` in each affected project with standalone Comet CLI 0.5.9 or newer. Open a new session to check the skills and write hook. The command reports conflicts for review against the original files under `DSH_HOME/comet-plugin/migration-backups/`.
 
 ## Updates
 

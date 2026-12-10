@@ -847,23 +847,10 @@ body {
   justify-self: end;
 }
 
-.comet-language-switch.ant-segmented {
+.comet-language-switch.ant-btn {
   flex-shrink: 0;
-  padding: 3px;
-  border-radius: 6px;
-  background: var(--color-surface-hover, var(--color-bg));
-}
-
-.comet-language-switch .ant-segmented-item {
-  min-width: 32px;
-  border-radius: 4px;
-  font-size: 13px;
-}
-
-.comet-language-switch .ant-segmented-item-label {
-  min-height: 26px;
-  padding-inline: 7px;
-  line-height: 26px;
+  width: 36px;
+  min-height: 36px;
 }
 
 .comet-refresh-button {

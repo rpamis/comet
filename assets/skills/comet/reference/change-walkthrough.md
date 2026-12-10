@@ -1,8 +1,14 @@
 # Optional change walkthrough
 
-The project `.comet/config.yaml` field `change_walkthrough` defaults to `true`, including when absent. Follow this reference to generate a walkthrough; enabling it uses extra explanation tokens. Only explicit `false` skips extra explanation work, detailed instructions and HTML rendering, retaining the existing completion summary without additional diff reads or model requests for the walkthrough.
+Follow this reference when the user requests a walkthrough and the project setting `change_walkthrough` in `.comet/config.yaml` permits it. The setting defaults to `true`, including when absent. With explicit `false`, give a summary. Classic usually generates the page once actual Verify results are available. Generate it in Build if the user explicitly requests a preview. Use the same page path for the preview and final walkthrough.
 
-## Build completion
+## Choose the output
+
+When the project permits walkthroughs and the user has yet to choose, add an optional choice to the same Native Shape or Classic Open confirmation. Offer “Generate an HTML walkthrough” and “Summary only.” The user can select an output when they confirm the plan. Reuse an explicit request for either output.
+
+Give a summary when no output is selected. If existing approval allows work to continue directly, mention the HTML option in the opening progress update. Carry the explicit choice in the current task's handoff to Build and Verify. On resume, reuse the choice for this change. This presentation choice is independent of business approval and acceptance criteria.
+
+## Generate the page
 
 Reuse the current context, actual changes and existing check results to explain changes by feature. Do not start another Agent, model service or check. One group is enough for a small change; put major changes first for larger work, with the rest collapsed by the template. A Native Supervisor explains integrated results only and marks unintegrated child work as incomplete.
 
@@ -77,7 +83,7 @@ Run `comet walkthrough <native|classic> <change-name> --project-root <project-ro
 
 Remove disposable input after use so it does not enter implementation diffs; never delete user files. Do not declare the display page as a formal brief artifact, check input, candidate or additional binding.
 
-## Update the same page during Verify
+## Generate or update the same page during Verify
 
 Use actual checks and independent verification results. For verification-only changes, supply a temporary JSON containing only the `verification` array and add `--verification-only` to the same command. The renderer reuses explanation and diagrams stored in the page, so the model does not reorganize them. If code changed, update the affected explanation, nodes and edges, then replace the same page with full content and accurate results. If the page is missing, generate it from current context when useful; absence does not block acceptance. The independent Verifier first examines requirements and code independently, then treats the Builder explanation as a lead.
 

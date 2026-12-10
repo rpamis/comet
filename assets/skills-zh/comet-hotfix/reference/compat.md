@@ -19,11 +19,10 @@
 进入工作区并读取当前阶段后，以及阶段切换、换 Agent 或上下文恢复时，按 `comet-classic/reference/scripts.md` 的任务上下文协议使用当前 `contextRequest`；没有描述时运行 `comet task <project-root> --task "<用户原始请求>" --phase "<phase>" --session "<接收方稳定会话标识>" --context-mode snapshot --json`。
 
 - 将 `context[].text` 加入上下文。Context Manifest（`manifest` / `<context_manifest>`）只含摘要、原因和稳定 ID；需要正文、来源或验证方式时增加 `--expand-context "<id>"`。同一阶段连续执行不重复获取；路径或操作变化时用同一会话和 `--context-mode incremental`。派发子任务时交付上下文请求和有效配置，由接收方用自己的会话获取，偏好不能跳过配置确认或必需审查。
-- 用户明确要求长期记住时，调用 `comet memory remember ... --scope global|project`。对于用户未明确要求记忆、但可重复采用且相对稳定的协作方式，才调用 `comet memory observe`；不得保存任务摘要、进展、命令输出或测试结果。
+- 确认某条偏好或协作习惯能在后续任务复用时，用 `comet memory remember` 保存。保存前运行 `comet memory retrieve` 查找匹配条目，有匹配项就用 `comet memory correct` 更新，或用 `comet memory forget` 移除已失效的条目。按用户确认的范围选择 `--scope global|project`，仅在确认适用阶段后使用 `--phase`。个人记忆只记录可复用的偏好与习惯。
 - 任务结束前，将本次验证过且未来任务仍可复用的项目经验写入项目记忆：`comet knowledge remember <project-root> --title "<简明标题>" --text "<现象、做法、验证结果>" --type <fact|decision|pattern|procedure|constraint|failure-resolution> --workflow classic --change <change-id> --json`。同一标题默认更新已有条目；没有可复用经验时跳过，任务摘要、一次性命令输出和未验证的猜测不得写入项目记忆。
-- 实际使用某条记录、且使用结果已经明确后，取 `applications[].applicationId`（Hook 文本中的 `application_id`），运行 `comet task <project-root> --task "<用户原始请求>" --application "<application-id>" --outcome used-successfully|ignored|overridden|corrected|contributed-to-failure --json`，记录使用结果。
-- 任务结束前完成一次学习检查：有明确后续复用条件的用户纠正、偏好或协作习惯先调用 `comet memory observe`，再在完成命令中传 `--learning-check submitted`；确认没有合格观察时传 `--learning-check no-observation`，没有执行检查时传 `--learning-check not-run`。观察 JSON 的 `learning.result` 和 `status.learning.lastCheck` 用于区分候选、晋级、去重和跳过；不要提交任务摘要或测试结果。
-- 任务结束时，仍须运行带 `--complete --workflow <workflow> --change <change-id> --learning-check submitted|no-observation|not-run` 的 `comet task`。按 `comet-classic/reference/scripts.md` 独立执行项目学习检查，并传 `--project-learning-check submitted|no-observation|not-run`；保存过项目经验时附带 `--memory <返回的 slug>`，核对 `projectLearning.submissionVerified` 和待评审数量。没有 Hook 时，由本 Skill 调用相同接口；`comet memory context` 只作为兼容入口。插件失败不阻断缺陷修复。
+- 发现送达的个人记忆有误或已过时，用 `comet memory correct` 修正或用 `comet memory forget` 移除。发现项目经验有误或已过时，用 `comet knowledge forget` 移除。
+- 任务结束时，用 `comet task` 的 `--complete --workflow classic --change <change-id>` 记录完成。发现可复用项目经验时按同一指引保存。没有 Hook 时，由本 Skill 调用相同接口。`comet memory context` 供兼容入口使用。插件失败不阻断缺陷修复。
 
 ### 1. 快速开启（预设 open）
 

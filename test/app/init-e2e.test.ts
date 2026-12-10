@@ -77,8 +77,7 @@ function isNativeInstallSkillPath(skillPath: string): boolean {
     skillPath === 'comet/scripts/comet-hook-router.mjs' ||
     skillPath === 'comet/scripts/comet-hook-router-guard.mjs' ||
     skillPath.startsWith('comet-native/') ||
-    skillPath.startsWith('comet-any/') ||
-    skillPath.startsWith('comet-memory/')
+    skillPath.startsWith('comet-any/')
   );
 }
 

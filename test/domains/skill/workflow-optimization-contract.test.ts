@@ -87,42 +87,34 @@ describe.each([
 
 describe('Chinese Classic efficiency contracts', () => {
   it('offers direct memory commands at troubleshooting and after verified fixes', async () => {
-    const learning = await fs.readFile(
-      path.join(zhSkillRoot, 'comet/reference/task-learning.md'),
-      'utf8',
-    );
+    const learning = await fs.readFile(path.join(zhSkillRoot, 'comet/reference/memory.md'), 'utf8');
     const immediate = learning.split('## 批量提交')[0];
     expect(immediate).toContain('排查时按需查');
     expect(immediate).toContain('comet knowledge query <project-root>');
     expect(immediate).toContain('复验通过后按需记');
     expect(immediate).toContain('comet knowledge remember');
     expect(immediate).toContain('comet memory remember');
-    expect(immediate).toContain('没有学习提交时，使用默认的 `not-run`');
+    expect(immediate).toContain('没有可复用内容时跳过保存');
     expect(immediate).not.toContain('--learning-file');
     const scripts = await readChineseReference('scripts');
-    expect(scripts).toContain('(../../comet/reference/task-learning.md)');
+    expect(scripts).toContain('(../../comet/reference/memory.md)');
     expect(scripts).not.toContain('每次任务结束前完成一次学习检查');
     const verify = await readSkill(zhSkillRoot, 'comet-verify');
-    expect(verify).toMatch(
-      /复验通过且做法值得复用时[^\n]*\(\.\.\/comet\/reference\/task-learning\.md\)/u,
-    );
+    expect(verify).toMatch(/复验通过且做法值得复用时[^\n]*\(\.\.\/comet\/reference\/memory\.md\)/u);
     const native = await readSkill(zhSkillRoot, 'comet-native');
     expect(native).toMatch(/排查[^\n]*\(reference\/commands\.md#记忆接入\)[^\n]*复验通过/u);
 
-    const english = await fs.readFile(
-      path.join(skillRoot, 'comet/reference/task-learning.md'),
-      'utf8',
-    );
+    const english = await fs.readFile(path.join(skillRoot, 'comet/reference/memory.md'), 'utf8');
     const englishImmediate = english.split('## Batch submission')[0];
     expect(englishImmediate).toContain('comet knowledge query <project-root>');
     expect(englishImmediate).toContain('Save reusable lessons after a fix passes verification');
     expect(englishImmediate).toContain('comet knowledge remember');
     expect(englishImmediate).toContain('comet memory remember');
-    expect(englishImmediate).toContain('use the default `not-run`');
+    expect(englishImmediate).toContain('Skip saving when there is nothing reusable');
     expect(englishImmediate).not.toContain('--learning-file');
     const englishVerify = await readSkill(skillRoot, 'comet-verify');
     expect(englishVerify).toMatch(
-      /After a fix passes verification[^\n]*\(\.\.\/comet\/reference\/task-learning\.md\)/u,
+      /After a fix passes verification[^\n]*\(\.\.\/comet\/reference\/memory\.md\)/u,
     );
     const englishNative = await readSkill(skillRoot, 'comet-native');
     expect(englishNative).toMatch(
@@ -130,37 +122,29 @@ describe('Chinese Classic efficiency contracts', () => {
     );
   });
 
-  it('skips empty learning maintenance while preserving current-change reviews and failure reporting', async () => {
-    const scripts = await readChineseReference('scripts');
-    expect(scripts).toContain('没有合格观察、可复用经验或已知待评审');
-    expect(scripts).toContain('不调用 review，不创建空动作文件');
-    expect(scripts).toContain('只处理本次 change');
-    expect(scripts).toContain('学习失败不阻断已完成的开发任务');
-    expect(scripts).toContain('没有这些内容时不创建空学习文件');
-    const learning = await fs.readFile(
-      path.join(zhSkillRoot, 'comet/reference/task-learning.md'),
-      'utf8',
-    );
-    expect(learning).toContain('不创建空学习文件');
-    expect(learning).toContain(
-      '--complete --learning-check no-observation --project-learning-check no-observation',
-    );
-    expect(learning).toContain('不能声明已经检查');
-    const english = await fs.readFile(
-      path.join(skillRoot, 'comet-classic/reference/scripts.md'),
-      'utf8',
-    );
-    expect(english).toContain('without calling review or creating an empty actions file');
-    expect(english).toContain('Process only this change');
-    expect(english).not.toContain('Before every task ends, complete one learning check');
-    const englishLearning = await fs.readFile(
-      path.join(skillRoot, 'comet/reference/task-learning.md'),
-      'utf8',
-    );
-    expect(englishLearning).toContain(
-      '--complete --learning-check no-observation --project-learning-check no-observation',
-    );
-    expect(englishLearning).toContain('do not claim they occurred');
+  it('records completion directly and saves only reusable memory in both languages', async () => {
+    for (const root of [zhSkillRoot, skillRoot]) {
+      const scripts = await fs.readFile(
+        path.join(root, 'comet-classic/reference/scripts.md'),
+        'utf8',
+      );
+      const memory = await fs.readFile(path.join(root, 'comet/reference/memory.md'), 'utf8');
+      expect(scripts).toContain('--complete --workflow classic --change <change-id>');
+      expect(memory).toContain('comet knowledge remember');
+      expect(memory).toContain('comet memory remember');
+      for (const retired of [
+        '--learning-file',
+        '--project-learning-check',
+        'comet knowledge review',
+        'comet memory observe',
+      ]) {
+        expect(scripts + memory).not.toContain(retired);
+      }
+      expect(memory).toMatch(
+        /没有可复用内容时跳过保存|Skip saving when there is nothing reusable/u,
+      );
+      expect(memory).toMatch(/失败不阻断任务完成|Continue completion if lookup or saving fails/u);
+    }
   });
   it('keeps standalone stage entry pointers while sharing layout and edit-review instructions', async () => {
     const scripts = await readChineseReference('scripts');

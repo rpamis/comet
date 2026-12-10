@@ -28,7 +28,6 @@ import {
 } from './index-store.js';
 import type { ProjectKnowledgeDocument } from './types.js';
 import { openProjectKnowledgeDatabase, type ProjectKnowledgeDatabase } from './sqlite.js';
-import type { AgentContextOutcomeStatus } from '../agent-learning/index.js';
 
 export interface ProjectKnowledgeLocalStoreOptions extends Omit<
   ProjectKnowledgeIndexOptions,
@@ -55,33 +54,11 @@ interface StoredAppliedMutationRow {
   readonly applied_at: string;
 }
 
-interface StoredApplicationOutcomeRow {
-  readonly record_id: string;
-  readonly application_id: string;
-  readonly status: AgentContextOutcomeStatus;
-  readonly revision: number;
-}
-
-interface StoredFeedbackStateRow {
-  readonly record_id: string;
-  readonly base_state: ProjectKnowledgeRecord['state'];
-}
-
 export interface ProjectKnowledgeStoreSnapshot {
   readonly records: readonly ProjectKnowledgeRecord[];
   readonly appliedMutations: readonly {
     readonly mutationKey: string;
     readonly appliedAt: string;
-  }[];
-  readonly applicationOutcomes: readonly {
-    readonly recordId: string;
-    readonly applicationId: string;
-    readonly status: AgentContextOutcomeStatus;
-    readonly revision: number;
-  }[];
-  readonly feedbackStates: readonly {
-    readonly recordId: string;
-    readonly baseState: ProjectKnowledgeRecord['state'];
   }[];
 }
 
@@ -312,12 +289,6 @@ function projectFileExists(projectRoot: string, relativePath: string): boolean {
   }
 }
 
-function negativeProjectKnowledgeOutcome(
-  outcome: import('../agent-learning/index.js').AgentContextOutcomeStatus | undefined,
-): boolean {
-  return outcome === 'corrected' || outcome === 'contributed-to-failure';
-}
-
 function recordResultSource(record: ProjectKnowledgeRecord): string {
   const source = recordSourceReferences(record)[0];
   if (source === undefined) return `record:${record.id}`;
@@ -415,15 +386,11 @@ function recordMatchesSelectors(
 }
 
 function recordLifecycleRank(record: ProjectKnowledgeRecord): number {
-  return record.state === 'enforced' ? 3 : record.state === 'proven' ? 2 : 1;
+  return record.state === 'enforced' ? 3 : record.state === 'superseded' ? 1 : 2;
 }
 
 function recordAuthorityRank(record: ProjectKnowledgeRecord): number {
   return record.authority === 'user' ? 3 : record.authority === 'repository' ? 2 : 1;
-}
-
-function recordFeedbackRank(record: ProjectKnowledgeRecord): number {
-  return Math.min(record.successCount, 10) * 4 - Math.min(record.failureCount, 10) * 8;
 }
 
 function toIndexStatus(status: ProjectKnowledgeIndexStatus): ProjectKnowledgeStatus {
@@ -498,7 +465,9 @@ export class ProjectKnowledgeLocalStore {
       clauses.push('type = ?');
       values.push(options.type);
     }
-    if (options.state) {
+    if (options.state === 'proven') {
+      clauses.push("state IN ('trial', 'proven')");
+    } else if (options.state) {
       clauses.push('state = ?');
       values.push(options.state);
     }
@@ -527,7 +496,7 @@ export class ProjectKnowledgeLocalStore {
     const counts = { active: 0, trial: 0, proven: 0, enforced: 0, superseded: 0, total: 0 };
     for (const row of rows) {
       const count = typeof row.count === 'bigint' ? Number(row.count) : row.count;
-      counts[row.state] = count;
+      counts[row.state === 'trial' ? 'proven' : row.state] += count;
       counts.total += count;
       if (row.state !== 'superseded') counts.active += count;
     }
@@ -595,24 +564,6 @@ export class ProjectKnowledgeLocalStore {
         mutationStatement.run(mutation.mutationKey, mutation.appliedAt);
       }
 
-      const outcomeStatement = database.prepare(
-        'INSERT INTO pk_application_outcomes(record_id, application_id, status, revision) VALUES (?, ?, ?, ?) ON CONFLICT(record_id, application_id) DO UPDATE SET status = excluded.status, revision = excluded.revision WHERE pk_application_outcomes.revision < excluded.revision',
-      );
-      for (const outcome of snapshot.applicationOutcomes) {
-        outcomeStatement.run(
-          outcome.recordId,
-          outcome.applicationId,
-          outcome.status,
-          outcome.revision,
-        );
-      }
-
-      const feedbackStatement = database.prepare(
-        'INSERT OR IGNORE INTO pk_feedback_state(record_id, base_state) VALUES (?, ?)',
-      );
-      for (const feedback of snapshot.feedbackStates) {
-        feedbackStatement.run(feedback.recordId, feedback.baseState);
-      }
       if (migrationKey !== undefined) {
         database
           .prepare('INSERT INTO pk_meta(key, value) VALUES (?, ?)')
@@ -656,7 +607,7 @@ export class ProjectKnowledgeLocalStore {
           : matches > 0 || pathAssociation,
       )
       .sort((left, right) => {
-        // During task discovery, a directly relevant trial lesson must remain
+        // During task discovery, a directly relevant lesson must remain
         // discoverable among broad generated models. Known-scope activation
         // retains the established authority/lifecycle ordering below.
         if (discovery && left.matches !== right.matches) return right.matches - left.matches;
@@ -664,8 +615,6 @@ export class ProjectKnowledgeLocalStore {
         if (lifecycle !== 0) return lifecycle;
         const authority = recordAuthorityRank(right.record) - recordAuthorityRank(left.record);
         if (authority !== 0) return authority;
-        const feedback = recordFeedbackRank(right.record) - recordFeedbackRank(left.record);
-        if (feedback !== 0) return feedback;
         if (left.pathAssociation !== right.pathAssociation) return left.pathAssociation ? -1 : 1;
         if (left.operationAssociation !== right.operationAssociation)
           return left.operationAssociation ? -1 : 1;
@@ -746,7 +695,6 @@ export class ProjectKnowledgeLocalStore {
         diagnostics: [],
       };
     }
-    if (mutation.kind === 'feedback') return this.applyFeedback(mutation);
     const current = this.read(mutation.kind === 'upsert' ? mutation.record.id : mutation.id);
     if (mutation.kind === 'upsert') {
       const parsedIncoming = parseProjectKnowledgeRecord(mutation.record);
@@ -936,145 +884,6 @@ export class ProjectKnowledgeLocalStore {
     }
   }
 
-  private applyFeedback(
-    mutation: Extract<ProjectKnowledgeMutation, { readonly kind: 'feedback' }>,
-  ): ProjectKnowledgeApplyResult {
-    const database = this.requireDatabase();
-    database.exec('BEGIN IMMEDIATE;');
-    try {
-      if (
-        mutation.idempotencyKey !== undefined &&
-        database
-          .prepare('SELECT mutation_key FROM pk_applied_mutations WHERE mutation_key = ?')
-          .get(mutation.idempotencyKey)
-      ) {
-        const current = this.read(mutation.id);
-        database.exec('COMMIT;');
-        return { kind: mutation.kind, changed: false, record: current, diagnostics: [] };
-      }
-      const current = this.read(mutation.id);
-      if (!current || current.projectId !== mutation.projectId) {
-        database.exec('COMMIT;');
-        return {
-          kind: mutation.kind,
-          changed: false,
-          record: null,
-          diagnostics: [
-            {
-              code: 'record-not-found',
-              message: `Project knowledge record not found: ${mutation.id}`,
-            },
-          ],
-        };
-      }
-      const successful = mutation.outcome === 'used-successfully';
-      const failed = negativeProjectKnowledgeOutcome(mutation.outcome);
-      const storedOutcome =
-        mutation.applicationId === undefined
-          ? undefined
-          : (database
-              .prepare(
-                'SELECT status, revision FROM pk_application_outcomes WHERE record_id = ? AND application_id = ?',
-              )
-              .get(current.id, mutation.applicationId) as
-              | {
-                  status: import('../agent-learning/index.js').AgentContextOutcomeStatus;
-                  revision: number;
-                }
-              | undefined);
-      const revision = mutation.revision ?? (storedOutcome?.revision ?? 0) + 1;
-      if (storedOutcome !== undefined && revision <= storedOutcome.revision) {
-        if (mutation.idempotencyKey !== undefined) {
-          database
-            .prepare(
-              'INSERT OR IGNORE INTO pk_applied_mutations(mutation_key, applied_at) VALUES (?, ?)',
-            )
-            .run(mutation.idempotencyKey, mutation.updatedAt);
-        }
-        database.exec('COMMIT;');
-        return { kind: mutation.kind, changed: false, record: current, diagnostics: [] };
-      }
-      const previousOutcome =
-        storedOutcome?.status ??
-        (mutation.applicationId === undefined ? mutation.previousOutcome : undefined);
-      const previousSuccessful = previousOutcome === 'used-successfully';
-      const previousFailed = negativeProjectKnowledgeOutcome(previousOutcome);
-      if (mutation.applicationId !== undefined) {
-        database
-          .prepare(
-            [
-              'INSERT INTO pk_application_outcomes(record_id, application_id, status, revision)',
-              'VALUES (?, ?, ?, ?)',
-              'ON CONFLICT(record_id, application_id) DO UPDATE SET status = excluded.status, revision = excluded.revision',
-            ].join(' '),
-          )
-          .run(current.id, mutation.applicationId, mutation.outcome, revision);
-      }
-      const feedbackState = database
-        .prepare('SELECT base_state FROM pk_feedback_state WHERE record_id = ?')
-        .get(current.id) as { base_state: ProjectKnowledgeRecord['state'] } | undefined;
-      if (
-        current.authority === 'automatic' &&
-        failed &&
-        current.state !== 'superseded' &&
-        feedbackState === undefined
-      ) {
-        database
-          .prepare('INSERT INTO pk_feedback_state(record_id, base_state) VALUES (?, ?)')
-          .run(current.id, current.state);
-      }
-      const negativeOutcomeCount = (
-        database
-          .prepare(
-            "SELECT COUNT(*) AS count FROM pk_application_outcomes WHERE record_id = ? AND status IN ('corrected', 'contributed-to-failure')",
-          )
-          .get(current.id) as { count: number }
-      ).count;
-      const shouldRestore =
-        !failed && feedbackState !== undefined && Number(negativeOutcomeCount) === 0;
-      const restoredState = shouldRestore ? feedbackState.base_state : current.state;
-      const next = parseProjectKnowledgeRecord({
-        ...current,
-        state:
-          current.authority === 'automatic' && failed
-            ? 'superseded'
-            : restoredState === 'trial' && successful
-              ? 'proven'
-              : restoredState,
-        applicationCount:
-          current.applicationCount +
-          Number(
-            mutation.applicationId === undefined
-              ? mutation.previousOutcome === undefined
-              : storedOutcome === undefined,
-          ),
-        successCount: Math.max(
-          0,
-          current.successCount + Number(successful) - Number(previousSuccessful),
-        ),
-        failureCount: Math.max(0, current.failureCount + Number(failed) - Number(previousFailed)),
-        lastAppliedAt: mutation.updatedAt,
-        updatedAt: mutation.updatedAt,
-      });
-      this.writeRecord(database, next);
-      if (shouldRestore) {
-        database.prepare('DELETE FROM pk_feedback_state WHERE record_id = ?').run(current.id);
-      }
-      if (mutation.idempotencyKey !== undefined) {
-        database
-          .prepare(
-            'INSERT OR IGNORE INTO pk_applied_mutations(mutation_key, applied_at) VALUES (?, ?)',
-          )
-          .run(mutation.idempotencyKey, mutation.updatedAt);
-      }
-      database.exec('COMMIT;');
-      return { kind: mutation.kind, changed: true, record: next, diagnostics: [] };
-    } catch (error) {
-      database.exec('ROLLBACK;');
-      throw error;
-    }
-  }
-
   private writeRecord(database: ProjectKnowledgeDatabase, record: ProjectKnowledgeRecord): void {
     database
       .prepare(
@@ -1137,15 +946,7 @@ export class ProjectKnowledgeLocalStore {
         .prepare('SELECT payload_json FROM pk_records')
         .all() as unknown as StoredRecordRow[];
       const records = rows.map((row) => parseProjectKnowledgeRecord(JSON.parse(row.payload_json)));
-      const protectedIds = new Set<string>();
-      for (const row of database
-        .prepare(
-          'SELECT record_id FROM pk_application_outcomes UNION SELECT record_id FROM pk_feedback_state',
-        )
-        .all() as unknown as Array<{ record_id: string }>)
-        protectedIds.add(row.record_id);
-      const hasFeedback = (record: ProjectKnowledgeRecord): boolean =>
-        protectedIds.has(record.id) || generatedRecordHasFeedback(record);
+      const hasFeedback = generatedRecordHasFeedback;
       const deleteRecord = database.prepare('DELETE FROM pk_records WHERE id = ?');
 
       const obsolete = records.filter(
@@ -1244,8 +1045,6 @@ export class ProjectKnowledgeLocalStore {
         'CREATE INDEX IF NOT EXISTS pk_records_project ON pk_records(project_id);',
         'CREATE INDEX IF NOT EXISTS pk_records_state ON pk_records(state, authority);',
         'CREATE TABLE IF NOT EXISTS pk_applied_mutations (mutation_key TEXT PRIMARY KEY, applied_at TEXT NOT NULL);',
-        'CREATE TABLE IF NOT EXISTS pk_application_outcomes (record_id TEXT NOT NULL, application_id TEXT NOT NULL, status TEXT NOT NULL, revision INTEGER NOT NULL, PRIMARY KEY(record_id, application_id));',
-        'CREATE TABLE IF NOT EXISTS pk_feedback_state (record_id TEXT PRIMARY KEY, base_state TEXT NOT NULL);',
       ].join('\n'),
     );
   }
@@ -1303,25 +1102,8 @@ export function readProjectKnowledgeStoreSnapshot(
           .prepare('SELECT mutation_key, applied_at FROM pk_applied_mutations')
           .all() as unknown as StoredAppliedMutationRow[]
       ).map((row) => ({ mutationKey: row.mutation_key, appliedAt: row.applied_at }));
-      const applicationOutcomes = (
-        database
-          .prepare(
-            'SELECT record_id, application_id, status, revision FROM pk_application_outcomes',
-          )
-          .all() as unknown as StoredApplicationOutcomeRow[]
-      ).map((row) => ({
-        recordId: row.record_id,
-        applicationId: row.application_id,
-        status: row.status,
-        revision: row.revision,
-      }));
-      const feedbackStates = (
-        database
-          .prepare('SELECT record_id, base_state FROM pk_feedback_state')
-          .all() as unknown as StoredFeedbackStateRow[]
-      ).map((row) => ({ recordId: row.record_id, baseState: row.base_state }));
       database.exec('COMMIT;');
-      return { records, appliedMutations, applicationOutcomes, feedbackStates };
+      return { records, appliedMutations };
     } catch (error) {
       database.exec('ROLLBACK;');
       throw error;

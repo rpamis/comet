@@ -5,24 +5,13 @@ import { t, getDashboardLocale, systemText } from './dashboard-i18n.js';
 import { DashboardModal } from './dashboard-modal.jsx';
 import {
   UsageDeliveryChart,
-  UsageFeedbackChart,
   UsageHitBreakdown,
   UsageLatencyChart,
   UsageMiniLatency,
-  UsageOutcomeChart,
 } from './context-usage-charts.jsx';
 import './context-usage-panel.css';
 
-const outcomeLabel = (outcome) =>
-  ({
-    'used-successfully': t('成功使用'),
-    corrected: t('已纠正'),
-    'contributed-to-failure': t('导致失败'),
-    ignored: t('未采用'),
-    overridden: t('已覆盖'),
-  })[outcome] ?? t('尚无反馈');
-
-export function ContextUsagePanel({ snapshot, title, rangeLabel = t('所有') }) {
+export function ContextUsagePanel({ snapshot, title }) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [selectedTask, setSelectedTask] = useState([]);
   const known = snapshot?.available === true;
@@ -50,33 +39,6 @@ export function ContextUsagePanel({ snapshot, title, rangeLabel = t('所有') })
       value: count(snapshot?.fullDeliveries),
       detail: t('含按需展开，按应用记录去重'),
       help: t('仅推荐摘要不算全文交付。交付不代表 Agent 已采用。'),
-    },
-    {
-      label: t('使用成功率'),
-      value: percent(known ? snapshot.successRate : null),
-      unit: known && snapshot.successRate != null ? '%' : '',
-      detail: known
-        ? t('{0}/{1} 次实际使用反馈成功', [
-            snapshot.successes,
-            snapshot.successes + snapshot.corrections + snapshot.failures,
-          ])
-        : t('尚无使用反馈'),
-      help:
-        t(
-          '依据 Agent 回报的成功、纠正和导致失败计算。未采用和已覆盖单独列出；任务完成不自动算成功。',
-        ) +
-        (known
-          ? ` ${t('成功 {0}，纠正 {1}，导致失败 {2}，未采用 {3}，已覆盖 {4}', [snapshot.successes, snapshot.corrections, snapshot.failures, snapshot.ignored, snapshot.overridden])}`
-          : ''),
-    },
-    {
-      label: t('反馈覆盖率'),
-      value: percent(known ? snapshot.feedbackRate : null),
-      unit: known && snapshot.feedbackRate != null ? '%' : '',
-      detail: known
-        ? t('{0}/{1} 条推荐有结果反馈', [snapshot.feedbackCount, snapshot.recommendations])
-        : t('尚无使用反馈'),
-      help: t('包含摘要推荐和全文交付。没有反馈保持未知，不计为失败。'),
     },
     {
       label: t('检索耗时 P95'),
@@ -119,7 +81,7 @@ export function ContextUsagePanel({ snapshot, title, rangeLabel = t('所有') })
       <dl className="usage-overview-grid">
         {renderMetric(0, <UsageHitBreakdown snapshot={snapshot} />)}
         {renderMetric(1, <UsageDeliveryChart snapshot={snapshot} />)}
-        {renderMetric(4, <UsageMiniLatency recent={recent} />)}
+        {renderMetric(2, <UsageMiniLatency recent={recent} />)}
       </dl>
       <div className="usage-analysis-grid">
         <section className="usage-card usage-latency-card" aria-label={t('最近检索耗时')}>
@@ -132,35 +94,6 @@ export function ContextUsagePanel({ snapshot, title, rangeLabel = t('所有') })
             </span>
           </header>
           <UsageLatencyChart recent={recent} demo={snapshot?.demo} onSelect={openHistory} />
-        </section>
-        <section className="usage-card usage-feedback-card" aria-label={t('使用反馈')}>
-          <header>
-            <h4>{t('使用反馈')}</h4>
-            <Tooltip title={t('没有反馈保持未知，不计为失败。')} trigger={['hover', 'focus']}>
-              <Button
-                type="text"
-                size="small"
-                className="usage-help-button"
-                aria-label={t('了解使用反馈')}
-                icon={<InfoCircleOutlined />}
-              />
-            </Tooltip>
-          </header>
-          <UsageFeedbackChart snapshot={snapshot}>
-            <dl className="usage-feedback-metrics">
-              {renderMetric(2)}
-              {renderMetric(3)}
-            </dl>
-          </UsageFeedbackChart>
-        </section>
-      </div>
-      <div className="usage-details-grid">
-        <section className="usage-card usage-outcome-card" aria-label={t('反馈结果分布')}>
-          <header>
-            <h4>{t('反馈结果分布')}</h4>
-            <span>{rangeLabel}</span>
-          </header>
-          <UsageOutcomeChart snapshot={snapshot} />
         </section>
         <div className="dashboard-context-usage-recent">
           <div className="dashboard-context-usage-recent-heading">
@@ -261,7 +194,7 @@ export function ContextUsagePanel({ snapshot, title, rangeLabel = t('所有') })
         width={780}
       >
         <p className="dashboard-context-usage-history-note">
-          {t('最多展示最近 10 条请求与展开记录。使用结果来自 Agent 反馈；缺少反馈时保持未知。')}
+          {t('最多展示最近 10 条请求与展开记录。')}
         </p>
         {recent.length ? (
           <Collapse
@@ -291,9 +224,6 @@ export function ContextUsagePanel({ snapshot, title, rangeLabel = t('所有') })
                         <strong>{snapshot.demo ? t(item.title) : item.title}</strong>
                         <div>
                           <Tag>{item.delivery === 'full' ? t('已交付全文') : t('仅推荐摘要')}</Tag>
-                          <Tag color={item.outcome === 'used-successfully' ? 'success' : undefined}>
-                            {outcomeLabel(item.outcome)}
-                          </Tag>
                         </div>
                         {item.whyApplied && <p>{systemText(item.whyApplied)}</p>}
                       </article>

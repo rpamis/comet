@@ -339,8 +339,8 @@ describe('skills', () => {
         }
         expect(content, `${skill} zh`).toContain('Context Manifest');
         expect(content, `${skill} zh`).toContain('--expand-context');
-        expect(content, `${skill} zh`).toContain('--application');
-        expect(content, `${skill} zh`).toContain('--outcome');
+        expect(content, `${skill} zh`).toContain('comet memory correct');
+        expect(content, `${skill} zh`).toContain('comet knowledge forget');
       }
     });
 
@@ -371,8 +371,8 @@ describe('skills', () => {
         }
         expect(content, `${skill} en`).toContain('Context Manifest');
         expect(content, `${skill} en`).toContain('--expand-context');
-        expect(content, `${skill} en`).toContain('--application');
-        expect(content, `${skill} en`).toContain('--outcome');
+        expect(content, `${skill} en`).toContain('comet memory correct');
+        expect(content, `${skill} en`).toContain('comet knowledge forget');
       }
     });
 
@@ -4193,8 +4193,8 @@ describe('skills', () => {
       expect(zhGuard).toContain('个人记忆和项目知识');
       expect(zhGuard).toContain('Context Manifest');
       expect(zhGuard).toContain('--expand-context');
-      expect(zhGuard).toContain('--application');
-      expect(zhGuard).toContain('--outcome');
+      expect(zhGuard).toContain('comet memory correct');
+      expect(zhGuard).toContain('comet knowledge forget');
       expect(zhGuard).toMatch(/\| Classic\s*\| Open、Design、Verify、Archive\s*\| Build\s*\|/u);
       expect(zhGuard).toContain('Classic 的 Verify 只写验证报告和状态等阶段产物');
       expect(zhGuard).toContain('不修改 tasks 或普通项目实现');
@@ -4205,8 +4205,8 @@ describe('skills', () => {
       expect(enGuard).toContain('personal memory and project knowledge');
       expect(enGuard).toContain('Context Manifest');
       expect(enGuard).toContain('--expand-context');
-      expect(enGuard).toContain('--application');
-      expect(enGuard).toContain('--outcome');
+      expect(enGuard).toContain('comet memory correct');
+      expect(enGuard).toContain('comet knowledge forget');
       expect(enGuard).toMatch(/\| Classic\s*\| Open, Design, Verify, Archive\s*\| Build\s*\|/u);
       expect(enGuard).toContain('Classic Verify writes only the verification report and state');
       expect(enGuard).toContain('It does not modify tasks or ordinary project implementation');

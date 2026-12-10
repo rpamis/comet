@@ -27,6 +27,8 @@ export interface PluginContextRequest {
   readonly projectId?: string;
   /** Mark a best-effort retrieval as incomplete without exposing raw diagnostics to telemetry. */
   readonly reportRetrievalIssue?: () => void;
+  /** Independently available candidates that may be delivered if retrieval is interrupted. */
+  readonly reportPartialContext?: (values: readonly AgentContextCandidate[]) => void;
 }
 
 export interface PluginDashboardContext {

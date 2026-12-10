@@ -485,14 +485,25 @@ async function claimedTaskContext(
       contextMode: 'incremental',
       instruction:
         (run.state as { language?: string }).language === 'zh-CN'
-          ? '读取 context[].text 后继续任务；空结果可能表示没有新增适用条目。失败时继续明确任务，不循环重试。上下文丢失时执行 contextActions.restore；新 Agent 使用自己的会话领取或恢复。交付不代表已采用，使用反馈必须有真实采用和验证证据。'
-          : 'Read context[].text and continue. Empty may mean no new applicable content. Continue the explicit task after failure without retry loops. Use contextActions.restore after context loss; a new Agent claims or restores with its own session ID. Delivery is not adoption; feedback requires actual adoption and verification evidence.',
+          ? '读取 context[].text 后继续任务；空结果可能表示没有新增适用条目。失败时继续明确任务，不循环重试。上下文丢失时执行 contextActions.restore；新 Agent 使用自己的会话领取或恢复。'
+          : 'Read context[].text and continue. Empty may mean no new applicable content. Continue the explicit task after failure without retry loops. Use contextActions.restore after context loss; a new Agent claims or restores with its own session ID.',
     },
     contextActions: {
       restore: { commandArgs: [...base, '--context-mode', 'snapshot', '--json'] },
       expand: { commandArgs: [...base, '--expand-context', '<expansion-id>', '--json'] },
       complete: {
-        commandArgs: [...base, '--complete', '--learning-file', '<learning-file.json>', '--json'],
+        commandArgs: [
+          'comet',
+          'task',
+          projectRoot,
+          '--complete',
+          '--workflow',
+          workflow,
+          '--change',
+          change,
+          ...(contextPath === undefined ? [] : ['--path', contextPath]),
+          '--json',
+        ],
       },
     },
   };

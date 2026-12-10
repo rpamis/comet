@@ -168,6 +168,33 @@ describe('CLI help text', () => {
     expect(help.stdout).not.toContain('--plan <id>');
   });
 
+  it('describes Classic check run as platform guidance in both command help entries', () => {
+    const classicHelp = runCli('classic', '--help');
+    const checkHelp = runCli('check', 'run', '--help');
+
+    expect(classicHelp.status, classicHelp.stderr).toBe(0);
+    expect(checkHelp.status, checkHelp.stderr).toBe(0);
+    expect(classicHelp.stdout).toMatch(/^\s+check run .*guidance only/mu);
+    expect(checkHelp.stdout).toContain('return Agent platform guidance only');
+  });
+
+  it('shows Native SDK task claims and results before advanced next usage', () => {
+    const help = runCli('native', 'next', '--help');
+
+    expect(help.status, help.stderr).toBe(0);
+    const [quickStart, advanced] = help.stdout.split('Advanced usage:');
+    expect(quickStart).toContain('Agent Quick Start:');
+    expect(quickStart).toContain(
+      'comet native next <change-name> --session <actual-session> --json',
+    );
+    expect(quickStart).toContain('next.commandArgs');
+    expect(quickStart).toContain('resultTemplate');
+    expect(quickStart).toContain('--action');
+    expect(advanced).toContain('--confirmed');
+    expect(advanced).toContain('--coordination-mode');
+    expect(advanced).toContain('--runner-input');
+  });
+
   it('keeps Native behind one isolated root command', () => {
     const help = runCli('--help');
     const nativeHelp = runCli('native', '--help');

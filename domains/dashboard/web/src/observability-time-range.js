@@ -36,31 +36,17 @@ export function filterContextUsage(snapshot, range) {
       const previous = items.get(key);
       items.set(key, { ...item, delivery: previous?.delivery === 'full' ? 'full' : item.delivery });
     }
-  const outcomes = [...items.values()];
-  const count = (outcome) => outcomes.filter((item) => item.outcome === outcome).length;
-  const successes = count('used-successfully'),
-    corrections = count('corrected'),
-    failures = count('contributed-to-failure');
+  const deliveries = [...items.values()];
   const timings = queries.map((row) => row.elapsedMs).sort((a, b) => a - b);
   const hits = queries.filter((row) => row.candidateCount > 0).length;
-  const feedbackCount = outcomes.filter((item) => item.outcome !== undefined).length;
   return {
     ...snapshot,
     requests: queries.length,
     hits,
     hitRate: queries.length ? hits / queries.length : null,
     limitedRequests: queries.filter((row) => row.limited).length,
-    fullDeliveries: outcomes.filter((item) => item.delivery === 'full').length,
-    recommendations: outcomes.length,
-    feedbackCount,
-    feedbackRate: outcomes.length ? feedbackCount / outcomes.length : null,
-    successes,
-    corrections,
-    failures,
-    ignored: count('ignored'),
-    overridden: count('overridden'),
-    successRate:
-      successes + corrections + failures ? successes / (successes + corrections + failures) : null,
+    fullDeliveries: deliveries.filter((item) => item.delivery === 'full').length,
+    recommendations: deliveries.length,
     p95Ms: timings.length ? timings[Math.ceil(timings.length * 0.95) - 1] : null,
     lastQueryMs: queries.at(-1)?.elapsedMs ?? null,
     recentTasks: rows.slice(-10).reverse(),

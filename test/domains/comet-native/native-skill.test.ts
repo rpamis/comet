@@ -13,7 +13,7 @@ const markdownFiles = [
   '../comet/reference/change-walkthrough.md',
   '../comet/reference/host-check.md',
   '../comet/reference/platform-execution.md',
-  '../comet/reference/task-learning.md',
+  '../comet/reference/memory.md',
   'SKILL.md',
   'reference/artifacts.md',
   'reference/clarification.md',
@@ -131,6 +131,30 @@ describe('Comet Native Skills', () => {
       expect((await reachableInstructions(language)).files).toEqual([...markdownFiles].sort());
     }
   });
+
+  it.each([
+    ['zh', '开始或恢复', '允许且选择当前会话验收时', '允许当前会话验收且选择该方式时'],
+    [
+      'en',
+      'start-or-resume',
+      'If current-session verification is allowed',
+      'When current-session verification is allowed',
+    ],
+  ] as const)(
+    'checks for an independent session at Native Verify in %s',
+    async (language, startAnchor, skillFallback, sharedFallback) => {
+      const skill = await read(language, 'SKILL.md');
+      const capabilityCheck = '../comet/reference/host-check.md';
+      expect(markdownLinks(section(skill, startAnchor))).not.toContain(capabilityCheck);
+      const verify = section(skill, 'verify');
+      expect(markdownLinks(verify)).toContain(capabilityCheck);
+      expect(verify).toContain('`sessionRequirements.independent`');
+      expect(verify).toContain(skillFallback);
+      const reference = await read(language, capabilityCheck);
+      expect(reference).toContain('`sessionRequirements.independent`');
+      expect(reference).toContain(sharedFallback);
+    },
+  );
 
   it('routes ordinary Chinese Verify to its protocol without unrelated execution branches', async () => {
     const skill = await read('zh', 'SKILL.md');
@@ -274,7 +298,8 @@ describe('Comet Native Skills', () => {
             '只有平台确认原执行及其后代已停止后',
             '保留原 `runId` 和 worktree',
             '不得取消或重新派发，也不得继续修改该 worktree',
-            '结果返回主 Agent，由主 Agent 顺序提交',
+            '带 `--save-result` 的 Child Builder 先执行回报命令，主 Agent 再用 `native next` 接收',
+            '其余子任务将结果返回主 Agent，由主 Agent 顺序提交',
             '子任务只写自己的 worktree，不直接推进父 Run',
           ]
         : [
@@ -286,7 +311,8 @@ describe('Comet Native Skills', () => {
             'Only after the platform confirms that the original execution and its descendants have stopped',
             'preserve the original `runId` and worktree',
             'do not cancel or redispatch the task or continue modifying that worktree',
-            'results to return to the parent for sequential submission',
+            'A Child Builder with `--save-result` in its task package saves its report first. The parent receives it with `native next`.',
+            'Other child tasks return their results to the parent for sequential submission.',
             'Children write only their own worktrees and do not advance the parent Run directly',
           ])
         expect(supervisor, language + ': ' + term).toContain(term);
@@ -699,6 +725,46 @@ describe('Comet Native Skills', () => {
       expect(format, term).toContain(term);
   });
 
+  it.each([
+    [
+      'Chinese',
+      'zh',
+      'sdk-run-路径',
+      'supervisor-派发方式',
+      '适用于 SDK 与 Compat',
+      'Runtime 创建的子任务 worktree',
+      '用户授权改用子 Agent 后才派发',
+      '沿用原会话和领取身份',
+    ],
+    [
+      'English',
+      'en',
+      'sdk-run-path',
+      'supervisor-dispatch',
+      'Applies to SDK and Compat',
+      "Runtime's existing child worktree",
+      'dispatch subagents only after the user authorizes the change',
+      'use the original session and claim identity',
+    ],
+  ] as const)(
+    'routes %s SDK Supervisor dispatch through the Codex independent-chat policy',
+    async (_label, language, sdkAnchor, dispatchAnchor, formats, worktree, fallback, resume) => {
+      const sdk = section(await read(language, 'SKILL.md'), sdkAnchor);
+      expect(markdownLinks(sdk)).toContain('reference/commands.md#' + dispatchAnchor);
+      const dispatch = section(await read(language, 'reference/commands.md'), dispatchAnchor);
+      for (const term of [
+        formats,
+        '`list_projects`',
+        '`create_thread`',
+        '`wait_threads`',
+        worktree,
+        fallback,
+        resume,
+      ])
+        expect(dispatch).toContain(term);
+    },
+  );
+
   it('presents both Supervisor modes as intact three-column choices with an explicit decision boundary', async () => {
     const clarification = await read('zh', 'reference/clarification.md');
     const supervisor = section(clarification, 'supervisor-拆分与确认');
@@ -1004,6 +1070,32 @@ describe('Comet Native Skills', () => {
     for (const variant of variants) {
       const workspace = await readAction(variant.language, 'reference/workspace.md#archive-收尾');
       for (const required of variant.required) expect(workspace).toContain(required);
+    }
+  });
+
+  it('uses an existing Supervisor delivery instruction or offers one choice and verifies authorized branch deletion', async () => {
+    for (const language of ['zh', 'en'] as const) {
+      const instructions = await readAction(language, 'reference/workspace.md#archive-收尾');
+      for (const term of [
+        'gitDelivery',
+        'comet native status <change-name> --json',
+        'git merge-base --is-ancestor',
+      ]) {
+        expect(instructions).toContain(term);
+      }
+      const requirements =
+        language === 'zh'
+          ? [
+              '用户已指定交付方式时直接执行并核对',
+              '无单选工具时用简短文字菜单',
+              '推送、创建 PR、删除 change 分支分别需要用户明确授权',
+            ]
+          : [
+              "Carry out and verify the user's existing delivery instruction",
+              'selection UI or a short text menu',
+              'Pushing, opening a PR, and deleting the change branch each require explicit authorization',
+            ];
+      for (const term of requirements) expect(instructions).toContain(term);
     }
   });
 

@@ -6,6 +6,8 @@ Classic Skill 调用 Comet Runtime 的方式以本文件为准。Skill 只使用
 
 ## CLI 引导
 
+Agent 可用 `comet classic --help` 查看命令组，用 `comet state --help` 查看状态操作，用 `comet state next --help` 或 `comet classic <command> --help` 查参数和副作用。已拿到 Runtime 返回的完整命令时直接使用。
+
 进入工作流时，直接运行下方需要的公开 `comet` 命令。若返回 `command not found`、`executable not found` 或 `ENOENT`，停止并说明 Comet CLI 安装不完整；不得通过搜索 Skill 文件、遍历平台目录或调用内部 bundle 绕过该问题。CLI 已启动但返回非零退出码时，报告原错误，不得改用内部脚本重试。
 
 ## 公开工作流协议
@@ -15,7 +17,7 @@ Classic Skill 调用 Comet Runtime 的方式以本文件为准。Skill 只使用
 ```bash
 comet classic workspace prepare <change-name> --isolation <current|branch|worktree> --json
 comet classic workspace resolve <change-name> --json
-comet state select <change-name>
+comet state select <change-name> --json
 comet state current
 comet state clear-selection
 comet state check <change-name> <phase> --json
@@ -38,9 +40,17 @@ comet resume-probe . --stdin --json
 comet classic intent route --stdin
 ```
 
+## 工作区定位与恢复
+
+- 新 change 先执行 `workspace prepare`，再在返回的 `projectRoot` 初始化并选择。
+- 已绑定且选择仍有效时，复用当前续行。需要重新选择且绑定目录已知时，在该目录直接执行 `comet state select <change-name> --json`，从返回的续行继续。只有缺少有效续行才在同一目录执行 `comet state next <change-name> --json`。
+- 不知道绑定目录时，先使用先前的 `agent.workspace.cwd`、恢复指引或已核对的 Git worktree 记录。SDK change 需要显式进入其绑定目录。Compat 需要定位时可运行 `comet classic workspace resolve <change-name> --json`，进入返回的 `projectRoot` 再选择。归属有歧义时先确定目标。
+
 已知同一 Git 仓库中的目标 checkout 和既有 Compat 状态的 `change_id` 时，可以在 resolve 和 select 上同时传入 `--checkout <path> --change-id <id>`。路径可用绝对路径或相对当前 Comet 项目根的路径。显式模式只验证所选工作区的配置、唯一状态文件及当前分支绑定；身份不匹配时停止选择。省略这两个参数时仍执行原工作区发现。
 
-在 Open 阶段先运行 workspace prepare。工作区未知、发生切换或之前的选择已失效时，运行 workspace resolve，进入返回的 projectRoot 后再执行 select。正常进入下一阶段时，沿用仍有效的选择，不重复扫描 Worktree；源码写入应属于当前选定的 change。
+显式模式支持带 `.git` 目录的主 checkout 和可核对 Git 反向指针的 linked worktree。通过 `git init --separate-git-dir` 建立的主 checkout 暂不支持。
+
+## 查询与回报
 
 入口 check --json 会返回 layout、configuration、nextAction、任务摘要、coordination 和 delivery；已经返回的字段不再单独查询。恢复会话时若缺少上下文，先用 --recover 取得恢复摘要；需要全部任务、检查点或证据时才加 --details，具体见 context-recovery.md。
 
@@ -110,7 +120,7 @@ comet archive <change-name>
 
 ## 任务上下文与产物语言
 
-排查可能遇过的故障、核对项目惯例，或刚通过复验且经验值得复用时，参照[按需使用与记录记忆](../../comet/reference/task-learning.md)。优先用下方单项命令；有多项需要合并提交时再用 `comet task --complete --learning-file <file>`，没有这些内容时不创建空学习文件。
+排查可能遇过的故障、核对项目惯例，或刚通过复验且经验值得复用时，参照[按需使用与记录记忆](../../comet/reference/memory.md)。
 
 所有 OpenSpec 和 Superpowers 产物都必须使用 Comet 配置的产物语言，配置值为规范化语言 ID：`en` 或 `zh-CN`。已有 change 优先使用本次有效入口返回的 `configuration.language`；仅入口未提供该字段时，才通过 `comet state get <name> language` 读取实际状态文件中的 `language`。新旧两种状态文件均不存在时，依次读取项目 `.comet/config.yaml` 和全局 `~/.comet/config.yaml` 的 `classic.language`；两处都没有配置时，才使用当前用户请求的语言。调用外部 OpenSpec/Superpowers Skill 时，必须把最终确定的语言明确写入提示词或 ARGUMENTS。
 
@@ -128,16 +138,12 @@ comet archive <change-name>
 
 若 `<active_policies>` 中包含 `<verification command="...">`，将这些命令加入当前 Verify 的检查并记录实际结果。只有命令成功执行过，对应策略才能设为强制执行。
 
-用户明确要求长期记住偏好或项目约定时，调用 `comet memory remember ... --scope global|project`。用户明确限定适用阶段时，添加可重复的 `--phase`，例如 `--phase build --phase verify`；修改已有记录用 `comet memory correct <project-root> --id <id> --phase build --phase verify --json`。只保存明确的阶段条件，不自行扩展适用范围。用户没有明确要求、但协作方式稳定且可跨任务复用时，才调用 `comet memory observe --text "<偏好内容>" --workflow <classic|native> --change <change-id> --candidate-key <change-id>-<行为短名>`（三个选项均为必需；`--candidate-key` 用 change ID 加行为短名生成稳定标识）。两者都不得保存任务摘要、进展、命令输出或测试结果。
+确认某条偏好或协作习惯能在后续任务复用时，用 `comet memory remember` 保存。保存前运行 `comet memory retrieve` 查找匹配条目，有匹配项就用 `comet memory correct` 更新，或用 `comet memory forget` 移除已失效的条目。按用户确认的范围选择 `--scope global|project`，仅在确认适用阶段后使用可重复的 `--phase`，例如 `--phase build --phase verify`。用 `comet memory correct` 修改阶段时保留原有适用范围。个人记忆只记录可复用的偏好与习惯。
 
 项目记忆与个人记忆独立保存。经验证且未来仍可复用的项目经验，用 `comet knowledge remember <project-root> --title "<简明标题>" --text "<现象、做法、验证结果>" --type <fact|decision|pattern|procedure|constraint|failure-resolution> --workflow classic --change <change-id> --evidence "<来源文件，逗号分隔>" --json` 保存。同一标题默认更新已有条目。`--evidence` 引用支持结论的项目内文件，没有文件依据的协作决策可省略。采用已有经验前，追加 `--expand-context "project-memory:<slug>"` 展开，再用当前证据核对适用条件。发现来源不可用或结论变化时，复核后更新原条目。任务摘要、一次性命令输出和未验证的猜测不得写入。
 
-任务结束时调用 `comet task <project-root> --task "<用户原始请求>" --complete --workflow classic --change <change-id> --json` 记录完成。没有合格观察、可复用经验或已知待评审时，使用默认的 `not-run`，不调用 review，不创建空动作文件。
+任务结束时调用 `comet task <project-root> --complete --workflow classic --change <change-id> --json` 记录完成。没有可复用内容时跳过保存。
 
-有学习内容时按实际回执填写。已提交个人观察时，用 `--learning-check submitted`；已保存项目经验时，用 `--project-learning-check submitted --memory <返回的 slug>`，多个 slug 用逗号分隔。分别检查过且确认没有内容时才用 `no-observation`。首次隐式观察进入 `trial`，不同 change 的第二次独立成功观察才可能晋级。
-
-处理已知待评审时，用 `comet knowledge review <project-root> --workflow classic --change <change-id> --json` 获取 `recordFields` 和来源，按回执用 `--id <id> --file <actions.json>` 提交。只处理本次 change。实际评审后没有可复用结论时可提交 `[]`。`applied` 表示已应用，`accepted` 表示已接收，待处理项按返回的 `nextActions` 维护。学习失败不阻断已完成的开发任务。
-
-有明确的实际使用结果时，用返回的 `applications[].applicationId`（Hook 文本中的 `application_id`）提交 `comet task --application <id> --outcome <结果>`。成功使用需要实际采用决定和通过的验证证据，参数见 `comet task --help`。
+发现送达的个人记忆有误或已过时，用 `comet memory correct` 修正或用 `comet memory forget` 移除。发现项目经验有误或已过时，用 `comet knowledge forget` 移除。
 
 没有 Hook 时，由 Skill 调用相同接口。`comet memory context` 只保留为兼容入口；插件未返回结果或调用失败，不会阻止工作流继续。

@@ -2,6 +2,7 @@ import path from 'path';
 
 import { atomicWriteContainedText } from '../workflow-contract/contained-atomic-write.js';
 import {
+  DEFAULT_TASK_CONTEXT_TIMEOUT_MS,
   DEFAULT_WORKFLOW_KNOWLEDGE_LOCAL_CONFIG,
   DEFAULT_WORKFLOW_NATIVE_MAX_PARALLEL_CHILDREN,
   defaultWorkflowProjectConfig,
@@ -66,6 +67,7 @@ export interface DashboardProjectConfigSettings {
   workflows: CometProjectWorkflow[];
   ambientResume: boolean;
   changeWalkthrough: boolean;
+  taskContextTimeoutSeconds: number;
   hookAllowPaths: string[];
   knowledge: DashboardKnowledgeConfigSettings;
   native: DashboardNativeConfigSettings;
@@ -76,10 +78,11 @@ interface DashboardProjectConfigUpdate {
   expectedRevision: string;
   config: Omit<
     DashboardProjectConfigSettings,
-    'path' | 'revision' | 'schema' | 'knowledge' | 'changeWalkthrough'
+    'path' | 'revision' | 'schema' | 'knowledge' | 'changeWalkthrough' | 'taskContextTimeoutSeconds'
   > & {
     knowledge?: DashboardKnowledgeConfigSettings;
     changeWalkthrough?: boolean;
+    taskContextTimeoutSeconds?: number;
   };
 }
 
@@ -176,6 +179,14 @@ function parseUpdate(value: unknown): DashboardProjectConfigUpdate {
     config: {
       defaultWorkflow,
       workflows,
+      ...(config.taskContextTimeoutSeconds === undefined
+        ? {}
+        : {
+            taskContextTimeoutSeconds: positiveInteger(
+              config.taskContextTimeoutSeconds,
+              'taskContextTimeoutSeconds',
+            ),
+          }),
       ambientResume: requiredBoolean(config.ambientResume, 'ambientResume'),
       ...(config.changeWalkthrough === undefined
         ? {}
@@ -279,6 +290,8 @@ function toDashboardSettings(
     defaultWorkflow: config.default_workflow,
     workflows: [...(config.workflows ?? [config.default_workflow])],
     ambientResume: config.ambient_resume,
+    taskContextTimeoutSeconds:
+      (config.task_context?.timeout_ms ?? DEFAULT_TASK_CONTEXT_TIMEOUT_MS) / 1000,
     changeWalkthrough: config.change_walkthrough ?? true,
     hookAllowPaths: [...(config.hook?.allow_paths ?? [])],
     knowledge: dashboardKnowledgeSettings(config),
@@ -388,6 +401,9 @@ export async function updateDashboardProjectConfigSettings(
     default_workflow: update.config.defaultWorkflow,
     workflows: update.config.workflows,
     ambient_resume: update.config.ambientResume,
+    ...(update.config.taskContextTimeoutSeconds === undefined
+      ? {}
+      : { task_context: { timeout_ms: update.config.taskContextTimeoutSeconds * 1000 } }),
     change_walkthrough: update.config.changeWalkthrough ?? current.change_walkthrough ?? true,
     hook: { allow_paths: update.config.hookAllowPaths },
     knowledge: nextKnowledgeConfig(current.knowledge, update.config.knowledge),

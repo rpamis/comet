@@ -137,14 +137,12 @@ Hook；已有会话快照可能再执行一次旧定义。新会话会收到最�
 
 `comet init` 会把 Skills 安装到项目的 `.dsh/skills` 或用户目录。插件注册的是运行时
 Skills；按 DSH 的层级规则，项目目录中的同名 Skills 优先。新 Hook 执行时会识别旧安装，
-将内容匹配 0.4.0 至 0.5.2 的已知发布版本或当前构建的旧 `SKILL.md` 备份后移出发现位置，由插件接管。
+将内容匹配 0.4.0 至 0.5.2、0.5.8 的已知发布版本或当前构建的旧 `SKILL.md` 备份后移出发现位置，由插件接管。
 Runtime、引用文件、共享 Skills、项目数据和其他平台安装保留；自定义或未知版本入口保留，
 并在会话规则中提示迁移记录。已识别的旧 Hook 只移除 Comet 定义，旧 Rule 只移除匹配的
 `COMET:DSH` 片段，保留片段外的用户内容。迁移可重复执行，不要求卸载全局 CLI。
 
-备份及记录位于 `DSH_HOME/comet-plugin/migration-backups/` 与 `migration-reports/`。
-已有会话需要新开会话或重启后使用新清单。回退时先禁用插件，按记录中的 `source` 与
-`backup` 核对并恢复原入口；混合配置须合并恢复 Comet 部分，避免覆盖后续用户设置。
+停用插件时，DSH 释放当前插件处理过的工作区，并尝试恢复其独立 Skill、规则和 Hook。进程中断、使用旧版插件或恢复其他项目时，先停用插件，再用 0.5.9 或更新的独立 CLI 在相应项目运行 `comet plugin restore . --platform dsh`。新建会话，核对 Skill 和写入 Hook。冲突文件及原始备份见 `DSH_HOME/comet-plugin/migration-backups/`，命令会列出需要人工核对的路径。
 
 ## 更新
 

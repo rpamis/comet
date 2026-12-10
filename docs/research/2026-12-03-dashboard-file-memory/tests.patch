@@ -1,0 +1,384 @@
+diff --git a/test/app/native-runtime-dispatch.test.ts b/test/app/native-runtime-dispatch.test.ts
+index a1eda6264..b652b481c 100644
+--- a/test/app/native-runtime-dispatch.test.ts
++++ b/test/app/native-runtime-dispatch.test.ts
+@@ -30,6 +30,7 @@ import { ensureCliBuilt } from '../helpers/ensure-cli-built.js';
+ import { LocalProjectKnowledgeProvider } from '../../domains/project-knowledge/local-provider.js';
+ import { createUserProjectKnowledgeRecord } from '../../domains/project-knowledge/records.js';
+ import { resolveStableProjectId } from '../../platform/paths/project-identity.js';
++import { createDefaultDashboardPluginHostFactory } from '../../domains/dashboard/default-plugin-host.js';
+ import { defaultProjectKnowledgeStorageRoot } from '../../platform/paths/project-knowledge-storage.js';
+ 
+ function identifiedResultRequest(
+@@ -82,6 +83,24 @@ describe('Claim context delivery', () => {
+     } finally {
+       provider.close();
+     }
++    const dashboard = await createDefaultDashboardPluginHostFactory({ homeDirectory: home })(
++      resolveStableProjectId(root),
++      root,
++    );
++    const filePolicy = (await dashboard.invoke('comet.project-knowledge', 'create', {
++      type: 'constraint',
++      title: 'Verify durable storage writes',
++      summary: 'Check the database after writing.',
++      phases: ['build'],
++      operations: ['edit'],
++      applicablePaths: ['src/storage/'],
++      sources: [{ source }],
++      verification: [{ command: 'pnpm test:storage', expected: 'success' }],
++    })) as { slug: string; verification: readonly { command: string; expected: string }[] };
++    expect(filePolicy.verification).toEqual([
++      { command: 'pnpm test:storage', expected: 'success' },
++    ]);
++    const fileId = 'project-memory:' + filePolicy.slug;
+     const invoke = async (args: string[]) => {
+       const { stdout, stderr } = await promisify(execFile)(
+         process.execPath,
+@@ -112,10 +131,11 @@ describe('Claim context delivery', () => {
+     ];
+     const selected = (
+       context: Array<{ applications: Array<{ candidateId: string; delivery: string }> }>,
++      id = policy.id,
+     ) =>
+       context
+         .flatMap(({ applications }) => applications)
+-        .find(({ candidateId }) => candidateId === policy.id);
++        .find(({ candidateId }) => candidateId === id);
+ 
+     await expect(invoke([...claim, '--path', '../outside.ts'])).rejects.toMatchObject({
+       code: 64,
+@@ -136,25 +156,37 @@ describe('Claim context delivery', () => {
+       sessionId: 'builder-session',
+     });
+     expect(selected(scoped.data.context)).toMatchObject({ delivery: 'full' });
++    expect(selected(scoped.data.context, fileId)).toMatchObject({ delivery: 'full' });
+     const restore = scoped.data.contextActions.restore.commandArgs.slice(1) as string[];
+     const restored = await invoke(restore);
+     expect(selected(restored.context)).toMatchObject({ delivery: 'full' });
++    expect(selected(restored.context, fileId)).toMatchObject({ delivery: 'full' });
+     const expansion = scoped.data.contextActions.expand.commandArgs
+       .slice(1)
+       .map((arg: string) =>
+         arg === '<expansion-id>' ? `comet.project-knowledge::${policy.id}` : arg,
+       );
+     expect((await invoke(expansion)).expansion.content).toContain(policy.summary);
++    const fileExpansion = expansion.map((arg) =>
++      arg === 'comet.project-knowledge::' + policy.id ? 'comet.project-knowledge::' + fileId : arg,
++    );
++    expect((await invoke(fileExpansion)).expansion).toMatchObject({
++      content: 'Check the database after writing.',
++    });
+     const unscoped = await invoke(claim);
+     expect(selected(unscoped.data.context)?.delivery).toBe('manifest');
++    expect(selected(unscoped.data.context, fileId)?.delivery).toBe('manifest');
+     const unrelated = await invoke([...claim, '--path', 'src/routing/route.ts']);
+     expect(selected(unrelated.data.context)).toBeUndefined();
++    expect(selected(unrelated.data.context, fileId)).toBeUndefined();
+     const independent = [...restore];
+     independent[independent.indexOf('--session') + 1] = 'new-builder';
+     expect(selected((await invoke(independent)).context)).toMatchObject({ delivery: 'full' });
+     const wrongRole = [...independent];
+     wrongRole[wrongRole.indexOf('--operation') + 1] = 'verify';
+-    expect(selected((await invoke(wrongRole)).context)).toBeUndefined();
++    const roleChanged = await invoke(wrongRole);
++    expect(selected(roleChanged.context)).toBeUndefined();
++    expect(selected(roleChanged.context, fileId)).toBeUndefined();
+     const run = (await inspectNativeSdkRun(root, name)).run;
+     expect(run.actions.filter(({ stepId }) => stepId === 'build.builder')).toHaveLength(1);
+     expect(run.actions.find(({ stepId }) => stepId === 'build.builder')?.input).not.toHaveProperty(
+diff --git a/test/domains/comet-plugin/context-retrieval.test.ts b/test/domains/comet-plugin/context-retrieval.test.ts
+index 198629235..fe49d3594 100644
+--- a/test/domains/comet-plugin/context-retrieval.test.ts
++++ b/test/domains/comet-plugin/context-retrieval.test.ts
+@@ -99,19 +99,24 @@ describe('task context retrieval', () => {
+       const request = { task: 'Cobalt nebula', phase: 'verify', sessionId: 'review' };
+       await bridge.collectContext(request);
+       const records: string[] = [];
++      const slugs: string[] = [];
+       for (const [title, summary] of [
+         ['Static analysis', 'Run pnpm lint and report its exit status.'],
+         ['Readability', 'Review newly introduced public names.'],
+         ['Formatting', 'Report any file with incorrect indentation.'],
+       ]) {
+-        const { record } = (await bridge.pluginRuntime.invoke(
++        const entry = (await bridge.pluginRuntime.invoke(
+           plugin,
+           'create',
+           { type: 'constraint', title, summary, phases: ['verify'] },
+           scope,
+-        )) as { record: { id: string; state: string } };
+-        expect(record.state).toBe('proven');
+-        records.push(record.id);
++        )) as { slug: string; title: string; phases: readonly string[] };
++        expect(entry).toMatchObject({ title, phases: ['verify'] });
++        await expect(
++          bridge.pluginRuntime.invoke(plugin, 'memory-get', { slug: entry.slug }, scope),
++        ).resolves.toMatchObject({ body: summary });
++        slugs.push(entry.slug);
++        records.push('project-memory:' + entry.slug);
+       }
+       for (const phase of ['shape', undefined]) {
+         const context = await bridge.collectContext({ ...request, phase });
+@@ -131,7 +136,7 @@ describe('task context retrieval', () => {
+       expect(text).toMatch(
+         /<policy\b[^>]*authority="user"[^>]*><content>Run pnpm lint and report its exit status\./u,
+       );
+-      await bridge.pluginRuntime.invoke(plugin, 'forget', { id: records[0] }, scope);
++      await bridge.pluginRuntime.invoke(plugin, 'forget', { memory: slugs[0] }, scope);
+       const afterForget = await bridge.collectContext({ ...request, contextMode: 'snapshot' });
+       expect(afterForget.flatMap((entry) => entry.applications)).not.toContainEqual(
+         expect.objectContaining({ candidateId: records[0] }),
+@@ -182,7 +187,7 @@ describe('task context retrieval', () => {
+       expect(result?.map((entry) => entry.text).join('\n')).toContain('Run the focused check.');
+     });
+   });
+-  test('binds a global memory delivery and its feedback to the requesting project', async () => {
++  test('binds a global memory delivery to the requesting project', async () => {
+     const applications = new MemoryAgentContextApplicationStore();
+     const director = new ContextDirector({ applications });
+     const candidate: AgentContextCandidate = {
+@@ -208,9 +213,6 @@ describe('task context retrieval', () => {
+     expect(first.applications[0].projectId).toBeUndefined();
+     expect(second.applications).toHaveLength(1);
+     expect(second.applications[0].applicationId).not.toBe(first.applications[0].applicationId);
+-    expect(
+-      await director.recordOutcome(first.applications[0].applicationId, 'ignored', 'project-b'),
+-    ).toBeNull();
+   });
+   test('exposes persisted request metrics without counting Dashboard loads or previews', async () => {
+     await withProject(async ({ bridge, memories }) => {
+@@ -237,17 +239,15 @@ describe('task context retrieval', () => {
+       const application = contributions
+         .flatMap((entry) => entry.applications)
+         .find((entry) => entry.owner === 'comet.personal-memory')!;
+-      await bridge.recordContextOutcome(application.applicationId, 'used-successfully', {
+-        decision: '已先复现',
+-        verification: { command: 'focused-check', success: true },
+-      });
+       const before = (await load()).contextUsage;
++      expect(before.recentTasks.flatMap(({ items }) => items)).toContainEqual(
++        expect.objectContaining({ applicationId: application.applicationId }),
++      );
++      expect(before).not.toHaveProperty('feedbackRate');
+       expect(before).toMatchObject({
+         requests: 2,
+         hits: 1,
+         fullDeliveries: 1,
+-        successes: 1,
+-        feedbackRate: 1,
+       });
+       await load();
+       await bridge.pluginRuntime.invoke(
+@@ -301,7 +301,7 @@ describe('task context retrieval', () => {
+       )) as {
+         contextUsage: import('../../../domains/agent-learning/index.js').ContextUsageSnapshot;
+       };
+-      expect(snapshot.contextUsage).toMatchObject({ requests: 1, fullDeliveries: 1, successes: 0 });
++      expect(snapshot.contextUsage).toMatchObject({ requests: 1, fullDeliveries: 1 });
+     });
+   });
+   test('preserves retrieval relevance instead of sorting document candidates alphabetically', async () => {
+diff --git a/test/domains/dashboard/dashboard-browser.spec.ts b/test/domains/dashboard/dashboard-browser.spec.ts
+index bcefef629..b3c897c4c 100644
+--- a/test/domains/dashboard/dashboard-browser.spec.ts
++++ b/test/domains/dashboard/dashboard-browser.spec.ts
+@@ -1260,16 +1260,22 @@ test('animates trace bars once and respects reduced motion without replaying ref
+   );
+ });
+ 
+-test('uses the shared tooltip for the feedback help icon on hover and focus', async ({ page }) => {
++test('uses the shared tooltip for context delivery metrics on hover and focus', async ({
++  page,
++}) => {
+   await page.goto('/?demo');
+   await page.getByRole('menuitem', { name: '可观测' }).click();
+   await page.getByRole('tab', { name: '个人记忆', exact: true }).click();
+-  const help = page.getByRole('button', { name: '了解使用反馈', exact: true });
++  const help = page.getByText('全文交付', { exact: true });
+   await help.hover();
+-  await expect(page.getByRole('tooltip')).toContainText('没有反馈保持未知，不计为失败。');
++  await expect(page.getByRole('tooltip')).toContainText(
++    '仅推荐摘要不算全文交付。交付不代表 Agent 已采用。',
++  );
+   await page.mouse.move(0, 0);
+   await help.focus();
+-  await expect(page.getByRole('tooltip')).toContainText('没有反馈保持未知，不计为失败。');
++  await expect(page.getByRole('tooltip')).toContainText(
++    '仅推荐摘要不算全文交付。交付不代表 Agent 已采用。',
++  );
+   await expect(help).not.toHaveAttribute('title');
+ });
+ 
+@@ -1386,7 +1392,8 @@ test('shows context usage on its own sidebar page without writing on preview', a
+     await expect(panel).toContainText('66.7%');
+     await expect(panel).toContainText('2/3 次请求有适用内容');
+     await expect(page.getByText('记录已截断', { exact: true })).toBeVisible();
+-    await expect(panel).toContainText('1/2 条推荐有结果反馈');
++    await expect(panel).toContainText('全文交付');
++    await expect(panel).not.toContainText('反馈覆盖率');
+     await expect(panel.getByRole('group', { name: '最近请求耗时曲线' })).toBeVisible();
+     await expect(
+       panel.getByText('仅展示最近 2 条有耗时记录的检索请求，按时间排序。'),
+@@ -1409,7 +1416,7 @@ test('shows context usage on its own sidebar page without writing on preview', a
+     await dialog.getByRole('button', { name: /修复登录页面的回归/u }).click();
+     await expect(dialog).toContainText('已交付全文');
+     await expect(dialog).toContainText('仅推荐摘要');
+-    await expect(dialog).toContainText('尚无反馈');
++
+     await dialog.getByRole('button', { name: /没有结果的任务/u }).click();
+     await expect(dialog).toContainText('本次没有返回适用内容');
+     await page.keyboard.press('Escape');
+@@ -2962,7 +2969,25 @@ test('shows Project Knowledge status and project pause transitions', async ({ pa
+   let projectKnowledgePageLoadCount = 0;
+   let projectKnowledgeListCount = 0;
+   const queryTasks: string[] = [];
+-  const manualRecords: Array<Record<string, unknown>> = [];
++  const manualRecords: Array<Record<string, unknown>> = [
++    {
++      id: 'manual-undocumented-convention',
++      projectId: 'fixture-project',
++      type: 'constraint',
++      state: 'proven',
++      authority: 'user',
++      title: '已有人工约定',
++      summary: '修改后先运行定向测试。',
++      applicablePaths: ['domains/'],
++      operations: ['verify'],
++      conclusions: [],
++      relations: [],
++      verification: [{ command: 'pnpm test --filter project-knowledge' }],
++      sourceVersions: [],
++      updatedAt: '2026-08-23T12:00:00.000Z',
++    },
++  ];
++  const projectMemory: Array<Record<string, unknown>> = [];
+   const baseRecord = {
+     id: 'record-focused-tests',
+     projectId: 'fixture-project',
+@@ -3112,6 +3137,11 @@ test('shows Project Knowledge status and project pause transitions', async ({ pa
+             channels: ['records', 'sections'],
+           },
+           records: [baseRecord, policyRecord, ...manualRecords],
++          projectMemory: {
++            directory: '/fixture/memory',
++            total: projectMemory.length,
++            entries: projectMemory,
++          },
+           manifestPreview: [
+             {
+               id: baseRecord.id,
+@@ -3263,27 +3293,31 @@ test('shows Project Knowledge status and project pause transitions', async ({ pa
+           summary: '修改后先运行定向测试。',
+           applicablePaths: ['domains/'],
+           operations: ['verify'],
++          phases: ['verify'],
+           sources: [],
+           verification: ['pnpm test --filter project-knowledge'],
+         });
+-        manualRecords.push({
+-          id: 'manual-undocumented-convention',
+-          projectId: 'fixture-project',
++        const entry = {
++          slug: 'undocumented-rule',
+           type: 'constraint',
+-          state: 'proven',
+-          authority: 'user',
+-          title: '未文档化约定',
+-          summary: '修改后先运行定向测试。',
+-          applicablePaths: ['domains/'],
+-          operations: ['verify'],
+-          conclusions: [],
+-          relations: [],
++          title: body.input?.title,
++          description: body.input?.summary,
++          paths: body.input?.applicablePaths,
++          operations: body.input?.operations,
++          phases: body.input?.phases,
++          evidence: [],
+           verification: [{ command: 'pnpm test --filter project-knowledge' }],
+-          sourceVersions: [],
+-          updatedAt: '2026-08-23T12:00:00.000Z',
+-        });
++          created: '2026-08-23T12:00:00.000Z',
++          updated: '2026-08-23T12:00:00.000Z',
++        };
++        projectMemory.push(entry);
++        await route.fulfill({ json: { result: entry } });
++        return;
++      }
++      if (body.capability === 'memory-get') {
++        const entry = projectMemory.find(({ slug }) => slug === body.input?.slug);
+         await route.fulfill({
+-          json: { result: { kind: 'upsert', changed: true, record: manualRecords.at(-1) } },
++          json: { result: { kind: 'memory', ...entry, body: entry?.description } },
+         });
+         return;
+       }
+@@ -3541,12 +3575,8 @@ test('shows Project Knowledge status and project pause transitions', async ({ pa
+   const inspectorFooter = page
+     .getByRole('complementary', { name: '记录详情' })
+     .locator(':scope > footer');
+-  await expect(page.getByRole('complementary', { name: '记录详情' })).toContainText(
+-    '先验证检索与上下文衔接，再扩大测试范围',
+-  );
+-  await expect(page.getByRole('complementary', { name: '记录详情' })).toContainText(
+-    'Agent 平台验证结果',
+-  );
++  await expect(page.getByRole('complementary', { name: '记录详情' })).toContainText('最近一次提供');
++  await expect(applicationHistory).toContainText('当前任务与验证阶段匹配');
+   const correctionAction = inspectorFooter.getByRole('button', { name: '纠正记录' });
+   await correctionAction.click();
+   const correctionDialog = page.getByRole('dialog', { name: /纠正项目知识记录/u });
+@@ -3786,12 +3816,32 @@ test('shows Project Knowledge status and project pause transitions', async ({ pa
+   await createDialog.getByLabel('项目知识摘要').fill('修改后先运行定向测试。');
+   await createDialog.getByLabel('项目知识适用路径').fill('domains/');
+   await createDialog.getByLabel('项目知识适用操作').fill('verify');
++  await createDialog.getByLabel('项目知识适用阶段').fill('verify');
+   await createDialog.getByLabel('项目知识验证命令').fill('pnpm test --filter project-knowledge');
+   await page.getByRole('button', { name: /保\s*存/u }).click();
++  await expect(page.getByRole('tab', { name: '项目记忆' })).toHaveAttribute(
++    'aria-selected',
++    'true',
++  );
++  const savedMemory = page
++    .locator('.dashboard-project-memory .dashboard-memory-table-row')
++    .filter({ hasText: '未文档化约定' });
++  await expect(savedMemory).toBeVisible();
++  await expect(savedMemory).toContainText('已启用');
++  await savedMemory.click();
++  const memoryInspector = page.locator('.dashboard-project-memory .dashboard-memory-inspector');
++  await expect(memoryInspector).toContainText('修改后先运行定向测试。');
++  await expect(memoryInspector).toContainText('domains/');
++  await expect(memoryInspector).toContainText('适用操作');
++  await expect(memoryInspector).toContainText('适用阶段');
++  await expect(memoryInspector).toContainText('pnpm test --filter project-knowledge');
++  await expect(memoryInspector).toContainText('尚未关联来源文件');
++  await expect(memoryInspector).not.toContainText('缺少来源或验证记录');
++  await page.screenshot({ path: test.info().outputPath('file-backed-project-rule.png') });
+   await page.getByRole('tab', { name: '项目规范' }).click();
+   const manualRecordButton = page
+     .getByLabel('项目知识记录列表')
+-    .getByRole('button', { name: /未文档化约定/u });
++    .getByRole('button', { name: /已有人工约定/u });
+   await expect(manualRecordButton).toBeVisible();
+   await expect(manualRecordButton).toContainText('已启用');
+   await manualRecordButton.click();
+@@ -3806,7 +3856,7 @@ test('shows Project Knowledge status and project pause transitions', async ({ pa
+   await expect(manualRecordButton).toHaveCount(0);
+   await page.getByLabel('项目知识记录状态').click();
+   await page.locator('.ant-select-item-option').filter({ hasText: '已替代' }).click();
+-  await expect(page.getByLabel('项目知识记录列表')).toContainText('未文档化约定');
++  await expect(page.getByLabel('项目知识记录列表')).toContainText('已有人工约定');
+   await expect(
+     page.getByLabel('项目知识记录列表').getByText('已替代', { exact: true }),
+   ).toBeVisible();
+@@ -3819,7 +3869,7 @@ test('shows Project Knowledge status and project pause transitions', async ({ pa
+   await expect(manualRecordButton).toHaveCount(0);
+   await page.getByLabel('项目知识记录状态').click();
+   await page.locator('.ant-select-item-option').filter({ hasText: '当前有效' }).click();
+-  await expect(page.getByLabel('项目知识记录列表')).toContainText('未文档化约定');
++  await expect(page.getByLabel('项目知识记录列表')).toContainText('已有人工约定');
+   await expect(page.getByLabel('项目知识记录列表')).toContainText(
+     '修改后先运行定向测试，并记录验证结果。',
+   );

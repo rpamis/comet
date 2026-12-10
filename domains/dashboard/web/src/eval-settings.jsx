@@ -443,7 +443,7 @@ export function EvalSettings({ readOnly = false, onSaved }) {
                 message={t('启动环境优先于用户配置')}
                 description={t(
                   '{0}由 Dashboard 的启动环境提供。保存不会修改这些环境变量；需要调整时，更改启动环境后重启 Dashboard。',
-                  [data.overrides.map((label) => t(label)).join(language === 'en' ? ', ' : '、')],
+                  [data.overrides.map((label) => t(label)).join(language === 'zh' ? '、' : ', ')],
                 )}
               />
             )}

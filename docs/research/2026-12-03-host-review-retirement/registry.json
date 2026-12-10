@@ -1,0 +1,161 @@
+{
+  "cases": [
+    {
+      "id": "task-unavailable-context-cli-diagnostic",
+      "behavior": "不可用的 project-memory 展开返回可解析的 CLI 错误，不泄漏 Node 异常栈；有效记忆仍能完整展开。",
+      "sources": [
+        "https://github.com/rpamis/comet/issues/506"
+      ],
+      "coverageLevel": "public-cli",
+      "reproduction": "真实 Node 进程通过 task facade 展开 project-memory:missing-lesson；修复前抛出文件路径和 Node 栈。",
+      "expected": "exit 1 并输出 TASK_FAILED 与目标 ID；有效、来源匹配的记忆可读。",
+      "forbidden": "以成功伪装失败、注入失效记忆，或输出未处理的异常栈。",
+      "rootCause": "task 快速入口绕过完整 CLI 的错误处理。",
+      "tests": [
+        {
+          "file": "test/app/comet-task-context-process.test.ts",
+          "namePattern": "an unavailable project memory expansion returns a CLI diagnostic without a Node stack",
+          "requiredNames": [
+            "an unavailable project memory expansion returns a CLI diagnostic without a Node stack"
+          ]
+        },
+        {
+          "file": "test/app/comet-task-context-process.test.ts",
+          "namePattern": "checks completion receipts in the real helper process and refuses stale-source lessons",
+          "requiredNames": [
+            "checks completion receipts in the real helper process and refuses stale-source lessons"
+          ]
+        }
+      ],
+      "testMigration": {
+        "kind": "feature-removed",
+        "reason": "#584 撤下因来源普通内容编辑而拒绝已保存记忆回执的策略。真实 helper 验证可读记忆与删除后失效，保留 CLI 缺失记录的独立错误断言。",
+        "authorization": "report:2026-11-23-retire-stale-source-ci",
+        "record": "docs/research/2026-11-23-project-memory-source-retirement.zh.md",
+        "tests": [
+          {
+            "file": "test/app/comet-task-context-process.test.ts",
+            "namePattern": "an unavailable project memory expansion returns a CLI diagnostic without a Node stack",
+            "requiredNames": [
+              "an unavailable project memory expansion returns a CLI diagnostic without a Node stack"
+            ]
+          },
+          {
+            "file": "test/app/comet-task-context-process.test.ts",
+            "namePattern": "checks real helper receipts after source edits and rejects deleted memory",
+            "requiredNames": [
+              "checks real helper receipts after source edits and rejects deleted memory"
+            ]
+          }
+        ],
+        "evidence": {
+          "registry": {
+            "file": "docs/research/2026-11-23-project-memory-source-retirement-registry.json",
+            "sha256": "3225da38a2437ea9dcf6aae3f292ded010b225098eadf03b60afa18c21c2b372"
+          },
+          "tests": {
+            "file": "docs/research/2026-11-23-project-memory-source-retirement-tests.json",
+            "sha256": "f3e1400b7a63b0d73f1c2882f6cd50f8dd27b14ed0f1edc5514881c5e434950f"
+          },
+          "mapping": {
+            "file": "docs/research/2026-11-23-project-memory-source-retirement-mapping.json",
+            "sha256": "1cb745f639b482616d6a18003eda2eaa8849a3b3e193c73897624dde35c326a1"
+          },
+          "patch": {
+            "file": "docs/research/2026-11-23-project-memory-source-retirement.patch",
+            "sha256": "f71e7c32b55a2ad6c3da20249daa1526eb5490c4ef469dbb97991e9da9066c04"
+          }
+        }
+      }
+    },
+    {
+      "id": "sdk-claim-context-delivery",
+      "behavior": "领取后向实际接收会话交付上下文，并支持去重、恢复及失败降级",
+      "sources": [
+        "report:2026-11-02-memory-agent-integration"
+      ],
+      "coverageLevel": "public-cli",
+      "reproduction": "原领取响应只有需要接收方再次执行的 contextRequest；新增交付测试先因缺少交付入口失败。构建后通过公开 CLI 验证真实个人记忆交付。",
+      "expected": "接收方直接读取上下文；重复领取不重复交付，新接收方和 snapshot 可恢复。",
+      "forbidden": "将检索失败误报为领取失败、改变原 Action 输入或将交付冒充实际采用。",
+      "rootCause": "领取适配未消费已有上下文请求。",
+      "tests": [
+        {
+          "file": "test/app/native-runtime-dispatch.test.ts",
+          "namePattern": "delivers real memory once per receiver and restores it explicitly through the public CLI",
+          "requiredNames": [
+            "Claim context delivery delivers real memory once per receiver and restores it explicitly through the public CLI"
+          ]
+        },
+        {
+          "file": "test/app/native-runtime-dispatch.test.ts",
+          "namePattern": "delivers context to the actual receiver without changing the claimed input or SDK response",
+          "requiredNames": [
+            "Claim context delivery delivers context to the actual receiver without changing the claimed input or SDK response"
+          ]
+        },
+        {
+          "file": "test/app/native-runtime-dispatch.test.ts",
+          "namePattern": "keeps a successful claim usable when context retrieval is unavailable",
+          "requiredNames": [
+            "Claim context delivery keeps a successful claim usable when context retrieval is unavailable"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "workflow-simplification-t18-empty-learning",
+      "sources": [
+        "report:2026-11-08-native-classic-overdesign-audit"
+      ],
+      "behavior": "Chinese guidance must skip empty maintenance while preserving actual current-change reviews. English synchronization is pending approval.",
+      "coverageLevel": "unit",
+      "reproduction": "Baseline 053 / 2999b60d. The execution report records paired public CLI timing and precise source-boundary checks; only explicitly recorded old-fail/new-pass cases establish that level of reproduction.",
+      "expected": "Chinese guidance must skip empty maintenance while preserving actual current-change reviews. English synchronization is pending approval.",
+      "forbidden": "Creating empty learning files or queries without work, ignoring actual current-change reviews or hiding incomplete learning.",
+      "rootCause": "Repeated preparation, observation or serialization across the documented boundary; existing safety and recovery contracts must remain authoritative.",
+      "tests": [
+        {
+          "file": "test/domains/skill/workflow-optimization-contract.test.ts",
+          "namePattern": "skips empty learning maintenance while preserving current-change reviews and failure reporting",
+          "requiredNames": [
+            "Chinese Classic efficiency contracts skips empty learning maintenance while preserving current-change reviews and failure reporting"
+          ]
+        }
+      ],
+      "testMigration": {
+        "kind": "feature-removed",
+        "authorization": "https://github.com/rpamis/comet/issues/611",
+        "record": "docs/research/2026-12-03-memory-observation-retirement/README.zh.md",
+        "tests": [
+          {
+            "file": "test/domains/skill/workflow-optimization-contract.test.ts",
+            "namePattern": "skips empty learning maintenance while preserving current-change reviews and failure reporting",
+            "requiredNames": [
+              "Chinese Classic efficiency contracts skips empty learning maintenance while preserving current-change reviews and failure reporting"
+            ]
+          }
+        ],
+        "reason": "个人学习汇报参数已撤下。替代契约继续检查普通任务不创建空文件、项目评审限于当前 change、失败不阻断完成，以及中英文文档不再使用已移除参数。",
+        "evidence": {
+          "registry": {
+            "file": "docs/research/2026-12-03-memory-observation-retirement/registry.json",
+            "sha256": "21560270eb919fda5f3549e49660e4b7ebf0d4375241204b103be74c36c7b483"
+          },
+          "patch": {
+            "file": "docs/research/2026-12-03-memory-observation-retirement/tests.patch",
+            "sha256": "ff3f62b6c017ecc64a14abe0879744667b87a398b5122751a34ed30440b9bb8b"
+          },
+          "mapping": {
+            "file": "docs/research/2026-12-03-memory-observation-retirement/mapping.json",
+            "sha256": "b8a3f69e1ad90260fe02044d4f4f5c5808bc6b51fe8f55ada0a69edd4644d579"
+          },
+          "tests": {
+            "file": "docs/research/2026-12-03-memory-observation-retirement/tests.json",
+            "sha256": "9832852c7a4606fc1a09563b9d413a28444030eb138ec2d9af3e54f91d15b9e8"
+          }
+        }
+      }
+    }
+  ]
+}

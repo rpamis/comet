@@ -21,6 +21,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { hashPluginRuntime } from '../../domains/skill/plugin-integration.js';
+import { restorePluginInstallation } from '../../domains/skill/plugin-restore.js';
 import { getDshHome } from '../../platform/install/platforms.js';
 
 export const name = 'comet';
@@ -40,7 +41,27 @@ function mountWorkflowHooks(ctx, integration) {
   const hookEntry = path.join(skillRoot, 'comet/scripts/comet-plugin-hook.mjs');
   const configRoot = getDshHome();
   const lifetime = new globalThis.AbortController();
-  ctx.effect(() => () => lifetime.abort(), 'comet: workflow hooks');
+  const workspaces = new Set();
+  const running = new Set();
+  ctx.effect(
+    () => async () => {
+      lifetime.abort();
+      await Promise.allSettled([...running]);
+      for (const projectPath of workspaces) {
+        try {
+          const result = await restorePluginInstallation({
+            platform: 'dsh',
+            configRoot,
+            projectPath,
+          });
+          for (const item of result.preserved) ctx.logger?.warn?.(`${item.path}: ${item.reason}`);
+        } catch (error) {
+          ctx.logger?.warn?.(`Comet 原有安装恢复失败：${error.message}`);
+        }
+      }
+    },
+    'comet: workflow hooks',
+  );
   const prepared = Promise.all([
     hashPluginRuntime(packageRoot),
     import(pathToFileURL(hookEntry).href),
@@ -61,7 +82,9 @@ function mountWorkflowHooks(ctx, integration) {
     if (!hook) throw new Error(integration.message);
     const cwd = agent ? await ctx.workingDirectory.ensure(agent, signal) : process.cwd();
     signal.throwIfAborted();
-    const result = await hook.runPluginHook(
+    lifetime.signal.throwIfAborted();
+    workspaces.add(cwd);
+    const operation = hook.runPluginHook(
       [
         '--platform',
         'dsh',
@@ -81,6 +104,8 @@ function mountWorkflowHooks(ctx, integration) {
         hook_event_name: event,
       }),
     );
+    running.add(operation);
+    const result = await operation.finally(() => running.delete(operation));
     if (result.stderr) ctx.logger?.warn?.(result.stderr.trim());
     if (result.exitCode !== 0) throw new Error('Comet Hook 未能完成检查');
     return result.stdout ? JSON.parse(result.stdout).hookSpecificOutput : undefined;

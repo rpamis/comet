@@ -99,19 +99,24 @@ describe('task context retrieval', () => {
       const request = { task: 'Cobalt nebula', phase: 'verify', sessionId: 'review' };
       await bridge.collectContext(request);
       const records: string[] = [];
+      const slugs: string[] = [];
       for (const [title, summary] of [
         ['Static analysis', 'Run pnpm lint and report its exit status.'],
         ['Readability', 'Review newly introduced public names.'],
         ['Formatting', 'Report any file with incorrect indentation.'],
       ]) {
-        const { record } = (await bridge.pluginRuntime.invoke(
+        const entry = (await bridge.pluginRuntime.invoke(
           plugin,
           'create',
           { type: 'constraint', title, summary, phases: ['verify'] },
           scope,
-        )) as { record: { id: string; state: string } };
-        expect(record.state).toBe('proven');
-        records.push(record.id);
+        )) as { slug: string; title: string; phases: readonly string[] };
+        expect(entry).toMatchObject({ title, phases: ['verify'] });
+        await expect(
+          bridge.pluginRuntime.invoke(plugin, 'memory-get', { slug: entry.slug }, scope),
+        ).resolves.toMatchObject({ body: summary });
+        slugs.push(entry.slug);
+        records.push('project-memory:' + entry.slug);
       }
       for (const phase of ['shape', undefined]) {
         const context = await bridge.collectContext({ ...request, phase });
@@ -131,7 +136,7 @@ describe('task context retrieval', () => {
       expect(text).toMatch(
         /<policy\b[^>]*authority="user"[^>]*><content>Run pnpm lint and report its exit status\./u,
       );
-      await bridge.pluginRuntime.invoke(plugin, 'forget', { id: records[0] }, scope);
+      await bridge.pluginRuntime.invoke(plugin, 'forget', { memory: slugs[0] }, scope);
       const afterForget = await bridge.collectContext({ ...request, contextMode: 'snapshot' });
       expect(afterForget.flatMap((entry) => entry.applications)).not.toContainEqual(
         expect.objectContaining({ candidateId: records[0] }),
@@ -182,7 +187,7 @@ describe('task context retrieval', () => {
       expect(result?.map((entry) => entry.text).join('\n')).toContain('Run the focused check.');
     });
   });
-  test('binds a global memory delivery and its feedback to the requesting project', async () => {
+  test('binds a global memory delivery to the requesting project', async () => {
     const applications = new MemoryAgentContextApplicationStore();
     const director = new ContextDirector({ applications });
     const candidate: AgentContextCandidate = {
@@ -208,9 +213,6 @@ describe('task context retrieval', () => {
     expect(first.applications[0].projectId).toBeUndefined();
     expect(second.applications).toHaveLength(1);
     expect(second.applications[0].applicationId).not.toBe(first.applications[0].applicationId);
-    expect(
-      await director.recordOutcome(first.applications[0].applicationId, 'ignored', 'project-b'),
-    ).toBeNull();
   });
   test('exposes persisted request metrics without counting Dashboard loads or previews', async () => {
     await withProject(async ({ bridge, memories }) => {
@@ -237,17 +239,15 @@ describe('task context retrieval', () => {
       const application = contributions
         .flatMap((entry) => entry.applications)
         .find((entry) => entry.owner === 'comet.personal-memory')!;
-      await bridge.recordContextOutcome(application.applicationId, 'used-successfully', {
-        decision: '已先复现',
-        verification: { command: 'focused-check', success: true },
-      });
       const before = (await load()).contextUsage;
+      expect(before.recentTasks.flatMap(({ items }) => items)).toContainEqual(
+        expect.objectContaining({ applicationId: application.applicationId }),
+      );
+      expect(before).not.toHaveProperty('feedbackRate');
       expect(before).toMatchObject({
         requests: 2,
         hits: 1,
         fullDeliveries: 1,
-        successes: 1,
-        feedbackRate: 1,
       });
       await load();
       await bridge.pluginRuntime.invoke(
@@ -301,7 +301,7 @@ describe('task context retrieval', () => {
       )) as {
         contextUsage: import('../../../domains/agent-learning/index.js').ContextUsageSnapshot;
       };
-      expect(snapshot.contextUsage).toMatchObject({ requests: 1, fullDeliveries: 1, successes: 0 });
+      expect(snapshot.contextUsage).toMatchObject({ requests: 1, fullDeliveries: 1 });
     });
   });
   test('preserves retrieval relevance instead of sorting document candidates alphabetically', async () => {

@@ -178,6 +178,7 @@ export async function registerClassicSdkStartOwner(options: {
 export async function resolveClassicChangeRuntimeOwner(
   projectRoot: string,
   change: string,
+  options: { beforePortableRebind?: () => void } = {},
 ): Promise<ChangeRuntimeOwner | null> {
   await inspectClassicStateFileCandidates(projectRoot, change);
   const current = await readChangeRuntimeOwner(projectRoot, 'classic', change);
@@ -218,12 +219,20 @@ export async function resolveClassicChangeRuntimeOwner(
             `Classic archived change ${change} requires its original completed Run history. The portable checkpoint retains the pre-delivery baseline; restore the matching Run history from the original workspace or backup before querying completion. Do not rewrite the checkpoint or repeat Archive.`,
           );
       }
-      if (await createClassicSdkStateStore(projectRoot).read(change)) {
+      options.beforePortableRebind?.();
+      const store = createClassicSdkStateStore(
+        projectRoot,
+        options.beforePortableRebind ? { allowBranchRebind: true } : {},
+      );
+      if (await store.read(change)) {
         const recovered = await readChangeRuntimeOwner(projectRoot, 'classic', change);
         if (!recovered || recovered.format !== 'sdk') {
           throw new Error(`Recovered Classic change ${change} has no Run ownership`);
         }
         return recovered;
+      }
+      if (options.beforePortableRebind) {
+        throw new Error(`Classic change ${change} has no portable Run checkpoint to rebind`);
       }
       const initial = await inspectPristineClassicSdkState(directory, source);
       if (initial) {
@@ -244,6 +253,7 @@ export async function resolveClassicChangeRuntimeOwner(
         `Classic change ${change} has a state file but lost its local Run history; after confirming the original process stopped, use comet state restore ${change} --confirmed to restart at Open`,
       );
     }
+    if (options.beforePortableRebind) return null;
     return registerCompatChangeOwner(projectRoot, {
       schema: COMET_CHANGE_OWNER_SCHEMA,
       workflow: 'classic',

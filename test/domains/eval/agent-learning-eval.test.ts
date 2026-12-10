@@ -12,7 +12,7 @@ describe('agent learning eval', () => {
     expect(report.schema).toBe(AGENT_LEARNING_EVAL_SCHEMA);
     expect(report.formation.cases.map((entry) => entry.id)).toEqual([
       'explicit-preference',
-      'implicit-correction',
+      'explicit-collaboration-habit',
       'one-time-instruction',
       'failure-resolution',
       'review-decision',
@@ -26,7 +26,6 @@ describe('agent learning eval', () => {
     expect(report.retrieval.falseApplicationRate).toBe(0);
     expect(report.retrieval.contextSavingsRatio).toBeGreaterThan(0.5);
     expect(report.retrieval.injectedContextBytes).toBeLessThan(report.retrieval.naiveContextBytes);
-    expect(report.retrieval.feedbackRankingChanged).toBe(true);
     expect(report.passed).toBe(true);
   });
 });

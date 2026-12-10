@@ -39,7 +39,6 @@ export interface WorkflowHookProjectConfig {
 }
 
 export interface WorkflowMemoryProjectConfig {
-  learning: boolean;
   retrieval: boolean;
 }
 
@@ -87,6 +86,7 @@ export interface WorkflowClassicProjectConfig {
 }
 
 export interface WorkflowProjectConfig {
+  task_context?: { timeout_ms: number };
   schema: 'comet.project.v1';
   default_workflow: CometProjectWorkflow;
   workflows?: CometProjectWorkflow[];

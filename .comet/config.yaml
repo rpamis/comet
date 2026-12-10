@@ -31,6 +31,8 @@ native:
   archive_confirmation: automatic
   # 同一个已确认验收目标最多允许的 Verify 失败次数；达到上限后停止完成循环。
   max_verify_failures: 5
+  # Supervisor 已派发且尚未完成集成归档的子任务上限；默认 2，single-session 固定为 1；调整从下一轮派发生效。
+  max_parallel_children: 2
 # Classic 工作流配置，不会改变 Native 的状态或行为。
 classic:
   # Classic 产物布局；默认使用 docs，update 检测到根目录 legacy 产物时予以保留。

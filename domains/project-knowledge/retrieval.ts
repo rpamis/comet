@@ -1,5 +1,5 @@
-import { contextPathMatches } from '../agent-learning/index.js';
-import { readProjectMemorySearchEntries } from './project-memory.js';
+import { contextSelectorsMatch } from '../agent-learning/index.js';
+import { readProjectMemorySearchEntries, type ProjectMemoryEntry } from './project-memory.js';
 import { independentQueryTermCount, queryContainsTerm } from './query.js';
 import type {
   ProjectKnowledgeProvider,
@@ -8,18 +8,32 @@ import type {
   ProjectKnowledgeResult,
 } from './types.js';
 
+export function projectMemoryMatchesScope(
+  entry: ProjectMemoryEntry,
+  request: { readonly path?: string; readonly phase?: string; readonly operation?: string },
+): boolean {
+  return (
+    contextSelectorsMatch({ operations: entry.operations, phases: entry.phases }, request) &&
+    contextSelectorsMatch({ paths: entry.paths }, request, true)
+  );
+}
+
 /** Search durable local lessons together with the selected provider, without uploading them. */
 export async function searchProjectKnowledge(options: {
   readonly projectRoot: string;
   readonly cacheRoot?: string;
   readonly provider: ProjectKnowledgeProvider;
   readonly request: ProjectKnowledgeSearchRequest;
+  readonly memoryEntries?: readonly ProjectMemoryEntry[];
   readonly allowProviderFailure?: boolean;
 }): Promise<ProjectKnowledgeSearchResult> {
   const { query } = options.request;
   const limit = Math.max(1, Math.min(40, options.request.limit ?? 8));
-  const entries = await readProjectMemorySearchEntries(options.projectRoot, options.cacheRoot);
+  const entries =
+    options.memoryEntries ??
+    (await readProjectMemorySearchEntries(options.projectRoot, options.cacheRoot));
   const matches = entries
+    .filter((entry) => projectMemoryMatchesScope(entry, query))
     .map((entry, index) => {
       const text = `${entry.title}\n${entry.description}\n${entry.slug}\n${entry.body}`;
       const strong = query.strongTerms.filter((term) => queryContainsTerm(text, term)).length;
@@ -43,12 +57,6 @@ export async function searchProjectKnowledge(options: {
     );
   const memories: ProjectKnowledgeResult[] = [];
   for (const { entry: memory, score } of matches) {
-    if (
-      query.path !== undefined &&
-      memory.paths.length > 0 &&
-      !contextPathMatches(memory.paths, query.path)
-    )
-      continue;
     memories.push({
       source: `project-memory:${memory.slug}`,
       title: memory.title,

@@ -299,6 +299,62 @@ it('enforces native Codex command patches through the packaged router and preser
   }
 });
 
+it('recovers migrated Codex skills and Router from the cached launcher on disable', async () => {
+  const config = path.join(configRoot, 'config.toml');
+  const standalone = path.join(project, '.agents/skills/comet/SKILL.md');
+  await fs.mkdir(path.dirname(standalone), { recursive: true });
+  await fs.copyFile('assets/skills-zh/comet/SKILL.md', standalone);
+  const hooks = path.join(project, '.codex/hooks.json');
+  const original = JSON.stringify({
+    hooks: {
+      PreToolUse: [
+        {
+          matcher: 'Write',
+          hooks: [
+            {
+              type: 'command',
+              command: buildNodeHookCommand([
+                path.join(project, '.agents/skills/comet/scripts/comet-hook-router.mjs'),
+              ]),
+            },
+          ],
+        },
+      ],
+    },
+  });
+  await fs.mkdir(path.dirname(hooks), { recursive: true });
+  await fs.writeFile(hooks, original);
+  const args = await invocation('SessionStart');
+  expect(execute(args).status).toBe(0);
+  const active = await fs.readFile(config, 'utf8');
+  expect(active).toContain('comet-plugin-migration:');
+  expect(await fs.readFile(hooks, 'utf8')).not.toBe(original);
+  await fs.writeFile(config, active.replace('enabled = true', 'enabled = false'));
+  const stopped = execute(args);
+  expect(stopped.status, stopped.stderr).toBe(0);
+  expect(await fs.readFile(config, 'utf8')).not.toContain('[[skills.config]]');
+  expect(await fs.readFile(hooks, 'utf8')).toBe(original);
+  await preparePluginIntegration({
+    platform: 'codex',
+    pluginRoot: plugin,
+    env: { CODEX_HOME: configRoot },
+  });
+  expect(
+    JSON.parse(await fs.readFile(path.join(configRoot, 'hooks.json'), 'utf8')).hooks.PreToolUse,
+  ).toEqual([]);
+  const { migratePluginInstallation } = await import('../../../domains/skill/plugin-migration.js');
+  expect(
+    (
+      await migratePluginInstallation({
+        platform: 'codex',
+        pluginRoot: plugin,
+        projectPath: project,
+        homeDir: root,
+        configRoot,
+      })
+    ).changed,
+  ).toEqual([]);
+});
 it('keeps disabled and uninstalled Codex plugins inactive while preserving user hooks', async () => {
   await activeChange();
   const args = await invocation();

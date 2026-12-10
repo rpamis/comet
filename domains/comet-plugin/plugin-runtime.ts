@@ -9,7 +9,6 @@ import {
   type ContextQuerySample,
   type AgentExperienceEvent,
   type AgentLearningStatus,
-  type AgentLearningWait,
 } from '../agent-learning/index.js';
 import type {
   PluginContextRequest,
@@ -129,7 +128,6 @@ export interface PluginRuntimeOptions {
     readonly project: AgentExperienceJournal;
   };
   readonly scheduleLearning?: (task: () => Promise<void>) => void | Promise<void>;
-  readonly isLearningWaitResolved?: (wait: AgentLearningWait) => Promise<boolean>;
   /** Skip durable reflection replay while collecting optional Hook context. */
   readonly replayPendingLearningOnContext?: boolean;
   readonly now?: () => Date;
@@ -185,7 +183,6 @@ export class PluginRuntime {
         // Capture is durable before scheduling. Hosts may provide a scheduler, while
         // short-lived CLI processes return immediately and replay unfinished work later.
         schedule: options.scheduleLearning ?? ((task) => void task()),
-        isWaitingResolved: options.isLearningWaitResolved,
         onDiagnostic: (message) => {
           const pluginId = message.split(' reflection', 1)[0] || 'comet.agent-learning';
           this.recordExecutionFailure(pluginId, 'event', new Error(message));
@@ -413,13 +410,6 @@ export class PluginRuntime {
       );
   }
 
-  public async resumeReview(
-    review: AgentLearningWait,
-    matchesLegacy?: (event: AgentExperienceEvent) => Promise<boolean>,
-  ): Promise<number> {
-    return this.learningByScope.project.resumeReview(review, matchesLegacy);
-  }
-
   public async learningStatus(scope: 'project' | 'all' = 'project'): Promise<AgentLearningStatus> {
     if (scope === 'project') return this.learningByScope.project.status();
     const statuses = await Promise.all(
@@ -491,6 +481,7 @@ export class PluginRuntime {
     request: PluginContextRequest,
     scope: PluginScopeTarget,
     onQuery?: (sample: ContextQuerySample) => void,
+    onCandidates?: (values: readonly AgentContextCandidate[]) => void,
   ): Promise<AgentContextCandidate[]> {
     if (this.replayPendingLearningOnContext) await this.replayPendingLearning();
     const target = normalizeScopeTarget(scope);
@@ -529,6 +520,16 @@ export class PluginRuntime {
           async () =>
             active.module.provideContext!({
               ...request,
+              ...(onCandidates
+                ? {
+                    reportPartialContext: (values: readonly AgentContextCandidate[]) =>
+                      onCandidates(
+                        values.map((value) =>
+                          validateAgentContextCandidate({ ...value, owner: active.descriptor.id }),
+                        ),
+                      ),
+                  }
+                : {}),
               reportRetrievalIssue: () => {
                 limited = true;
               },
@@ -536,6 +537,7 @@ export class PluginRuntime {
           () => (limited ? 'unknown' : 'succeeded'),
         );
         if (contribution === null) continue;
+        const offset = candidates.length;
         for (const value of Array.isArray(contribution) ? contribution : [contribution]) {
           candidates.push(
             validateAgentContextCandidate({
@@ -545,6 +547,7 @@ export class PluginRuntime {
           );
           returned++;
         }
+        onCandidates?.(candidates.slice(offset));
       } catch (error) {
         limited = true;
         this.recordExecutionFailure(active.descriptor.id, 'context', error);

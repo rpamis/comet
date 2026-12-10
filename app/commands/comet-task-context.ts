@@ -7,18 +7,46 @@ import {
   ExternalCommandError,
   runExternalCommandAsync,
 } from '../../platform/process/external-command.js';
-import type {
-  ProjectLearningRequest,
-  ProjectLearningStatus,
-} from '../../domains/project-knowledge/index.js';
-import {
-  areCometWorkflowResultsProcessed,
-  type CometWorkflowResult,
-} from '../../domains/comet-entry/workflow-learning-receipt.js';
+import type { CometWorkflowResult } from '../../domains/comet-entry/workflow-learning-receipt.js';
+
+export interface TaskContextDiagnostic {
+  readonly status: 'incomplete' | 'unavailable';
+  readonly timeoutMs?: number;
+  readonly sources?: readonly string[];
+}
+
+export async function collectExplicitTaskContext(
+  projectRoot: string,
+  request: CometPluginContextRequest,
+  trace?: { workflow: 'native' | 'classic'; change: string },
+) {
+  const started = Date.now();
+  let timeoutMs;
+  try {
+    const [{ readWorkflowProjectConfig }, { DEFAULT_TASK_CONTEXT_TIMEOUT_MS }] = await Promise.all([
+      import('../../domains/workflow-contract/project-config-reader.js'),
+      import('../../domains/workflow-contract/project-config.js'),
+    ]);
+    const { resolveProjectWorktreeRootAsync } =
+      await import('../../platform/paths/project-worktree-root.js');
+    const config = await readWorkflowProjectConfig(
+      await resolveProjectWorktreeRootAsync(projectRoot, 750),
+    );
+    timeoutMs = config?.task_context?.timeout_ms ?? DEFAULT_TASK_CONTEXT_TIMEOUT_MS;
+  } catch (error) {
+    process.stderr.write(
+      `Task context configuration is unavailable: ${(error as Error).message}\n`,
+    );
+    return { context: [], diagnostic: { status: 'unavailable' as const } };
+  }
+  return collectCometTaskContextResult(projectRoot, request, trace, {
+    timeoutMs,
+    deadline: started + timeoutMs,
+  });
+}
 
 type WorkflowResult = CometWorkflowResult;
-type WorkflowLearningStatus =
-  import('../../domains/comet-memory/index.js').MemoryLearningStatus | undefined;
+type WorkflowLearningStatus = undefined;
 
 /** One process deadline covers the whole checkpoint batch, including Provider I/O. */
 export async function recordCometTaskWorkflowResults(
@@ -30,16 +58,17 @@ export async function recordCometTaskWorkflowResults(
   try {
     if (
       options.reuseProcessed &&
-      workflowResults.every(
-        (result) =>
-          result.command === 'next' && result.learningCheck === undefined && !result.captureOnly,
-      )
+      workflowResults.every((result) => result.command === 'next' && !result.captureOnly)
     ) {
       const controller = new AbortController();
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         const processed = await Promise.race([
-          areCometWorkflowResultsProcessed(workflowResults, controller.signal).catch(() => false),
+          import('../../domains/comet-entry/workflow-learning-receipt.js')
+            .then(({ areCometWorkflowResultsProcessed }) =>
+              areCometWorkflowResultsProcessed(workflowResults, controller.signal),
+            )
+            .catch(() => false),
           new Promise<false>((resolve) => {
             timer = setTimeout(() => {
               controller.abort();
@@ -70,8 +99,8 @@ export async function recordCometTaskWorkflowResults(
   } catch (error) {
     process.stderr.write(
       error instanceof ExternalCommandError && error.timedOut
-        ? 'Workflow learning exceeded 5 seconds and was canceled. The workflow result is unchanged; captured events are retained for later retry with comet memory sync.\n'
-        : 'Workflow learning is unavailable. The workflow result is unchanged; inspect pending learning with comet memory status.\n',
+        ? 'Workflow learning exceeded 5 seconds and was canceled. The workflow result is unchanged; captured events remain in the Experience Journal.\n'
+        : 'Workflow learning is unavailable. The workflow result is unchanged; the Experience Journal may be unavailable.\n',
     );
     return [];
   }
@@ -81,54 +110,6 @@ export async function recordCometTaskWorkflowResult(
   result: WorkflowResult,
 ): Promise<WorkflowLearningStatus> {
   return (await recordCometTaskWorkflowResults([result]))[0];
-}
-
-export async function readCometTaskProjectLearning(
-  projectRoot: string,
-  projectLearning: ProjectLearningRequest,
-): Promise<ProjectLearningStatus> {
-  try {
-    const output = await runExternalCommandAsync(
-      process.execPath,
-      [fileURLToPath(new URL('./comet-task-context-worker.js', import.meta.url))],
-      {
-        input: JSON.stringify({ projectRoot, projectLearning }),
-        timeoutMs: 10_000,
-        maxBufferBytes: 1024 * 1024,
-      },
-    );
-    const status = JSON.parse(output) as Partial<ProjectLearningStatus> | null;
-    if (
-      !status ||
-      Array.isArray(status) ||
-      status.check !== projectLearning.check ||
-      typeof status.submissionVerified !== 'boolean' ||
-      !Number.isSafeInteger(status.pendingHostReviewCount) ||
-      status.pendingHostReviewCount! < 0 ||
-      !Number.isSafeInteger(status.pendingReflectionCount) ||
-      status.pendingReflectionCount! < 0 ||
-      !Array.isArray(status.memories) ||
-      !Array.isArray(status.pendingReviews) ||
-      !Array.isArray(status.nextActions) ||
-      status.nextActions.some((action) => typeof action !== 'string')
-    ) {
-      throw new Error('Invalid project learning response');
-    }
-    return status as ProjectLearningStatus;
-  } catch {
-    return {
-      check: projectLearning.check,
-      submissionVerified: false,
-      memories: [],
-      pendingHostReviewCount: 0,
-      pendingReflectionCount: 0,
-      pendingReviews: [],
-      unavailable: true,
-      nextActions: [
-        '项目学习状态暂不可用；继续完成任务，保留记忆写入和评审回执，状态恢复后再核对。',
-      ],
-    };
-  }
 }
 
 /** Isolate advisory retrieval so its deadline also stops pending I/O and child processes. */
@@ -145,25 +126,74 @@ export async function collectCometTaskContextResult(
   projectRoot: string,
   request: CometPluginContextRequest,
   trace?: { workflow: 'native' | 'classic'; change: string },
-  options: { timeoutMs: number } = { timeoutMs: 10_000 },
+  options: { timeoutMs: number; deadline?: number } = { timeoutMs: 10_000 },
 ): Promise<{
   status: 'available' | 'unavailable';
+  diagnostic?: TaskContextDiagnostic;
   context: readonly CometPluginContextContribution[];
 }> {
   try {
+    const received: Buffer[] = [];
     const output = await runExternalCommandAsync(
       process.execPath,
       [fileURLToPath(new URL('./comet-task-context-worker.js', import.meta.url))],
       {
-        input: JSON.stringify({ projectRoot, request, ...(trace ? { trace } : {}) }),
-        timeoutMs: options.timeoutMs,
+        input: JSON.stringify({
+          projectRoot,
+          request,
+          ...(trace ? { trace } : {}),
+          ...(options.deadline === undefined ? {} : { candidateDeadline: options.deadline - 750 }),
+        }),
+        timeoutMs:
+          options.deadline === undefined
+            ? options.timeoutMs
+            : Math.max(1, options.deadline - Date.now()),
+        ...(options.deadline !== undefined
+          ? { onStdout: (chunk: Buffer) => received.push(chunk) }
+          : {}),
         maxBufferBytes: 1024 * 1024,
         onStderr: (chunk) => {
           process.stderr.write(chunk);
         },
       },
-    );
+    ).catch((error) => {
+      if (!received.length) throw error;
+      const response = Buffer.concat(received).toString('utf8');
+      // A flushed selection remains deliverable if the worker stops while recording usage.
+      try {
+        JSON.parse(response);
+      } catch {
+        throw error;
+      }
+      process.stderr.write('Task context was retrieved, but delivery recording was interrupted.\n');
+      return response;
+    });
     const context: unknown = JSON.parse(output);
+    if (
+      options.deadline !== undefined &&
+      context &&
+      typeof context === 'object' &&
+      'context' in context &&
+      Array.isArray(context.context) &&
+      'incompleteSources' in context &&
+      Array.isArray(context.incompleteSources) &&
+      context.incompleteSources.every((source) => typeof source === 'string')
+    ) {
+      process.stderr.write(
+        'timedOut' in context && context.timedOut
+          ? `Task context retrieval was incomplete. Unfinished sources (${context.incompleteSources.join(', ')}) were canceled within the ${options.timeoutMs / 1000}-second deadline. Continue with available context.\n`
+          : `Task context retrieval was incomplete for ${context.incompleteSources.join(', ')}. Continue with available context.\n`,
+      );
+      return {
+        status: 'available',
+        context: context.context,
+        diagnostic: {
+          status: 'incomplete',
+          timeoutMs: options.timeoutMs,
+          sources: context.incompleteSources,
+        },
+      };
+    }
     if (!Array.isArray(context)) throw new Error('Invalid task context response');
     return { status: 'available', context };
   } catch (error) {
@@ -172,6 +202,12 @@ export async function collectCometTaskContextResult(
         ? `Task context retrieval exceeded ${options.timeoutMs / 1000} seconds and was canceled. Continue project exploration without recalled context; do not retry this lookup for the same task.\n`
         : 'Task context retrieval is unavailable. Continue project exploration without recalled context; do not retry this lookup for the same task.\n',
     );
-    return { status: 'unavailable', context: [] };
+    return {
+      status: 'unavailable',
+      context: [],
+      ...(options.deadline !== undefined
+        ? { diagnostic: { status: 'unavailable' as const, timeoutMs: options.timeoutMs } }
+        : {}),
+    };
   }
 }

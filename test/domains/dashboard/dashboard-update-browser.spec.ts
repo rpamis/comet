@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
+import { selectDashboardLanguage } from '../../helpers/dashboard-browser.js';
 
 async function setDashboardTheme(page: Page, theme: 'light' | 'dark') {
   const settings = page.getByRole('button', { name: /^(设置|Settings)$/ });
@@ -134,7 +135,7 @@ test('shows the version beside System and opens a reviewable update without exec
   await page.getByRole('button', { name: '暂不更新', exact: true }).click();
   await expect(dialog).toBeHidden();
   expect(writes).toBe(0);
-  await page.locator('.comet-language-switch').getByText('EN', { exact: true }).click();
+  await selectDashboardLanguage(page, 'English');
   await page.getByRole('button', { name: 'Comet version and updates' }).click();
   await expect(page.getByRole('button', { name: 'Confirm update', exact: true })).toBeVisible();
   await expect(page.getByText('Current Dashboard version', { exact: true })).toBeVisible();
@@ -186,7 +187,7 @@ test('loads release notes on demand in the Dashboard language', async ({ page })
   await expect(page.getByText('最新版改动', { exact: true })).toBeVisible();
   await expect(page.getByText('中间版本改动', { exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
-  await page.locator('.comet-language-switch').getByText('EN', { exact: true }).click();
+  await selectDashboardLanguage(page, 'English');
   await page.getByRole('button', { name: 'Comet version and updates' }).click();
   await expect(page.getByText('Latest update', { exact: true })).toBeVisible();
   await expect(page.getByText('Intermediate update', { exact: true })).toBeVisible();
