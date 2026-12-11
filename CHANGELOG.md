@@ -7,6 +7,7 @@ All notable changes to @rpamis/comet will be documented in this file.
 ### Added
 
 - **Agent session plugin**: Explicitly enable the bundled headless Agent service to send messages through a trusted adapter. Sessions preserve their original project, worktree, connection, and event history when defaults change.
+- **Agent platform connections**: Browse and check all 39 Comet installation platforms from the Agent plugin. Use the local Codex CLI for read-only chat, streaming, follow-up, and interruption. Connection checks report missing executables, authentication requirements, and pending adapters.
 
 ### Changed
 

@@ -1,0 +1,331 @@
+import { accessSync, constants, existsSync, statSync } from 'node:fs';
+import path from 'node:path';
+
+import { runExternalCommandAsync } from '../process/external-command.js';
+import { resolveWindowsCommand } from '../process/spawn-command.js';
+import { codeBuddyAcp, openCodeAcp } from './acp.js';
+import type {
+  AgentConnectionAuthentication,
+  AgentConnectionCapabilities,
+  AgentConnectionModel,
+  AgentExecutable,
+  LocalAgentAdapter,
+  LocalAgentTransportResolver,
+} from './adapter.js';
+import { codexAppServer } from './codex-app-server.js';
+import { agentPlatforms, type AgentConnectionCandidate } from './platform-candidates.js';
+import type { AgentConnection, AgentExecutionScope, AgentTransport } from './transport.js';
+
+const adapters = new Map<string, LocalAgentAdapter>([
+  ['codex', codexAppServer],
+  ['opencode', openCodeAcp],
+  ['codebuddy', codeBuddyAcp],
+]);
+
+const unknownCapabilities: AgentConnectionCapabilities = {
+  streaming: 'unknown',
+  multiTurn: 'unknown',
+  tools: 'unknown',
+  questions: 'unknown',
+  stop: 'unknown',
+  recover: 'unknown',
+};
+
+export interface AgentConnectionCatalogEntry {
+  readonly platformId: string;
+  readonly name: string;
+  readonly candidate: AgentConnectionCandidate;
+  readonly adapterId?: string;
+}
+
+export type AgentConnectionStatus =
+  | 'upstream-unavailable'
+  | 'not-found'
+  | 'pending-adapter'
+  | 'scope-unavailable'
+  | 'check-failed'
+  | 'needs-login'
+  | 'protocol-ready'
+  | 'verified';
+
+export interface AgentConnectionDetails extends AgentConnectionCatalogEntry {
+  readonly status: AgentConnectionStatus;
+  readonly reason?: string;
+  readonly installation: 'found' | 'not-found' | 'unknown';
+  readonly distribution?: string;
+  readonly version?: string;
+  readonly system: string;
+  readonly authentication: AgentConnectionAuthentication;
+  readonly model: AgentConnectionModel;
+  readonly capabilities: AgentConnectionCapabilities;
+  readonly executionScopes: readonly AgentExecutionScope[];
+  readonly connection?: AgentConnection;
+}
+
+export interface LocalAgentConnections {
+  /** Search catalog metadata without starting any provider processes. */
+  list(query?: string): readonly AgentConnectionCatalogEntry[];
+  /** Check one platform from a caller-authorized cwd. A handshake does not send a prompt. */
+  inspect(platformId: string, options: { cwd: string }): Promise<AgentConnectionDetails>;
+  readonly resolveTransport: LocalAgentTransportResolver;
+}
+
+export interface LocalAgentConnectionsOptions {
+  /** Trusted composition code can nominate an installed executable and a fixed argument prefix. */
+  readonly executables?: Readonly<Record<string, AgentExecutable>>;
+}
+
+interface ConnectionObservation {
+  readonly command: string;
+  readonly version: string | undefined;
+  verified: boolean;
+}
+
+function executableOnPath(command: string, cwd: string): string | undefined {
+  if (process.platform === 'win32') {
+    const resolved = resolveWindowsCommand(command, process.env, cwd);
+    return resolved !== command && existsSync(resolved) ? resolved : undefined;
+  }
+  for (const directory of (process.env.PATH ?? '').split(path.delimiter)) {
+    if (!path.isAbsolute(directory)) continue;
+    const candidate = path.join(directory, command);
+    try {
+      accessSync(candidate, constants.X_OK);
+      if (statSync(candidate).isFile()) return candidate;
+    } catch {
+      // Try the next PATH directory.
+    }
+  }
+  return undefined;
+}
+
+function protocolExecutable(platformId: string, executable: AgentExecutable): AgentExecutable {
+  if (
+    process.platform !== 'win32' ||
+    executable.args?.length ||
+    path.extname(executable.command).toLowerCase() !== '.cmd'
+  )
+    return executable;
+  // These Windows npm wrappers delegate to the package entrypoints. Use those entrypoints for ACP stdin.
+  if (platformId === 'codebuddy') {
+    const entry = path.join(
+      path.dirname(executable.command),
+      'node_modules',
+      '@tencent-ai',
+      'codebuddy-code',
+      'bin',
+      'codebuddy',
+    );
+    if (existsSync(entry)) {
+      const bundledNode = path.join(path.dirname(executable.command), 'node.exe');
+      return { command: existsSync(bundledNode) ? bundledNode : 'node', args: [entry] };
+    }
+  }
+  if (platformId !== 'opencode') return executable;
+  const packaged = path.join(
+    path.dirname(executable.command),
+    'node_modules',
+    'opencode-ai',
+    'bin',
+    'opencode.exe',
+  );
+  return existsSync(packaged) ? { command: packaged } : executable;
+}
+
+function localReference(platformId: string, adapter: LocalAgentAdapter): AgentConnection {
+  return { id: `local:${platformId}:${adapter.protocol}`, platformId, adapterId: adapter.protocol };
+}
+
+function versionFrom(output: string): string | undefined {
+  return /\bv?(\d+\.\d+\.\d+(?:[-+][\w.-]+)?)/u.exec(output)?.[1];
+}
+
+export function createLocalAgentConnections(
+  options: LocalAgentConnectionsOptions = {},
+): LocalAgentConnections {
+  const entries = agentPlatforms.map(({ platformId, name, candidate }) => ({
+    platformId,
+    name,
+    candidate,
+    adapterId: adapters.get(platformId)?.protocol,
+  }));
+  const transports = new Map<string, { transport: AgentTransport; executable: AgentExecutable }>();
+  const inspected = new Map<string, AgentConnectionCapabilities>();
+  const inspectedWorkspaces = new Map<string, Map<string, ConnectionObservation>>();
+
+  function locate(
+    platform: (typeof agentPlatforms)[number],
+    cwd: string,
+  ): AgentExecutable | undefined {
+    const selected = options.executables?.[platform.platformId];
+    if (selected) return selected;
+    const command = platform.command && executableOnPath(platform.command, cwd);
+    return command ? { command } : undefined;
+  }
+
+  return {
+    list(query = '') {
+      const words = query.trim().toLowerCase().split(/\s+/u);
+      return entries.filter(({ platformId, name, candidate }) => {
+        const searchable = `${platformId} ${name} ${candidate.protocol}`.toLowerCase();
+        return words.every((word) => searchable.includes(word));
+      });
+    },
+    async inspect(platformId, { cwd }) {
+      const platform = agentPlatforms.find((entry) => entry.platformId === platformId);
+      const entry = entries.find((item) => item.platformId === platformId);
+      if (!platform || !entry) throw new Error('Unknown Comet installation platform.');
+      const details: Omit<AgentConnectionDetails, 'status'> = {
+        ...entry,
+        installation: 'unknown',
+        system: process.platform,
+        capabilities: unknownCapabilities,
+        authentication: { status: 'unknown' },
+        model: { source: 'unknown' },
+        executionScopes: [],
+      };
+      if (platform.unavailable) {
+        return { ...details, status: 'upstream-unavailable', reason: entry.candidate.nextStep };
+      }
+      const workspaces =
+        inspectedWorkspaces.get(platformId) ?? new Map<string, ConnectionObservation>();
+      inspectedWorkspaces.set(platformId, workspaces);
+      const executable = locate(platform, cwd);
+      if (!executable) {
+        workspaces.delete(cwd);
+        return platform.command
+          ? {
+              ...details,
+              status: 'not-found',
+              installation: 'not-found',
+              reason: `${platform.command} was not found on PATH.`,
+            }
+          : { ...details, status: 'pending-adapter', reason: entry.candidate.nextStep };
+      }
+      const installation = {
+        ...details,
+        installation: 'found' as const,
+        distribution: platform.distribution,
+      };
+      let version: string | undefined;
+      try {
+        const supported = protocolExecutable(platformId, executable);
+        version = versionFrom(
+          await runExternalCommandAsync(
+            supported.command,
+            [...(supported.args ?? []), '--version'],
+            { cwd, timeoutMs: 8_000, maxBufferBytes: 16_384 },
+          ),
+        );
+      } catch {
+        workspaces.delete(cwd);
+        return {
+          ...installation,
+          status: 'check-failed',
+          reason: 'The local executable did not return its version.',
+        };
+      }
+      const adapter = adapters.get(platformId);
+      if (!adapter) {
+        return {
+          ...installation,
+          version,
+          status: 'pending-adapter',
+          reason: entry.candidate.nextStep,
+        };
+      }
+      try {
+        const info = await adapter.inspect(protocolExecutable(platformId, executable), cwd);
+        inspected.set(platformId, info.capabilities);
+        if (info.authentication.status === 'required') {
+          workspaces.delete(cwd);
+          return {
+            ...installation,
+            ...info,
+            version,
+            status: 'needs-login',
+            reason: 'Sign in using the platform CLI and check again.',
+          };
+        }
+        if (adapter.executionScopes.length === 0) {
+          return {
+            ...installation,
+            ...info,
+            version,
+            status: 'scope-unavailable',
+            reason: entry.candidate.nextStep,
+          };
+        }
+        const previous = workspaces.get(cwd);
+        const observation =
+          previous?.command === executable.command && previous.version === version
+            ? previous
+            : { command: executable.command, version, verified: false };
+        workspaces.set(cwd, observation);
+        return {
+          ...installation,
+          ...info,
+          version,
+          executionScopes: adapter.executionScopes,
+          status: observation.verified ? 'verified' : 'protocol-ready',
+          connection: localReference(platformId, adapter),
+        };
+      } catch {
+        workspaces.delete(cwd);
+        return {
+          ...installation,
+          version,
+          status: 'check-failed',
+          reason: 'The local process did not complete its protocol check.',
+        };
+      }
+    },
+    resolveTransport(connection) {
+      const platform = agentPlatforms.find(
+        ({ platformId }) => platformId === connection.platformId,
+      );
+      const adapter = adapters.get(connection.platformId);
+      if (
+        !platform ||
+        !adapter ||
+        adapter.executionScopes.length === 0 ||
+        adapter.protocol !== connection.adapterId ||
+        localReference(connection.platformId, adapter).id !== connection.id
+      )
+        return undefined;
+      const executable = locate(platform, process.cwd());
+      if (!executable) return undefined;
+      const current = transports.get(connection.id);
+      if (current?.executable.command === executable.command) return current.transport;
+      // OpenCode documents session/load. Each new ACP child checks the negotiated capability again.
+      const capabilities = inspected.get(connection.platformId) ?? {
+        ...unknownCapabilities,
+        multiTurn: 'supported',
+      };
+      const transport = adapter.transport(
+        protocolExecutable(connection.platformId, executable),
+        capabilities,
+      );
+      const wrapped: AgentTransport = {
+        ...transport,
+        async send(context, text, emit) {
+          const cwd = context.binding.cwd;
+          const observation = inspectedWorkspaces.get(connection.platformId)?.get(cwd);
+          let receivedText = false;
+          await transport.send(context, text, (event) => {
+            if (event.type === 'message' && event.text.trim()) receivedText = true;
+            if (event.type === 'terminal') {
+              if (observation?.command === executable.command) {
+                if (event.status === 'completed' && receivedText) observation.verified = true;
+                if (event.status === 'failed') observation.verified = false;
+              }
+            }
+            emit(event);
+          });
+        },
+      };
+      transports.set(connection.id, { transport: wrapped, executable });
+      return wrapped;
+    },
+  };
+}
