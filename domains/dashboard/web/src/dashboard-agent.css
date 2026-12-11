@@ -477,6 +477,54 @@
   max-width: 100%;
 }
 
+.dashboard-agent-platform-details,
+.dashboard-agent-workflow-content {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-agent-platforms {
+  border-top: 1px solid var(--color-border);
+}
+
+.dashboard-agent-workflow {
+  min-width: 0;
+  color: var(--color-muted);
+}
+
+.dashboard-agent-workflow summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-agent-workflow-content {
+  max-height: 26vh;
+  margin-top: 6px;
+  padding: 8px;
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  color: var(--color-text);
+}
+
+.dashboard-agent-wait {
+  display: grid;
+  gap: 6px;
+}
+
+.dashboard-agent-wait + .dashboard-agent-wait {
+  padding-top: 6px;
+  border-top: 1px solid var(--color-border);
+}
+
+.dashboard-agent-wait pre {
+  margin: 6px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 1023px) {
   .dashboard-workbench.is-agent-chat > .dashboard-main-section-chat {
     height: 100dvh;

@@ -17,6 +17,7 @@ export type {
   AgentTurn,
   AgentTurnStatus,
   AgentWorkspace,
+  AgentWorkflowLink,
 } from './types.js';
 export type {
   AgentAnswer,

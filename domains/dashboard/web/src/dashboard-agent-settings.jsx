@@ -1,8 +1,184 @@
-import React from 'react';
-import { Alert, Button, Select, Space, Switch } from 'antd';
+import React, { useEffect, useState } from 'react';
+import { Alert, Button, Descriptions, Select, Space, Switch } from 'antd';
+import { agentRequest } from './dashboard-agent-data.js';
 import { t } from './dashboard-i18n.js';
 
-export function DashboardAgentSettings({ agent }) {
+const connectionStatuses = {
+  'upstream-unavailable': '上游已停止服务',
+  'not-found': '未找到可执行文件',
+  'pending-adapter': '等待适配',
+  'scope-unavailable': '执行范围待验证',
+  'check-failed': '连接检查失败',
+  'needs-login': '需要登录',
+  'protocol-ready': '协议已就绪，聊天待验证',
+  verified: '已验证聊天',
+};
+
+const capabilities = {
+  streaming: '流式输出',
+  multiTurn: '多轮会话',
+  tools: '工具活动',
+  questions: '平台提问',
+  stop: '停止',
+  recover: '核对原轮次',
+};
+const support = { supported: '支持', unsupported: '不支持', unknown: '待验证' };
+const installation = { found: '已找到', 'not-found': '未找到', unknown: '待验证' };
+const authentication = { configured: '已配置', required: '需要登录', unknown: '待验证' };
+
+function PlatformDetails({ entry, details, directory }) {
+  const rows = [
+    { key: 'protocol', label: t('候选协议'), children: entry.candidate.protocol },
+    {
+      key: 'status',
+      label: t('连接状态'),
+      children: t(details ? connectionStatuses[details.status] : '待检查'),
+    },
+  ];
+  if (details) {
+    rows.push(
+      { key: 'cwd', label: t('工作目录'), children: directory },
+      { key: 'install', label: t('安装状态'), children: t(installation[details.installation]) },
+      { key: 'system', label: t('系统'), children: details.system },
+      {
+        key: 'auth',
+        label: t('认证'),
+        children: [t(authentication[details.authentication.status]), details.authentication.method]
+          .filter(Boolean)
+          .join(' · '),
+      },
+      {
+        key: 'model',
+        label: t('模型'),
+        children:
+          details.model.id ??
+          t(details.model.source === 'cli-default' ? '沿用 CLI 配置' : '待验证'),
+      },
+    );
+    if (details.distribution)
+      rows.push({ key: 'distribution', label: t('发行物'), children: details.distribution });
+    if (details.version) rows.push({ key: 'version', label: t('版本'), children: details.version });
+    for (const [key, value] of Object.entries(details.capabilities)) {
+      rows.push({ key, label: t(capabilities[key]), children: t(support[value]) });
+    }
+  }
+  return (
+    <div className="dashboard-agent-platform-details">
+      <Descriptions size="small" column={{ xs: 1, sm: 2 }} items={rows} />
+      <div>{details?.reason ?? entry.candidate.nextStep}</div>
+      <a href={entry.candidate.source} target="_blank" rel="noreferrer">
+        {t('平台协议文档')}
+      </a>
+    </div>
+  );
+}
+
+function AgentPlatformCatalog({ projectId, enabled, onChecked }) {
+  const url = `/api/dashboard/projects/${encodeURIComponent(projectId)}/agent`;
+  const [platformId, setPlatformId] = useState(null);
+  const [platforms, setPlatforms] = useState([]);
+  const [workspaces, setWorkspaces] = useState([]);
+  const [workspaceId, setWorkspaceId] = useState(null);
+  const [details, setDetails] = useState(null);
+  const [checking, setChecking] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let current = true;
+    Promise.all([agentRequest(`${url}/platforms`), agentRequest(url)]).then(
+      ([catalog, project]) => {
+        if (current) {
+          setPlatforms(catalog.platforms);
+          setWorkspaces(project.workspaces);
+        }
+      },
+      (failure) => {
+        if (current) setError(failure.message);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [url]);
+  const selected = platforms.find((entry) => entry.platformId === platformId);
+  const workspace =
+    workspaces.find(({ id }) => id === workspaceId) ??
+    workspaces.find(({ current }) => current) ??
+    workspaces[0];
+
+  async function inspect() {
+    setChecking(true);
+    setError('');
+    try {
+      setDetails(
+        await agentRequest(`${url}/platforms/inspect`, {
+          platformId,
+          workspaceId: workspace.id,
+        }),
+      );
+      await onChecked();
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  return (
+    <div className="dashboard-agent-platforms">
+      <div className="dashboard-agent-setting">
+        <strong>{t('平台目录')}</strong>
+        <Space wrap>
+          <Select
+            aria-label={t('平台目录')}
+            placeholder={t('搜索平台')}
+            showSearch={{
+              filterOption: (query, option) => option.search.includes(query.toLowerCase().trim()),
+            }}
+            options={platforms.map(({ platformId, name, candidate }) => ({
+              value: platformId,
+              label: name,
+              search: `${platformId} ${name} ${candidate.protocol}`.toLowerCase(),
+            }))}
+            value={platformId}
+            onChange={(id) => {
+              setPlatformId(id);
+              setDetails(null);
+              setError('');
+            }}
+            disabled={checking}
+          />
+          {workspaces.length > 1 && (
+            <Select
+              aria-label={t('工作目录')}
+              value={workspace?.id}
+              options={workspaces.map(({ id, cwd }) => ({ value: id, label: cwd }))}
+              onChange={(id) => {
+                setWorkspaceId(id);
+                setDetails(null);
+                setError('');
+              }}
+              disabled={checking}
+            />
+          )}
+          <Button
+            onClick={inspect}
+            loading={checking}
+            disabled={!enabled || !selected || !workspace}
+            title={workspace?.cwd}
+          >
+            {t('检查连接')}
+          </Button>
+        </Space>
+      </div>
+      {selected && (
+        <PlatformDetails entry={selected} details={details} directory={workspace?.cwd} />
+      )}
+      {error && <Alert type="error" description={error} />}
+    </div>
+  );
+}
+
+export function DashboardAgentSettings({ agent, projectId }) {
   const { config, error, busy, closing } = agent;
   const enabled = config?.enabled === true;
   const active = config?.active ?? [];
@@ -61,6 +237,14 @@ export function DashboardAgentSettings({ agent }) {
         </div>
         {enabled && !connections.length && (
           <div className="dashboard-agent-settings-note">{t('暂无可用连接')}</div>
+        )}
+        {projectId && (
+          <AgentPlatformCatalog
+            key={projectId}
+            projectId={projectId}
+            enabled={enabled}
+            onChecked={agent.refresh}
+          />
         )}
       </section>
       {(active.length > 0 || closing) && (
