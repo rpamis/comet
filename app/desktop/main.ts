@@ -45,7 +45,6 @@ async function start() {
   rendererSession.setPermissionCheckHandler(() => false);
 
   let window: BrowserWindow | null = null;
-  let lastUrl = dashboard.url;
   let quitInProgress = false;
   let readyToQuit = false;
   let closingService = false;
@@ -54,6 +53,7 @@ async function start() {
   function showWindow() {
     if (window) {
       if (window.isMinimized()) window.restore();
+      if (!window.isVisible()) window.show();
       window.focus();
       return window;
     }
@@ -73,9 +73,11 @@ async function start() {
     });
     window = next;
     next.once('ready-to-show', () => next.show());
-    next.on('close', () => {
-      const currentUrl = next.webContents.getURL();
-      if (currentUrl) lastUrl = currentUrl;
+    next.on('close', (event) => {
+      if (readyToQuit) return;
+      // Keep Dashboard's navigation and chat selection when the launcher reopens the window.
+      event.preventDefault();
+      next.hide();
     });
     next.once('closed', () => {
       window = null;
@@ -93,7 +95,7 @@ async function start() {
       return { action: 'deny' };
     });
     next.webContents.on('will-attach-webview', (event) => event.preventDefault());
-    void next.loadURL(lastUrl).catch((error: unknown) => {
+    void next.loadURL(dashboard.url).catch((error: unknown) => {
       if (!next.isDestroyed()) reportError(error);
     });
     return next;
@@ -114,8 +116,7 @@ async function start() {
       if (result.canceled) return;
       project = await dashboard.openProject(result.filePaths[0]);
       await writeFile(preference, project);
-      lastUrl = dashboard.url;
-      await showWindow().loadURL(lastUrl);
+      await showWindow().loadURL(dashboard.url);
     })().finally(() => {
       picking = undefined;
     }));
