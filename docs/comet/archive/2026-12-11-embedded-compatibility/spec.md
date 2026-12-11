@@ -18,4 +18,6 @@
 
 ## Desktop 与下游消费
 
-Electron 加载同版本 Dashboard 并复用会话 API；从安装包冷启动可选择目录，无需全局 Comet。关闭窗口、重开、退出、端口已占用和活动轮次分别验证，退出只管理本实例启动的服务与子进程。首版同期交付 Windows、macOS、Linux 安装包，并在对应系统分别实机验收。Comet 独立安装、构建、运行；下游可只加载原 CLI 或显式调用无界面插件，传入独立数据位置、目录及授权范围。用固定版本与隔离升级消费者验证原有 CLI JSON、Skill、Hook 及 Run 恢复。
+Electron 加载同版本 Dashboard 并复用会话 API。首版交付 Windows 安装包，实机验证无需全局 Comet 即可冷启动、选择项目并打开聊天。关闭窗口、重开、退出、端口占用和活动轮次也在 Windows 上验证。退出只管理本实例启动的服务与子进程。macOS 和原生 Linux 的安装包及实机验证由 [Issue #629](https://github.com/rpamis/comet/issues/629) 跟踪。
+
+Comet 可独立安装、构建、运行。下游可加载原 CLI 或显式调用无界面插件，传入独立数据位置、目录及授权范围。用固定版本与隔离升级消费者验证原有 CLI JSON、Skill、Hook 及 Run 恢复。
