@@ -8,6 +8,8 @@ flowchart LR
     Agent --> Any[Comet Any]
     Agent --> Eval[Comet Eval]
     Agent --> Dashboard[Comet Dashboard]
+    Agent --> Chat[Comet Agent 会话]
+    Chat -->|会话传输| Adapter[平台适配器]
     Skill --> Workflow[Native 与 Classic]
     Any --> Workflow
     Workflow --> SDK[Comet SDK]
@@ -26,6 +28,7 @@ flowchart LR
 | [Comet Any](comet-any.zh.md)             | 创作方案、固定应用、分发预览与安装                     | `/comet-any`、`comet creator`、`comet application` |
 | [Comet Eval](comet-eval.zh.md)           | 评估输入、用例、执行结果、报告与基线资格               | `comet eval`、Dashboard 的 Eval 页面               |
 | [Comet Dashboard](comet-dashboard.zh.md) | 项目和 Run 的查询、索引、展示与明确的管理操作          | `comet dashboard`                                  |
+| [Comet Agent](comet-agent.zh.md)         | 可选插件设置、会话绑定、轮次与公开事件                | `@rpamis/comet/plugins/agent`                        |
 | [Comet SDK](comet-sdk.zh.md)             | 版本化工作流、Run 推进、Action 回报和恢复契约          | `@rpamis/comet/runtime`、应用和插件导出            |
 
 [记忆的写入、存储与交付](memory-mechanism.zh.md) · [English](memory-mechanism.md)

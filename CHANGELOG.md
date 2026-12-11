@@ -4,6 +4,10 @@ All notable changes to @rpamis/comet will be documented in this file.
 
 ## What's Changed [0.6.0] - 2026-12-10
 
+### Added
+
+- **Agent session plugin**: Explicitly enable the bundled headless Agent service to send messages through a trusted adapter. Sessions preserve their original project, worktree, connection, and event history when defaults change.
+
 ### Changed
 
 - **Workflow questions and approvals**: Native, Classic, and Comet Any use the current platform's single-select, multi-select, or approval cards in both languages. Ambient Resume uses a card when available. Native Batch keeps supported questions in cards and uses text only for questions the available tools cannot present.

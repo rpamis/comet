@@ -7,6 +7,8 @@ flowchart LR
     Host[Agent 平台 / CLI] --> App[应用 SDK]
     Host --> Runtime[Runtime SDK]
     Extension[平台插件] --> Plugin[插件 SDK]
+    Host --> AgentPlugin[可选 Agent 会话插件]
+    AgentPlugin --> Transport[平台传输适配器]
     App --> Definition[领域 Workflow Definition]
     Definition --> Runtime
     Runtime --> Scheduler[工作流调度与校验]
@@ -15,13 +17,14 @@ flowchart LR
     Host -->|提交 Outcome 或决定| Runtime
 ```
 
-| 公开导出                                                                    | 用途                              |
-| --------------------------------------------------------------------------- | --------------------------------- |
-| `@rpamis/comet/runtime`                                                     | 定义、调度、Store、执行端口和恢复 |
-| `@rpamis/comet/applications`                                                | 加载、适配、观察、分发与证据      |
-| `@rpamis/comet/applications/native`、`@rpamis/comet/applications/classic`   | 对应领域的应用组合工厂            |
-| `@rpamis/comet/applications/creator`、`@rpamis/comet/applications/compiler` | 创作 Runtime 和确认方案编译       |
-| `@rpamis/comet/plugins`、`@rpamis/comet/plugins/comet`                      | 插件 SDK 和 Comet 平台集成        |
+| 公开导出                                                                    | 用途                                     |
+| --------------------------------------------------------------------------- | ---------------------------------------- |
+| `@rpamis/comet/runtime`                                                     | 定义、调度、Store、执行端口和恢复        |
+| `@rpamis/comet/applications`                                                | 加载、适配、观察、分发与证据             |
+| `@rpamis/comet/applications/native`、`@rpamis/comet/applications/classic`   | 对应领域的应用组合工厂                   |
+| `@rpamis/comet/applications/creator`、`@rpamis/comet/applications/compiler` | 创作 Runtime 和确认方案编译              |
+| `@rpamis/comet/plugins`、`@rpamis/comet/plugins/comet`                      | 插件 SDK 和 Comet 平台集成               |
+| `@rpamis/comet/plugins/agent`                                               | [可选 Agent 会话服务](comet-agent.zh.md) |
 
 ## Run 与动作
 

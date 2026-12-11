@@ -29,6 +29,7 @@ test('rejects a public method signature change without updating the accepted rep
         './applications/classic': { types: './dist/index.d.ts' },
         './plugins': { types: './dist/index.d.ts' },
         './plugins/comet': { types: './dist/index.d.ts' },
+        './plugins/agent': { types: './dist/index.d.ts' },
       },
     }),
   );
