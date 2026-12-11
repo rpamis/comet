@@ -107,6 +107,8 @@ Build、Verify 和 Archive 由 Agent 对照实际文件和用户要求判断变�
 
 新 SDK 普通任务按当前 `task` 和 `resultTemplate` 完成验收；Builder 回报已包含内部检查与领取时，直接继续本次任务。旧 SDK 按 [SDK Verify 协议](reference/commands.md#sdk-verify-协议) 与 `sessionRequirements.independent` 领取，优先使用 `resultRequest`，缺少时使用 `outcomeRequest`。所有执行者使用真实会话身份。
 
+Verifier 只读核对实现和正式需求材料。需要修复实现时先报告失败，按 Runtime 返回的动作回到 Build。如果平台在 Hook 事件中提供的会话标识与当前 SDK Verifier 的领取记录一致，Hook 会拒绝该会话写入这两类文件。
+
 Compat 按 [Verify 协议](reference/commands.md#verify-协议) 立即启动新的只读 Verifier，原样传递任务包。派发只代表登记：平台接受启动调用、且 Verifier 回报 `verifier-started` 后，才说明它已运行；启动失败立即按异常流程处理。任务包含验收正文时直接使用，否则按分页读取全部 scopeIds。
 
 Verifier 独立判断全部验收项，同时核对 brief 中登记的产物位置、必需章节和格式，不能用另一文件中的同类内容代替；缺项或错位时报告实际差异，不能给当前候选通过结论。由验收者判断已有真实检查是否仍适用，只补必要证据；新旧 Run 均通过平台工具执行检查；文件和日志正文按需读取。等待工具超时后，继续等待同一个 Verifier。只有平台确认执行失败、超时、任务丢失或结束后无结果时才登记错误。Runtime 接受完整结果后按最新状态继续。
@@ -132,7 +134,7 @@ SDK 接受结果后由 Runtime 连续完成归档。返回 Archive 命令时执�
 旧响应没有 `mode` 时，按原 `disposition` 继续：
 
 - `continue`：在返回的工作目录执行完整 `commandArgs`，按 `inputOptions` 模板填写输入。
-- `await-user`：先转述 `userCommunication.message` 和 `suggestedReply`，等待列出的决定；按用户选择执行 `commandAlternatives`，保留 `--expected-state-version` 和 `--expected-action`。过期时读取最新状态，不自行拼接无保护命令。
+- `await-user`：根据 `userCommunication.message` 和 `suggestedReply` 调用匹配的卡片，等待实际答复；按用户选择执行 `commandAlternatives`，保留 `--expected-state-version` 和 `--expected-action`。过期时读取最新状态，不自行拼接无保护命令。
 - `blocked`：处理列出的阻塞或恢复动作；仅暂停依赖该条件的工作。
 - `done`：核对 Archive 完成标准后结束。
 

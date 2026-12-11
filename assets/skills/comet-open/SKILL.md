@@ -80,7 +80,7 @@ Reuse the user's PRD, designs, and confirmed facts first. Identify gaps in the f
 
 The summary must include all five areas: goal, non-goals, scope, key unknowns, and draft acceptance scenarios.
 
-Before asking the user, read `comet-classic/reference/decision-point.md`. State the question, recommendation and reasoning, and each option's impact; prefer an available `AskUserQuestion` tool. Ask only about current gaps. If missing facts or materials cannot support real options, explain what is missing and request it. Apply this protocol to questions from the external exploration skill as well; loading that skill does not permit omitting choices or deciding for the user.
+Before asking the user, read `comet-classic/reference/decision-point.md` and call the platform's matching card. State the question, recommendation and reasoning, and each option's impact. Ask only about current gaps. If missing facts or materials cannot support real options, explain what is missing and request it. Apply the same protocol to questions from the external exploration Skill.
 
 Reference a full PRD by path and relevant sections rather than copying it. Do not reconfirm settled facts; clarify only actual contradictions. OpenSpec skills remain mandatory dependencies. Return to Comet when exploration ends; external skills must not independently enter design, implementation, or archive. Exploration approval does not replace Open's final artifact confirmation.
 

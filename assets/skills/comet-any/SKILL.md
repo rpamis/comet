@@ -10,6 +10,8 @@ Investigate real Skills for the user's goal, then author the application's docum
 
 The Agent writes the entry Skill, business Rule, execution ports, and validators. The SDK preserves the documents, appends execution protocol and common protection rules, and assembles Runtime. Business Rules describe business constraints; Runtime and Guard control actions, approval, and write permissions. Installation uses formal SDK distribution.
 
+When the user must decide the goal, proposal, verification method, or installation, follow [User questions and approvals](../comet/reference/host-check.md#user-questions-and-approvals). Call the matching card and submit the actual reply to the current Action.
+
 ## Start or resume
 
 1. When the creation name is known, run `comet creator status <name> --project <project> --json`, then `comet creator next <name> --project <project> --json`. Preserve the original name and Run; after interruption, inspect the original Action and do not repeat completed work.

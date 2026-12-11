@@ -260,6 +260,45 @@ describe('Chinese Classic efficiency contracts', () => {
     expect(walkthrough).toContain('独立于业务批准');
   });
 
+  it('ships the same platform card and approval protocol in English', async () => {
+    const shared = await fs.readFile(path.join(skillRoot, 'comet/reference/host-check.md'), 'utf8');
+    for (const term of [
+      '`request_user_input_async`',
+      '`multiSelect: true`',
+      '`multiple: true`',
+      'enumeration array',
+      'authorize only the corresponding tool operation',
+      'Use text for that question only',
+      'wait for the actual reply',
+    ])
+      expect(shared).toContain(term);
+
+    for (const relative of [
+      'comet-any/SKILL.md',
+      'comet-classic/reference/decision-point.md',
+      'comet-native/SKILL.md',
+      'comet-native/reference/clarification.md',
+      'comet/reference/change-walkthrough.md',
+    ]) {
+      const content = await fs.readFile(path.join(skillRoot, relative), 'utf8');
+      expect(content, relative).toContain('host-check.md#user-questions-and-approvals');
+    }
+    const clarification = await fs.readFile(
+      path.join(skillRoot, 'comet-native/reference/clarification.md'),
+      'utf8',
+    );
+    const batch = section(clarification, '#### Batch mode', '### Final confirmation');
+    expect(batch).toContain('Keep compatible questions in cards');
+    expect(batch).toContain('stable question IDs');
+    expect(batch).toContain('original IDs and `[blocking]`');
+    expect(clarification).toContain('approval card and wait for explicit confirmation');
+    const walkthrough = await fs.readFile(
+      path.join(skillRoot, 'comet/reference/change-walkthrough.md'),
+      'utf8',
+    );
+    expect(walkthrough).toContain('separate question from proposal approval');
+  });
+
   it('keeps phase confirmations reachable and preserves the selected preset initialization', async () => {
     const entry = await readSkill(zhSkillRoot, 'comet-classic');
     const continueFlow = section(entry, '## 3. 继续完成', '## 每个阶段都必须遵守的规则');

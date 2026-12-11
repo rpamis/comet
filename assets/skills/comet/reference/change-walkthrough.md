@@ -4,7 +4,7 @@ Follow this reference when the user requests a walkthrough and the project setti
 
 ## Choose the output
 
-When the project permits walkthroughs and the user has yet to choose, add an optional choice to the same Native Shape or Classic Open confirmation. Offer “Generate an HTML walkthrough” and “Summary only.” The user can select an output when they confirm the plan. Reuse an explicit request for either output.
+When the project permits walkthroughs and the user has yet to choose, include an optional single-select card in the same Native Shape or Classic Open confirmation round. Follow [User questions and approvals](host-check.md#user-questions-and-approvals) and offer “Generate an HTML walkthrough” and “Summary only.” If the tool can group questions, keep the presentation choice as a separate question from proposal approval. Reuse an explicit request for either output.
 
 Give a summary when no output is selected. If existing approval allows work to continue directly, mention the HTML option in the opening progress update. Carry the explicit choice in the current task's handoff to Build and Verify. On resume, reuse the choice for this change. This presentation choice is independent of business approval and acceptance criteria.
 

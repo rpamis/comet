@@ -4,9 +4,14 @@ All notable changes to @rpamis/comet will be documented in this file.
 
 ## What's Changed [0.6.0] - 2026-12-10
 
+### Changed
+
+- **Workflow questions and approvals**: Native, Classic, and Comet Any use the current platform's single-select, multi-select, or approval cards in both languages. Ambient Resume uses a card when available. Native Batch keeps supported questions in cards and uses text only for questions the available tools cannot present.
+
 ### Fixed
 
 - **Native branch rebind**: Keep an existing delivery branch when continuing a change on a different working branch. Rebind saves the updated workspace and checkpoint immediately. Use `select --rebind --target-branch <branch>` to correct an existing change's delivery target ([#628](https://github.com/rpamis/comet/issues/628)).
+- **Native write protection**: Hooks stop implementation and formal requirement edits after a branch switch until the original branch is restored or the Run is rebound. A Hook event from the current SDK Verifier session also keeps those files read-only under the default edit policy.
 
 ## What's Changed [0.5.9] - 2026-12-09
 

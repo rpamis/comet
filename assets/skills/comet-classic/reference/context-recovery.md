@@ -36,7 +36,7 @@ Read only the text needed for the current step. The Agent judges whether origina
 
 ## Ambient Resume
 
-If Classic was not explicitly invoked but the repository may have an active change, follow scripts.md and pass the current request through stdin to `comet resume-probe . --stdin --json`. Resume automatically only for auto_resume. For ask_user, pick the question and options below by `reason` (follow `comet-classic/reference/decision-point.md`, prefer AskUserQuestion, and only ask when the options are real choices — never a bare “continue?” without options). Do not enter the workflow for out_of_scope/none.
+If Classic was not explicitly invoked but the repository may have an active change, follow scripts.md and pass the current request through stdin to `comet resume-probe . --stdin --json`. Resume automatically only for `auto_resume`. For `ask_user`, pick the question below by `reason` and follow `comet-classic/reference/decision-point.md` to present the available actions in the matching card. Do not enter the workflow for `out_of_scope` or `none`.
 
 | reason                                           | Question and options                                                                                                                                                                                       |
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

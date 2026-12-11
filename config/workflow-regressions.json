@@ -2,6 +2,88 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "native-hook-rejects-branch-binding-mismatch",
+      "behavior": "Native SDK 在工作分支绑定失效时拦截源码和正式需求写入。",
+      "sources": ["report:2026-12-11-comet-hook-rule-skill-alignment"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在临时 Git 项目确认 Native Shape，再从 master 切到 feature。c1db6608d 的打包 Runtime 报告 mismatch，打包 Router 针对源码和 brief 的写入事件却返回 0。",
+      "expected": "打包 Router 拦截两类写入并给出重绑指引；普通文档仍可写；原 Run 重新绑定后两类合法写入恢复。",
+      "forbidden": "在绑定失效时继续写实现或正式需求，或者在 Hook 检查中改动 Run 和批准。",
+      "rootCause": "Native Guard 读取 SDK 阶段后沿用原分支的写权限，没有比较当前 Git 分支与 Run 的工作分支。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-branch-rebind.test.ts",
+          "namePattern": "^packaged Native branch rebind blocks source and formal writes after a branch switch until the original Run is rebound$",
+          "requiredNames": [
+            "packaged Native branch rebind blocks source and formal writes after a branch switch until the original Run is rebound"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "native-hook-verifier-claim-read-only",
+      "behavior": "默认编辑策略下，Native Hook 拒绝当前 SDK Verifier 会话写入源码和正式需求。",
+      "sources": ["report:2026-12-11-comet-hook-rule-skill-alignment"],
+      "coverageLevel": "public-cli",
+      "reproduction": "用打包 Native CLI 在同一会话提交 Build 并领取 Verify。向 c1db6608d 打包 Router 输入携带该会话 ID 的源码写入事件，默认策略返回 0。",
+      "expected": "匹配活动 Verifier 领取记录的事件被拒绝；普通文档与未匹配会话的编辑沿用项目策略，当前候选与 Run 保持原状态。",
+      "forbidden": "把 Verifier 的实现或正式需求写入当成普通用户编辑，或为了拦截它同时阻断其他会话的默认编辑路径。",
+      "rootCause": "Native Guard 没有使用事件会话 ID 和 Runtime 中已有的 Verifier 领取记录。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-branch-rebind.test.ts",
+          "namePattern": "^packaged Native branch rebind keeps claimed Verifier source writes read-only under the default edit policy$",
+          "requiredNames": [
+            "packaged Native branch rebind keeps claimed Verifier source writes read-only under the default edit policy"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "workflow-ambient-resume-card-instructions",
+      "behavior": "Ambient Resume 的双语 Rule 与安装指引要求用匹配卡片取得恢复决定。",
+      "sources": ["report:2026-12-11-comet-hook-rule-skill-alignment"],
+      "coverageLevel": "unit",
+      "reproduction": "检查 c1db6608d 生成的双语项目恢复指引和 Rule。中文 Skill 已采用共享卡片规则，但这两处仍只要求提出问题并等待答复。",
+      "expected": "双语恢复指引和 Rule 都说明如何匹配卡片，仅在没有匹配工具时回退文字，并等待实际答复。",
+      "forbidden": "只按一般文本提问处理有可用卡片的恢复决定，或把发出卡片视为进入流程的批准。",
+      "rootCause": "恢复确认发生在加载工作流 Skill 之前，安装指引和 Rule 未引用同一交互约定。",
+      "tests": [
+        {
+          "file": "test/domains/skill/project-instructions.test.ts",
+          "namePattern": "^Comet project instructions ships card instructions for Ambient Resume in both Rule languages$",
+          "requiredNames": [
+            "Comet project instructions ships card instructions for Ambient Resume in both Rule languages"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        { "layer": "真实平台恢复卡片和模型遵循", "status": "pending", "evidence": [] }
+      ]
+    },
+    {
+      "id": "workflow-english-card-instructions",
+      "behavior": "英文 Skill 使用与中文一致的卡片、Batch 回退和业务审批约定。",
+      "sources": ["report:2026-12-11-comet-hook-rule-skill-alignment"],
+      "coverageLevel": "unit",
+      "reproduction": "检查 c1db6608d 的英文发布 Skill。Native Batch 要求工具装不下时整批回退文本，Classic 优先按 AskUserQuestion 是否存在决定题型。",
+      "expected": "Native、Classic 与 Any 的英文入口引用共享卡片约定，Batch 保留可用卡片和稳定题号，实际批准与输出呈现的偏好分别处理。",
+      "forbidden": "按单个工具是否可用推断整个平台能力，整批回退文字，或用工具操作许可代替业务批准。",
+      "rootCause": "卡片协议在当前分支只更新了中文 Skill，英文入口与参考仍沿用上一版规则。",
+      "tests": [
+        {
+          "file": "test/domains/skill/workflow-optimization-contract.test.ts",
+          "namePattern": "^Chinese Classic efficiency contracts ships the same platform card and approval protocol in English$",
+          "requiredNames": [
+            "Chinese Classic efficiency contracts ships the same platform card and approval protocol in English"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        { "layer": "英文 Skill 真实平台卡片和模型遵循", "status": "pending", "evidence": [] }
+      ]
+    },
+    {
       "id": "workflow-platform-question-card-routing",
       "behavior": "需要用户选择时，按当前会话工具能力调用同题单选或多选卡片。",
       "sources": ["report:2026-12-10-comet-structured-choice-cards"],

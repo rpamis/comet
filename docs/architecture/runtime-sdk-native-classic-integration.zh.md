@@ -10,6 +10,8 @@ Classic 在当前 change 工作区显式执行 `comet state rebind <change>` 时
 
 Native 在原工作区执行 `comet native select <change> --rebind` 时，把空闲 Run 绑定到当前分支，并保留仍存在的原交付分支。原目标与原工作分支相同且该本地分支已不存在时，目标跟随当前分支，以支持重命名。要修正已有 Run 的目标，可由用户指定 `--target-branch <branch>`，即使当前工作分支未变。重绑提交后即用同一 Run 写出 `comet-state.yaml` 顶层状态与 `run_checkpoint`，不等到下一次 Shape 或 Build 交接。[命令入口](../../domains/comet-native/native-select-command.ts) · [状态投影](../../domains/comet-native/native-sdk-state-store.ts)
 
+Hook 从同一 Native SDK Run 读取分支绑定与验收领取记录。源码或正式需求写入遇到分支不匹配时，Hook 提示切回原分支或在确认接管后执行 `select --rebind`。Verify 中，只有事件的会话标识匹配当前验收任务的领取记录时，才额外按 Verifier 只读限制拒绝这两类写入。普通文档和其他会话的编辑按当前项目策略处理。[Native Hook Guard](../../domains/comet-native/native-hook-guard.ts)
+
 跨设备转移进行中的 Supervisor Child Builder 时，先停止原设备上的 Supervisor 与 Child Agent，再在原项目执行 `comet native transfer export <change> --output <新目录> --confirmed-stopped`。将整个私有目录复制到目标设备；它包含父 change 文件、临时分支的 Git bundle、各 worktree 的已跟踪修改补丁与原始文件字节，以及非忽略的未跟踪文件，可能包含源代码或敏感内容。目标设备需有同一项目的 Git 检出、相同的项目配置，且目标分支仍指向导出时的提交。执行 `comet native transfer import --input <目录>` 后，Runtime 在目标检出中恢复 Child 与集成 worktree、父状态文件和 SDK Run，并记录原始与导入后的 checkpoint 哈希。原设备已领取但未提交结果的 Builder 在目标设备保持 `unknown`，需检查转移的代码并核对结果后再继续；导入不会把它视为完成，也不会自动重放。当前仅支持 Child Builder 阶段、尚未进入 Child 检查或集成的 Supervisor；忽略文件和外部依赖不在转移包内。目标项目若已有同名 change、目标分支漂移或包内容不匹配，导入会拒绝。只复制父状态文件仍会因缺少 Child worktree 而停止恢复。
 
 本地自动化覆盖 Native 普通 change、Supervisor 双 Child，以及 Classic full/hotfix/tweak 的关键路径、失败/未知结果与跨 worktree 归属。全量测试、生成 Runtime、发布包 E2E、真实平台 Hook、宿主交接和模型 Eval 需要分别记录当前候选的结果，不能沿用旧候选的通过结论；正在运行、超时或证据缺失的项目仍未完成。新 Native change 创建 SDK Run 并在原路径保留状态文件。Classic 默认创建 SDK Run，仍可用 `--runtime compat` 创建旧格式 change，非 Git 协调目录默认走 compat。显式迁移旧 change 尚未实现；是否提供迁移命令应按真实需求单独决定，不是默认切换的前置条件。

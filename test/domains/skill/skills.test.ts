@@ -3345,14 +3345,14 @@ describe('skills', () => {
       expect(enScripts).not.toContain('<comet-intent-script>');
       expect
         .soft(enDecisionPoint)
-        .toContain('use `AskUserQuestion` for single-select or multi-select choices');
-      expect(enDecisionPoint).toContain('If `AskUserQuestion` cannot be used');
-      expect(enDecisionPoint).toContain('Do not repeatedly retry it at later decision points');
-      expect.soft(enDecisionPoint).toContain('otherwise present clear text options');
+        .toContain('matching single-select, multi-select, or approval card');
+      expect(enDecisionPoint).toContain('host-check.md#user-questions-and-approvals');
+      expect(enDecisionPoint).toContain('If the question needs a text fallback');
+      expect.soft(enDecisionPoint).toContain('present clear options');
       expect(enDecisionPoint).toContain('end the current response');
       expect(enDecisionPoint).toContain('When a question is needed');
       expect(enDecisionPoint).toContain(
-        'wait for the actual answer before running dependent commands',
+        'Wait for the actual answer before running dependent commands',
       );
       expect
         .soft(enDecisionPoint)
@@ -3756,7 +3756,7 @@ describe('skills', () => {
       // Entry and clarification phases link the shared tool priority and fallback rules.
       for (const content of [enComet, enOpen, enDesign]) {
         expect(content).toContain('comet-classic/reference/decision-point.md');
-        expect(content).toContain('AskUserQuestion');
+        expect(content).toContain('card');
       }
       expect(enComet).toContain('`comet-classic/reference/decision-point.md`');
       expect(enComet).toContain('`auto_transition: false`');

@@ -10,6 +10,8 @@
 
 本会话尚未进入 Native 或 Classic 时，环境感知发现的 change 先作为候选。即使只有一个语义相关的 change，或项目已有有效 selection，也先展示名称和阶段，询问本次是否继续该流程，等待用户确认后再加载入口或推进。用户明确调用 Comet Skill，或明确要求继续、验证、归档或提交指定 change（包括明确指向当前 change）时直接进入；只提到名称或一般性的“验证”不算恢复确认。已在流程中的同一会话沿用已有确认，普通继续、答复和上下文恢复不重复询问。用户明确要求在 Native 工作区处理独立修改、本次不使用 Comet 时，执行 `comet native select --none`，成功后进行普通编辑。此决定作用于整个当前工作区，同目录其他会话共享；原 change 和批准可稍后恢复。用户明确恢复时先执行 `comet native select <name>`，再继续原流程。仅询问、只读任务或 `already-in-comet-flow` 不触发取消选择。
 
+恢复确认和流程中的新决定都使用当前会话可用的单选卡、多选卡或业务审批卡。恢复一个候选用单选卡；业务审批工具缺失时，可用单选卡取得明确决定。只有当前问题没有匹配工具时才用文字，收到实际答复后再继续。工具权限批准只授权相应的工具动作。完整约定见 `comet/reference/host-check.md` 的「用户提问与审批」。
+
 开始任务、恢复上下文或切换仓库、分支、change 时执行以下轻量所有权读取；同一任务正常推进沿用当前响应：
 
 1. 读取 `.comet/config.yaml`：`workflows` 表示项目启用的能力，`default_workflow` 只决定 `/comet` 的默认入口。
@@ -28,7 +30,7 @@ Classic 旧项目没有新版配置时只按 Classic legacy fallback 处理，�
 | Classic  | Open、Design、Verify、Archive | Build            |
 
 - Native 的 Verify 保持只读：新旧 Run 均由 Agent 使用平台工具执行必要检查并提交实际结果，平台负责超时、取消和进程清理；旧业务数据自动适配并保留原批准与任务；验收者覆盖全部条目。新 Run 由 Agent 按任务需要选择当前会话或独立只读会话；用户明确要求独立时保留 requireIndependentReview，使用真实的不同会话。旧 Run 按当前 sessionRequirements 执行；发现实现问题时，先记录失败并通过 Native Runtime 回到 Build，再修改实现。点号开头的普通项目文件不因名称而自动成为跨阶段白名单。
-  Native 表中的写入限制用于验收执行者主动实现或修复。用户普通编辑按当前 native.document_writes 策略处理；允许保留编辑时，当前 Agent 在推进前判断真实影响，需求变化重新确认、实现变化修订候选、检查变化只补失效证据。采用 revert 策略时按 Hook 拒绝与恢复指引处理。
+  当 Hook 事件的会话标识匹配当前 Native SDK Verifier 的领取记录时，Hook 拒绝该会话写源码和正式需求材料，包括默认 `native.document_writes: allow` 时。其他编辑按配置和原路径范围处理。Agent 在推进前判断保留编辑的实际影响：需求变化重新确认、实现变化修订候选、检查变化只补失效证据。采用 `revert` 时按 Hook 拒绝与恢复指引处理。
 
 - Classic 的 Verify 只写验证报告和状态等阶段产物，不修改 tasks 或普通项目实现；需要更新任务状态或修复实现时，先执行 `verify-fail` 回到 Build。
 - Native Build 的普通写入权限不覆盖 brief 中未解决的 `[blocking]` 用户决定；出现新决定时按 Native Skill 暂停实现并重新确认。
@@ -49,6 +51,8 @@ Hook 会对多文件和 patch 目标整体裁决。无法归因的事件和仅�
 阶段表只约束普通实现写入。Classic Hook 在阶段判断前固定放行 `.comet` 配置、`.superpowers` 工作区、中性文档和 `hook.allow_paths`；中性文档指根目录与 `docs/`、`doc/`、`documentation/`、`.github/` 下的 Markdown/text 文档及 LICENSE 类文件（OpenSpec 与 Superpowers 流程产物除外）。这些是显式控制或配置白名单，不扩大阶段权限，也不允许在 Verify 更新 tasks。在 `.comet/config.yaml` 设置 `classic.document_evidence: strict` 时，白名单回退为仅根目录 Markdown。
 
 Native 正式产物位于配置解析出的 `<artifact-root>/comet/changes/<change>/`。本机 Runtime 数据位于用户 Comet 数据目录，按 checkout 和 Git worktree 隔离，以命令返回的 `runtimeDir` 为准；项目 `.comet/runtime/native/` 是旧版本布局，不用它推断当前 Run 位置。仅凭文件名、`comet/changes/<name>` 片段或当前存在 active change 不能推断其他目录归属；普通同名 Markdown、非 Comet 工作和明确配置的用户 Hook 输出保持放行。需要写 Native 正式产物时先用 CLI 创建 change，并按拒绝信息给出的完整命令或正确绝对路径修正后重试，不手工改 Runtime 文件或迁移遗留文件。
+
+Native SDK 的当前 Git 分支与 Run 的绑定不一致时，Hook 拒绝写源码和当前正式需求材料。切回原分支即可继续。需要由当前分支接管时，先确认接管并处理尚未结束的原执行，再按 Runtime 返回的 `comet native select <change> --rebind` 恢复同一 Run。
 
 拒绝信息中的诊断动作只用于查看状态，不能代替恢复命令。存在 Runtime 返回的恢复命令时，在指定工作目录执行后重试原操作；如果 `continuation.commandArgs` 已给出下一动作，直接按其参数执行。Native Archive 失败时处理当前响应列出的实际阻塞并执行返回命令。SDK 沿用原 Run 和已接受结果；Compat 仅在返回命令包含时使用 `--confirmed` 或 finish 参数，例如返回的 `comet native archive <change> --confirmed`；SDK 不套用该示例。
 

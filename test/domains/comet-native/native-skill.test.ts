@@ -653,9 +653,9 @@ describe('Comet Native Skills', () => {
           'Implementation choice',
           'create and continuously maintain a decision tree',
           'independent fact-finding can be delegated to subagents',
-          'prefer a structured question',
+          'host-check.md#user-questions-and-approvals',
           'Sequential mode submits one single-choice or multiple-choice question',
-          'Batch mode submits the complete current question set',
+          'Batch mode first identifies the full set of questions',
           '`prepare-shape-confirmation`',
           'do not create another confirmation blocker',
         ],
@@ -706,7 +706,7 @@ describe('Comet Native Skills', () => {
     );
     const enBatch = section(en, 'batch-mode');
     expect(enBatch.indexOf('Before asking, save all questions')).toBeLessThan(
-      enBatch.indexOf('Ask the complete current set at once'),
+      enBatch.indexOf('Submit the questions'),
     );
     expect(enBatch).toContain('Keep each independent decision as a separate question');
     expect(enBatch).toContain('Never reuse an existing ID for another question');
@@ -1092,7 +1092,7 @@ describe('Comet Native Skills', () => {
             ]
           : [
               "Carry out and verify the user's existing delivery instruction",
-              'selection UI or a short text menu',
+              'present the available options and effects in a single-select card',
               'Pushing, opening a PR, and deleting the change branch each require explicit authorization',
             ];
       for (const term of requirements) expect(instructions).toContain(term);
@@ -1107,7 +1107,7 @@ describe('Comet Native Skills', () => {
           '当前目录有未提交工作',
           '已有其他 active Native change',
           'Runtime 默认的 `current`',
-          '结构化单选工具',
+          '单选卡',
           '| A | 当前目录（`current`）',
           '| B | 新分支（`branch`）',
           '| C | 新 worktree（`worktree`）',
@@ -1121,7 +1121,7 @@ describe('Comet Native Skills', () => {
           'current directory has uncommitted work',
           'Another active Native change exists',
           "Runtime's default `current`",
-          'structured single-choice tool',
+          'single-select card',
           '| A | Current directory (`current`)',
           '| B | New branch (`branch`)',
           '| C | New worktree (`worktree`)',

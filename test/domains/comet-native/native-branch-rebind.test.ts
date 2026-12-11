@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 
 const runtime = path.resolve('assets/skills/comet-native/scripts/comet-native-runtime.mjs');
+const router = path.resolve('assets/skills/comet/scripts/comet-hook-router.mjs');
 const name = 'keel-generator-cli';
 const feature = 'feature/keel-generator-cli';
 
@@ -36,6 +37,25 @@ describe('packaged Native branch rebind', () => {
     return output.data;
   };
   const stateFile = () => fs.readFile(path.join(change, 'comet-state.yaml'), 'utf8');
+  const hook = (target: string, sessionId?: string) => {
+    const result = spawnSync(
+      process.execPath,
+      [router, '--platform', 'codex', '--project-root', root],
+      {
+        cwd: root,
+        encoding: 'utf8',
+        input: JSON.stringify({
+          cwd: root,
+          session_id: sessionId,
+          tool_name: 'Write',
+          tool_input: { file_path: target },
+        }),
+        timeout: 30_000,
+      },
+    );
+    expect(result.error).toBeUndefined();
+    return result;
+  };
 
   beforeEach(async () => {
     root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'comet-native-rebind-')));
@@ -56,7 +76,7 @@ describe('packaged Native branch rebind', () => {
     await fs.rm(root, { recursive: true, force: true });
   });
 
-  it('preserves the existing delivery branch when taking over an approved Run', async () => {
+  async function approveShape() {
     cli('new', name);
     await fs.writeFile(
       path.join(change, 'brief.md'),
@@ -84,6 +104,10 @@ describe('packaged Native branch rebind', () => {
       '--expected-action',
       'confirm-shape',
     );
+  }
+
+  it('preserves the existing delivery branch when taking over an approved Run', async () => {
+    await approveShape();
     const before = parse(await stateFile());
     expect(before).toMatchObject({
       phase: 'build',
@@ -108,6 +132,70 @@ describe('packaged Native branch rebind', () => {
     expect(after.run_checkpoint.run.waits).toEqual(before.run_checkpoint.run.waits);
     expect(after.run_checkpoint.run.actions).toEqual(before.run_checkpoint.run.actions);
     expect(git('rev-parse', 'master')).toBe(masterCommit);
+  });
+
+  it('blocks source and formal writes after a branch switch until the original Run is rebound', async () => {
+    await approveShape();
+    const before = await stateFile();
+    git('tag', 'master');
+    expect(hook('src/index.ts').status).toBe(0);
+    git('switch', '-c', feature);
+
+    expect(cli('status', name).workspace.bindingState).toBe('mismatch');
+    for (const target of ['src/index.ts', path.join(change, 'brief.md')]) {
+      const blocked = hook(target);
+      expect(blocked.status, blocked.stderr).toBe(2);
+      expect(blocked.stderr).toContain(`comet native select ${name} --rebind`);
+    }
+    expect(hook('docs/guide.md').status).toBe(0);
+    expect(await stateFile()).toBe(before);
+
+    cli('select', name, '--rebind');
+    expect(hook('src/index.ts').status).toBe(0);
+    expect(hook(path.join(change, 'brief.md')).status).toBe(0);
+  });
+
+  it('keeps claimed Verifier source writes read-only under the default edit policy', async () => {
+    await approveShape();
+    const session = 'fixture-verifier';
+    const build = cli('next', name, '--session', session);
+    const resultFile = path.join(root, 'builder-result.json');
+    await fs.writeFile(
+      resultFile,
+      JSON.stringify({
+        status: 'succeeded',
+        output: {
+          summary: 'Implemented in fixture.',
+          addressedAcceptanceIds: ['A1'],
+          checks: [],
+          knownLimits: [],
+        },
+      }),
+    );
+    const verify = cli(
+      'next',
+      name,
+      '--result',
+      resultFile,
+      '--action',
+      build.task.actionId,
+      '--session',
+      session,
+      '--review',
+      'current-session',
+    );
+    expect(verify).toMatchObject({ phase: 'verify', task: { role: 'verify', session } });
+    const before = await stateFile();
+
+    for (const target of ['src/index.ts', path.join(change, 'brief.md')]) {
+      const blocked = hook(target, session);
+      expect(blocked.status, blocked.stderr).toBe(2);
+      expect(blocked.stderr).toContain('The current Native Verifier session is read-only');
+    }
+    expect(hook('docs/guide.md', session).status).toBe(0);
+    expect(hook('src/index.ts', 'another-session').status).toBe(0);
+    expect(hook('src/index.ts').status).toBe(0);
+    expect(await stateFile()).toBe(before);
   });
 
   it('persists the rebound workspace and checkpoint before Shape preparation', async () => {

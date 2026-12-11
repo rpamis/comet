@@ -11,6 +11,7 @@ import {
 } from './native-sdk-cancellation.js';
 import { listNativeSdkHistoryPartitions } from './native-sdk-history-discovery.js';
 
+import { inspectGitWorktree } from '../../platform/paths/git-worktree.js';
 import type { CometHookRequest } from '../../platform/process/hook-adapter.js';
 import {
   normalizeCometHookTargets,
@@ -18,6 +19,7 @@ import {
   readCometHookRequest,
 } from '../../platform/process/hook-adapter.js';
 import { memoizedHookRead } from '../../platform/process/hook-read-cache.js';
+import type { WorkflowRun } from '../engine/runtime.js';
 import { readSdkChangeOwner } from '../workflow-contract/change-runtime-owner.js';
 import { configuredHookWritePath } from '../workflow-contract/hook-write-policy.js';
 import type { CometHookDecision } from '../workflow-contract/hook.js';
@@ -224,7 +226,7 @@ interface ActiveNativeContext {
   changes: Array<
     | { kind: 'legacy'; state: NativeChangeState }
     | { kind: 'portable'; state: NativePortableState }
-    | { kind: 'sdk'; state: NativePortableState; cancelling: boolean }
+    | { kind: 'sdk'; state: NativePortableState; run: WorkflowRun }
   >;
 }
 
@@ -250,9 +252,9 @@ async function inspectPortableWriteTargets(options: {
   paths: NativeProjectPaths;
   state: NativePortableState;
   request: NativeHookRequest;
-  runtimeFormat?: 'compat' | 'sdk';
+  sdkRun?: WorkflowRun;
 }): Promise<NativeHookGuardResult> {
-  const { projectRoot, paths, state, request } = options;
+  const { projectRoot, paths, state, request, sdkRun } = options;
 
   const changeDir = nativePortableChangeDir(paths, state.name);
   const formalTargets: string[] = [];
@@ -359,10 +361,7 @@ async function inspectPortableWriteTargets(options: {
       change: state.name,
     };
   }
-  if (
-    options.runtimeFormat === 'sdk' &&
-    (formalTargets.length > 0 || implementationTargets.length > 0)
-  ) {
+  if (sdkRun && (formalTargets.length > 0 || implementationTargets.length > 0)) {
     const moved = await readNativeBuildWorkspace(projectRoot, state.name);
     if (moved)
       return {
@@ -372,6 +371,36 @@ async function inspectPortableWriteTargets(options: {
         phase: state.phase,
         change: state.name,
       };
+    const boundBranch = state.workspace.change_branch;
+    const branch = boundBranch === null ? null : inspectGitWorktree(projectRoot).currentBranch;
+    if (branch !== boundBranch) {
+      return {
+        allowed: false,
+        reason: `Native change ${state.name} is bound to branch ${boundBranch}, but the current branch is ${branch ?? '(detached or unavailable)'}. Switch back or, after confirming the new branch and settling the original executions, run comet native select ${state.name} --rebind in this workspace.`,
+        workflow: 'native',
+        phase: state.phase,
+        change: state.name,
+      };
+    }
+    if (
+      state.phase === 'verify' &&
+      request.sessionId &&
+      sdkRun.actions.some(
+        (action) =>
+          action.stepId === 'verify.verifier' &&
+          (action.status === 'running' || action.status === 'unknown') &&
+          action.claim?.sessionId === request.sessionId,
+      )
+    ) {
+      return {
+        allowed: false,
+        reason:
+          'The current Native Verifier session is read-only for implementation and formal requirements. Use the latest continuation to report findings or request a revision before editing.',
+        workflow: 'native',
+        phase: state.phase,
+        change: state.name,
+      };
+    }
   }
   if (formalTargets.length > 0)
     return {
@@ -392,10 +421,7 @@ async function inspectPortableWriteTargets(options: {
       };
     }
     if (state.phase === 'build') {
-      if (
-        options.runtimeFormat === 'sdk' &&
-        (await listNativeSdkBuildPeers(projectRoot, state.name)).length > 0
-      ) {
+      if (sdkRun && (await listNativeSdkBuildPeers(projectRoot, state.name)).length > 0) {
         return {
           allowed: false,
           reason: `Native change ${state.name} shares a planning workspace. Run comet native next ${state.name} --project-root ${JSON.stringify(projectRoot)} --json to prepare its Build worktree before writing implementation.`,
@@ -560,7 +586,7 @@ async function activeNativeContextImpl(projectRoot: string): Promise<ActiveNativ
             state.archived || (await isNativeSdkCancellationComplete({ projectRoot, run }));
           return {
             status: 'fulfilled',
-            value: inactive ? null : { kind: 'sdk', state, cancelling: run.status === 'cancelled' },
+            value: inactive ? null : { kind: 'sdk', state, run },
           };
         }
         if (await isNativePortableChange(paths, name)) {
@@ -603,7 +629,7 @@ async function selectedNativeContextImpl(
         state.archived || (await isNativeSdkCancellationComplete({ projectRoot, run }));
       return {
         paths,
-        changes: inactive ? [] : [{ kind: 'sdk', state, cancelling: run.status === 'cancelled' }],
+        changes: inactive ? [] : [{ kind: 'sdk', state, run }],
       };
     }
     if (await isNativePortableChange(paths, name)) {
@@ -649,13 +675,13 @@ export async function resolveActiveNativeHookChange(
 }
 
 export function parseNativeHookRequest(source: string): NativeHookRequest {
-  const { intent, targets, writes } = parseCometHookRequest(source);
-  return { intent, targets, ...(writes ? { writes } : {}) };
+  const { intent, targets, writes, sessionId } = parseCometHookRequest(source);
+  return { intent, targets, ...(writes ? { writes } : {}), ...(sessionId ? { sessionId } : {}) };
 }
 
 export async function readNativeHookRequest(): Promise<NativeHookRequest> {
-  const { intent, targets, writes } = await readCometHookRequest();
-  return { intent, targets, ...(writes ? { writes } : {}) };
+  const { intent, targets, writes, sessionId } = await readCometHookRequest();
+  return { intent, targets, ...(writes ? { writes } : {}), ...(sessionId ? { sessionId } : {}) };
 }
 
 /** Inspect only targets that can be attributed to Native before workflow ownership is resolved. */
@@ -865,7 +891,7 @@ export async function inspectNativeHookGuard(
       change: state.name,
     };
   }
-  if (change.kind === 'sdk' && change.cancelling) {
+  if (change.kind === 'sdk' && change.run.status === 'cancelled') {
     return {
       allowed: false,
       reason: `Native change ${state.name} is cancelling; confirm the original executions stopped and finish cancellation cleanup before writing`,
@@ -880,7 +906,7 @@ export async function inspectNativeHookGuard(
       paths: context.paths,
       state: change.state,
       request,
-      runtimeFormat: change.kind === 'sdk' ? 'sdk' : 'compat',
+      sdkRun: change.kind === 'sdk' ? change.run : undefined,
     });
   }
 

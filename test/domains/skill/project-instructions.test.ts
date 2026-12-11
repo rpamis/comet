@@ -97,6 +97,36 @@ describe('Comet project instructions', () => {
     },
   );
 
+  it('ships card instructions for Ambient Resume in both Rule languages', async () => {
+    const variants = [
+      ['zh', '', ['单选卡', '多选卡', '业务审批卡', '实际答复', '匹配工具时才用文字']],
+      [
+        'en',
+        '.en',
+        [
+          'single-select',
+          'multi-select',
+          'business approval card',
+          'actual reply',
+          'no matching tool',
+        ],
+      ],
+    ] as const;
+    for (const [language, suffix, terms] of variants) {
+      await installCometProjectInstructions(tmpDir, language);
+      const instructions = await fs.readFile(path.join(tmpDir, 'AGENTS.md'), 'utf8');
+      const question = instructions.split(/\r?\n/u).find((line) => line.includes('`ask_user`'));
+      const rule = await fs.readFile(
+        path.resolve(`assets/skills/comet/rules/comet-workflow-guard${suffix}.md`),
+        'utf8',
+      );
+      for (const term of terms) {
+        expect(question).toContain(term);
+        expect(rule).toContain(term);
+      }
+    }
+  });
+
   it.each(['@AGENTS.md', '@./AGENTS.md'])(
     'keeps a direct %s import in CLAUDE.md single-sourced',
     async (importPath) => {
