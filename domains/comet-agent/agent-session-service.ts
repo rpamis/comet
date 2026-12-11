@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
@@ -45,10 +46,13 @@ export interface AgentSessionService {
   reply(sessionId: string, turnId: string, requestId: string, answer: AgentAnswer): Promise<void>;
   stop(sessionId: string, turnId: string): Promise<void>;
   reconcile(sessionId: string, turnId: string): Promise<AgentSessionSnapshot>;
+  activeTurnCount(): number;
+  stopActiveTurns(): Promise<void>;
   close(): void;
 }
 
 interface Execution {
+  readonly mode: 'send' | 'observe';
   readonly controller: AbortController;
   readonly transport: AgentTransport;
   readonly replies: Map<string, Promise<void>>;
@@ -346,8 +350,13 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
     notify(turn.sessionId);
   }
 
-  function beginExecution(turnId: string, transport: AgentTransport): Execution {
+  function beginExecution(
+    turnId: string,
+    transport: AgentTransport,
+    mode: Execution['mode'],
+  ): Execution {
     const execution: Execution = {
+      mode,
       controller: new AbortController(),
       replies: new Map(),
       transport,
@@ -378,7 +387,9 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
     }
   }
 
-  return {
+  const ownedExecutions = () => [...active].filter(([, execution]) => execution.mode === 'send');
+
+  const service: AgentSessionService = {
     getSettings,
     setEnabled(enabled) {
       assertOpen();
@@ -564,7 +575,7 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
       });
       if (submitted.transport) {
         const { session, turn, transport } = submitted;
-        const execution = beginExecution(turn.id, transport);
+        const execution = beginExecution(turn.id, transport, 'send');
         notify(session.id);
         if (active.get(turn.id) === execution)
           void drive(session, turn, execution, text).catch(() => {});
@@ -710,7 +721,7 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
       assertEnabled();
       if (active.has(turnId) || isTerminal(store.turn(turnId)!.status))
         return snapshot(store.session(sessionId)!);
-      const execution = beginExecution(turnId, transport);
+      const execution = beginExecution(turnId, transport, 'observe');
       try {
         const observed = await transport.reconcile(context(session, turn, execution), (event) =>
           onEvent(turnId, execution, event),
@@ -726,6 +737,33 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
       assertOpen();
       return snapshot(store.session(sessionId)!);
     },
+    activeTurnCount: () => ownedExecutions().length,
+    async stopActiveTurns() {
+      await Promise.all(
+        ownedExecutions().map(async ([turnId, execution]) => {
+          const turn = store.turn(turnId)!;
+          const signal = execution.controller.signal;
+          // A stop acknowledgement precedes the terminal event on some transports.
+          const deadline = AbortSignal.timeout(10_000);
+          try {
+            await Promise.all([
+              service.stop(turn.sessionId, turnId),
+              once(signal, 'abort', { signal: deadline }),
+            ]);
+            if (!isTerminal(store.turn(turnId)!.status))
+              throw new Error('The Agent connection closed before confirming the turn stopped.');
+          } catch (error) {
+            throw new AgentSessionError(
+              'outcome-unknown',
+              'Could not confirm that Agent stopped.',
+              {
+                cause: error,
+              },
+            );
+          }
+        }),
+      );
+    },
     close() {
       if (closed) return;
       closed = true;
@@ -734,4 +772,5 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
       store.close();
     },
   };
+  return service;
 }

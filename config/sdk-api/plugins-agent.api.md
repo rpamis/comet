@@ -262,6 +262,8 @@ export class AgentSessionError extends Error {
 // @public (undocumented)
 export interface AgentSessionService {
     // (undocumented)
+    activeTurnCount(): number;
+    // (undocumented)
     close(): void;
     // (undocumented)
     getSession(sessionId: string): AgentSessionSnapshot;
@@ -288,6 +290,8 @@ export interface AgentSessionService {
     setEnabled(enabled: boolean): AgentSettings;
     // (undocumented)
     stop(sessionId: string, turnId: string): Promise<void>;
+    // (undocumented)
+    stopActiveTurns(): Promise<void>;
     // (undocumented)
     subscribe(sessionId: string, afterCursor: number, listener: (event: AgentEvent) => void): () => void;
 }

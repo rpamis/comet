@@ -281,6 +281,10 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
     send,
     subscribe,
     interact,
+    activeTurnCount: () => agent?.activeTurnCount() ?? 0,
+    stopActiveTurns: async () => {
+      await agent?.stopActiveTurns();
+    },
     close() {
       for (const stream of streams) stream.end();
       agent?.close();

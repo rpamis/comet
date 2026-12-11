@@ -11,6 +11,8 @@ All notable changes to @rpamis/comet will be documented in this file.
 
 - **Dashboard Agent chat**: Enable Agent in Settings to open Chat from the sidebar. Check local platform connections, start conversations in an existing worktree, and respond to platform questions and tool requests. Link a conversation to an existing Run to review its proposal and submit supported decisions to the original Runtime. Reopen Chat to read past answers and check an interrupted turn ([#629](https://github.com/rpamis/comet/issues/629)).
 
+- **Comet Desktop for Windows**: Install the standalone app, open a project folder, and use the bundled Dashboard and opt-in Agent Chat. Close the window while a turn runs and reopen it from the app launcher ([#629](https://github.com/rpamis/comet/issues/629)).
+
 ### Changed
 
 - **Workflow questions and approvals**: Native, Classic, and Comet Any use the current platform's single-select, multi-select, or approval cards in both languages. Ambient Resume uses a card when available. Native Batch keeps supported questions in cards and uses text only for questions the available tools cannot present.

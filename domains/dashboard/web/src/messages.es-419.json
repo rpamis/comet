@@ -1,4 +1,6 @@
 {
+  "打开项目文件夹": "Abrir carpeta del proyecto",
+  "无法打开项目": "No se pudo abrir el proyecto",
   "任务上下文超时（秒）": "Tiempo de espera del contexto de la tarea (segundos)",
   "运行 comet task 时等待记忆与项目知识的总时间，10 至 60 秒。": "Tiempo total de espera de comet task para recuperar la memoria y el conocimiento del proyecto, de 10 a 60 segundos.",
   "完整流程": "Flujo de trabajo completo",

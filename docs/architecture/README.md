@@ -8,6 +8,7 @@ flowchart LR
     Agent --> Any[Comet Any]
     Agent --> Eval[Comet Eval]
     Agent --> Dashboard[Comet Dashboard]
+    Desktop[Comet Desktop] --> Dashboard
     Agent --> Chat[Comet Agent 会话]
     Chat -->|会话传输| Adapter[平台适配器]
     Skill --> Workflow[Native 与 Classic]
@@ -27,7 +28,7 @@ flowchart LR
 | [Comet Skill](comet-skill.zh.md)         | 内置 Skill 与平台安装、结构化 Skill 包、独立 Skill Run | `/comet`、`comet skill`                            |
 | [Comet Any](comet-any.zh.md)             | 创作方案、固定应用、分发预览与安装                     | `/comet-any`、`comet creator`、`comet application` |
 | [Comet Eval](comet-eval.zh.md)           | 评估输入、用例、执行结果、报告与基线资格               | `comet eval`、Dashboard 的 Eval 页面               |
-| [Comet Dashboard](comet-dashboard.zh.md) | 项目和 Run 的查询、索引、展示与明确的管理操作          | `comet dashboard`                                  |
+| [Comet Dashboard](comet-dashboard.zh.md) | 项目和 Run 的查询、索引、展示与明确的管理操作          | `comet dashboard`、Comet Desktop                   |
 | [Comet Agent](comet-agent.zh.md)         | 可选插件设置、会话绑定、轮次与公开事件                | `@rpamis/comet/plugins/agent`                        |
 | [Comet SDK](comet-sdk.zh.md)             | 版本化工作流、Run 推进、Action 回报和恢复契约          | `@rpamis/comet/runtime`、应用和插件导出            |
 
@@ -35,7 +36,7 @@ flowchart LR
 
 ## 代码和状态归属
 
-- `app/` 接收 CLI 输入并调用领域入口，`domains/` 管理领域决策和用例，`platform/` 适配文件、进程、Git 与 Agent 平台。`plugin/` 负责平台入口，`assets/` 随包分发 Skill 和由源码生成的 Runtime。
+- `app/` 提供 CLI 和桌面入口并调用领域能力，`domains/` 管理领域决策和用例，`platform/` 适配文件、进程、Git 与 Agent 平台。`plugin/` 负责平台入口，`assets/` 随包分发 Skill 和由源码生成的 Runtime。
 - 新建 Native 和 Classic Change 的 SDK Run 负责推进。各自领域保有方案、候选、验收、交付等规则及可读状态投影。已有旧格式由对应兼容运行时处理。入口依据当前选择路由到一个工作流，两个工作流各自维护目录与写入规则。详见 [Native/Classic 接入与恢复](runtime-sdk-native-classic-integration.zh.md)。
 - 创作、工作流执行和评估有各自的身份。Creator Run 固定创作和交付决定，应用 Run 执行业务，Eval Run 保留实验记录。关联使用已记录的应用身份和证据。Dashboard 从这些来源读取并聚合。
 - 通用术语见 [Comet 工作流语言](../../CONTEXT.md)。跨领域入口、依赖方向及兼容门面由 [仓库布局契约](../../config/repository-layout.json) 和 `pnpm lint:architecture` 检查。

@@ -634,7 +634,7 @@
       }
     ]
   },
-  "appModules": ["cli", "commands"],
+  "appModules": ["cli", "commands", "desktop"],
   "domainModules": [
     "agent-learning",
     "bundle",

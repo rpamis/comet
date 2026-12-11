@@ -1,4 +1,6 @@
 {
+  "打开项目文件夹": "Open project folder",
+  "无法打开项目": "Could not open the project",
   "任务上下文超时（秒）": "Task context timeout (seconds)",
   "运行 comet task 时等待记忆与项目知识的总时间，10 至 60 秒。": "Total time to wait for memory and project knowledge when running comet task, from 10 to 60 seconds.",
   "完整流程": "Full workflow",

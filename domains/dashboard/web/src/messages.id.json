@@ -1,4 +1,6 @@
 {
+  "打开项目文件夹": "Buka folder proyek",
+  "无法打开项目": "Tidak dapat membuka proyek",
   "任务上下文超时（秒）": "Batas waktu konteks tugas (detik)",
   "运行 comet task 时等待记忆与项目知识的总时间，10 至 60 秒。": "Total waktu tunggu comet task untuk mengambil memori dan pengetahuan proyek, antara 10 dan 60 detik.",
   "完整流程": "Alur kerja penuh",

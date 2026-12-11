@@ -1,7 +1,10 @@
 import path from 'path';
 import { collectDashboardSnapshot } from '../../domains/dashboard/collector.js';
 import { openInBrowser } from '../../domains/dashboard/open-browser.js';
-import { startDashboardServer } from '../../domains/dashboard/server.js';
+import {
+  startDashboardServer,
+  type DashboardServerOptions,
+} from '../../domains/dashboard/server.js';
 import { createDefaultDashboardPluginHostFactory } from '../../domains/dashboard/default-plugin-host.js';
 
 import { discoverDashboardProjectRoot } from '../../domains/dashboard/project-root.js';
@@ -33,11 +36,7 @@ export async function dashboardCommand(
   }
 
   const port = normalizePort(options.port);
-  const handle = await startDashboardServer({
-    projectPath,
-    port,
-    pluginHost: createDefaultDashboardPluginHostFactory(),
-  });
+  const handle = await startCometDashboard({ projectPath, port });
 
   console.log(`Comet Dashboard running at ${handle.url}`);
   console.log('Press Ctrl+C to stop.');
@@ -48,6 +47,15 @@ export async function dashboardCommand(
 
   await waitForExitSignal();
   await handle.close();
+}
+
+export function startCometDashboard(
+  options: Pick<DashboardServerOptions, 'projectPath' | 'port' | 'desktop'>,
+) {
+  return startDashboardServer({
+    ...options,
+    pluginHost: createDefaultDashboardPluginHostFactory(),
+  });
 }
 
 function normalizePort(raw: number | undefined): number | undefined {
