@@ -38,12 +38,14 @@
 <a href="https://trendshift.io/repositories/38989?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-38989" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/38989" alt="rpamis%2Fcomet | Trendshift" width="250" height="55"/></a>
 </p>
 
-## 💎 후원
-
 > [Bilibili 영상](https://www.bilibili.com/video/BV1y4Gi6CEo1/?spm_id_from=333.1387.homepage.video_card.click&vd_source=d22726fe6b108647dbebf1c5d8817377)
 > [더우인](https://www.douyin.com/search/comet?aid=cd8fcc82-498b-4d59-8860-617deb719412&modal_id=7646429015808936293&type=general)
 
-> [후원사로 참여하고 싶으신가요?](mailto:benyuanming@gmail.com)
+## 💎 후원
+
+개인과 팀은 Comet을 후원해 지속적인 개발, 문서 유지보수, 모델 평가를 지원할 수 있습니다.
+
+[후원 등급과 혜택 보기](https://docs.comet.rpamis.com/en/sponsor) · [이메일로 후원 문의하기](mailto:benyuanming@gmail.com)
 
 ## Comet이란?
 

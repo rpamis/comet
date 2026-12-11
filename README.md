@@ -38,12 +38,14 @@
 <a href="https://trendshift.io/repositories/38989?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-38989" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/38989" alt="rpamis%2Fcomet | Trendshift" width="250" height="55"/></a>
 </p>
 
-## 💎 Sponsorship
-
 > [Bilibili video](https://www.bilibili.com/video/BV1y4Gi6CEo1/?spm_id_from=333.1387.homepage.video_card.click&vd_source=d22726fe6b108647dbebf1c5d8817377)
 > [DouYin](https://www.douyin.com/search/comet?aid=cd8fcc82-498b-4d59-8860-617deb719412&modal_id=7646429015808936293&type=general)
 
-> [Want to be featured here?](mailto:benyuanming@gmail.com)
+## 💎 Sponsorship
+
+Individuals and teams can sponsor Comet to support ongoing development, documentation, and model evaluation.
+
+[View sponsorship tiers and benefits](https://docs.comet.rpamis.com/en/sponsor) · [Email us about sponsorship](mailto:benyuanming@gmail.com)
 
 ## What is Comet?
 
