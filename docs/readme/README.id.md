@@ -43,28 +43,7 @@
 > [Video di Bilibili](https://www.bilibili.com/video/BV1y4Gi6CEo1/?spm_id_from=333.1387.homepage.video_card.click&vd_source=d22726fe6b108647dbebf1c5d8817377)
 > [Douyin](https://www.douyin.com/search/comet?aid=cd8fcc82-498b-4d59-8860-617deb719412&modal_id=7646429015808936293&type=general)
 
-Proyek ini didukung oleh [Cubence](https://cubence.com?source=comet).
-
 > [Ingin tampil di sini?](mailto:benyuanming@gmail.com)
-
-<details open>
-<summary>Klik untuk menutup bagian ini</summary>
-
-<table width="100%">
-  <tr>
-    <td width="25%" align="center" valign="middle">
-      <a href="https://cubence.com?source=comet">
-        <img src="https://github.com/rpamis/comet/blob/master/img/Cubence.png" alt="Sponsor Cubence" width="180">
-      </a>
-    </td>
-    <td width="75%" align="left" valign="middle">
-      <p>Cubence menyediakan gateway yang stabil dan efisien untuk mengakses API berbagai model bahasa besar terkemuka. Harganya terjangkau dan tersedia grup khusus untuk alat pengembangan populer seperti Claude Code dan Codex.</p>
-      <p><a href="https://cubence.com?source=comet">Gunakan kupon <code>COMET</code> untuk mendapat diskon 10% saat mengisi ulang.</a></p>
-    </td>
-  </tr>
-</table>
-
-</details>
 
 ## Apa itu Comet?
 

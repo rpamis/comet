@@ -43,28 +43,7 @@
 > [Video su Bilibili](https://www.bilibili.com/video/BV1y4Gi6CEo1/?spm_id_from=333.1387.homepage.video_card.click&vd_source=d22726fe6b108647dbebf1c5d8817377)
 > [Douyin](https://www.douyin.com/search/comet?aid=cd8fcc82-498b-4d59-8860-617deb719412&modal_id=7646429015808936293&type=general)
 
-Il progetto è sostenuto da [Cubence](https://cubence.com?source=comet).
-
 > [Vuoi comparire qui?](mailto:benyuanming@gmail.com)
-
-<details open>
-<summary>Comprimi questa sezione</summary>
-
-<table width="100%">
-  <tr>
-    <td width="25%" align="center" valign="middle">
-      <a href="https://cubence.com?source=comet">
-        <img src="https://github.com/rpamis/comet/blob/master/img/Cubence.png" alt="Sponsor Cubence" width="180">
-      </a>
-    </td>
-    <td width="75%" align="left" valign="middle">
-      <p>Cubence riunisce le API dei principali modelli linguistici in un gateway stabile ed efficiente. Offre prezzi accessibili e gruppi dedicati agli strumenti di sviluppo più diffusi, tra cui Claude Code e Codex.</p>
-      <p><a href="https://cubence.com?source=comet">Usa il codice <code>COMET</code> per ottenere il 10% di sconto sulle ricariche.</a></p>
-    </td>
-  </tr>
-</table>
-
-</details>
 
 ## Che cos’è Comet?
 

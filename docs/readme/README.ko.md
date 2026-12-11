@@ -43,28 +43,7 @@
 > [Bilibili 영상](https://www.bilibili.com/video/BV1y4Gi6CEo1/?spm_id_from=333.1387.homepage.video_card.click&vd_source=d22726fe6b108647dbebf1c5d8817377)
 > [더우인](https://www.douyin.com/search/comet?aid=cd8fcc82-498b-4d59-8860-617deb719412&modal_id=7646429015808936293&type=general)
 
-[Cubence](https://cubence.com?source=comet)가 이 프로젝트를 후원합니다.
-
 > [후원사로 참여하고 싶으신가요?](mailto:benyuanming@gmail.com)
-
-<details open>
-<summary>후원사 소개 접기</summary>
-
-<table width="100%">
-  <tr>
-    <td width="25%" align="center" valign="middle">
-      <a href="https://cubence.com?source=comet">
-        <img src="https://github.com/rpamis/comet/blob/master/img/Cubence.png" alt="후원사 Cubence" width="180">
-      </a>
-    </td>
-    <td width="75%" align="left" valign="middle">
-      <p>Cubence는 주요 대규모 언어 모델의 API를 한곳에서 이용할 수 있는 안정적이고 효율적인 게이트웨이입니다. 합리적인 가격으로 Claude Code, Codex 등 주요 개발 도구 전용 그룹을 제공합니다.</p>
-      <p><a href="https://cubence.com?source=comet">쿠폰 코드 <code>COMET</code>을 사용하면 충전 금액의 10%를 할인받을 수 있습니다.</a></p>
-    </td>
-  </tr>
-</table>
-
-</details>
 
 ## Comet이란?
 

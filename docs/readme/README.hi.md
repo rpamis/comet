@@ -43,28 +43,7 @@
 > [Bilibili पर वीडियो](https://www.bilibili.com/video/BV1y4Gi6CEo1/?spm_id_from=333.1387.homepage.video_card.click&vd_source=d22726fe6b108647dbebf1c5d8817377)
 > [Douyin](https://www.douyin.com/search/comet?aid=cd8fcc82-498b-4d59-8860-617deb719412&modal_id=7646429015808936293&type=general)
 
-इस परियोजना को [Cubence](https://cubence.com?source=comet) का सहयोग मिलता है।
-
 > [यहाँ अपना नाम देखना चाहते हैं?](mailto:benyuanming@gmail.com)
-
-<details open>
-<summary>विवरण समेटें</summary>
-
-<table width="100%">
-  <tr>
-    <td width="25%" align="center" valign="middle">
-      <a href="https://cubence.com?source=comet">
-        <img src="https://github.com/rpamis/comet/blob/master/img/Cubence.png" alt="प्रायोजक Cubence" width="180">
-      </a>
-    </td>
-    <td width="75%" align="left" valign="middle">
-      <p>Cubence एक स्थिर और कुशल गेटवे है जो प्रमुख बड़े भाषा मॉडलों की API को एक जगह उपलब्ध कराता है। किफ़ायती दरों पर Claude Code और Codex जैसे लोकप्रिय विकास उपकरणों के लिए समर्पित समूह भी मिलते हैं।</p>
-      <p><a href="https://cubence.com?source=comet">रिचार्ज पर 10% की छूट पाने के लिए <code>COMET</code> कूपन का उपयोग करें।</a></p>
-    </td>
-  </tr>
-</table>
-
-</details>
 
 ## Comet क्या है?
 

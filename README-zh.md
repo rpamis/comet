@@ -43,28 +43,7 @@
 > [Bilibili video](https://www.bilibili.com/video/BV1y4Gi6CEo1/?spm_id_from=333.1387.homepage.video_card.click&vd_source=d22726fe6b108647dbebf1c5d8817377)
 > [抖音](https://www.douyin.com/search/comet?aid=cd8fcc82-498b-4d59-8860-617deb719412&modal_id=7646429015808936293&type=general)
 
-本项目由 [Cubence](https://cubence.com?source=comet) 赞助。
-
 > [想出现在这里？](mailto:benyuanming@gmail.com)
-
-<details open>
-<summary>点击收起</summary>
-
-<table width="100%">
-  <tr>
-    <td width="25%" align="center" valign="middle">
-      <a href="https://cubence.com?source=comet">
-        <img src="https://github.com/rpamis/comet/blob/master/img/Cubence.png" alt="Cubence Sponsor" width="180">
-      </a>
-    </td>
-    <td width="75%" align="left" valign="middle">
-      <p>Cubence 是稳定高效的模型聚合网关，支持主流大模型的API调用，同时也支持主流的开发工具Claude Code及Codex等专用分组，价格实惠，服务稳定高效。</p>
-      <p><a href="https://cubence.com?source=comet">使用 `COMET` 优惠卷即可享受9折充值优惠。</a></p>
-    </td>
-  </tr>
-</table>
-
-</details>
 
 ## 什么是Comet ?
 
