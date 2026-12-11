@@ -28,27 +28,26 @@ acceptance:
     text: 在仅安装候选 Comet 的项目中，默认关闭 Agent；加载 SDK 不启动 CLI。设置内直接启用随包组件，无需另装插件包。
     result: passed
     reason:
-      text: Child 范围内，安装候选后用公开入口验证默认关闭、随包即可启用、无平台进程启动。设置页点击属于 A5 与父级验收。
+      text: 随包插件默认关闭。原候选隔离安装记录证明导入和启用不启动平台进程。当前基线的 Agent 测试通过，父级仍验证 Dashboard 点击。
       truncated: false
   - id: A2
     source: brief.md
     text: 无界面调用方可指定数据位置、工作目录及授权范围。首次发送固定项目、worktree 和平台连接；修改默认连接后仍能读取原会话。
     result: passed
     reason:
-      text: 隔离数据目录与授权回调生效，现有会话固定原项目、worktree、目录与连接，改默认连接后历史和续聊仍使用原绑定。
+      text: 当前基线复验执行目录、连接绑定、授权和会话回读。修改默认连接后，原会话保持原连接。
       truncated: false
 builder_handoff:
-  candidate_id: c79e86400dbd16a17941133725ecbd009aa7a33b
+  candidate_id: 28a7cc8640d4b0b177a786bb750ffceb76c7d33a
   identity_provider: skill-coordinated
-  builder_execution_ref: 01a26444-9aec-72c2-b4fb-500893f3d438
+  builder_execution_ref: 01a2658d-4922-7d33-a116-33a18897d908
   iteration: 1
   summary:
-    text: agent-sessions 完成 A1 的随包默认关闭和设置启用契约，以及 A2
-      的独立存储、调用方授权、固定项目/worktree/cwd/连接和无界面回读。公开入口 @rpamis/comet/plugins/agent 的
-      createAgentPlugin({ dataDir, authorize, resolveTransport })；仓库内的共享入口
-      domains/comet-agent/index.ts，适配器类型
-      platform/agent/transport.ts。支持发送、快照、按游标订阅、答复、请求停止与核对原轮次。启用时不解析适配器，改默认连接后旧会话依旧使用原连接。A1
-      的 Dashboard 设置界面由 dashboard-chat 验收；真实后端由 platform-connections 验收。
+    text: 仅回报 A1、A2。Windows 归档范围修订未改变这两项，沿用已有实现和 Child 当前干净 HEAD，无新增提交。设置页点击由
+      Dashboard Child 交付并由父级验收。原实现 c79e86400dbd16a17941133725ecbd009aa7a33b 同时属于
+      Child HEAD 和集成基线 28a7cc8640d4b0b177a786bb750ffceb76c7d33a 的历史。本轮证据绑定 Child
+      HEAD，集成后的后续改动由父级使用其候选核对。 保留原 Builder 回报与验证结果。协调者按本次要求将干净的 Child 分支快进到
+      Runtime 指派基线，并在实际新候选复跑 21 项定向测试。
     truncated: false
   addressed_acceptance_ids:
     - A1
@@ -58,10 +57,10 @@ builder_handoff:
   known_limits: []
   known_limits_truncated: false
   review: null
-  submitted_at: 2026-12-11T18:10:46+08:00
+  submitted_at: 2026-12-11T20:18:10+08:00
 blockers: []
 verification:
-  candidate_id: c79e86400dbd16a17941133725ecbd009aa7a33b
+  candidate_id: 28a7cc8640d4b0b177a786bb750ffceb76c7d33a
   identity_provider: skill-coordinated
   verifier_execution_ref: 01a263c8-a751-7aa3-a0db-e1df472c79dd
   iteration: 1
@@ -71,34 +70,21 @@ verification:
   checks: []
   reported_checks:
     - name:
-        text: pnpm exec vitest run test/domains/comet-agent/agent-sessions.test.ts
-          test/repository/development-agent-rules.test.ts
-          test/scripts/sdk-api.test.ts
+        text: 复跑会话服务、平台与工作流测试
         truncated: false
       result: passed
       note:
-        text: 3 个测试文件，18 项通过。
-        truncated: false
-      acceptance_ids:
-        - A1
-        - A2
-    - name:
-        text: npm pack、隔离 npm 安装及 agent-package-consumer.mjs
-        truncated: false
-      result: passed
-      note:
-        text: 独立安装候选包。进程替身探针验证导入和启用不启动平台进程，安装后的确定性适配器验证原目录、原连接、授权范围、历史和续聊。
+        text: 在本轮实际候选 28a7cc864 复跑 3 个文件、21 项均通过。
         truncated: false
       acceptance_ids:
         - A1
         - A2
   summary:
-    text: 在 Child 候选 c79e86400 独立核对构建产物、默认关闭与无界面消费契约。用户可点击的设置入口由 dashboard-chat
-      交付并在父级回归。
+    text: 在本轮实际候选 28a7cc864 复跑 3 个文件、21 项均通过。
     truncated: false
   risks: []
   risks_truncated: false
-  completed_at: 2026-12-11T18:10:46+08:00
+  completed_at: 2026-12-11T20:18:10+08:00
 history: []
 history_overflow:
   dropped_entries: 0
@@ -113,4 +99,4 @@ history_overflow:
 verification_result: pass
 verification_report: verification.md
 archived: true
-created_at: 2026-12-11T18:10:46+08:00
+created_at: 2026-12-11T20:18:10+08:00
