@@ -1,11 +1,11 @@
 # 归档材料来源
 
 - Parent Run: comet-agent-dashboard-desktop
-- Archive Action: comet-agent-dashboard-desktop:10
-- Contract: comet-agent-dashboard-desktop:1
-- Candidate: c79e86400dbd16a17941133725ecbd009aa7a33b
+- Archive Action: comet-agent-dashboard-desktop:43
+- Contract: comet-agent-dashboard-desktop:36
+- Candidate: 28a7cc8640d4b0b177a786bb750ffceb76c7d33a
 - Verifier: 01a263c8-a751-7aa3-a0db-e1df472c79dd
-- Integration Action: comet-agent-dashboard-desktop:9
+- Integration Action: comet-agent-dashboard-desktop:42
 
 - brief.md
 - specs/comet-agent/spec.md
@@ -46,13 +46,13 @@
 
 ## 已确认的决定
 
-| 题号 | 答复 | 本次交付                                                                            |
-| ---- | ---- | ----------------------------------------------------------------------------------- |
-| Q1   | A    | 39 个目标全部纳入，已接通的平台先交付。上游停服或无接口等受阻项保留原因与后续任务。 |
-| Q2   | A    | 插件随 Comet 提供，设置独立、默认关闭，用户直接启用。                               |
-| Q3   | C    | Windows、macOS、Linux 安装包首版同期交付，在对应系统实机验收。                      |
+| 题号 | 答复         | 本次交付                                                                                                                          |
+| ---- | ------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| Q1   | A            | 39 个目标全部纳入，已接通的平台先交付。上游停服或无接口等受阻项保留原因与后续任务。                                               |
+| Q2   | A            | 插件随 Comet 提供，设置独立、默认关闭，用户直接启用。                                                                             |
+| Q3   | Windows 首发 | Windows 安装包及实机验收纳入本次交付与归档。macOS 和原生 Linux 由 [Issue #629](https://github.com/rpamis/comet/issues/629) 跟踪。 |
 
-本次原答复为 `AAC`。Supervisor 基于 `060`；最终 Shape 与推进方式待用户确认。
+Supervisor 基于 `060`，按用户已确认的多聊天方式推进。2026 年 12 月 11 日，用户明确回复「按windows归档」。本次修订收窄 Electron 首发安装包和实机范围。
 
 # 验收示例
 
@@ -64,7 +64,7 @@
 - 会话按原归属和顺序渲染公开消息与增量；工具回执更新原折叠行。上翻、刷新、窄窗切换和减少动态效果均可用；页面与交互原型、三张视觉稿核对。
 - 平台单选、多选、文本问题和工具许可按实际能力与原请求 ID 呈现，答复保留原题和选择。普通聊天独立结束，业务批准送达原 Run Wait，外部持有 Action 时仅观察。
 - 刷新仅重新订阅事件。断开后核对原轮次；无法核实时显示未知。重复答复、服务重开及停止后续聊不会重做已完成的副作用。
-- Windows、macOS、Linux 首版同期交付安装包，在各自系统实机完成安装、无全局 Comet 的冷启动、选择目录及聊天入口验证，并分别记录证据。
-- 三端共用同版本 Dashboard 与服务契约。分别验证端口占用、关闭窗口、有活动轮次时退出和重新打开，退出只关闭本实例拥有的服务与进程。
+- 交付 Windows Electron 安装包，在 Windows 实机完成安装、无全局 Comet 的冷启动、原生目录选择及聊天入口验证，并记录实测结果。
+- Windows Electron 复用同版本 Dashboard 与服务契约。在 Windows 实机验证端口占用、关闭窗口、有活动轮次时退出和重新打开，退出只关闭本实例拥有的服务与进程。
 - 独立包消费者可继续使用已有 CLI、JSON、Skill 与 Hook；验证固定版本和隔离显式升级的 Run 恢复。下游也可显式委托一轮，Comet 构建与运行独立于 Aevomi。
-- 父级贯通浏览器及桌面的启用、选平台与 worktree、发送、处理原问题、刷新和重开；用两个项目与同项目两个 worktree 核对执行目录与记录归属。
+- 父级贯通浏览器及 Windows Electron 的启用、选平台与 worktree、发送、处理原问题、刷新和重开。用两个项目与同项目两个 worktree 核对执行目录与记录归属。
