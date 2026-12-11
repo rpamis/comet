@@ -1,0 +1,115 @@
+schema: comet.native.v4
+name: workflow-interactions
+language: zh-CN
+phase: archive
+status: done
+state_version: 1
+brief: brief.md
+spec_changes: []
+workspace:
+  isolation: worktree
+  change_branch: comet/supervisor/comet-agent-dashboard-desktop/workflow-interactions
+  target_branch: "060"
+  finish: merge
+loop:
+  stage: done
+  goal_cycle: 1
+  iteration: 1
+  attempt: 1
+  retry_epoch: 0
+  failed_iteration_count: 0
+  no_progress_count: 0
+  execution_failure_count: 0
+  previous_unresolved_ids: []
+  next_action: null
+acceptance:
+  - id: A7
+    source: brief.md
+    text: 平台单选、多选、文本问题和工具许可按实际能力与原请求 ID 呈现，答复保留原题和选择。普通聊天独立结束，业务批准送达原 Run Wait，外部持有
+      Action 时仅观察。
+    result: passed
+    reason:
+      text: 平台交互按实际能力与原 ID 映射，原题和答案供回看。普通聊天独立；关联 Native Shape 和独立 SDK 应用的业务决定送回原
+        Wait。外部持有 Action 时按钮不可推进。其他 Wait 指回原入口。
+      truncated: false
+  - id: A8
+    source: brief.md
+    text: 刷新仅重新订阅事件。断开后核对原轮次；无法核实时显示未知。重复答复、服务重开及停止后续聊不会重做已完成的副作用。
+    result: passed
+    reason:
+      text: 独立测试复现刷新与重启后的收据读取、原轮次核对及结果未知，重复答复和同一输入收据未再次执行。
+      truncated: false
+builder_handoff:
+  candidate_id: b64606326530c69dae2e58f7f73c77edd7b2cec7
+  identity_provider: skill-coordinated
+  builder_execution_ref: 01a264ad-89ee-7751-a53c-7d63affe41bb
+  iteration: 1
+  summary:
+    text: 正式 Dashboard 接入本机 39 平台目录与所选工作目录的连接检查。普通对话和平台请求保留原轮次与请求 ID，显式关联的业务决定交给原
+      Run Wait。事件流按游标重订阅，发送回执与原请求结果支持安全重查，未知状态保留。
+    truncated: false
+  addressed_acceptance_ids:
+    - A7
+    - A8
+  checks: []
+  checks_truncated: false
+  known_limits: []
+  known_limits_truncated: false
+  review: null
+  submitted_at: 2026-12-11T20:07:13+08:00
+blockers: []
+verification:
+  candidate_id: b64606326530c69dae2e58f7f73c77edd7b2cec7
+  identity_provider: skill-coordinated
+  verifier_execution_ref: 01a263c8-a751-7aa3-a0db-e1df472c79dd
+  iteration: 1
+  attempt: 1
+  assurance: skill-coordinated
+  verdict: pass
+  checks: []
+  reported_checks:
+    - name:
+        text: pnpm exec vitest run test/domains/dashboard/agent-interactions.test.ts
+          test/domains/comet-agent/agent-sessions.test.ts
+          test/platform/agent/local-connections.test.ts
+        truncated: false
+      result: passed
+      note:
+        text: 3 文件，21 项通过。
+        truncated: false
+      acceptance_ids:
+        - A7
+        - A8
+    - name:
+        text: pnpm exec playwright test --config
+          test/domains/dashboard/playwright.config.ts
+          dashboard-agent-browser.spec.ts
+        truncated: false
+      result: passed
+      note:
+        text: 1 场景通过，覆盖 Chromium、真实本地 Dashboard 服务与 Native Shape Wait，平台输出由确定性适配器提供。
+        truncated: false
+      acceptance_ids:
+        - A7
+        - A8
+  summary:
+    text: 对候选独立复跑原交互、原 Runtime、刷新与恢复验证。Classic 以及需平台专用预检和恢复的 Wait 保留原 Runtime 入口。
+    truncated: false
+  risks: []
+  risks_truncated: false
+  completed_at: 2026-12-11T20:07:13+08:00
+history: []
+history_overflow:
+  dropped_entries: 0
+  first_dropped_at: null
+  last_dropped_at: null
+  outcome_counts:
+    pass: 0
+    fail: 0
+    blocked: 0
+    execution-error: 0
+    recovery: 0
+verification_result: pass
+verification_report: verification.md
+archived: true
+created_at: 2026-12-11T20:07:13+08:00
