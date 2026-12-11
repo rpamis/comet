@@ -335,6 +335,10 @@
         "to": "eval"
       },
       {
+        "from": "dashboard",
+        "to": "comet-agent"
+      },
+      {
         "from": "engine",
         "to": "skill"
       },
@@ -481,6 +485,7 @@
       "domains/comet-entry/hook-router-entry.ts",
       "domains/eval/index.ts",
       "domains/agent-learning/index.ts",
+      "domains/comet-agent/index.ts",
       "domains/comet-classic/classic-command-checks.ts",
       "domains/comet-classic/classic-current-change.ts",
       "domains/comet-classic/classic-diagnostics.ts",

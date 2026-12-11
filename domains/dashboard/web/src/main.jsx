@@ -23,7 +23,16 @@ import {
   useDashboardAntDesignLocale,
   useDashboardLanguage,
 } from './dashboard-language.jsx';
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   App as AntApp,
   Button,
@@ -72,6 +81,7 @@ import {
   MenuFoldOutlined,
   MenuOutlined,
   MenuUnfoldOutlined,
+  MessageOutlined,
   PlusOutlined,
   ReloadOutlined,
   SafetyCertificateOutlined,
@@ -97,6 +107,8 @@ import { WorkflowAttentionDrawer } from './workflow-attention.jsx';
 import { AnyWorkflowPanel } from './any-workflow-panel.jsx';
 import { EvalPanel } from './eval-panel.jsx';
 import { EvalSettings } from './eval-settings.jsx';
+import { DashboardAgentSettings } from './dashboard-agent-settings.jsx';
+import { useDashboardAgent } from './dashboard-agent-data.js';
 import {
   DashboardAppearanceContext,
   DashboardAppearanceSettings,
@@ -140,6 +152,10 @@ import {
 import './styles.css';
 import './dashboard-settings.css';
 import { localizedDemo } from './demo-locale.js';
+
+const DashboardAgentChat = lazy(async () => ({
+  default: (await import('./dashboard-agent-chat.jsx')).DashboardAgentChat,
+}));
 
 const AUTO_REFRESH_MS = 30_000;
 const MEMORY_COLLAPSE_THRESHOLD = 240;
@@ -606,6 +622,15 @@ function DashboardApp({
   const [applicationRefreshToken, setApplicationRefreshToken] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState('comet.personal-memory');
+  const agentAvailable = !embedded && !useDemo;
+  const agentInSettings = settingsOpen && settingsSection === 'comet.agent';
+  const agent = useDashboardAgent(agentAvailable, navigation.view === 'chat', agentInSettings);
+  const chatSelected = agentAvailable && agent.config?.enabled && navigation.view === 'chat';
+  const [agentRefreshToken, setAgentRefreshToken] = useState(0);
+  function openAgentSettings() {
+    setSettingsSection('comet.agent');
+    setSettingsOpen(true);
+  }
   const [settingsPage, setSettingsPage] = useState(null);
   const [settingsConfig, setSettingsConfig] = useState(null);
   const [settingsLoading, setSettingsLoading] = useState(false);
@@ -1242,6 +1267,7 @@ function DashboardApp({
       !settingsOpen ||
       !settingsSection ||
       settingsSection === 'comet.eval' ||
+      settingsSection === 'comet.agent' ||
       settingsSection === 'comet.appearance'
     )
       return undefined;
@@ -1286,6 +1312,7 @@ function DashboardApp({
       !settingsOpen ||
       !settingsSection ||
       settingsSection === 'comet.eval' ||
+      settingsSection === 'comet.agent' ||
       settingsSection === 'comet.appearance'
     )
       return undefined;
@@ -1900,7 +1927,7 @@ function DashboardApp({
     <main
       className={`dashboard-workbench min-h-screen bg-surface text-fg antialiased lg:grid lg:grid-cols-[var(--rail-w)_1fr]${
         sidebarCollapsed ? ' is-sidebar-collapsed' : ''
-      }${embedded ? ' is-embedded' : ''}${useDemo ? ' is-demo' : ''}`}
+      }${embedded ? ' is-embedded' : ''}${useDemo ? ' is-demo' : ''}${chatSelected ? ' is-agent-chat' : ''}`}
     >
       <AntSidebar
         embedded={embedded}
@@ -1912,6 +1939,11 @@ function DashboardApp({
         open={railOpen}
         collapsed={sidebarCollapsed}
         workflow={workflow}
+        chatVisible={Boolean(agentAvailable && agent.config?.enabled)}
+        chatSelected={chatSelected}
+        onChat={() =>
+          navigateDashboard({ view: 'chat', projectId: activeProjectId }, { restore: true })
+        }
         evalSelected={evalOpen}
         contextUsageSelected={contextUsageOpen}
         onContextUsageSelect={() => {
@@ -1951,6 +1983,10 @@ function DashboardApp({
         pluginSelection={pluginSelection}
         settingsOpen={settingsOpen}
         onSettings={() => {
+          if (chatSelected) {
+            openAgentSettings();
+            return;
+          }
           const preferredSection = evalOpen
             ? 'comet.eval'
             : (pluginSelection ??
@@ -2006,7 +2042,7 @@ function DashboardApp({
         />
       )}
       <section
-        className={`min-w-0${pluginSelection ? ' dashboard-main-section-plugin-center' : ''}`}
+        className={`min-w-0${pluginSelection ? ' dashboard-main-section-plugin-center' : ''}${chatSelected ? ' dashboard-main-section-chat' : ''}`}
       >
         <Topbar
           project={snapshot?.project ?? activeProject}
@@ -2031,19 +2067,21 @@ function DashboardApp({
             if (!embedded) {
               const routeProject = projects.find((project) => project.id === nextProjectId);
               navigateDashboard(
-                contextUsageOpen
-                  ? { view: 'context-usage', projectId: nextProjectId }
-                  : evalOpen
-                    ? { view: 'eval', projectId: nextProjectId }
-                    : pluginSelection
-                      ? { view: 'plugin', pluginId: pluginSelection, projectId: nextProjectId }
-                      : {
-                          view: 'workflow',
-                          projectId: nextProjectId,
-                          workflow: ['any', 'application'].includes(workflow)
-                            ? workflow
-                            : resolveDashboardProjectWorkflow(routeProject).workflow,
-                        },
+                chatSelected
+                  ? { view: 'chat', projectId: nextProjectId }
+                  : contextUsageOpen
+                    ? { view: 'context-usage', projectId: nextProjectId }
+                    : evalOpen
+                      ? { view: 'eval', projectId: nextProjectId }
+                      : pluginSelection
+                        ? { view: 'plugin', pluginId: pluginSelection, projectId: nextProjectId }
+                        : {
+                            view: 'workflow',
+                            projectId: nextProjectId,
+                            workflow: ['any', 'application'].includes(workflow)
+                              ? workflow
+                              : resolveDashboardProjectWorkflow(routeProject).workflow,
+                          },
                 { restore: true },
               );
             }
@@ -2060,6 +2098,7 @@ function DashboardApp({
           onQuery={setQuery}
           searchKey={`${workspaceScope}:${searchResetToken}`}
           showSearch={
+            !chatSelected &&
             !contextUsageOpen &&
             !pluginSelection &&
             (evalOpen || !['any', 'application'].includes(workflow))
@@ -2076,6 +2115,11 @@ function DashboardApp({
             !embedded && !useDemo && activeProjectId ? () => setAttentionOpen(true) : undefined
           }
           onRefresh={async () => {
+            if (chatSelected) {
+              await agent.refresh();
+              setAgentRefreshToken((value) => value + 1);
+              return;
+            }
             if (contextUsageOpen) {
               setPluginRefreshToken((value) => value + 1);
               return;
@@ -2097,7 +2141,11 @@ function DashboardApp({
           ref={workspaceScrollRef}
           data-dashboard-scroll="workspace"
           className={`dashboard-content-shell${
-            pluginSelection ? ' dashboard-content-shell-plugin-center' : ''
+            chatSelected
+              ? ' dashboard-content-shell-chat'
+              : pluginSelection
+                ? ' dashboard-content-shell-plugin-center'
+                : ''
           }`}
         >
           <div
@@ -2113,7 +2161,25 @@ function DashboardApp({
                 : ''
             }`}
           >
-            {contextUsageOpen && (activeProjectId || useDemo) ? (
+            {chatSelected ? (
+              <Suspense fallback={<LoadingState />}>
+                <DashboardAgentChat
+                  projectId={activeProjectId}
+                  projectName={activeProject?.name}
+                  config={agent.config}
+                  closing={agent.closing}
+                  refreshToken={agentRefreshToken}
+                  sessionId={navigation.projectId === activeProjectId ? navigation.sessionId : null}
+                  onSettings={openAgentSettings}
+                  onSelect={(sessionId, options) =>
+                    navigateDashboard(
+                      { view: 'chat', projectId: activeProjectId, sessionId },
+                      options,
+                    )
+                  }
+                />
+              </Suspense>
+            ) : contextUsageOpen && (activeProjectId || useDemo) ? (
               <ContextUsageCenter
                 key={activeProjectId ?? 'demo'}
                 projectId={activeProjectId}
@@ -2326,6 +2392,7 @@ function DashboardApp({
           open={settingsOpen}
           readOnly={embedded}
           evalReadOnly={embedded || useDemo}
+          agent={agentAvailable ? agent : null}
           onEvalSaved={() => setEvalRefreshToken((value) => value + 1)}
           section={settingsSection}
           pages={pluginPages}
@@ -4836,6 +4903,9 @@ function AntSidebar({
   collapsed,
   workflow,
   evalSelected = false,
+  chatSelected = false,
+  chatVisible = false,
+  onChat,
   contextUsageSelected = false,
   onContextUsageSelect,
   onEvalSelect,
@@ -4853,6 +4923,20 @@ function AntSidebar({
   useDashboardLanguage();
   const navigation = (
     <>
+      {chatVisible && (
+        <Menu
+          className="dashboard-sidebar-menu"
+          mode="inline"
+          inlineCollapsed={collapsed}
+          inlineIndent={12}
+          selectedKeys={chatSelected ? ['chat'] : []}
+          items={[{ key: 'chat', icon: <MessageOutlined aria-hidden="true" />, label: t('聊天') }]}
+          onClick={() => {
+            onChat();
+            onClose();
+          }}
+        />
+      )}
       <div className="dashboard-sidebar-group">
         <div
           className="dashboard-sidebar-label"
@@ -4871,7 +4955,9 @@ function AntSidebar({
           inlineCollapsed={collapsed}
           inlineIndent={12}
           selectedKeys={
-            evalSelected || contextUsageSelected || pluginSelection || !workflow ? [] : [workflow]
+            chatSelected || evalSelected || contextUsageSelected || pluginSelection || !workflow
+              ? []
+              : [workflow]
           }
           items={[
             { key: 'classic', icon: <BranchesOutlined />, label: t('Classic 工作流') },
@@ -4893,7 +4979,11 @@ function AntSidebar({
           inlineCollapsed={collapsed}
           inlineIndent={12}
           selectedKeys={
-            !evalSelected && !contextUsageSelected && !pluginSelection && workflow === 'any'
+            !chatSelected &&
+            !evalSelected &&
+            !contextUsageSelected &&
+            !pluginSelection &&
+            workflow === 'any'
               ? ['any']
               : []
           }
@@ -5346,6 +5436,7 @@ function PluginCenterPage({
 }
 
 function DashboardSettingsOverlay({
+  agent,
   open,
   readOnly = false,
   evalReadOnly = false,
@@ -5375,7 +5466,7 @@ function DashboardSettingsOverlay({
           ? t(readOnly ? '当前预览' : '此浏览器')
           : readOnly
             ? t('只读预览')
-            : section === 'comet.eval'
+            : section === 'comet.eval' || section === 'comet.agent'
               ? t('本机用户')
               : t('当前项目')
       }
@@ -5393,6 +5484,7 @@ function DashboardSettingsOverlay({
       }
     >
       <DashboardSettingsPage
+        agent={agent}
         active={open}
         evalReadOnly={evalReadOnly}
         onEvalSaved={onEvalSaved}
@@ -5413,6 +5505,7 @@ function DashboardSettingsOverlay({
 }
 
 function DashboardSettingsPage({
+  agent,
   active,
   evalReadOnly,
   onEvalSaved,
@@ -5434,6 +5527,9 @@ function DashboardSettingsPage({
   );
   const settingsPages = [
     { key: 'comet.appearance', icon: <SunOutlined />, label: t('外观') },
+    ...(agent
+      ? [{ key: 'comet.agent', icon: <MessageOutlined aria-hidden="true" />, label: 'Agent' }]
+      : []),
     {
       key: 'comet.personal-memory',
       icon: <UserOutlined />,
@@ -5470,6 +5566,8 @@ function DashboardSettingsPage({
           <div className="dashboard-settings-content">
             {section === 'comet.appearance' ? (
               <DashboardAppearanceSettings />
+            ) : section === 'comet.agent' && agent ? (
+              <DashboardAgentSettings agent={agent} />
             ) : section === 'comet.eval' ? (
               active ? (
                 <EvalSettings readOnly={evalReadOnly} onSaved={onEvalSaved} />

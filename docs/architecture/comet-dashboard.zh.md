@@ -10,6 +10,8 @@ flowchart LR
     CLI[comet dashboard --json] --> Collect[项目采集与投影]
     Server --> Collect
     Server --> Commands[设置、分发与 Eval 管理入口]
+    Server --> Agent[Agent 会话服务]
+    Agent --> Transport[已配置的传输连接]
     Server --> Update[更新状态和发布说明]
     Server --> Memory[记忆与项目知识管理]
     Memory --> Files[项目记忆 Markdown]
@@ -60,6 +62,12 @@ Dashboard 的个人记忆默认列出当前有效的条目，本地服务在分�
 
 项目设置中的任务上下文超时以秒显示，保存后下次显式运行 `comet task` 即生效。配置读写复用当前项目的修订号与配置接口。
 
+## Agent 聊天
+
+「设置 → Agent」在本机保存开关和新会话的默认连接。默认关闭，开启后聊天位于主侧栏首项。Dashboard 服务可以通过 `startDashboardServer({ agent: { dataDir, connections } })` 注入本机连接来源。连接来源列举可用连接及其能力，并按已保存的连接引用解析对应传输。连接的发现、检查和配置由平台接入层负责。
+
+首条消息通过现有项目 ID 和 worktree ID 选择目录，会话固定原目录、执行范围和连接。后续请求通过会话 ID 查找原绑定。Dashboard 校验会话归属后才允许订阅、答复、停止或核对。界面通过服务端发送事件（SSE）读取快照和增量，刷新只重新订阅，短时断线使用最后的事件游标续读。停用之前可等活动轮次结束，或在对应连接支持时停止后关闭。再次启用可访问原历史。
+
 ## 界面语言
 
 标题栏和外观设置共用 [Dashboard 语言选项与词库](../../domains/dashboard/web/src/dashboard-i18n.js)。浏览器保存界面语言，同一浏览器中的项目沿用该选择。仍支持旧版本保存的中文和英文值。首次选择其他语言时按需载入词库。日期、数字和 Ant Design 的控件文案采用所选语言。项目编写的内容和个人记忆的原始说明均按原文显示，系统生成的检索说明会随界面语言切换。
@@ -85,6 +93,7 @@ erDiagram
 | 职责                             | 源码入口                                                                                                                                                                                                                 |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | CLI、HTTP 与客户端               | [dashboard.ts](../../app/commands/dashboard.ts)、[server.ts](../../domains/dashboard/server.ts)、[界面](../../domains/dashboard/web/)                                                                                    |
+| Agent 设置、工作目录与事件流     | [Agent HTTP 路由](../../domains/dashboard/agent-routes.ts)、[聊天界面](../../domains/dashboard/web/src/dashboard-agent-chat.jsx)                                                                                         |
 | 版本检查、更新与发布说明         | [update-service.ts](../../domains/dashboard/update-service.ts)、[update-release-notes.ts](../../domains/dashboard/update-release-notes.ts)                                                                               |
 | Native/Classic Change 和摘要索引 | [native-collector.ts](../../domains/dashboard/native-collector.ts)、[collector.ts](../../domains/dashboard/collector.ts)、[summary-index.ts](../../domains/dashboard/summary-index.ts)                                   |
 | Any 和 Eval 的投影               | [application-collector.ts](../../domains/dashboard/application-collector.ts)、[application-evidence.ts](../../domains/dashboard/application-evidence.ts)、[eval-collector.ts](../../domains/dashboard/eval-collector.ts) |

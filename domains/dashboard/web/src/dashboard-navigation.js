@@ -25,6 +25,7 @@ const id = (value) =>
 
 function normalize(value) {
   const projectId = id(value?.projectId);
+  if (value?.view === 'chat') return { view: 'chat', projectId, sessionId: id(value.sessionId) };
   if (value?.view === 'context-usage') return { view: 'context-usage', projectId };
   if (value?.view === 'eval') {
     const route = {

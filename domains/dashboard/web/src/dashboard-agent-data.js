@@ -1,0 +1,157 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+const settingsPath = '/api/dashboard/agent';
+
+export async function agentRequest(url, body) {
+  const response = await fetch(
+    url,
+    body === undefined
+      ? { cache: 'no-store' }
+      : {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        },
+  );
+  const data = await response.json();
+  if (!response.ok) throw Object.assign(new Error(data.error), { code: data.code });
+  return data;
+}
+
+export function useDashboardAgent(available, chatOpen, settingsOpen) {
+  const [config, setConfig] = useState(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const revision = useRef(0);
+
+  const refresh = useCallback(async (full) => {
+    const current = ++revision.current;
+    try {
+      const next = await agentRequest(full ? `${settingsPath}?details=1` : settingsPath);
+      if (revision.current === current) {
+        setConfig(next);
+        setError('');
+      }
+      return next;
+    } catch (failure) {
+      if (revision.current === current) setError(failure.message);
+      return null;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (available) void refresh(chatOpen || settingsOpen);
+  }, [available, chatOpen, settingsOpen, refresh]);
+
+  async function update(body) {
+    setBusy(true);
+    setError('');
+    ++revision.current;
+    try {
+      setConfig(await agentRequest(settingsPath, body));
+    } catch (failure) {
+      if (failure.code === 'active-turn') await refresh(true);
+      else setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!available || !closing) return undefined;
+    let cancelled = false;
+    let timer;
+    const check = async () => {
+      const current = await refresh(true);
+      if (cancelled) return;
+      if (current?.enabled === false) {
+        setClosing(false);
+        return;
+      }
+      if (!current || current.active.length > 0) {
+        timer = setTimeout(check, 750);
+        return;
+      }
+      try {
+        const config = await agentRequest(settingsPath, { enabled: false });
+        if (!cancelled) {
+          setConfig(config);
+          setClosing(false);
+        }
+      } catch (failure) {
+        if (cancelled) return;
+        if (failure.code === 'active-turn') timer = setTimeout(check, 750);
+        else {
+          setError(failure.message);
+          setClosing(false);
+        }
+      }
+    };
+    timer = setTimeout(check, 750);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [available, closing, refresh]);
+
+  return {
+    config,
+    error,
+    busy,
+    closing,
+    update,
+    refresh: () => refresh(true),
+    cancelClose: () => setClosing(false),
+    closeWhenIdle: () => setClosing(true),
+    async stopAndClose() {
+      setBusy(true);
+      setError('');
+      ++revision.current;
+      try {
+        setConfig(await agentRequest(settingsPath, { stopActive: true }));
+        setClosing(true);
+      } catch (failure) {
+        setError(failure.message);
+      } finally {
+        setBusy(false);
+      }
+    },
+  };
+}
+
+/** Keep the row at its first event, even when later events update its contents. */
+export function projectAgentEvents(events) {
+  const rows = [];
+  const byId = new Map();
+  function upsert(key, initial, update) {
+    const row = byId.get(key);
+    if (row) Object.assign(row, update(row));
+    else {
+      byId.set(key, initial);
+      rows.push(initial);
+    }
+  }
+  for (const { cursor, turnId, data } of events) {
+    if (data.type === 'message') {
+      const key = JSON.stringify([turnId, 'message', data.messageId]);
+      upsert(key, { ...data, cursor, turnId }, (row) => ({ text: row.text + data.text }));
+    } else if (data.type === 'tool') {
+      const key = JSON.stringify([turnId, 'tool', data.toolId]);
+      upsert(key, { ...data, initialDetail: data.detail, cursor, turnId }, (row) => ({
+        ...data,
+        initialDetail: row.initialDetail ?? (data.status === 'running' ? data.detail : undefined),
+      }));
+    } else if (data.type === 'interaction') {
+      const key = JSON.stringify([turnId, 'interaction', data.request.id]);
+      upsert(key, { ...data, cursor, turnId }, () => data);
+    } else if (data.type === 'interaction-answer') {
+      const key = JSON.stringify([turnId, 'interaction', data.requestId]);
+      const row = byId.get(key);
+      if (row) row.response = data;
+    } else if (data.type === 'user-message' || data.type === 'terminal') {
+      rows.push({ ...data, cursor });
+    }
+  }
+  return rows;
+}

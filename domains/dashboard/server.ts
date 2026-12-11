@@ -31,6 +31,11 @@ import {
 } from './project-directory.js';
 import { DashboardPluginHostError, type DashboardPluginHostFactory } from './plugin-host.js';
 import type { DashboardChangeTab } from './types.js';
+import {
+  createDashboardAgent,
+  dashboardAgentError,
+  type DashboardAgentOptions,
+} from './agent-routes.js';
 import { handleDashboardEvalRequest } from './eval-routes.js';
 import { handleDashboardApplicationRequest } from './application-routes.js';
 import { handleDashboardApplicationDeliveryRequest } from './application-delivery.js';
@@ -57,6 +62,7 @@ export interface DashboardServerOptions {
   webRoot?: string;
   pluginHost?: DashboardPluginHostFactory;
   spawnUpdateCommand?: DashboardUpdateCommand;
+  agent?: DashboardAgentOptions;
   /** 每个 MCP 进程生成的临时入口令牌，仅允许跨来源 iframe 首次导航。 */
   embedToken?: string;
 }
@@ -157,6 +163,7 @@ export async function startDashboardServer(
   const requestedPort = options.port ?? DEFAULT_PORT;
   const port = requestedPort === 0 ? 0 : await findAvailablePort(requestedPort);
   const pluginHostAccess = createDashboardPluginHostAccess(options.pluginHost);
+  const agent = createDashboardAgent(options.agent);
   const updates = createDashboardUpdateService(options.projectPath, options.spawnUpdateCommand);
   const currentProjectPath = await fs
     .realpath(options.projectPath)
@@ -170,8 +177,19 @@ export async function startDashboardServer(
       webRoot,
       pluginHostAccess,
       updates,
+      agent,
       options.embedToken,
     ).catch((error) => {
+      if (res.headersSent) {
+        res.end();
+        return;
+      }
+      const agentError = dashboardAgentError(error);
+      if (agentError) {
+        const { status, ...body } = agentError;
+        respondJson(res, req.method ?? 'GET', status, body);
+        return;
+      }
       if (error instanceof DashboardApplicationQueryError) {
         respondJson(res, req.method ?? 'GET', error.statusCode, {
           code: error.code,
@@ -225,6 +243,7 @@ export async function startDashboardServer(
     url: `http://localhost:${actualPort}`,
     close: () =>
       new Promise<void>((resolve, reject) => {
+        agent.close();
         server.close((err) => (err ? reject(err) : resolve()));
       }),
   };
@@ -235,8 +254,9 @@ async function handleRequest(
   res: http.ServerResponse,
   projectPath: string,
   webRoot: string,
-  pluginHostAccess?: DashboardPluginHostAccess,
-  updates?: ReturnType<typeof createDashboardUpdateService>,
+  pluginHostAccess: DashboardPluginHostAccess | undefined,
+  updates: ReturnType<typeof createDashboardUpdateService>,
+  agent: ReturnType<typeof createDashboardAgent>,
   embedToken?: string,
 ): Promise<void> {
   const authority = req.headers.host;
@@ -289,6 +309,8 @@ async function handleRequest(
   const isEvalSettingsRequest = /^\/api\/dashboard\/eval\/settings(?:\/check)?$/u.test(pathname);
   const isEvalRequest =
     isEvalSettingsRequest || /^\/api\/dashboard\/projects\/[^/]+\/eval(?:\/|$)/u.test(pathname);
+  const isAgentSettings = pathname === '/api/dashboard/agent';
+  const isAgentProject = /^\/api\/dashboard\/projects\/[^/]+\/agent(?:\/|$)/u.test(pathname);
   const isUpdateRequest = pathname === '/api/dashboard/update';
   const isApplicationDeliveryRequest =
     /^\/api\/dashboard\/projects\/[^/]+\/application-delivery$/u.test(pathname);
@@ -301,11 +323,22 @@ async function handleRequest(
         isProjectConfigRequest ||
         isProjectForgetRequest ||
         isEvalRequest ||
+        isAgentSettings ||
+        isAgentProject ||
         isUpdateRequest ||
         isApplicationDeliveryRequest)
     )
   ) {
     respondError(res, 405, 'Method not allowed');
+    return;
+  }
+
+  if (isAgentSettings) {
+    const result =
+      req.method === 'POST'
+        ? await agent.updateSettings(asObject(await readJsonBody(req), 'Agent settings'))
+        : await agent.getSettings(url.searchParams.get('details') === '1');
+    respondJson(res, req.method, 200, result);
     return;
   }
 
@@ -401,6 +434,31 @@ async function handleRequest(
       } catch (error) {
         if (!(error instanceof DashboardProjectDirectoryError)) throw error;
         respondError(res, error.status, error.message);
+      }
+      return;
+    }
+    if (isAgentProject && project.availability === 'available') {
+      const match = /^\/agent\/sessions\/([^/]+)\/(events|reply|stop|reconcile)$/u.exec(subpath);
+      if (subpath === '/agent' && req.method === 'GET') {
+        respondJson(res, req.method, 200, agent.listProject(project.path));
+      } else if (subpath === '/agent/send' && req.method === 'POST') {
+        const result = await agent.send(
+          project.path,
+          asObject(await readJsonBody(req), 'Agent message'),
+        );
+        respondJson(res, req.method, 202, result);
+      } else if (match && match[2] === 'events' && req.method === 'GET') {
+        agent.subscribe(project.path, match[1], req, res);
+      } else if (match && match[2] !== 'events' && req.method === 'POST') {
+        const result = await agent.interact(
+          project.path,
+          match[1],
+          match[2],
+          asObject(await readJsonBody(req), 'Agent action'),
+        );
+        respondJson(res, req.method, 200, result ?? {});
+      } else {
+        respondError(res, 404, 'Unknown Dashboard Agent route');
       }
       return;
     }
