@@ -63,6 +63,7 @@ export interface DashboardServerOptions {
   pluginHost?: DashboardPluginHostFactory;
   spawnUpdateCommand?: DashboardUpdateCommand;
   agent?: DashboardAgentOptions;
+  desktop?: { readonly token: string };
   /** 每个 MCP 进程生成的临时入口令牌，仅允许跨来源 iframe 首次导航。 */
   embedToken?: string;
 }
@@ -71,6 +72,9 @@ export interface DashboardServerHandle {
   url: string;
   port: number;
   close: () => Promise<void>;
+  openProject: (directory: string) => Promise<string>;
+  activeTurnCount: () => number;
+  stopActiveTurns: () => Promise<void>;
 }
 
 const DEFAULT_PORT = 4321;
@@ -160,16 +164,30 @@ export async function startDashboardServer(
     throw new Error('Invalid dashboard embed token');
   }
   const webRoot = options.webRoot ?? defaultWebRoot();
-  const requestedPort = options.port ?? DEFAULT_PORT;
+  const desktop = options.desktop;
+  const requestedPort = options.port ?? (desktop ? 0 : DEFAULT_PORT);
   const port = requestedPort === 0 ? 0 : await findAvailablePort(requestedPort);
   const pluginHostAccess = createDashboardPluginHostAccess(options.pluginHost);
   const agent = createDashboardAgent(options.agent);
-  const updates = createDashboardUpdateService(options.projectPath, options.spawnUpdateCommand);
-  const currentProjectPath = await fs
+  const updates = desktop
+    ? undefined
+    : createDashboardUpdateService(options.projectPath, options.spawnUpdateCommand);
+  let currentProjectPath = await fs
     .realpath(options.projectPath)
     .catch(() => path.resolve(options.projectPath));
 
+  const openedProjects = desktop ? new Set([currentProjectPath]) : undefined;
   const server = http.createServer((req, res) => {
+    if (desktop && req.headers['x-comet-desktop'] !== desktop.token) {
+      respondError(res, 403, 'Untrusted desktop request');
+      return;
+    }
+    if (desktop) {
+      res.setHeader(
+        'Content-Security-Policy',
+        "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+      );
+    }
     handleRequest(
       req,
       res,
@@ -179,6 +197,8 @@ export async function startDashboardServer(
       updates,
       agent,
       options.embedToken,
+      openedProjects ? [...openedProjects] : undefined,
+      desktop !== undefined,
     ).catch((error) => {
       if (res.headersSent) {
         res.end();
@@ -238,14 +258,25 @@ export async function startDashboardServer(
   const address = server.address();
   const actualPort = typeof address === 'object' && address ? address.port : port;
 
+  let closing: Promise<void> | undefined;
   return {
     port: actualPort,
-    url: `http://localhost:${actualPort}`,
+    url: `http://${desktop ? '127.0.0.1' : 'localhost'}:${actualPort}`,
+    async openProject(directory) {
+      if (!openedProjects) throw new Error('Opening a folder requires Comet Desktop.');
+      const selected = await fs.realpath(directory);
+      if (!(await fs.stat(selected)).isDirectory()) throw new Error('Choose a project folder.');
+      currentProjectPath = selected;
+      openedProjects.add(currentProjectPath);
+      return currentProjectPath;
+    },
+    activeTurnCount: agent.activeTurnCount,
+    stopActiveTurns: agent.stopActiveTurns,
     close: () =>
-      new Promise<void>((resolve, reject) => {
-        agent.close();
+      (closing ??= new Promise<void>((resolve, reject) => {
         server.close((err) => (err ? reject(err) : resolve()));
-      }),
+        agent.close();
+      })),
   };
 }
 
@@ -255,9 +286,11 @@ async function handleRequest(
   projectPath: string,
   webRoot: string,
   pluginHostAccess: DashboardPluginHostAccess | undefined,
-  updates: ReturnType<typeof createDashboardUpdateService>,
+  updates: ReturnType<typeof createDashboardUpdateService> | undefined,
   agent: ReturnType<typeof createDashboardAgent>,
   embedToken?: string,
+  openedProjects?: readonly string[],
+  desktop = false,
 ): Promise<void> {
   const authority = req.headers.host;
   const localPort = req.socket.localPort;
@@ -312,6 +345,10 @@ async function handleRequest(
   const isAgentSettings = pathname === '/api/dashboard/agent';
   const isAgentProject = /^\/api\/dashboard\/projects\/[^/]+\/agent(?:\/|$)/u.test(pathname);
   const isUpdateRequest = pathname === '/api/dashboard/update';
+  if (desktop && (isUpdateRequest || pathname.startsWith('/api/dashboard/update/'))) {
+    respondError(res, 404, 'Install a new version of Comet Desktop to update the app');
+    return;
+  }
   const isApplicationDeliveryRequest =
     /^\/api\/dashboard\/projects\/[^/]+\/application-delivery$/u.test(pathname);
   if (
@@ -391,7 +428,7 @@ async function handleRequest(
   }
 
   if (pathname === '/api/dashboard/projects') {
-    const directory = await collectDashboardProjectDirectory(projectPath);
+    const directory = await collectDashboardProjectDirectory(projectPath, { openedProjects });
     respondJson(res, req.method, 200, directory);
     return;
   }
@@ -409,7 +446,7 @@ async function handleRequest(
     const projectId = separator === -1 ? suffix : suffix.slice(0, separator);
     const subpath = separator === -1 ? '' : suffix.slice(separator);
 
-    const directory = await collectDashboardProjectDirectory(projectPath);
+    const directory = await collectDashboardProjectDirectory(projectPath, { openedProjects });
     const project = findDashboardProject(directory, projectId);
     if (!project) {
       respondJson(res, req.method, 404, { error: 'Unknown dashboard project id' });
@@ -429,7 +466,9 @@ async function handleRequest(
         return;
       }
       try {
-        const updatedDirectory = await forgetMissingDashboardProject(projectPath, project);
+        const updatedDirectory = await forgetMissingDashboardProject(projectPath, project, {
+          openedProjects,
+        });
         respondJson(res, req.method, 200, updatedDirectory);
       } catch (error) {
         if (!(error instanceof DashboardProjectDirectoryError)) throw error;

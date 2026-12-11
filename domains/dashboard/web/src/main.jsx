@@ -75,6 +75,7 @@ import {
   EditOutlined,
   FileTextOutlined,
   FlagOutlined,
+  FolderOpenOutlined,
   ExpandOutlined,
   CompressOutlined,
   InfoCircleOutlined,
@@ -563,7 +564,8 @@ function DashboardApp({
   const dashboardLanguage = useDashboardLanguage();
   const navigation = useDashboardNavigation({ embedded });
   const useDemo = forceDemo || new URLSearchParams(window.location.search).has('demo');
-  const cometUpdate = useDashboardUpdate(!embedded && !useDemo);
+  const desktop = !embedded && !useDemo ? window.cometDesktop : undefined;
+  const cometUpdate = useDashboardUpdate(!embedded && !useDemo && !desktop);
   const [updateOpen, setUpdateOpen] = useState(false);
   const [storedSnapshot, setSnapshot] = useState(null);
   const [activeProjectId, setActiveProjectId] = useState(null);
@@ -1931,7 +1933,7 @@ function DashboardApp({
     >
       <AntSidebar
         embedded={embedded}
-        update={useDemo ? null : cometUpdate}
+        update={useDemo || desktop ? null : cometUpdate}
         onUpdateSelect={() => {
           setSettingsOpen(false);
           setUpdateOpen(true);
@@ -2048,6 +2050,7 @@ function DashboardApp({
           project={snapshot?.project ?? activeProject}
           projects={projects}
           activeProjectId={activeProjectId}
+          onProjectOpen={desktop?.openProject}
           onProjectForget={async (entry) => {
             const res = await fetch(
               `/api/dashboard/projects/${encodeURIComponent(entry.id)}/forget`,
@@ -2563,6 +2566,7 @@ function Topbar({
   activeProjectId,
   onProjectSelect,
   onProjectForget,
+  onProjectOpen,
   onMenu,
   onAttention,
   onRefresh,
@@ -2622,6 +2626,20 @@ function Topbar({
             ),
           }))}
         />
+        {onProjectOpen && (
+          <Tooltip title={t('打开项目文件夹')}>
+            <Button
+              type="text"
+              icon={<FolderOpenOutlined />}
+              aria-label={t('打开项目文件夹')}
+              onClick={() =>
+                void onProjectOpen().catch((error) =>
+                  modal.error({ title: t('无法打开项目'), content: error.message }),
+                )
+              }
+            />
+          </Tooltip>
+        )}
         {projects.some((entry) => entry.availability === 'missing' && !entry.isCurrent) && (
           <Popover
             trigger="click"

@@ -142,7 +142,7 @@ pnpm test           # 仅在满足“测试”章节的全量条件时
 
 当前源码目录按责任分层：
 
-- `app/`：CLI 入口、命令编排和用户交互层。只能组合 domain/platform 能力，不承载领域规则。
+- `app/`：CLI 入口、命令编排和用户交互层。桌面应用入口位于 `app/desktop/`，复用 Dashboard 服务。App 只组合 domain/platform 能力，不承载领域规则。
 - `domains/`：业务领域模块。每个子目录是一个可独立维护的领域模块，例如 `domains/agent-learning/`、`domains/bundle/`、`domains/comet-classic/`、`domains/comet-native/`、`domains/comet-entry/`、`domains/dashboard/`、`domains/project-knowledge/`、`domains/skill/`、`domains/workflow-contract/`。
 - `platform/`：文件系统、进程、安装平台、版本、路径等平台适配能力。domain 不应直接散落平台差异逻辑。
 - `scripts/`：构建、发布、benchmark、lint 等仓库自动化脚本。可调用源码模块，但不要成为运行时业务入口。

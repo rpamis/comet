@@ -96,6 +96,8 @@
   ],
   "scripts": {
     "build": "node build.js",
+    "build:desktop": "pnpm build && pnpm package:desktop",
+    "package:desktop": "node scripts/build/build-desktop.mjs",
     "build:dashboard": "vite build --config domains/dashboard/web/vite.config.mjs",
     "build:website-dashboard-demo": "node scripts/build/build-website-dashboard-demo.mjs",
     "dev:dashboard": "node scripts/dev-dashboard.mjs",
@@ -199,6 +201,8 @@
     "antd": "^6.6.2",
     "dayjs": "1.11.21",
     "dompurify": "^3.5.1",
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0",
     "esbuild": "0.28.2",
     "eslint": "^10.4.0",
     "highlight.js": "^11.12.0",

@@ -4,7 +4,9 @@ Dashboard 是项目观测和管理入口。React 和 Ant Design 界面通过本�
 
 ```mermaid
 flowchart LR
-    UI[React / Ant Design] --> Server[本地 HTTP 服务]
+    Desktop[Electron 主进程] -->|窗口与目录| UI[React / Ant Design]
+    Desktop -->|启动与退出| Server[本地 HTTP 服务]
+    UI --> Server
     Claude[Claude Code 内置 Browser] --> Server
     ZCode[ZCode 状态面板] --> CLI
     CLI[comet dashboard --json] --> Collect[项目采集与投影]
@@ -68,6 +70,16 @@ Dashboard 的个人记忆默认列出当前有效的条目，本地服务在分�
 
 首条消息通过现有项目 ID 和 worktree ID 选择目录，会话固定原目录、执行范围和连接。后续请求通过会话 ID 查找原绑定。Dashboard 校验会话归属后才允许订阅、答复、停止或核对。界面通过服务端发送事件（SSE）读取快照和增量，刷新只重新订阅，短时断线使用最后的事件游标续读。停用之前可等活动轮次结束，或在对应连接支持时停止后关闭。再次启用可访问原历史。
 
+## 独立桌面应用
+
+Comet Desktop 主进程管理窗口和原生目录选择器。窗口通过仅提供打开目录动作的 preload 调用主进程。桌面进程启动随包分发的 Node，由它调用与 CLI 相同的 Dashboard 装配入口。服务只监听本机，由系统分配端口。Electron 对本实例的 HTTP 请求附加随机令牌，渲染进程通过现有 API 读取项目和 Agent 会话。
+
+关窗保留本机服务，从应用启动器或 Dock 打开时恢复窗口。退出时只检查此服务启动的 Agent 轮次。用户可以保留应用继续执行，或请求停止并等待平台报告终态后退出。其他 Dashboard 入口启动的轮次仍由各自的服务管理。服务关闭时释放本实例的连接。重新启动会恢复最近选择的目录，已保存的会话可从聊天历史打开。
+
+在各目标系统上使用 Node.js 官方发行的、符合项目版本要求的 Node 运行 `pnpm build:desktop`。打包脚本同时带入该构建用的 Node、同版 Comet Runtime、Dashboard 前端与锁定的生产依赖。Windows 构建 NSIS 安装包，macOS 构建 DMG，Linux 构建 Debian 包。构建产物位于 `.tmp/desktop-<platform>-<arch>/installers/`。生产版本通过各平台安装包升级。已有构建输出时，可运行 `pnpm package:desktop --dir` 生成目录版作本地检查。
+
+[Electron 主进程](../../app/desktop/main.ts) · [Dashboard 服务入口](../../app/desktop/service-entry.ts) · [桌面打包](../../scripts/build/build-desktop.mjs)
+
 ## 界面语言
 
 标题栏和外观设置共用 [Dashboard 语言选项与词库](../../domains/dashboard/web/src/dashboard-i18n.js)。浏览器保存界面语言，同一浏览器中的项目沿用该选择。仍支持旧版本保存的中文和英文值。首次选择其他语言时按需载入词库。日期、数字和 Ant Design 的控件文案采用所选语言。项目编写的内容和个人记忆的原始说明均按原文显示，系统生成的检索说明会随界面语言切换。
@@ -98,6 +110,6 @@ erDiagram
 | Native/Classic Change 和摘要索引 | [native-collector.ts](../../domains/dashboard/native-collector.ts)、[collector.ts](../../domains/dashboard/collector.ts)、[summary-index.ts](../../domains/dashboard/summary-index.ts)                                   |
 | Any 和 Eval 的投影               | [application-collector.ts](../../domains/dashboard/application-collector.ts)、[application-evidence.ts](../../domains/dashboard/application-evidence.ts)、[eval-collector.ts](../../domains/dashboard/eval-collector.ts) |
 
-桌面入口由各自的插件维护。Claude Code 的 MCP 入口优先使用会话通过 MCP roots 提供的启动目录，缺少该目录时使用配置项目目录。它为对应项目或 worktree 启动本地 Dashboard，返回 Browser 能打开的地址。用户在 Dashboard 确认更新后，服务通过桌面进程 PATH 中的 Comet CLI 执行更新。ZCode 的启动入口连接 MCP 服务，服务通过现有 CLI 读取面板状态并启动完整 Dashboard。[Claude Code MCP 入口](../../plugin/claude/dashboard-mcp-server-entry.ts) · [ZCode MCP 入口](../../plugin/zcode/mcp-server-entry.ts) · [ZCode MCP 服务](../../plugin/zcode/mcp-server.ts)
+嵌入其他平台的入口由各自的插件维护。Claude Code 的 MCP 入口优先使用会话通过 MCP roots 提供的启动目录，缺少该目录时使用配置项目目录。它为对应项目或 worktree 启动本地 Dashboard，返回 Browser 能打开的地址。用户在 Dashboard 确认更新后，服务通过桌面进程 PATH 中的 Comet CLI 执行更新。ZCode 的启动入口连接 MCP 服务，服务通过现有 CLI 读取面板状态并启动完整 Dashboard。[Claude Code MCP 入口](../../plugin/claude/dashboard-mcp-server-entry.ts) · [ZCode MCP 入口](../../plugin/zcode/mcp-server-entry.ts) · [ZCode MCP 服务](../../plugin/zcode/mcp-server.ts)
 
 运行和验证命令见 [Dashboard 开发说明](../../domains/dashboard/README.md)。
