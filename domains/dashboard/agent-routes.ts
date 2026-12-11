@@ -5,63 +5,71 @@ import { resolveWorkspaceRuntimeDataRoot } from '../../platform/paths/workspace-
 import {
   AgentSessionError,
   createAgentPlugin,
-  type AgentConnection,
-  type AgentExecutionScope,
-  type AgentPluginOptions,
   type AgentSessionService,
   type AgentSessionSnapshot,
 } from '../comet-agent/index.js';
+import type { LocalAgentConnections } from '../../platform/agent/local-connections.js';
+import {
+  createDashboardAgentConnections,
+  type DashboardAgentConnectionSource,
+} from './agent-connections.js';
+import {
+  DashboardAgentRequestError,
+  decideAgentWorkflow,
+  readAgentWorkflow,
+  readAgentWorkflowLink,
+  requiredAgentString as requiredString,
+} from './agent-workflow.js';
 import { collectDashboardWorkspaceSources, sameDashboardPath } from './workspace.js';
-
-export interface DashboardAgentConnection extends AgentConnection {
-  readonly label: string;
-  readonly executionScopes: readonly AgentExecutionScope[];
-  readonly supportsFollowUp?: boolean;
-  readonly supportsStop?: boolean;
-  readonly supportsReconcile?: boolean;
-}
-
-/** Lists usable, configured connections. Discovery and platform probing live outside Dashboard. */
-export interface DashboardAgentConnectionSource {
-  list(): readonly DashboardAgentConnection[] | Promise<readonly DashboardAgentConnection[]>;
-  resolveTransport: AgentPluginOptions['resolveTransport'];
-}
 
 export interface DashboardAgentOptions {
   readonly dataDir?: string;
   readonly connections?: DashboardAgentConnectionSource;
-}
-
-export class DashboardAgentRequestError extends Error {
-  constructor(
-    public readonly statusCode: number,
-    message: string,
-  ) {
-    super(message);
-  }
+  readonly localConnections?: LocalAgentConnections;
 }
 
 const disabledSettings = { enabled: false, defaultConnection: null };
-const publicSession = ({ id, title, createdAt, binding, turn }: AgentSessionSnapshot) => ({
-  id,
-  title,
-  createdAt,
-  binding,
-  turn: { id: turn.id, status: turn.status, interactions: turn.interactions },
-});
 
 const isActive = ({ turn }: AgentSessionSnapshot) =>
   turn.status === 'running' || turn.status === 'stopping';
 
-function requiredString(input: Record<string, unknown>, field: string): string {
-  const value = input[field];
-  if (typeof value !== 'string' || !value.trim())
-    throw new DashboardAgentRequestError(400, `Invalid Agent ${field}`);
-  return value;
-}
-
 export function createDashboardAgent(options?: DashboardAgentOptions) {
   let agent: AgentSessionService | undefined;
+  const connectionSource = createDashboardAgentConnections(
+    options?.connections,
+    options?.localConnections,
+  );
+  const connections = connectionSource.available;
+
+  function publicSession({
+    id,
+    title,
+    createdAt,
+    binding,
+    turn,
+    canReply,
+    workflowLink,
+    platformSessionId,
+  }: AgentSessionSnapshot) {
+    const transport = connectionSource.resolveTransport(binding.connection);
+    const supportsScope = Boolean(transport?.executionScopes.includes(binding.executionScope));
+    return {
+      id,
+      title,
+      createdAt,
+      binding,
+      workflowLink,
+      capabilities: {
+        canReply,
+        canStop: supportsScope && Boolean(transport?.stop),
+        canReconcile:
+          supportsScope &&
+          Boolean(transport?.reconcile && (platformSessionId || turn.platformTurnId)),
+        canFollowUp: supportsScope && Boolean(transport?.supportsFollowUp && platformSessionId),
+      },
+      turn: { id: turn.id, status: turn.status, interactions: turn.interactions },
+    };
+  }
   const streams = new Set<ServerResponse>();
   const dataDir = () => options?.dataDir ?? path.join(resolveWorkspaceRuntimeDataRoot(), 'agent');
   const service = () =>
@@ -69,33 +77,22 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
       dataDir: dataDir(),
       // HTTP routes resolve project/worktree IDs and enforce session ownership before invoking it.
       authorize: () => true,
-      resolveTransport: (connection) => options?.connections?.resolveTransport(connection),
+      resolveTransport: connectionSource.resolveTransport,
     }));
   const settings = () =>
     agent?.getSettings() ??
     (existsSync(path.join(dataDir(), 'agent.sqlite')) ? service().getSettings() : disabledSettings);
-  const connections = async () =>
-    ((await options?.connections?.list()) ?? []).map(
-      ({
-        id,
-        platformId,
-        adapterId,
-        label,
-        executionScopes,
-        supportsFollowUp,
-        supportsStop,
-        supportsReconcile,
-      }) => ({
-        id,
-        platformId,
-        adapterId,
-        label,
-        executionScopes,
-        supportsFollowUp,
-        supportsStop,
-        supportsReconcile,
-      }),
+  function workspaceFor(projectRoot: string, workspaceId: unknown) {
+    const workspace = collectDashboardWorkspaceSources(projectRoot).find(
+      ({ id }) => id === workspaceId,
     );
+    if (!workspace) throw new DashboardAgentRequestError(409, 'Agent worktree is unavailable.');
+    return workspace;
+  }
+
+  function canStop({ binding }: AgentSessionSnapshot) {
+    return Boolean(connectionSource.resolveTransport(binding.connection)?.stop);
+  }
 
   async function getSettings(includeActive: boolean) {
     const current = settings();
@@ -107,13 +104,11 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
       active: service()
         .listSessions()
         .filter(isActive)
-        .map(({ id, title, turn, binding }) => ({
-          id,
-          title,
-          stopping: turn.status === 'stopping',
-          canStop: available.some(
-            ({ id, supportsStop }) => id === binding.connection.id && supportsStop,
-          ),
+        .map((session) => ({
+          id: session.id,
+          title: session.title,
+          stopping: session.turn.status === 'stopping',
+          canStop: canStop(session),
         })),
     };
   }
@@ -123,14 +118,8 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
       service().setEnabled(body.enabled);
     } else if (body.stopActive === true) {
       const active = service().listSessions().filter(isActive);
-      const available = await connections();
       const running = active.filter(({ turn }) => turn.status === 'running');
-      if (
-        running.some(
-          ({ binding }) =>
-            !available.some(({ id, supportsStop }) => id === binding.connection.id && supportsStop),
-        )
-      )
+      if (running.some((session) => !canStop(session)))
         throw new DashboardAgentRequestError(409, 'A connection cannot stop its active turn.');
       await Promise.all(running.map(({ id, turn }) => service().stop(id, turn.id)));
     } else if (body.defaultConnectionId === null) {
@@ -174,16 +163,21 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
 
   async function send(projectRoot: string, body: Record<string, unknown>) {
     const text = requiredString(body, 'text');
+    const submissionId =
+      body.submissionId === undefined ? undefined : requiredString(body, 'submissionId');
+    if (submissionId && submissionId.length > 128)
+      throw new DashboardAgentRequestError(400, 'Invalid Agent message submission ID');
     if (body.sessionId !== undefined) {
       const id = requiredString(body, 'sessionId');
       projectSession(projectRoot, id);
-      return service().send({ sessionId: id, text });
+      return service().send({ sessionId: id, text, submissionId });
     }
-    const workspace = collectDashboardWorkspaceSources(projectRoot).find(
-      ({ id }) => id === body.workspaceId,
-    );
-    if (!workspace) throw new DashboardAgentRequestError(409, 'Agent worktree is unavailable.');
-    const connection = (await connections()).find(({ id }) => id === body.connectionId);
+    if (!settings().enabled)
+      throw new AgentSessionError('disabled', 'Enable Agent to start or continue a turn.');
+    const workspace = workspaceFor(projectRoot, body.workspaceId);
+    const selected = (await connections()).find(({ id }) => id === body.connectionId);
+    const connection =
+      selected && (await connectionSource.inspectForSend(selected, workspace.projectRoot));
     if (!connection) throw new DashboardAgentRequestError(409, 'Agent connection is unavailable.');
     const executionScope = body.executionScope;
     if (
@@ -198,6 +192,7 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
       connection,
       executionScope,
       text,
+      submissionId,
     });
   }
 
@@ -251,8 +246,36 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
     return service().reply(id, turnId, requestId, answer);
   }
 
+  async function workflow(projectRoot: string, id: string, input?: Record<string, unknown>) {
+    const session = projectSession(projectRoot, id);
+    const link = input ? readAgentWorkflowLink(input) : session.workflowLink;
+    if (!link) return { workflow: null };
+    const view = await readAgentWorkflow(session.binding.worktreeRoot, link);
+    if (input) service().linkWorkflow(id, link);
+    return view;
+  }
+
+  async function decide(projectRoot: string, id: string, input: Record<string, unknown>) {
+    const session = projectSession(projectRoot, id);
+    if (!settings().enabled || !session.workflowLink)
+      throw new DashboardAgentRequestError(409, 'Enable Agent and link the original Comet Run.');
+    return decideAgentWorkflow(session.binding.worktreeRoot, session.workflowLink, input);
+  }
+
   return {
     getSettings,
+    workflow,
+    decide,
+    platforms: (query?: string) => ({ platforms: connectionSource.catalog(query) }),
+    async inspectPlatform(projectRoot: string, input: Record<string, unknown>) {
+      if (!settings().enabled)
+        throw new AgentSessionError('disabled', 'Enable Agent to check a platform.');
+      const platformId = requiredString(input, 'platformId');
+      if (!connectionSource.catalog().some((entry) => entry.platformId === platformId))
+        throw new DashboardAgentRequestError(404, 'Unknown Comet installation platform.');
+      const workspace = workspaceFor(projectRoot, input.workspaceId);
+      return connectionSource.inspect(platformId, workspace.projectRoot);
+    },
     updateSettings,
     listProject,
     send,

@@ -7,10 +7,11 @@ All notable changes to @rpamis/comet will be documented in this file.
 ### Added
 
 - **Agent session plugin**: Explicitly enable the bundled headless Agent service to send messages through a trusted adapter. Sessions preserve their original project, worktree, connection, and event history when defaults change.
+- **Agent platform connections**: Browse and check all 39 Comet installation platforms from the Agent plugin. Use the local Codex CLI for read-only chat, streaming, follow-up, and interruption. Connection checks report missing executables, authentication requirements, and pending adapters.
 
-- **Dashboard Agent chat**: Enable the bundled Agent in Settings to open Chat from the sidebar. Start conversations in an existing worktree, follow platform messages and tool activity, and review recorded answers after reopening Chat ([#629](https://github.com/rpamis/comet/issues/629)).
+- **Dashboard Agent chat**: Enable Agent in Settings to open Chat from the sidebar. Check local platform connections, start conversations in an existing worktree, and respond to platform questions and tool requests. Link a conversation to an existing Run to review its proposal and submit supported decisions to the original Runtime. Reopen Chat to read past answers and check an interrupted turn ([#629](https://github.com/rpamis/comet/issues/629)).
 
-- **Comet Desktop**: Open a project folder and use the bundled Dashboard and opt-in Agent Chat in a standalone desktop app. Close the window while a turn runs and reopen it from the app launcher ([#629](https://github.com/rpamis/comet/issues/629)).
+- **Comet Desktop for Windows**: Install the standalone app, open a project folder, and use the bundled Dashboard and opt-in Agent Chat. Close the window while a turn runs and reopen it from the app launcher ([#629](https://github.com/rpamis/comet/issues/629)).
 
 ### Changed
 

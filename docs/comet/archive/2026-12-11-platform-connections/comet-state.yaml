@@ -1,0 +1,104 @@
+schema: comet.native.v4
+name: platform-connections
+language: zh-CN
+phase: archive
+status: done
+state_version: 1
+brief: brief.md
+spec_changes: []
+workspace:
+  isolation: worktree
+  change_branch: comet/supervisor/comet-agent-dashboard-desktop/platform-connections
+  target_branch: "060"
+  finish: merge
+loop:
+  stage: done
+  goal_cycle: 1
+  iteration: 1
+  attempt: 1
+  retry_epoch: 0
+  failed_iteration_count: 0
+  no_progress_count: 0
+  execution_failure_count: 0
+  previous_unresolved_ids: []
+  next_action: null
+acceptance:
+  - id: A3
+    source: brief.md
+    text: 目录与 Comet 注册表的 39 个平台 ID 一一匹配，可搜索并检查具体连接。详情按实际状态显示发行物、版本、认证、模型或 CLI 默认配置。
+    result: passed
+    reason:
+      text: 目录从当前安装注册表生成，搜索名称、ID、候选协议；连接展示来自实际版本、登录和能力检查。逐个平台记录 39 项状态。
+      truncated: false
+  - id: A4
+    source: brief.md
+    text: 每个宣称接通的平台都有真实输入与返回消息的证据。按平台逐项记录流式、多轮、工具、提问、停止和恢复能力。已接通的可先交付；受阻项显示原因并保留后续任务。
+    result: passed
+    reason:
+      text: 只有 Codex 具备真实同一会话两轮流式答复、停止回执和终态读取证据。工具执行失败保留，许可未开放。OpenCode 和 CodeBuddy
+        仅实测 ACP 握手，分别受只读范围与认证阻碍；其他平台区分停服、缺少 CLI 与待适配。此项通过表示证据与展示符合已确认交付条件。
+      truncated: false
+builder_handoff:
+  candidate_id: 531fc2275c32f3f1033ad6a77e72be6ae86c0af5
+  identity_provider: skill-coordinated
+  builder_execution_ref: 01a26497-9c3a-7912-a100-dba28984367a
+  iteration: 1
+  summary:
+    text: 交付注册表驱动的 39 平台目录、按目录探测、Codex 只读连接和 ACP 共享协议。Codex
+      真实两轮流式消息、停止、原轮终态查询已核实。OpenCode 握手后仍需只读边界，CodeBuddy 需登录。Dashboard 可使用
+      createLocalAgentConnections 的 list、inspect 和 resolveTransport，详见
+      docs/architecture/comet-agent-platforms.zh.md。
+    truncated: false
+  addressed_acceptance_ids:
+    - A3
+    - A4
+  checks: []
+  checks_truncated: false
+  known_limits: []
+  known_limits_truncated: false
+  review: null
+  submitted_at: 2026-12-11T18:36:22+08:00
+blockers: []
+verification:
+  candidate_id: 531fc2275c32f3f1033ad6a77e72be6ae86c0af5
+  identity_provider: skill-coordinated
+  verifier_execution_ref: 01a263c8-a751-7aa3-a0db-e1df472c79dd
+  iteration: 1
+  attempt: 1
+  assurance: skill-coordinated
+  verdict: pass
+  checks: []
+  reported_checks:
+    - name:
+        text: pnpm exec vitest run test/platform/agent/local-connections.test.ts
+          test/domains/comet-agent/agent-sessions.test.ts
+        truncated: false
+      result: passed
+      note:
+        text: 2 个测试文件，16 项通过，含 39 ID 等价比对、认证、流式与原轮次、停止及不开放越界能力。
+        truncated: false
+      acceptance_ids:
+        - A3
+        - A4
+  summary:
+    text: 独立核对目录与逐平台状态，并复跑当前候选的确定性协议测试。Windows 实际连接证据来自 Builder 本机记录。Codex
+      普通只读聊天已验证；本机沙箱服务造成工具执行失败，未将工具能力计为通过；其他接入待办保留。
+    truncated: false
+  risks: []
+  risks_truncated: false
+  completed_at: 2026-12-11T18:36:22+08:00
+history: []
+history_overflow:
+  dropped_entries: 0
+  first_dropped_at: null
+  last_dropped_at: null
+  outcome_counts:
+    pass: 0
+    fail: 0
+    blocked: 0
+    execution-error: 0
+    recovery: 0
+verification_result: pass
+verification_report: verification.md
+archived: true
+created_at: 2026-12-11T18:36:22+08:00

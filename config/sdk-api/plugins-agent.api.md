@@ -21,7 +21,90 @@ export interface AgentConnection {
 }
 
 // @public (undocumented)
-export type AgentErrorCode = 'disabled' | 'closed' | 'connection-required' | 'connection-unavailable' | 'invalid-workspace' | 'forbidden' | 'unsupported' | 'invalid-message' | 'unknown-session' | 'active-turn' | 'inactive-turn' | 'invalid-answer' | 'answer-conflict' | 'outcome-unknown';
+export interface AgentConnectionAuthentication {
+    // (undocumented)
+    readonly method?: string;
+    // (undocumented)
+    readonly status: 'configured' | 'required' | 'unknown';
+}
+
+// @public (undocumented)
+export interface AgentConnectionCandidate {
+    // (undocumented)
+    readonly nextStep: string;
+    // (undocumented)
+    readonly protocol: string;
+    // (undocumented)
+    readonly source: string;
+}
+
+// @public (undocumented)
+export interface AgentConnectionCapabilities {
+    // (undocumented)
+    readonly multiTurn: Capability;
+    // (undocumented)
+    readonly questions: Capability;
+    // (undocumented)
+    readonly recover: Capability;
+    // (undocumented)
+    readonly stop: Capability;
+    // (undocumented)
+    readonly streaming: Capability;
+    // (undocumented)
+    readonly tools: Capability;
+}
+
+// @public (undocumented)
+export interface AgentConnectionCatalogEntry {
+    // (undocumented)
+    readonly adapterId?: string;
+    // (undocumented)
+    readonly candidate: AgentConnectionCandidate;
+    // (undocumented)
+    readonly name: string;
+    // (undocumented)
+    readonly platformId: string;
+}
+
+// @public (undocumented)
+export interface AgentConnectionDetails extends AgentConnectionCatalogEntry {
+    // (undocumented)
+    readonly authentication: AgentConnectionAuthentication;
+    // (undocumented)
+    readonly capabilities: AgentConnectionCapabilities;
+    // (undocumented)
+    readonly connection?: AgentConnection;
+    // (undocumented)
+    readonly distribution?: string;
+    // (undocumented)
+    readonly executionScopes: readonly AgentExecutionScope[];
+    // (undocumented)
+    readonly installation: 'found' | 'not-found' | 'unknown';
+    // (undocumented)
+    readonly model: AgentConnectionModel;
+    // (undocumented)
+    readonly reason?: string;
+    // (undocumented)
+    readonly status: AgentConnectionStatus;
+    // (undocumented)
+    readonly system: string;
+    // (undocumented)
+    readonly version?: string;
+}
+
+// @public (undocumented)
+export type AgentConnectionModel = {
+    readonly source: 'cli-default' | 'unknown';
+} | {
+    readonly source: 'platform';
+    readonly id: string;
+};
+
+// @public (undocumented)
+export type AgentConnectionStatus = 'upstream-unavailable' | 'not-found' | 'pending-adapter' | 'scope-unavailable' | 'check-failed' | 'needs-login' | 'protocol-ready' | 'verified';
+
+// @public (undocumented)
+export type AgentErrorCode = 'disabled' | 'closed' | 'connection-required' | 'connection-unavailable' | 'invalid-workspace' | 'forbidden' | 'unsupported' | 'submission-conflict' | 'workflow-conflict' | 'invalid-message' | 'unknown-session' | 'active-turn' | 'inactive-turn' | 'invalid-answer' | 'answer-conflict' | 'outcome-unknown';
 
 // @public (undocumented)
 export interface AgentEvent {
@@ -81,7 +164,7 @@ export interface AgentInteractionState {
 }
 
 // @public (undocumented)
-export type AgentOperation = 'read' | 'send' | 'reply' | 'stop' | 'reconcile';
+export type AgentOperation = 'read' | 'send' | 'reply' | 'stop' | 'reconcile' | 'link-workflow';
 
 // @public (undocumented)
 export interface AgentOption {
@@ -120,13 +203,14 @@ export type AgentPublicEvent = {
 };
 
 // @public (undocumented)
-export type AgentSendInput = (AgentWorkspace & {
-    readonly connection?: AgentConnection;
+export type AgentSendInput = {
     readonly text: string;
+    readonly submissionId?: string;
+} & ((AgentWorkspace & {
+    readonly connection?: AgentConnection;
 }) | {
     readonly sessionId: string;
-    readonly text: string;
-};
+});
 
 // @public (undocumented)
 export interface AgentSendReceipt {
@@ -150,6 +234,8 @@ export interface AgentSession {
     readonly platformSessionId?: string;
     // (undocumented)
     readonly title: string;
+    // (undocumented)
+    readonly workflowLink?: AgentWorkflowLink;
 }
 
 // @public (undocumented)
@@ -184,6 +270,8 @@ export interface AgentSessionService {
     // (undocumented)
     getSettings(): AgentSettings;
     // (undocumented)
+    linkWorkflow(sessionId: string, link: AgentWorkflowLink): void;
+    // (undocumented)
     listSessions(filter?: {
         projectRoot?: string;
         worktreeRoot?: string;
@@ -210,6 +298,8 @@ export interface AgentSessionService {
 
 // @public (undocumented)
 export interface AgentSessionSnapshot extends AgentSession {
+    // (undocumented)
+    readonly canReply: boolean;
     // (undocumented)
     readonly cursor: number;
     // (undocumented)
@@ -284,6 +374,16 @@ export interface AgentTurn {
 export type AgentTurnStatus = 'running' | 'stopping' | 'unknown' | AgentTerminalStatus;
 
 // @public (undocumented)
+export type AgentWorkflowLink = {
+    readonly workflow: 'native' | 'classic';
+    readonly runId: string;
+} | {
+    readonly workflow: 'application';
+    readonly applicationId: string;
+    readonly runId: string;
+};
+
+// @public (undocumented)
 export interface AgentWorkspace {
     // (undocumented)
     readonly cwd?: string;
@@ -297,6 +397,24 @@ export interface AgentWorkspace {
 
 // @public (undocumented)
 export function createAgentPlugin(options: AgentPluginOptions): AgentSessionService;
+
+// @public (undocumented)
+export function createLocalAgentConnections(options?: LocalAgentConnectionsOptions): LocalAgentConnections;
+
+// @public (undocumented)
+export interface LocalAgentConnections {
+    inspect(platformId: string, options: {
+        cwd: string;
+    }): Promise<AgentConnectionDetails>;
+    list(query?: string): readonly AgentConnectionCatalogEntry[];
+    // (undocumented)
+    readonly resolveTransport: LocalAgentTransportResolver;
+}
+
+// @public (undocumented)
+export interface LocalAgentConnectionsOptions {
+    readonly executables?: Readonly<Record<string, AgentExecutable>>;
+}
 
 // (No @packageDocumentation comment for this package)
 

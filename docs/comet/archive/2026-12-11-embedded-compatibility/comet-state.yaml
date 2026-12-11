@@ -1,0 +1,93 @@
+schema: comet.native.v4
+name: embedded-compatibility
+language: zh-CN
+phase: archive
+status: done
+state_version: 1
+brief: brief.md
+spec_changes: []
+workspace:
+  isolation: worktree
+  change_branch: comet/supervisor/comet-agent-dashboard-desktop/embedded-compatibility
+  target_branch: "060"
+  finish: merge
+loop:
+  stage: done
+  goal_cycle: 1
+  iteration: 1
+  attempt: 1
+  retry_epoch: 0
+  failed_iteration_count: 0
+  no_progress_count: 0
+  execution_failure_count: 0
+  previous_unresolved_ids: []
+  next_action: null
+acceptance:
+  - id: A11
+    source: brief.md
+    text: 独立包消费者可继续使用已有 CLI、JSON、Skill 与 Hook；验证固定版本和隔离显式升级的 Run 恢复。下游也可显式委托一轮，Comet
+      构建与运行独立于 Aevomi。
+    result: passed
+    reason:
+      text: 复查真实桥接代码隔离验证与包级 E2E，候选无界面使用独立目录、授权范围、事件和回读。当前 Aevomi 自身的整体桌面 UI
+        与自动更新不在此项证据内。
+      truncated: false
+builder_handoff:
+  candidate_id: eda59d0b1f21f118d164f8977156f0686dc96907
+  identity_provider: skill-coordinated
+  builder_execution_ref: 01a26500-d770-7e42-b8f4-ab2599a8fa53
+  iteration: 1
+  summary:
+    text: A11：提交可复跑的 0.5.7 → 本地打包 0.6.0 升级检查，补充无界面包消费的权限、数据、事件与无进程导入检查并记录用法。以 Aevomi
+      当前 Runtime 桥源码在隔离目录确认固定版与显式候选续行；无产品源码改动或 Aevomi 依赖。
+    truncated: false
+  addressed_acceptance_ids:
+    - A11
+  checks: []
+  checks_truncated: false
+  known_limits: []
+  known_limits_truncated: false
+  review: null
+  submitted_at: 2026-12-11T20:18:06+08:00
+blockers: []
+verification:
+  candidate_id: eda59d0b1f21f118d164f8977156f0686dc96907
+  identity_provider: skill-coordinated
+  verifier_execution_ref: 01a263c8-a751-7aa3-a0db-e1df472c79dd
+  iteration: 1
+  attempt: 1
+  assurance: skill-coordinated
+  verdict: pass
+  checks: []
+  reported_checks:
+    - name:
+        text: node test/helpers/embedded-package-upgrade.mjs <pinned 0.5.7> <candidate
+          0.6.0>
+        truncated: false
+      result: passed
+      note:
+        text: 独立复跑通过，两版包内 CLI/Skill/Hook 保持可用，在旧 Run 待确认项上完成原决定并领取同一 Run 的 Build。
+        truncated: false
+      acceptance_ids:
+        - A11
+  summary:
+    text: 复跑两个已隔离安装包的旧版到候选续行，并审查最终包日志和实际 Aevomi 桥接探针。
+    truncated: false
+  risks: []
+  risks_truncated: false
+  completed_at: 2026-12-11T20:18:06+08:00
+history: []
+history_overflow:
+  dropped_entries: 0
+  first_dropped_at: null
+  last_dropped_at: null
+  outcome_counts:
+    pass: 0
+    fail: 0
+    blocked: 0
+    execution-error: 0
+    recovery: 0
+verification_result: pass
+verification_report: verification.md
+archived: true
+created_at: 2026-12-11T20:18:06+08:00

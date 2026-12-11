@@ -27,6 +27,7 @@ import {
 import DOMPurify from 'dompurify';
 import { Marked } from 'marked';
 import { agentRequest, projectAgentEvents } from './dashboard-agent-data.js';
+import { AgentWorkflow } from './dashboard-agent-workflow.jsx';
 import { getDashboardLocale, t } from './dashboard-i18n.js';
 import './dashboard-agent.css';
 
@@ -288,8 +289,9 @@ function Conversation({
   onHistory,
   onNew,
   missingSession,
+  sessionUrl,
 }) {
-  const { turn, binding } = snapshot ?? {};
+  const { turn, binding, capabilities, workflowLink } = snapshot ?? {};
   const transcript = useRef(null);
   const follow = useRef(true);
   const [showJump, setShowJump] = useState(false);
@@ -301,19 +303,22 @@ function Conversation({
   const branch = binding
     ? workspaces.find(({ cwd }) => cwd === binding.worktreeRoot)?.branch
     : workspace?.branch;
-  const needsConnection = !connection && !active && !loading;
-  const singleTurn = Boolean(snapshot && connection && !connection.supportsFollowUp && !active);
+  const canContinue = Boolean(capabilities?.canFollowUp);
+  const needsConnection = !snapshot && !connection && !loading;
+  const singleTurn = Boolean(snapshot && !canContinue && !active && !unknown);
   const canSend =
     !loading &&
     !busy &&
     !closing &&
     !active &&
+    !unknown &&
     !disconnected &&
     !singleTurn &&
     !missingSession &&
-    Boolean(connection && (snapshot || (workspace && executionScope)));
-  const pending =
-    turn?.interactions.filter(({ response }) => !response || response.status === 'answering') ?? [];
+    Boolean(snapshot ? canContinue : connection && workspace && executionScope);
+  const pending = capabilities?.canReply
+    ? turn.interactions.filter(({ response }) => !response || response.status === 'answering')
+    : [];
 
   const scrollToLatest = () => {
     const element = transcript.current;
@@ -382,7 +387,16 @@ function Conversation({
             rows.map((row) => (
               <TranscriptRow
                 key={row.cursor}
-                row={row}
+                row={
+                  row.type === 'interaction' && row.turnId === turn?.id
+                    ? {
+                        ...row,
+                        response:
+                          turn.interactions.find(({ request }) => request.id === row.request.id)
+                            ?.response ?? row.response,
+                      }
+                    : row
+                }
                 agentLabel={agentLabel}
                 pendingRequest={
                   active &&
@@ -426,12 +440,19 @@ function Conversation({
             type="warning"
             message={t('上一轮结果未知')}
             action={
-              connection?.supportsReconcile && (
+              capabilities?.canReconcile && (
                 <Button onClick={onReconcile} loading={busy}>
                   {t('核对原轮次')}
                 </Button>
               )
             }
+          />
+        )}
+        {snapshot && sessionUrl && (
+          <AgentWorkflow
+            sessionUrl={sessionUrl}
+            linked={workflowLink}
+            disabled={disconnected || closing}
           />
         )}
         {active &&
@@ -511,7 +532,7 @@ function Conversation({
                 </>
               )}
             </div>
-            {active && connection?.supportsStop ? (
+            {active && capabilities?.canStop ? (
               <Button
                 type="primary"
                 icon={<BorderOutlined />}
@@ -556,6 +577,7 @@ function AgentChatProject({ projectId, ...props }) {
   const [history, setHistory] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const pendingSend = useRef(null);
   const motionQuery = useMemo(() => window.matchMedia('(prefers-reduced-motion: reduce)'), []);
   const [reducedMotion, setReducedMotion] = useState(motionQuery.matches);
 
@@ -586,6 +608,8 @@ function AgentChatProject({ projectId, ...props }) {
   useEffect(() => {
     if (!sessionUrl || missingSession) return undefined;
     const source = new EventSource(`${sessionUrl}/events`);
+    let reconnecting = false;
+    let disposed = false;
     source.onmessage = ({ data }) => {
       const event = JSON.parse(data);
       setEvents((previous) => {
@@ -593,10 +617,26 @@ function AgentChatProject({ projectId, ...props }) {
         return (held.at(-1)?.cursor ?? 0) >= event.cursor ? held : [...held, event];
       });
     };
-    source.addEventListener('snapshot', ({ data }) => setLive(JSON.parse(data)));
+    source.addEventListener('snapshot', ({ data }) => {
+      const snapshot = JSON.parse(data);
+      setLive(snapshot);
+      if (!reconnecting) return;
+      reconnecting = false;
+      if (snapshot.turn.status === 'unknown' && snapshot.capabilities.canReconcile) {
+        agentRequest(`${sessionUrl}/reconcile`, { turnId: snapshot.turn.id }).catch((failure) => {
+          if (!disposed) setError(failure.message);
+        });
+      }
+    });
     source.onopen = () => setDisconnectId(null);
-    source.onerror = () => setDisconnectId(sessionId);
-    return () => source.close();
+    source.onerror = () => {
+      reconnecting = true;
+      setDisconnectId(sessionId);
+    };
+    return () => {
+      disposed = true;
+      source.close();
+    };
   }, [sessionUrl, sessionId, missingSession]);
 
   const rows = useMemo(
@@ -680,6 +720,7 @@ function AgentChatProject({ projectId, ...props }) {
         <Conversation
           key={sessionId ?? 'new'}
           snapshot={snapshot}
+          sessionUrl={sessionUrl}
           projectName={projectName}
           rows={rows}
           disconnected={Boolean(sessionId && disconnectId === sessionId)}
@@ -711,21 +752,26 @@ function AgentChatProject({ projectId, ...props }) {
           onNew={() => select(null)}
           onSend={(text) =>
             perform(async () => {
-              const result = await agentRequest(
-                `${projectUrl}/send`,
-                sessionId
-                  ? { sessionId, text }
-                  : {
-                      text,
-                      workspaceId: workspace?.id,
-                      connectionId: connection?.id,
-                      executionScope,
-                    },
-              );
+              const input = sessionId
+                ? { sessionId, text }
+                : {
+                    text,
+                    workspaceId: workspace?.id,
+                    connectionId: connection?.id,
+                    executionScope,
+                  };
+              const signature = JSON.stringify(input);
+              if (pendingSend.current?.signature !== signature)
+                pendingSend.current = { signature, id: crypto.randomUUID() };
+              const result = await agentRequest(`${projectUrl}/send`, {
+                ...input,
+                submissionId: pendingSend.current.id,
+              });
               if (!sessionId) {
                 setProject(await agentRequest(projectUrl));
                 select(result.sessionId, { replace: true });
               }
+              pendingSend.current = null;
             })
           }
           onReply={(requestId, answer) =>

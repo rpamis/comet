@@ -339,6 +339,10 @@
         "to": "comet-agent"
       },
       {
+        "from": "dashboard",
+        "to": "engine"
+      },
+      {
         "from": "engine",
         "to": "skill"
       },
@@ -499,6 +503,7 @@
       "domains/comet-classic/classic-resume-probe.ts",
       "domains/comet-classic/classic-store.ts",
       "domains/comet-classic/classic-sdk-status.ts",
+      "domains/comet-classic/classic-sdk-state-store.ts",
       "domains/comet-classic/classic-tasks.ts",
       "domains/comet-entry/legacy-runtime-import.ts",
       "domains/comet-entry/types.ts",

@@ -2396,6 +2396,7 @@ function DashboardApp({
           readOnly={embedded}
           evalReadOnly={embedded || useDemo}
           agent={agentAvailable ? agent : null}
+          agentProjectId={activeProjectId}
           onEvalSaved={() => setEvalRefreshToken((value) => value + 1)}
           section={settingsSection}
           pages={pluginPages}
@@ -5455,6 +5456,7 @@ function PluginCenterPage({
 
 function DashboardSettingsOverlay({
   agent,
+  agentProjectId,
   open,
   readOnly = false,
   evalReadOnly = false,
@@ -5503,6 +5505,7 @@ function DashboardSettingsOverlay({
     >
       <DashboardSettingsPage
         agent={agent}
+        agentProjectId={agentProjectId}
         active={open}
         evalReadOnly={evalReadOnly}
         onEvalSaved={onEvalSaved}
@@ -5524,6 +5527,7 @@ function DashboardSettingsOverlay({
 
 function DashboardSettingsPage({
   agent,
+  agentProjectId,
   active,
   evalReadOnly,
   onEvalSaved,
@@ -5585,7 +5589,7 @@ function DashboardSettingsPage({
             {section === 'comet.appearance' ? (
               <DashboardAppearanceSettings />
             ) : section === 'comet.agent' && agent ? (
-              <DashboardAgentSettings agent={agent} />
+              <DashboardAgentSettings agent={agent} projectId={agentProjectId} />
             ) : section === 'comet.eval' ? (
               active ? (
                 <EvalSettings readOnly={evalReadOnly} onSaved={onEvalSaved} />
