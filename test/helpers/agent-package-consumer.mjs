@@ -19,6 +19,7 @@ for (const method of [
 syncBuiltinESMExports();
 
 await import('@rpamis/comet/runtime');
+await import('@rpamis/comet/plugins');
 await import('@rpamis/comet/plugins/comet');
 const { createAgentPlugin } = await import('@rpamis/comet/plugins/agent');
 
@@ -67,6 +68,17 @@ await assert.rejects(
 );
 service.setEnabled(true);
 service.setDefaultConnection(original);
+await assert.rejects(
+  service.send({
+    projectRoot,
+    worktreeRoot,
+    cwd,
+    executionScope: 'workspace-write',
+    text: 'Unapproved write scope',
+  }),
+  { code: 'forbidden' },
+);
+assert.deepEqual(service.listSessions(), []);
 assert.equal(resolutions, 0);
 
 const { sessionId } = await service.send({
@@ -78,6 +90,7 @@ const { sessionId } = await service.send({
 });
 service.setDefaultConnection(alternate);
 service.close();
+assert.ok(existsSync(path.join(dataDir, 'agent.sqlite')));
 
 const reopened = createAgentPlugin(serviceOptions);
 try {
@@ -96,7 +109,19 @@ try {
   );
   assert.equal(reopened.readEvents(sessionId)[1].data.text, 'Adapter reply to Installed package');
   assert.equal(resolutions, 1);
-  await reopened.send({ sessionId, text: 'Follow up' });
+  const events = [];
+  const unsubscribe = reopened.subscribe(sessionId, session.cursor, (event) => events.push(event));
+  const turn = await reopened.send({ sessionId, text: 'Follow up', submissionId: 'consumer-turn' });
+  unsubscribe();
+  assert.deepEqual(
+    events.map(({ turnId }) => turnId),
+    [turn.turnId, turn.turnId, turn.turnId],
+  );
+  assert.deepEqual(
+    events.map(({ data }) => data.type),
+    ['user-message', 'message', 'terminal'],
+  );
+  assert.equal(reopened.getSession(sessionId).turn.status, 'completed');
   assert.equal(sends, 2);
 } finally {
   reopened.close();
