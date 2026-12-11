@@ -88,7 +88,7 @@ describe('PluginRuntime', () => {
       journal,
       descriptors: [
         descriptor('memory', 'first-party', {
-          create: () => ({ events: ['context.outcome'], provideContext: () => null }),
+          create: () => ({ events: ['review.resolved'], provideContext: () => null }),
         }),
       ],
     });

@@ -22,14 +22,22 @@ const MAX_SYNC_MS = 2_000;
 const SOURCE_READ_CONCURRENCY = 8;
 
 interface IndexSourceRead {
+  readonly unchanged?: boolean;
   readonly stat?: Stats;
   readonly read?: Awaited<ReturnType<typeof readProtectedProjectFile>>;
   readonly error?: unknown;
 }
 
+interface IndexedSourceStat {
+  size: number;
+  modified_at: number;
+  changed_at: number | null;
+}
+
 async function readIndexSource(
   projectRoot: string,
   document: ProjectKnowledgeDocument,
+  previous?: IndexedSourceStat,
 ): Promise<IndexSourceRead> {
   let stat: Stats;
   try {
@@ -37,13 +45,25 @@ async function readIndexSource(
   } catch (error) {
     return { error };
   }
+  if (
+    stat.isFile() &&
+    previous?.size === stat.size &&
+    previous.modified_at === stat.mtimeMs &&
+    previous.changed_at === stat.ctimeMs
+  ) {
+    return { stat, unchanged: true };
+  }
   let read: IndexSourceRead['read'];
   try {
     read = await readProtectedProjectFile(projectRoot, document.source, MAX_SOURCE_BYTES, {
       label: document.source,
     });
     const afterRead = await fs.lstat(document.absolutePath);
-    if (afterRead.size !== read.stat.size || afterRead.mtimeMs !== read.stat.mtimeMs) {
+    if (
+      afterRead.size !== read.stat.size ||
+      afterRead.mtimeMs !== read.stat.mtimeMs ||
+      afterRead.ctimeMs !== read.stat.ctimeMs
+    ) {
       throw new Error('source changed while it was being indexed');
     }
     return { stat, read };
@@ -160,31 +180,39 @@ function setMeta(database: ProjectKnowledgeDatabase, key: string, value: string)
     .run(key, value);
 }
 
+// FTS5 stores one compact docsize row per indexed row. Compare IDs first so a
+// healthy open never visits stored bodies; all repairs still go through FTS5.
 function repairFtsProjection(database: ProjectKnowledgeDatabase): void {
   database.exec('BEGIN IMMEDIATE;');
   try {
     database
-      .prepare('DELETE FROM pk_fts_documents WHERE rowid NOT IN (SELECT id FROM pk_documents)')
-      .run();
-    database
       .prepare(
-        'INSERT INTO pk_fts_documents(rowid, workspace_id, source, title, body, lexical_terms) SELECT document.id, document.workspace_id, document.source, document.title, document.body, document.lexical_terms FROM pk_documents AS document WHERE NOT EXISTS (SELECT 1 FROM pk_fts_documents AS fts WHERE fts.rowid = document.id)',
-      )
-      .run();
-    database
-      .prepare('DELETE FROM pk_fts_terms WHERE rowid NOT IN (SELECT id FROM pk_sections)')
-      .run();
-    database
-      .prepare('DELETE FROM pk_fts_trigram WHERE rowid NOT IN (SELECT id FROM pk_sections)')
-      .run();
-    database
-      .prepare(
-        'INSERT INTO pk_fts_terms(rowid, workspace_id, source, title, heading_path, body, lexical_terms) SELECT section.id, section.workspace_id, section.source, section.title, section.heading_path, section.body, section.lexical_terms FROM pk_sections AS section WHERE NOT EXISTS (SELECT 1 FROM pk_fts_terms AS fts WHERE fts.rowid = section.id)',
+        'DELETE FROM pk_fts_documents WHERE rowid IN (SELECT id FROM pk_fts_documents_docsize EXCEPT SELECT id FROM pk_documents)',
       )
       .run();
     database
       .prepare(
-        'INSERT INTO pk_fts_trigram(rowid, workspace_id, source, title, heading_path, body) SELECT section.id, section.workspace_id, section.source, section.title, section.heading_path, section.body FROM pk_sections AS section WHERE NOT EXISTS (SELECT 1 FROM pk_fts_trigram AS fts WHERE fts.rowid = section.id)',
+        'INSERT INTO pk_fts_documents(rowid, workspace_id, source, title, body, lexical_terms) SELECT document.id, document.workspace_id, document.source, document.title, document.body, document.lexical_terms FROM pk_documents AS document WHERE document.id IN (SELECT id FROM pk_documents EXCEPT SELECT id FROM pk_fts_documents_docsize)',
+      )
+      .run();
+    database
+      .prepare(
+        'DELETE FROM pk_fts_terms WHERE rowid IN (SELECT id FROM pk_fts_terms_docsize EXCEPT SELECT id FROM pk_sections)',
+      )
+      .run();
+    database
+      .prepare(
+        'DELETE FROM pk_fts_trigram WHERE rowid IN (SELECT id FROM pk_fts_trigram_docsize EXCEPT SELECT id FROM pk_sections)',
+      )
+      .run();
+    database
+      .prepare(
+        'INSERT INTO pk_fts_terms(rowid, workspace_id, source, title, heading_path, body, lexical_terms) SELECT section.id, section.workspace_id, section.source, section.title, section.heading_path, section.body, section.lexical_terms FROM pk_sections AS section WHERE section.id IN (SELECT id FROM pk_sections EXCEPT SELECT id FROM pk_fts_terms_docsize)',
+      )
+      .run();
+    database
+      .prepare(
+        'INSERT INTO pk_fts_trigram(rowid, workspace_id, source, title, heading_path, body) SELECT section.id, section.workspace_id, section.source, section.title, section.heading_path, section.body FROM pk_sections AS section WHERE section.id IN (SELECT id FROM pk_sections EXCEPT SELECT id FROM pk_fts_trigram_docsize)',
       )
       .run();
     database.exec('COMMIT;');
@@ -346,7 +374,7 @@ export class ProjectKnowledgeIndexStore {
       }
       database.exec(
         [
-          'CREATE TABLE IF NOT EXISTS pk_sources (workspace_id TEXT NOT NULL, source TEXT NOT NULL, kind TEXT NOT NULL, archived_at TEXT, size INTEGER NOT NULL, modified_at REAL NOT NULL, digest TEXT NOT NULL, indexed_at TEXT NOT NULL, PRIMARY KEY(workspace_id, source));',
+          'CREATE TABLE IF NOT EXISTS pk_sources (workspace_id TEXT NOT NULL, source TEXT NOT NULL, kind TEXT NOT NULL, archived_at TEXT, size INTEGER NOT NULL, modified_at REAL NOT NULL, changed_at REAL, digest TEXT NOT NULL, indexed_at TEXT NOT NULL, PRIMARY KEY(workspace_id, source));',
           'CREATE TABLE IF NOT EXISTS pk_sections (id INTEGER PRIMARY KEY, workspace_id TEXT NOT NULL, source TEXT NOT NULL, anchor TEXT NOT NULL, title TEXT NOT NULL, heading_path TEXT NOT NULL, body TEXT NOT NULL, lexical_terms TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(workspace_id, source, anchor));',
           'CREATE INDEX IF NOT EXISTS pk_sections_workspace_source ON pk_sections(workspace_id, source);',
           'CREATE TABLE IF NOT EXISTS pk_documents (id INTEGER PRIMARY KEY, workspace_id TEXT NOT NULL, source TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, lexical_terms TEXT NOT NULL, UNIQUE(workspace_id, source));',
@@ -355,6 +383,13 @@ export class ProjectKnowledgeIndexStore {
           "CREATE VIRTUAL TABLE IF NOT EXISTS pk_fts_trigram USING fts5(workspace_id UNINDEXED, source UNINDEXED, title, heading_path, body, tokenize='trigram');",
         ].join('\n'),
       );
+      if (
+        !database
+          .prepare("SELECT 1 FROM pragma_table_info('pk_sources') WHERE name = 'changed_at'")
+          .get()
+      ) {
+        database.exec('ALTER TABLE pk_sources ADD COLUMN changed_at REAL');
+      }
       const meta = metaMap(database);
       if (meta.get('repositoryId') && meta.get('repositoryId') !== this.repositoryId) {
         throw new Error('Project knowledge index identity or structure is incompatible');
@@ -364,7 +399,7 @@ export class ProjectKnowledgeIndexStore {
       setMeta(database, 'tokenizer', 'unicode61+trigram');
       repairFtsProjection(database);
       for (const table of ['pk_fts_documents', 'pk_fts_terms', 'pk_fts_trigram']) {
-        database.prepare(`SELECT rowid FROM ${table} WHERE ${table} MATCH 'probe'`).all();
+        database.prepare(`SELECT rowid FROM ${table} WHERE ${table} MATCH 'probe' LIMIT 1`).all();
       }
       this.database = database;
     } catch (error) {
@@ -388,7 +423,7 @@ export class ProjectKnowledgeIndexStore {
               'DROP TABLE IF EXISTS pk_documents;',
               'DROP TABLE IF EXISTS pk_sections;',
               'DROP TABLE IF EXISTS pk_sources;',
-              'CREATE TABLE pk_sources (workspace_id TEXT NOT NULL, source TEXT NOT NULL, kind TEXT NOT NULL, archived_at TEXT, size INTEGER NOT NULL, modified_at REAL NOT NULL, digest TEXT NOT NULL, indexed_at TEXT NOT NULL, PRIMARY KEY(workspace_id, source));',
+              'CREATE TABLE pk_sources (workspace_id TEXT NOT NULL, source TEXT NOT NULL, kind TEXT NOT NULL, archived_at TEXT, size INTEGER NOT NULL, modified_at REAL NOT NULL, changed_at REAL, digest TEXT NOT NULL, indexed_at TEXT NOT NULL, PRIMARY KEY(workspace_id, source));',
               'CREATE TABLE pk_sections (id INTEGER PRIMARY KEY, workspace_id TEXT NOT NULL, source TEXT NOT NULL, anchor TEXT NOT NULL, title TEXT NOT NULL, heading_path TEXT NOT NULL, body TEXT NOT NULL, lexical_terms TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(workspace_id, source, anchor));',
               'CREATE INDEX pk_sections_workspace_source ON pk_sections(workspace_id, source);',
               'CREATE TABLE pk_documents (id INTEGER PRIMARY KEY, workspace_id TEXT NOT NULL, source TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, lexical_terms TEXT NOT NULL, UNIQUE(workspace_id, source));',
@@ -467,13 +502,13 @@ export class ProjectKnowledgeIndexStore {
       (
         database
           .prepare(
-            'SELECT source, size, modified_at, digest FROM pk_sources WHERE workspace_id = ?',
+            'SELECT source, size, modified_at, changed_at FROM pk_sources WHERE workspace_id = ?',
           )
           .all(this.workspaceId) as Array<{
           source: string;
           size: number;
           modified_at: number;
-          digest: string;
+          changed_at: number | null;
         }>
       ).map((entry) => [entry.source, entry]),
     );
@@ -498,7 +533,13 @@ export class ProjectKnowledgeIndexStore {
         sourceReads = await Promise.all(
           corpus
             .slice(index, index + SOURCE_READ_CONCURRENCY)
-            .map((source) => readIndexSource(this.projectRoot, source)),
+            .map((source) =>
+              readIndexSource(
+                this.projectRoot,
+                source,
+                options.force ? undefined : known.get(source.source),
+              ),
+            ),
         );
         this.lastSyncReadBytes += sourceReads.reduce(
           (total, source) => total + (source.read?.bytes.length ?? 0),
@@ -517,7 +558,7 @@ export class ProjectKnowledgeIndexStore {
         }
         continue;
       }
-      const previous = known.get(document.source);
+      if (sourceRead.unchanged) continue;
       try {
         if (sourceRead.error || !sourceRead.read) throw sourceRead.error;
         const read = sourceRead.read;
@@ -531,15 +572,6 @@ export class ProjectKnowledgeIndexStore {
           break;
         }
         const digest = contentDigest(read.bytes);
-        if (
-          !options.force &&
-          previous &&
-          previous.size === stat.size &&
-          previous.modified_at === stat.mtimeMs &&
-          previous.digest === digest
-        ) {
-          continue;
-        }
         const sections = parseProjectKnowledgeSections(
           document.source,
           read.bytes.toString('utf8'),
@@ -559,6 +591,7 @@ export class ProjectKnowledgeIndexStore {
             document,
             Number(read.stat.size),
             Number(read.stat.mtimeMs),
+            Number(read.stat.ctimeMs),
             digest,
             sections,
             options.force === true,
@@ -797,6 +830,7 @@ export class ProjectKnowledgeIndexStore {
     document: ProjectKnowledgeDocument,
     size: number,
     modifiedAt: number,
+    changedAt: number,
     digest: string,
     sections: readonly ParsedSection[],
     force = false,
@@ -806,7 +840,7 @@ export class ProjectKnowledgeIndexStore {
     try {
       database
         .prepare(
-          'INSERT INTO pk_sources(workspace_id, source, kind, archived_at, size, modified_at, digest, indexed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(workspace_id, source) DO UPDATE SET kind = excluded.kind, archived_at = excluded.archived_at, size = excluded.size, modified_at = excluded.modified_at, digest = excluded.digest, indexed_at = excluded.indexed_at',
+          'INSERT INTO pk_sources(workspace_id, source, kind, archived_at, size, modified_at, changed_at, digest, indexed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(workspace_id, source) DO UPDATE SET kind = excluded.kind, archived_at = excluded.archived_at, size = excluded.size, modified_at = excluded.modified_at, changed_at = excluded.changed_at, digest = excluded.digest, indexed_at = excluded.indexed_at',
         )
         .run(
           this.workspaceId,
@@ -815,6 +849,7 @@ export class ProjectKnowledgeIndexStore {
           document.archivedAt ?? null,
           size,
           modifiedAt,
+          changedAt,
           digest,
           now,
         );
@@ -984,14 +1019,20 @@ export class ProjectKnowledgeIndexStore {
     return database
       .prepare(
         `WITH matches AS MATERIALIZED (
-          SELECT s.id, s.source, p.kind, p.archived_at, s.title, s.heading_path, s.body, bm25(${table}, ${weights}) AS rank
+          SELECT s.id, s.source, p.kind, bm25(${table}, ${weights}) AS rank
           FROM ${table} JOIN pk_sections s ON s.id = ${table}.rowid
           JOIN pk_sources p ON p.workspace_id = s.workspace_id AND p.source = s.source
           WHERE ${table} MATCH ? AND s.workspace_id = ?
         ), documents AS (
           SELECT *, ROW_NUMBER() OVER (PARTITION BY source ORDER BY rank, id) AS source_rank FROM matches
-        ) SELECT * FROM documents WHERE source_rank <= 3
-          ORDER BY CASE WHEN kind IN ('native-spec', 'classic-spec') THEN 0 ELSE 1 END, rank LIMIT ?`,
+        ), selected AS MATERIALIZED (
+          SELECT id, rank, CASE WHEN kind IN ('native-spec', 'classic-spec') THEN 0 ELSE 1 END AS priority
+          FROM documents WHERE source_rank <= 3 ORDER BY priority, rank, source, id LIMIT ?
+        )
+        SELECT s.id, s.source, p.kind, p.archived_at, s.title, s.heading_path, s.body, selected.rank
+        FROM selected JOIN pk_sections s ON s.id = selected.id
+        JOIN pk_sources p ON p.workspace_id = s.workspace_id AND p.source = s.source
+        ORDER BY selected.priority, selected.rank, s.source, s.id`,
       )
       .all(expression, workspaceId, limit) as unknown as SearchRow[];
   }

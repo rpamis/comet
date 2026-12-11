@@ -1,15 +1,13 @@
 export const AGENT_EXPERIENCE_SCHEMA = 'comet.agent-experience.v1' as const;
 
 export type AgentExperienceEventType =
-  | 'user.signal'
   | 'episode.completed'
   | 'verification.completed'
   | 'review.resolved'
   | 'failure.resolved'
   | 'change.archived'
   | 'repository.changed'
-  | 'context.applied'
-  | 'context.outcome';
+  | 'context.applied';
 
 export type AgentExperienceActor = 'user' | 'agent' | 'tool' | 'workflow' | 'repository';
 export type AgentExperienceScope = 'user' | 'project';
@@ -33,16 +31,6 @@ export interface AgentExperienceContext {
   readonly phase?: string;
   readonly paths?: readonly string[];
   readonly operation?: string;
-}
-
-export interface AgentExperienceSignal {
-  readonly kind: 'preference' | 'correction' | 'acceptance' | 'rejection' | 'remember' | 'forget';
-  readonly explicit: boolean;
-  readonly longTerm: boolean;
-  readonly text: string;
-  readonly category?: string;
-  readonly targetId?: string;
-  readonly selectors?: AgentContextSelectors;
 }
 
 export interface AgentExperienceEvidence {
@@ -79,7 +67,6 @@ export interface AgentExperienceEvent {
   readonly projectId?: string;
   readonly source: AgentExperienceSource;
   readonly context: AgentExperienceContext;
-  readonly signal?: AgentExperienceSignal;
   readonly evidence: readonly AgentExperienceEvidence[];
   readonly outcome?: AgentExperienceOutcome;
   readonly causedByEventId?: string;
@@ -128,10 +115,6 @@ export interface AgentContextCandidate {
 
 export interface AgentContextApplicationStats {
   readonly applied: number;
-  readonly successful: number;
-  readonly ignored: number;
-  readonly negative: number;
-  readonly lastOutcome?: AgentContextOutcomeStatus;
   readonly lastAppliedAt?: string;
 }
 
@@ -148,12 +131,6 @@ export interface AgentLearningDelta {
   readonly evidence: readonly AgentExperienceEvidence[];
   readonly authority?: AgentContextCandidate['authority'];
   readonly verification?: readonly AgentContextVerification[];
-  readonly feedback?: {
-    readonly applicationId: string;
-    readonly status: AgentContextOutcomeStatus;
-    readonly previousStatus?: AgentContextOutcomeStatus;
-    readonly revision: number;
-  };
   /** Domain-normalized payload retained across the Provider seam. */
   readonly payload?: Readonly<Record<string, unknown>>;
   readonly recommendedState: AgentLearningState;
@@ -161,7 +138,6 @@ export interface AgentLearningDelta {
 
 const IDENTIFIER = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$/u;
 const EVENT_TYPES = new Set<AgentExperienceEventType>([
-  'user.signal',
   'episode.completed',
   'verification.completed',
   'review.resolved',
@@ -169,7 +145,6 @@ const EVENT_TYPES = new Set<AgentExperienceEventType>([
   'change.archived',
   'repository.changed',
   'context.applied',
-  'context.outcome',
 ]);
 const ACTORS = new Set<AgentExperienceActor>(['user', 'agent', 'tool', 'workflow', 'repository']);
 const STATES = new Set<AgentLearningState>(['trial', 'proven', 'enforced', 'superseded']);
@@ -204,7 +179,6 @@ export function validateAgentExperienceEvent(value: unknown): AgentExperienceEve
   }
   const source = parseSource(event.source);
   const context = parseContext(event.context);
-  const signal = event.signal === undefined ? undefined : parseSignal(event.signal);
   const evidence = arrayValue(event.evidence, 'evidence').map(parseEvidence);
   const outcome = event.outcome === undefined ? undefined : parseOutcome(event.outcome);
   return {
@@ -218,7 +192,6 @@ export function validateAgentExperienceEvent(value: unknown): AgentExperienceEve
     ...(projectId === undefined ? {} : { projectId }),
     source,
     context,
-    ...(signal === undefined ? {} : { signal }),
     evidence,
     ...(outcome === undefined ? {} : { outcome }),
     ...(event.causedByEventId === undefined
@@ -336,32 +309,6 @@ function parseContext(value: unknown): AgentExperienceContext {
   };
 }
 
-function parseSignal(value: unknown): AgentExperienceSignal {
-  const signal = objectValue(value, 'signal');
-  const kind = signal.kind;
-  if (
-    !['preference', 'correction', 'acceptance', 'rejection', 'remember', 'forget'].includes(
-      String(kind),
-    )
-  ) {
-    throw new Error('Agent Experience signal kind is unsupported');
-  }
-  if (typeof signal.explicit !== 'boolean' || typeof signal.longTerm !== 'boolean') {
-    throw new Error('Agent Experience signal explicit and longTerm must be booleans');
-  }
-  return {
-    kind: kind as AgentExperienceSignal['kind'],
-    explicit: signal.explicit,
-    longTerm: signal.longTerm,
-    text: text(signal.text, 'signal.text', Number.MAX_SAFE_INTEGER),
-    ...(signal.category === undefined ? {} : { category: text(signal.category, 'category', 512) }),
-    ...(signal.targetId === undefined
-      ? {}
-      : { targetId: identifier(signal.targetId, 'signal.targetId') }),
-    ...(signal.selectors === undefined ? {} : { selectors: parseSelectors(signal.selectors) }),
-  };
-}
-
 function parseEvidence(value: unknown, index: number): AgentExperienceEvidence {
   const evidence = objectValue(value, `evidence[${index}]`);
   if (
@@ -455,16 +402,11 @@ function parseApplicationStats(value: unknown): AgentContextApplicationStats {
   const stats = objectValue(value, 'application');
   const result: AgentContextApplicationStats = {
     applied: nonNegativeInteger(stats.applied, 'application.applied'),
-    successful: nonNegativeInteger(stats.successful, 'application.successful'),
-    ignored: nonNegativeInteger(stats.ignored, 'application.ignored'),
-    negative: nonNegativeInteger(stats.negative, 'application.negative'),
     ...(stats.lastAppliedAt === undefined
       ? {}
       : { lastAppliedAt: timestamp(stats.lastAppliedAt, 'application.lastAppliedAt') }),
   };
-  return stats.lastOutcome === undefined
-    ? result
-    : { ...result, lastOutcome: parseOutcome({ status: stats.lastOutcome }).status };
+  return result;
 }
 
 function objectValue(value: unknown, label: string): Record<string, unknown> {

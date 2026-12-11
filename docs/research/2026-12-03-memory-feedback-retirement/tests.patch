@@ -1,0 +1,35 @@
+diff --git a/test/app/project-knowledge-command.test.ts b/test/app/project-knowledge-command.test.ts
+index 4d7b891be..bb2650f06 100644
+--- a/test/app/project-knowledge-command.test.ts
++++ b/test/app/project-knowledge-command.test.ts
+@@ -7,7 +7,6 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
+ 
+ import {
+   projectKnowledgeCorrectCommand,
+-  projectKnowledgeFeedbackCommand,
+   projectKnowledgeForgetCommand,
+   projectKnowledgeGetCommand,
+   projectKnowledgeListCommand,
+@@ -415,22 +414,6 @@ describe('comet knowledge commands', () => {
+           text: '用户纠正后的说明。',
+         }),
+       ).resolves.toMatchObject({ result: { record: { authority: 'user' } } });
+-      await expect(
+-        projectKnowledgeFeedbackCommand(root, {
+-          json: true,
+-          cacheRoot,
+-          id: record.id,
+-          outcome: 'used-successfully',
+-        }),
+-      ).resolves.toMatchObject({
+-        result: {
+-          record: {
+-            id: record.id,
+-            applicationCount: 1,
+-            successCount: 1,
+-          },
+-        },
+-      });
+       await expect(
+         projectKnowledgeForgetCommand(root, { json: true, cacheRoot, id: record.id }),
+       ).resolves.toMatchObject({ result: { record: { state: 'superseded' } } });

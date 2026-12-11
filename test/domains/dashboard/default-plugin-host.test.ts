@@ -269,7 +269,7 @@ describe('default dashboard plugin host', () => {
 
       await expect(host.get('comet.project-knowledge')).resolves.toMatchObject({
         data: {
-          records: [expect.objectContaining({ title: 'Shared cache rule' })],
+          projectMemory: { entries: [expect.objectContaining({ title: 'Shared cache rule' })] },
         },
       });
 
@@ -281,15 +281,17 @@ describe('default dashboard plugin host', () => {
       await expect(
         cliBridge.pluginRuntime.invoke(
           'comet.project-knowledge',
-          'list',
-          { state: 'all' },
+          'status',
+          {},
           { scope: 'project', projectId: 'project-1' },
         ),
       ).resolves.toMatchObject({
-        records: expect.arrayContaining([
-          expect.objectContaining({ title: 'Shared cache rule' }),
-          expect.objectContaining({ title: 'Dashboard cache rule' }),
-        ]),
+        projectMemory: {
+          entries: expect.arrayContaining([
+            expect.objectContaining({ title: 'Shared cache rule' }),
+            expect.objectContaining({ title: 'Dashboard cache rule' }),
+          ]),
+        },
       });
     } finally {
       await fs.rm(root, { recursive: true, force: true });
@@ -319,7 +321,7 @@ describe('default dashboard plugin host', () => {
         ]),
       );
       await expect(host.get('comet.personal-memory')).resolves.toMatchObject({
-        data: { status: { learningEnabled: true, retrievalEnabled: true } },
+        data: { status: { retrievalEnabled: true } },
       });
       await expect(host.get('comet.project-knowledge')).resolves.toMatchObject({
         data: {

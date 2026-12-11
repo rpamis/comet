@@ -1,5 +1,7 @@
 import path from 'node:path';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { runExternalCommandAsync } from '../process/external-command.js';
+import { independentGitEnvironment } from '../process/git-environment.js';
 import { runGitCommand } from '../process/git.js';
 
 type WorktreeRootScope = { active: boolean; roots: Map<string, string> };
@@ -23,6 +25,24 @@ export function withProjectWorktreeRootScope<T>(operation: () => T): T {
       throw error;
     }
   });
+}
+
+/** Resolve the config owner before starting a deadline-bound task worker. */
+export async function resolveProjectWorktreeRootAsync(
+  projectPath: string,
+  timeoutMs: number,
+): Promise<string> {
+  const root = path.resolve(projectPath);
+  try {
+    const output = await runExternalCommandAsync('git', ['rev-parse', '--show-toplevel'], {
+      cwd: root,
+      env: independentGitEnvironment(),
+      timeoutMs,
+    });
+    return path.resolve(output.trim());
+  } catch {
+    return root;
+  }
 }
 
 /** Use one source and review queue for paths inside the same checkout. */

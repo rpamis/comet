@@ -8,6 +8,21 @@
 </p>
 
 <p align="center">
+  <a hreflang="zh-CN" href="README-zh.md">简体中文</a> ·
+  <a hreflang="en" href="README.md">English</a> ·
+  <a hreflang="fr" href="docs/readme/README.fr.md">Français</a> ·
+  <a hreflang="de" href="docs/readme/README.de.md">Deutsch</a> ·
+  <a hreflang="hi" href="docs/readme/README.hi.md">हिन्दी</a> ·
+  <a hreflang="id" href="docs/readme/README.id.md">Bahasa Indonesia</a> ·
+  <a hreflang="it" href="docs/readme/README.it.md">Italiano</a> ·
+  <a hreflang="ja" href="docs/readme/README.ja.md">日本語</a> ·
+  <a hreflang="ko" href="docs/readme/README.ko.md">한국어</a> ·
+  <a hreflang="pt-BR" href="docs/readme/README.pt-BR.md">Português (Brasil)</a> ·
+  <a hreflang="es-419" href="docs/readme/README.es-419.md">Español (Latinoamérica)</a> ·
+  <a hreflang="es-ES" href="docs/readme/README.es-ES.md">Español (España)</a>
+</p>
+
+<p align="center">
   <a href="https://github.com/rpamis/comet/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/rpamis/comet/ci.yml?branch=master&style=flat-square&label=CI" /></a>
   <a href="https://app.codecov.io/gh/rpamis/comet/tree/master"><img alt="codecov" src="https://img.shields.io/codecov/c/github/rpamis/comet/master?style=flat-square&label=coverage&color=%23E61A7A" /></a>
   <a href="https://deepwiki.com/rpamis/comet"><img alt="DeepWiki" src="https://img.shields.io/badge/DeepWiki-rpamis%2Fcomet-blue?style=flat-square" /></a>
@@ -25,11 +40,10 @@
 
 ## 💎赞助
 
-> English version: [README.md](README.md)
 > [Bilibili video](https://www.bilibili.com/video/BV1y4Gi6CEo1/?spm_id_from=333.1387.homepage.video_card.click&vd_source=d22726fe6b108647dbebf1c5d8817377)
 > [抖音](https://www.douyin.com/search/comet?aid=cd8fcc82-498b-4d59-8860-617deb719412&modal_id=7646429015808936293&type=general)
 
-本项目由 [PackyCode](https://www.packyapi.ai/register?aff=DIId)、[Cubence](https://cubence.com?source=comet)等赞助方支持
+本项目由 [Cubence](https://cubence.com?source=comet) 赞助。
 
 > [想出现在这里？](mailto:benyuanming@gmail.com)
 
@@ -37,16 +51,6 @@
 <summary>点击收起</summary>
 
 <table width="100%">
-  <tr>
-    <td width="25%" align="center" valign="middle">
-      <a href="https://www.packyapi.ai/register?aff=DIId">
-        <img src="https://github.com/rpamis/comet/blob/master/img/PackyCode.png" alt="PackyCode Sponsor" width="180">
-      </a>
-    </td>
-    <td width="75%" align="left" valign="middle">
-      PackyCode 是一家稳定、高效的 API 中转服务商，一句话接入主流大模型。统一域名、统一密钥、智能容灾切换，97% 可用性。人民币1:1充值，无汇率无手续费坑，新用户首充立享折扣 + $1免费体验额度，多分组折扣低至 2 折起，提供专属Codex/Claude Code高速通道。<a href="https://www.packyapi.ai/register?aff=DIId">点此链接注册，立即开始使用！</a>
-    </td>
-  </tr>
   <tr>
     <td width="25%" align="center" valign="middle">
       <a href="https://cubence.com?source=comet">
@@ -83,7 +87,7 @@
 
 通过 Comet Eval使用科学的**Rubric**、**Pass@k**、**Pass^k**评分演进你的Skill。
 
-通过个人记忆、项目知识持续的学习你的偏好，沉淀对下一次任务有用的项目知识。
+用个人记忆保存已确认的偏好，用项目记忆保存下次任务可复用的经验。
 
 > [!IMPORTANT]
 > **Comet 0.5.0：用 SDK 创建、运行和评估 Skill 工作流。**
@@ -98,7 +102,7 @@
 >
 > - **面向强模型的 Native 工作流**：确认需求后，由 Agent 自主选择计划、实现、测试与审查方法，Comet 负责状态检查、验收与可恢复归档。Native 与保留 OpenSpec + Superpowers 五阶段方法的 Classic 独立运行，共用配置、状态、Dashboard 和 Eval 入口。
 > - **复杂需求的并行交付**：Supervisor Change 将目标拆成带依赖的子 Change，支持 Codex 多会话或 Claude Code Agent Teams 在独立 worktree 中实现和验证，再按依赖顺序集成，完成父 Change 的最终验收。
-> - **可管理的个人记忆与项目知识**：跨任务保留协作偏好与可复用经验，按当前任务渐进式提供相关上下文。你可以查看、纠正、遗忘或暂停使用；新经验先试用，再依据实际采纳和验证结果积累可信度。
+> - **可管理的个人记忆与项目知识**：跨任务保留协作偏好与可复用经验，按当前任务渐进式提供相关上下文。你可以查看、纠正、遗忘或暂停使用；保存的条目在下次匹配的任务中即可使用。
 > - **Skill 创建、交付与评估**：通过 `/comet-any` 创建由 SDK Run 管理的工作流应用，确认方案后本地安装与导出；用 `comet eval` 记录对应范围的评估证据。
 > - **统一的三栏 Dashboard**：在浏览器中查看 Native 与 Classic 进度、Git worktree、验收结果和归档记录，并管理个人记忆、项目知识与插件设置。
 > - **跨平台运行与中断恢复**：纯 Node.js Runtime 支持 Windows、macOS 和 Linux，不再依赖 Bash/WSL；任务状态保存在项目中，换会话或中断后可以继续，CLI 明确提示下一步和需要用户决定的事项。

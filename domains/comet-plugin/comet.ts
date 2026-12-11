@@ -4,4 +4,5 @@ export type {
   CometPluginBridgeOptions,
   CometPluginContextContribution,
   CometPluginContextRequest,
+  TaskContextBudget,
 } from './integration.js';

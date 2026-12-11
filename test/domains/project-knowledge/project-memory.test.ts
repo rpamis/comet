@@ -28,6 +28,41 @@ async function tempRoot(prefix: string): Promise<string> {
 const fixedNow = (iso: string) => () => new Date(iso);
 
 describe('project memory store', () => {
+  test('round-trips scoped project memory and validates the collection limits', async () => {
+    const root = await tempRoot('comet-project-memory-scoped-');
+    const cacheRoot = await tempRoot('comet-project-memory-scoped-cache-');
+    try {
+      const scope = {
+        paths: ['src/storage/'],
+        operations: ['edit'],
+        phases: ['build'],
+        verification: [{ command: 'pnpm test:storage', expected: 'all tests pass' }],
+      };
+      const input = {
+        title: 'Storage discipline',
+        text: 'Verify writes before release.',
+        ...scope,
+      };
+      const saved = await writeProjectMemory(root, input, { cacheRoot });
+      expect(await readProjectMemory(root, saved.slug, cacheRoot)).toMatchObject(scope);
+      expect(await readProjectMemoryEntries(root, cacheRoot)).toMatchObject([scope]);
+      await writeProjectMemory(root, { ...input, operations: undefined }, { cacheRoot });
+      expect(await readProjectMemory(root, saved.slug, cacheRoot)).toMatchObject(scope);
+      for (const [field, entry] of [
+        ['operations', 'edit'],
+        ['phases', 'build'],
+        ['verification', { command: 'pnpm test:storage' }],
+      ] as const) {
+        await expect(
+          writeProjectMemory(root, { ...input, [field]: Array(9).fill(entry) }, { cacheRoot }),
+        ).rejects.toThrow(field);
+      }
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+      await fs.rm(cacheRoot, { recursive: true, force: true });
+    }
+  });
+
   test('expands an existing lesson as a historical reference when its source is removed', async () => {
     const root = await tempRoot('comet-project-memory-stale-');
     const cacheRoot = await tempRoot('comet-project-memory-cache-');

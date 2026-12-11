@@ -21,6 +21,8 @@ On first entering a phase, handing off to a new Agent, or recovering context, re
 
 Personal memory stores reusable user information. Never save task summaries, progress, command output, or test results.
 
+When presenting Open confirmation, follow [Choose the output](../comet/reference/change-walkthrough.md#choose-the-output) and offer an HTML walkthrough or summary in the same confirmation.
+
 ## SDK Run path
 
 First read and follow [ordinary commands and checks](../comet/reference/platform-execution.md). New and old Runs use platform tools for ordinary commands and submit actual check reports to the original Run. Automatic upgrades do not restore old check executors. Phase preparation, user choices, task completion, and acceptance requirements remain effective.
@@ -44,4 +46,4 @@ The remaining original Runtime steps apply only to `runtimeFormat: compat`. Read
 
 ## Optional change walkthrough
 
-At Build completion and before presenting Verify results, check the project `.comet/config.yaml` field `change_walkthrough` (enabled by default; only explicit `false` disables it). When enabled, read and execute [Change walkthrough](../comet/reference/change-walkthrough.md), use the shared template to generate or update the same `walkthrough.html`, and provide an opening link. When disabled, skip extra explanation, detailed instructions and rendering; retain the existing summary. Archive preserves existing pages with the materials and links to their actual archived location; it does not generate missing pages, add confirmation or rerun code checks for page updates.
+Give a summary at Build completion. If the user explicitly requests a Build preview and the project's `change_walkthrough` is enabled (enabled by default), follow [Change walkthrough](../comet/reference/change-walkthrough.md) to generate `walkthrough.html` and provide its link.

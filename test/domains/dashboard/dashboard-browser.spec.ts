@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
+import { selectDashboardLanguage } from '../../helpers/dashboard-browser.js';
 
 type DashboardTestWindow = typeof window & {
   sidebarIconFrames: { x: number; y: number }[][];
@@ -533,7 +534,27 @@ test('searches all personal memories, pages beyond the byte budget and ignores s
   await expect(registry.getByRole('button', { name: '下一页', exact: true })).toBeVisible();
 });
 
-test('pages through all personal memory demo records and keeps search local', async ({ page }) => {
+test('separates current and superseded personal memories in the Dashboard', async ({ page }) => {
+  await page.goto('/?demo');
+  await page.getByRole('menuitem', { name: '个人记忆' }).click();
+  const registry = page.getByRole('region', { name: '个人记忆列表' });
+  const current = page.getByRole('button', { name: /^当前记忆\s+\d+$/u });
+  const search = page.getByRole('textbox', { name: '搜索个人记忆' });
+  await expect(registry).toContainText('交付语言与结构');
+  await expect(current).toHaveAttribute('aria-pressed', 'true', { timeout: 4000 });
+
+  await search.fill('旧版首页展示方式');
+  await expect(registry).toContainText('没有匹配的个人记忆');
+  await expect(registry.locator('.dashboard-memory-table-row')).toHaveCount(0);
+  await page.getByRole('button', { name: /^已替代\s+\d+$/u }).click();
+  await expect(registry).toContainText('旧版首页展示方式');
+  await page.getByRole('button', { name: /^历史记录\s+\d+$/u }).click();
+  await expect(registry).toContainText('旧版首页展示方式');
+});
+
+test('pages through current personal memory demo records and keeps search local', async ({
+  page,
+}) => {
   const writes: string[] = [];
   page.on('request', (request) => {
     if (request.method() === 'POST' && request.url().includes('/api/dashboard/')) {
@@ -547,20 +568,21 @@ test('pages through all personal memory demo records and keeps search local', as
   const pagination = registry.getByLabel('个人记忆分页');
   const previous = pagination.getByRole('button', { name: '上一页', exact: true });
   const next = pagination.getByRole('button', { name: '下一页', exact: true });
+  const secondPageRecord = registry.getByText('验证证据', { exact: true });
 
   await expect(previous).toHaveClass(/dashboard-page-nav-button/u);
   await expect(next).toHaveClass(/dashboard-page-nav-button/u);
-  await expect(pagination).toContainText('当前显示 1–5 条，共 12 条');
+  await expect(pagination).toContainText('当前显示 1–5 条，共 11 条');
   await expect(registry).toContainText('交付语言与结构');
-  await expect(registry).not.toContainText('发布说明偏好');
+  await expect(secondPageRecord).toHaveCount(0);
   await expect(previous).toBeDisabled();
   await next.click();
-  await expect(pagination).toContainText('当前显示 6–10 条，共 12 条');
-  await expect(registry).toContainText('发布说明偏好');
+  await expect(pagination).toContainText('当前显示 6–10 条，共 11 条');
+  await expect(secondPageRecord).toBeVisible();
   await expect(registry).not.toContainText('交付语言与结构');
   await page.screenshot({ path: test.info().outputPath('personal-memory-pagination-desktop.png') });
   await next.click();
-  await expect(pagination).toContainText('当前显示 11–12 条，共 12 条');
+  await expect(pagination).toContainText('当前显示 11–11 条，共 11 条');
   await expect(registry).toContainText('窄屏导航验收');
   await expect(next).toBeDisabled();
   await page.setViewportSize({ width: 390, height: 844 });
@@ -568,10 +590,10 @@ test('pages through all personal memory demo records and keeps search local', as
   await previous.scrollIntoViewIfNeeded();
   await page.screenshot({ path: test.info().outputPath('personal-memory-pagination-mobile.png') });
   await previous.click();
-  await expect(pagination).toContainText('当前显示 6–10 条，共 12 条');
-  await expect(registry).toContainText('发布说明偏好');
+  await expect(pagination).toContainText('当前显示 6–10 条，共 11 条');
+  await expect(secondPageRecord).toBeVisible();
   await previous.click();
-  await expect(pagination).toContainText('当前显示 1–5 条，共 12 条');
+  await expect(pagination).toContainText('当前显示 1–5 条，共 11 条');
   await expect(registry).toContainText('交付语言与结构');
 
   await page.getByRole('textbox', { name: '搜索个人记忆' }).fill('窄屏导航验收');
@@ -1101,7 +1123,7 @@ test('keeps loaded Observability panels visible when returning to a tab', async 
   await expect(trace.locator('.ant-skeleton')).toHaveCount(0);
   releaseTrace();
   await page.getByRole('tab', { name: '运行性能', exact: true }).click();
-  await page.locator('.comet-language-switch').getByText('EN', { exact: true }).click();
+  await selectDashboardLanguage(page, 'English');
   const englishPerformance = page.getByRole('region', {
     name: 'Runtime performance',
     exact: true,
@@ -1216,7 +1238,7 @@ test('chooses persistent theme cards in Appearance instead of the header', async
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.locator('.comet-language-switch').getByText('EN', { exact: true }).click();
+  await selectDashboardLanguage(page, 'English');
   await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   dialog = page.getByRole('dialog');
@@ -1260,16 +1282,22 @@ test('animates trace bars once and respects reduced motion without replaying ref
   );
 });
 
-test('uses the shared tooltip for the feedback help icon on hover and focus', async ({ page }) => {
+test('uses the shared tooltip for context delivery metrics on hover and focus', async ({
+  page,
+}) => {
   await page.goto('/?demo');
   await page.getByRole('menuitem', { name: '可观测' }).click();
   await page.getByRole('tab', { name: '个人记忆', exact: true }).click();
-  const help = page.getByRole('button', { name: '了解使用反馈', exact: true });
+  const help = page.getByText('全文交付', { exact: true });
   await help.hover();
-  await expect(page.getByRole('tooltip')).toContainText('没有反馈保持未知，不计为失败。');
+  await expect(page.getByRole('tooltip')).toContainText(
+    '仅推荐摘要不算全文交付。交付不代表 Agent 已采用。',
+  );
   await page.mouse.move(0, 0);
   await help.focus();
-  await expect(page.getByRole('tooltip')).toContainText('没有反馈保持未知，不计为失败。');
+  await expect(page.getByRole('tooltip')).toContainText(
+    '仅推荐摘要不算全文交付。交付不代表 Agent 已采用。',
+  );
   await expect(help).not.toHaveAttribute('title');
 });
 
@@ -1386,7 +1414,8 @@ test('shows context usage on its own sidebar page without writing on preview', a
     await expect(panel).toContainText('66.7%');
     await expect(panel).toContainText('2/3 次请求有适用内容');
     await expect(page.getByText('记录已截断', { exact: true })).toBeVisible();
-    await expect(panel).toContainText('1/2 条推荐有结果反馈');
+    await expect(panel).toContainText('全文交付');
+    await expect(panel).not.toContainText('反馈覆盖率');
     await expect(panel.getByRole('group', { name: '最近请求耗时曲线' })).toBeVisible();
     await expect(
       panel.getByText('仅展示最近 2 条有耗时记录的检索请求，按时间排序。'),
@@ -1409,7 +1438,7 @@ test('shows context usage on its own sidebar page without writing on preview', a
     await dialog.getByRole('button', { name: /修复登录页面的回归/u }).click();
     await expect(dialog).toContainText('已交付全文');
     await expect(dialog).toContainText('仅推荐摘要');
-    await expect(dialog).toContainText('尚无反馈');
+
     await dialog.getByRole('button', { name: /没有结果的任务/u }).click();
     await expect(dialog).toContainText('本次没有返回适用内容');
     await page.keyboard.press('Escape');
@@ -1480,7 +1509,8 @@ test('plays usage chart entry once, rolls interwoven mini chart strands and resp
         .every((animation) => previous.includes(animation) && animation.playState === 'finished');
     }),
   ).toBe(true);
-  await panel.locator('.usage-summary-stat-4').screenshot({
+  const latencyMetric = panel.locator('.usage-summary-stat').filter({ hasText: '检索耗时 P95' });
+  await latencyMetric.screenshot({
     path: path.join(os.tmpdir(), 'comet-mini-latency-braid.png'),
   });
   const refreshedFrame = await braid.evaluate((element: HTMLCanvasElement) => element.toDataURL());
@@ -1540,7 +1570,7 @@ test('shows Runtime performance as a separate tab with filters, details and narr
     path: path.join(os.tmpdir(), 'comet-runtime-performance-desktop.png'),
     fullPage: true,
   });
-  await page.locator('.comet-language-switch').getByText('EN', { exact: true }).click();
+  await selectDashboardLanguage(page, 'English');
   await setDashboardTheme(page, 'dark');
   await page.setViewportSize({ width: 390, height: 844 });
   const english = page.getByRole('region', { name: 'Runtime performance', exact: true });
@@ -1574,7 +1604,7 @@ test('shows measurable efficiency and independent Runtime health with honest mis
   );
   await panel.getByRole('region', { name: 'Runtime 健康', exact: true }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: path.join(os.tmpdir(), 'comet-observability-insights.png') });
-  await page.locator('.comet-language-switch').getByText('EN', { exact: true }).click();
+  await selectDashboardLanguage(page, 'English');
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole('region', { name: 'Runtime health', exact: true })).toContainText(
     'Resident requests',
@@ -1776,11 +1806,11 @@ test('keeps missing context usage unknown and localizes the panel', async ({ pag
   await page.getByRole('menuitem', { name: '可观测' }).click();
   await page.getByRole('tab', { name: '个人记忆', exact: true }).click();
   const panel = page.getByRole('region', { name: '个人记忆检索与使用' });
-  await expect(panel.locator('dd')).toHaveText(['—', '—', '—', '—', '—']);
+  await expect(panel.locator('dd')).toHaveText(['—', '—', '—']);
   await expect(panel.getByRole('button', { name: '查看最近任务' })).toBeDisabled();
   await expect(panel.getByRole('group', { name: '最近请求耗时曲线' })).toHaveCount(0);
   await expect(panel.getByRole('region', { name: '最近检索耗时' })).toContainText('尚无耗时记录');
-  await page.locator('.comet-language-switch').getByText('EN', { exact: true }).click();
+  await selectDashboardLanguage(page, 'English');
   await expect(
     page.getByRole('region', { name: 'Personal memory retrieval and use' }),
   ).toContainText('Statistics unavailable');
@@ -1812,14 +1842,6 @@ test('shows zero activity honestly and charts a single zero-duration request wit
     limitedRequests: 0,
     fullDeliveries: 0,
     recommendations: 0,
-    feedbackCount: 0,
-    feedbackRate: null as number | null,
-    successes: 0,
-    corrections: 0,
-    failures: 0,
-    ignored: 0,
-    overridden: 0,
-    successRate: null,
     p95Ms: null as number | null,
     lastQueryMs: null as number | null,
     recentTasks: [] as Array<Record<string, unknown>>,
@@ -1834,14 +1856,13 @@ test('shows zero activity honestly and charts a single zero-duration request wit
   const panel = page.getByRole('region', { name: '个人记忆检索与使用' });
   await expect(panel.getByRole('group', { name: '最近请求耗时曲线' })).toHaveCount(0);
   await expect(panel).toContainText('统计从后续任务开始，不补造历史数据');
-  await expect(panel.locator('dd')).toHaveText(['—', '0', '—', '—', '—']);
+  await expect(panel.locator('dd')).toHaveText(['—', '0', '—']);
   usage = {
     ...usage,
     requests: 1,
     hits: 1,
     hitRate: 1,
     recommendations: 1,
-    feedbackRate: 0,
     p95Ms: 0,
     lastQueryMs: 0,
     recentTasks: [
@@ -1872,7 +1893,7 @@ test('shows zero activity honestly and charts a single zero-duration request wit
   await expect(chart.getByRole('button')).toHaveCount(1);
   await expect(chart.getByRole('button', { name: '查看检索请求：孤立检索，0 ms' })).toBeVisible();
   await expect(panel).toContainText('仅展示最近 1 条有耗时记录的检索请求，按时间排序。');
-  await expect(panel.locator('dd')).toHaveText(['100%', '0', '0 ms', '—', '0%']);
+  await expect(panel.locator('dd')).toHaveText(['100%', '0', '0 ms']);
   await expect(panel).not.toContainText('NaN');
   await expect(panel).not.toContainText('undefined');
 });
@@ -2170,7 +2191,7 @@ test('keeps appearance usable in a narrow English dashboard without project data
     route.fulfill({ json: { projects: [], pages: [] } }),
   );
   await page.goto('/');
-  await page.locator('.comet-language-switch').getByText('EN', { exact: true }).click();
+  await selectDashboardLanguage(page, 'English');
   await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const dialog = page.getByRole('dialog');
@@ -2252,6 +2273,7 @@ test('localizes legacy system metadata while keeping authored knowledge and memo
     authority: 'explicit',
     category: '项目约定',
     text: '回答问题都用中文',
+    reason: 'Paramètres',
     memoryType: 'collaboration-policy',
     lastApplication: {
       ...base.lastApplication,
@@ -2295,7 +2317,7 @@ test('localizes legacy system metadata while keeping authored knowledge and memo
     return route.fulfill({ json: plugin ?? { items: [], total: 0 } });
   });
   await page.goto('/');
-  await page.locator('.comet-language-switch').getByText('EN', { exact: true }).click();
+  await selectDashboardLanguage(page, 'English');
   await page.getByRole('menuitem', { name: 'Project knowledge' }).click();
   await expect(
     page
@@ -2312,6 +2334,14 @@ test('localizes legacy system metadata while keeping authored knowledge and memo
   await expect(row.locator('.dashboard-memory-why')).toContainText(
     'Requested directly by the user; Explicitly set by the user; Current project matches',
   );
+  await row.getByText('回答问题都用中文', { exact: true }).click();
+  const memoryReason = page.locator('p').filter({ hasText: /^Paramètres$/u });
+  await expect(memoryReason).toBeVisible();
+  await selectDashboardLanguage(page, 'Français');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'fr-FR');
+  await selectDashboardLanguage(page, 'English');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en-US');
+  await expect(memoryReason).toBeVisible();
   expect(writes).toBe(0);
 });
 
@@ -2320,8 +2350,7 @@ test('switches the interface language across workspaces and keeps the choice aft
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/?demo');
-  const language = page.locator('.comet-language-switch');
-  await language.getByText('EN', { exact: true }).click();
+  await selectDashboardLanguage(page, 'English');
   await expect(page.locator('html')).toHaveAttribute('lang', 'en-US');
   await expect(page.getByRole('region', { name: 'Project overview', exact: true })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: 'Project knowledge' })).toBeVisible();
@@ -2333,6 +2362,7 @@ test('switches the interface language across workspaces and keeps the choice aft
       .locator(
         'button, label, [role="tab"], [role="menuitem"], [role="option"], input[placeholder], [aria-label], [title]',
       )
+      .filter({ visible: true })
       .evaluateAll((elements) =>
         elements.flatMap((element) =>
           [
@@ -2377,7 +2407,7 @@ test('switches the interface language across workspaces and keeps the choice aft
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en-US');
   await expect(page.getByRole('tab', { name: 'Project overview', exact: true })).toBeVisible();
-  await language.getByText('中文', { exact: true }).click();
+  await selectDashboardLanguage(page, '简体中文');
   await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
   await expect(page.getByRole('tab', { name: '项目概况', exact: true })).toBeVisible();
 });
@@ -2386,7 +2416,7 @@ test('keeps the language switch accessible in both themes and on narrow screens'
   page,
 }) => {
   await page.goto('/?demo');
-  await page.locator('.comet-language-switch').getByText('EN', { exact: true }).click();
+  await selectDashboardLanguage(page, 'English');
   for (const width of [1440, 1180, 1024, 900, 390]) {
     await page.setViewportSize({ width, height: 900 });
     const control = page.locator('.comet-language-switch');
@@ -2400,7 +2430,7 @@ test('keeps the language switch accessible in both themes and on narrow screens'
   await page.setViewportSize({ width: 1440, height: 900 });
   await setDashboardTheme(page, 'dark');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await page.locator('.comet-language-switch').getByText('中文', { exact: true }).click();
+  await selectDashboardLanguage(page, '简体中文');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 });
 
@@ -2962,7 +2992,25 @@ test('shows Project Knowledge status and project pause transitions', async ({ pa
   let projectKnowledgePageLoadCount = 0;
   let projectKnowledgeListCount = 0;
   const queryTasks: string[] = [];
-  const manualRecords: Array<Record<string, unknown>> = [];
+  const manualRecords: Array<Record<string, unknown>> = [
+    {
+      id: 'manual-undocumented-convention',
+      projectId: 'fixture-project',
+      type: 'constraint',
+      state: 'proven',
+      authority: 'user',
+      title: '已有人工约定',
+      summary: '修改后先运行定向测试。',
+      applicablePaths: ['domains/'],
+      operations: ['verify'],
+      conclusions: [],
+      relations: [],
+      verification: [{ command: 'pnpm test --filter project-knowledge' }],
+      sourceVersions: [],
+      updatedAt: '2026-08-23T12:00:00.000Z',
+    },
+  ];
+  const projectMemory: Array<Record<string, unknown>> = [];
   const baseRecord = {
     id: 'record-focused-tests',
     projectId: 'fixture-project',
@@ -3112,6 +3160,11 @@ test('shows Project Knowledge status and project pause transitions', async ({ pa
             channels: ['records', 'sections'],
           },
           records: [baseRecord, policyRecord, ...manualRecords],
+          projectMemory: {
+            directory: '/fixture/memory',
+            total: projectMemory.length,
+            entries: projectMemory,
+          },
           manifestPreview: [
             {
               id: baseRecord.id,
@@ -3263,27 +3316,31 @@ test('shows Project Knowledge status and project pause transitions', async ({ pa
           summary: '修改后先运行定向测试。',
           applicablePaths: ['domains/'],
           operations: ['verify'],
+          phases: ['verify'],
           sources: [],
           verification: ['pnpm test --filter project-knowledge'],
         });
-        manualRecords.push({
-          id: 'manual-undocumented-convention',
-          projectId: 'fixture-project',
+        const entry = {
+          slug: 'undocumented-rule',
           type: 'constraint',
-          state: 'proven',
-          authority: 'user',
-          title: '未文档化约定',
-          summary: '修改后先运行定向测试。',
-          applicablePaths: ['domains/'],
-          operations: ['verify'],
-          conclusions: [],
-          relations: [],
+          title: body.input?.title,
+          description: body.input?.summary,
+          paths: body.input?.applicablePaths,
+          operations: body.input?.operations,
+          phases: body.input?.phases,
+          evidence: [],
           verification: [{ command: 'pnpm test --filter project-knowledge' }],
-          sourceVersions: [],
-          updatedAt: '2026-08-23T12:00:00.000Z',
-        });
+          created: '2026-08-23T12:00:00.000Z',
+          updated: '2026-08-23T12:00:00.000Z',
+        };
+        projectMemory.push(entry);
+        await route.fulfill({ json: { result: entry } });
+        return;
+      }
+      if (body.capability === 'memory-get') {
+        const entry = projectMemory.find(({ slug }) => slug === body.input?.slug);
         await route.fulfill({
-          json: { result: { kind: 'upsert', changed: true, record: manualRecords.at(-1) } },
+          json: { result: { kind: 'memory', ...entry, body: entry?.description } },
         });
         return;
       }
@@ -3541,12 +3598,8 @@ test('shows Project Knowledge status and project pause transitions', async ({ pa
   const inspectorFooter = page
     .getByRole('complementary', { name: '记录详情' })
     .locator(':scope > footer');
-  await expect(page.getByRole('complementary', { name: '记录详情' })).toContainText(
-    '先验证检索与上下文衔接，再扩大测试范围',
-  );
-  await expect(page.getByRole('complementary', { name: '记录详情' })).toContainText(
-    'Agent 平台验证结果',
-  );
+  await expect(page.getByRole('complementary', { name: '记录详情' })).toContainText('最近一次提供');
+  await expect(applicationHistory).toContainText('当前任务与验证阶段匹配');
   const correctionAction = inspectorFooter.getByRole('button', { name: '纠正记录' });
   await correctionAction.click();
   const correctionDialog = page.getByRole('dialog', { name: /纠正项目知识记录/u });
@@ -3786,12 +3839,32 @@ test('shows Project Knowledge status and project pause transitions', async ({ pa
   await createDialog.getByLabel('项目知识摘要').fill('修改后先运行定向测试。');
   await createDialog.getByLabel('项目知识适用路径').fill('domains/');
   await createDialog.getByLabel('项目知识适用操作').fill('verify');
+  await createDialog.getByLabel('项目知识适用阶段').fill('verify');
   await createDialog.getByLabel('项目知识验证命令').fill('pnpm test --filter project-knowledge');
   await page.getByRole('button', { name: /保\s*存/u }).click();
+  await expect(page.getByRole('tab', { name: '项目记忆' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  const savedMemory = page
+    .locator('.dashboard-project-memory .dashboard-memory-table-row')
+    .filter({ hasText: '未文档化约定' });
+  await expect(savedMemory).toBeVisible();
+  await expect(savedMemory).toContainText('已启用');
+  await savedMemory.click();
+  const memoryInspector = page.locator('.dashboard-project-memory .dashboard-memory-inspector');
+  await expect(memoryInspector).toContainText('修改后先运行定向测试。');
+  await expect(memoryInspector).toContainText('domains/');
+  await expect(memoryInspector).toContainText('适用操作');
+  await expect(memoryInspector).toContainText('适用阶段');
+  await expect(memoryInspector).toContainText('pnpm test --filter project-knowledge');
+  await expect(memoryInspector).toContainText('尚未关联来源文件');
+  await expect(memoryInspector).not.toContainText('缺少来源或验证记录');
+  await page.screenshot({ path: test.info().outputPath('file-backed-project-rule.png') });
   await page.getByRole('tab', { name: '项目规范' }).click();
   const manualRecordButton = page
     .getByLabel('项目知识记录列表')
-    .getByRole('button', { name: /未文档化约定/u });
+    .getByRole('button', { name: /已有人工约定/u });
   await expect(manualRecordButton).toBeVisible();
   await expect(manualRecordButton).toContainText('已启用');
   await manualRecordButton.click();
@@ -3806,7 +3879,7 @@ test('shows Project Knowledge status and project pause transitions', async ({ pa
   await expect(manualRecordButton).toHaveCount(0);
   await page.getByLabel('项目知识记录状态').click();
   await page.locator('.ant-select-item-option').filter({ hasText: '已替代' }).click();
-  await expect(page.getByLabel('项目知识记录列表')).toContainText('未文档化约定');
+  await expect(page.getByLabel('项目知识记录列表')).toContainText('已有人工约定');
   await expect(
     page.getByLabel('项目知识记录列表').getByText('已替代', { exact: true }),
   ).toBeVisible();
@@ -3819,7 +3892,7 @@ test('shows Project Knowledge status and project pause transitions', async ({ pa
   await expect(manualRecordButton).toHaveCount(0);
   await page.getByLabel('项目知识记录状态').click();
   await page.locator('.ant-select-item-option').filter({ hasText: '当前有效' }).click();
-  await expect(page.getByLabel('项目知识记录列表')).toContainText('未文档化约定');
+  await expect(page.getByLabel('项目知识记录列表')).toContainText('已有人工约定');
   await expect(page.getByLabel('项目知识记录列表')).toContainText(
     '修改后先运行定向测试，并记录验证结果。',
   );
@@ -3879,6 +3952,7 @@ test('adds global or project memory, explains application, and permanently delet
       text: '默认使用中文回复',
       evidenceCount: 2,
       applicationCount: 1,
+      contextApplicationCount: 24,
       successCount: 1,
       failureCount: 0,
       lastApplication: {
@@ -3972,7 +4046,7 @@ test('adds global or project memory, explains application, and permanently delet
   const memoryCounts = () => {
     const active = managedRecords.filter((record) => record.status !== 'superseded');
     return {
-      all: active.length,
+      all: managedRecords.length,
       active: active.length,
       profile: active.filter((record) => record.memoryType === 'core-profile').length,
       policy: active.filter((record) => record.memoryType === 'collaboration-policy').length,
@@ -4059,7 +4133,7 @@ test('adds global or project memory, explains application, and permanently delet
           const filter = body.input.managementFilter;
           if (filter === 'history') return record.status === 'superseded';
           if (record.status === 'superseded') return false;
-          if (filter && filter !== 'all' && record.memoryType !== types[filter]) return false;
+          if (types[filter ?? ''] && record.memoryType !== types[filter ?? '']) return false;
           return String(record.text).includes(body.input.query ?? '');
         });
         const offset = body.input.offset ?? 0;
@@ -4148,13 +4222,7 @@ test('adds global or project memory, explains application, and permanently delet
 
   await page.goto('/');
   await page.getByRole('menuitem', { name: '个人记忆' }).click();
-  const learningStatus = page.locator('.dashboard-memory-learning-diagnostic');
-  await expect(learningStatus).toContainText('已形成候选，等待独立证据');
-  await expect(learningStatus).toContainText('时间：2026-08-23T00:00:00.000Z');
-  await expect(learningStatus).toContainText(
-    '归属：项目 fixture-project · workflow native · change change-learning-1',
-  );
-  await expect(learningStatus).toContainText('原因：等待另一个独立成功 change 的证据');
+  await expect(page.locator('.dashboard-memory-learning-diagnostic')).toHaveCount(0);
   await expect(page.getByRole('button', { name: '个人偏好与事实 1' })).toBeVisible();
   await expect(page.getByRole('button', { name: '协作约定 0' })).toBeVisible();
   await expect(page.getByRole('button', { name: '任务经验 0' })).toBeVisible();
@@ -4186,14 +4254,14 @@ test('adds global or project memory, explains application, and permanently delet
   await profileHelp.click();
   await expect(page.getByText('例如：语言、角色和表达方式。')).toBeVisible();
   await profileHelp.click();
-  await page.getByRole('button', { name: '全部记忆 1' }).click();
+  await page.getByRole('button', { name: '当前记忆 1' }).click();
   const memorySearch = page.getByRole('textbox', { name: '搜索个人记忆' });
   await memorySearch.fill('默认使用中文');
   await expect
     .poll(() => managementRequests)
     .toContainEqual({
       query: '默认使用中文',
-      managementFilter: 'all',
+      managementFilter: 'current',
       offset: 0,
     });
   await expect(
@@ -4203,6 +4271,16 @@ test('adds global or project memory, explains application, and permanently delet
   ).toBeVisible();
   expect(managedRecords).toHaveLength(1);
   expect(rememberRequest).toBeUndefined();
+  await page
+    .getByRole('region', { name: '个人记忆列表' })
+    .getByText('默认使用中文回复', { exact: true })
+    .click();
+  await expect(
+    page
+      .locator('[data-dashboard-scroll="personal-memory-inspector"]')
+      .getByText('提供给 Agent 的次数', { exact: true })
+      .locator('..'),
+  ).toHaveText('提供给 Agent 的次数24');
   await memorySearch.clear();
   const memorySort = page.getByRole('combobox', { name: '记忆排序方式' });
   const memorySortControl = memorySort.locator(
@@ -4236,7 +4314,7 @@ test('adds global or project memory, explains application, and permanently delet
   await expect(manifestMemoryDialog).toContainText('默认使用中文回复');
   await expect(manifestMemoryDialog).toContainText('为什么使用');
   await expect(manifestMemoryDialog).toContainText('用户明确设置');
-  await expect(manifestMemoryDialog).toContainText('应用成功');
+  await expect(manifestMemoryDialog).toContainText('摘要提示');
   await expect(page.getByLabel('记忆应用详情')).toContainText('撰写发布说明');
   await expect(page.getByLabel('记忆应用详情')).toContainText('回答项目问题');
   await page
@@ -4578,6 +4656,8 @@ test('shows a corrected personal memory immediately after persistence succeeds',
     id: 'memory-to-correct',
     category: '协作偏好',
     scope: 'project',
+    memoryType: 'collaboration-policy',
+    status: 'proven',
     text: '纠正前的项目记忆',
     evidenceCount: 1,
     updatedAt: '2026-08-20T00:00:00.000Z',
@@ -5450,8 +5530,8 @@ test('keeps personal memory context and application history easy to scan', async
   ).toHaveCSS('font-size', '13px');
   const historyMeta = historyEntry.locator('footer');
   await expect(historyMeta).toContainText('2026-08-29 02:16');
-  await expect(historyMeta).toContainText('应用成功');
   await expect(historyMeta.locator('time')).toHaveCSS('font-size', '13px');
+  await expect(historyMeta.locator('span')).toHaveText('完整内容');
   await expect(historyMeta.locator('span')).toHaveCSS('font-size', '13px');
 
   const memoryInspector = page.getByLabel('记忆应用详情');
@@ -5603,8 +5683,9 @@ test('keeps the redesigned header focused on controls rather than helper copy', 
   await expect(header.getByText('工作流', { exact: true })).toHaveCount(0);
   await expect(header.locator('.comet-header-sync')).toHaveCount(0);
   await expect(header).toHaveCSS('min-height', '68px');
-  await expect(header.locator('.ant-segmented')).toHaveCount(1);
-  await expect(header.locator('.comet-language-switch')).toBeVisible();
+  const languageSwitch = header.getByRole('button', { name: '界面语言', exact: true });
+  await expect(languageSwitch).toHaveCount(1);
+  await expect(languageSwitch).toBeVisible();
   const search = header.locator('.comet-header-search');
   const mainWorkspace = page.locator('.dashboard-workbench > section');
   await expect(search).toHaveCSS('position', 'static');
@@ -7621,7 +7702,7 @@ for (const workspace of ['个人记忆', '项目知识'] as const) {
     if (personal)
       await surface
         .locator('.dashboard-memory-filter-rail button')
-        .filter({ hasText: '全部记忆' })
+        .filter({ hasText: '当前记忆' })
         .click();
     else await page.getByRole('tab', { name: '项目概况', exact: true }).click();
     expect(

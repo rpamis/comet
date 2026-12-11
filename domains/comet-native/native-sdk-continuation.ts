@@ -1,3 +1,4 @@
+import { projectNativeBuilderResultHandoffs } from './native-sdk-builder-results.js';
 import { inspectGitWorktree } from '../../platform/paths/git-worktree.js';
 import {
   hashRuntimeValue,
@@ -43,6 +44,7 @@ import {
   nativeSdkStoppedBuilderWait,
 } from './native-sdk-revise.js';
 import { nativeSdkChildVerifierRetryWaits } from './native-sdk-supervisor-verifier-recovery.js';
+import { projectSupervisorGitDelivery } from './native-sdk-supervisor-git-delivery.js';
 import {
   nativeSdkArchiveApprovalWait,
   nativeSdkVerifyDecisions,
@@ -1006,13 +1008,14 @@ async function projectNativeSdkContinuationValue(options: {
       userCommunication: communication(
         localized(
           state.status === 'done'
-            ? 'SDK Archive has completed. Finish and verify any Git delivery already authorized by the user before reporting the task complete; Run completion alone does not prove commit, push, or PR delivery.'
+            ? 'SDK Archive has completed. Finish and verify any Git delivery already authorized by the user before reporting the task complete; Run completion alone does not prove commit, push, or PR delivery. Review project knowledge linked to the changed evidence and explicitly correct or retire outdated entries.'
             : 'The Run ended without completing the Native change. Inspect preserved results and follow Doctor before reporting completion.',
           state.status === 'done'
-            ? 'SDK 归档已完成。宣告任务完成前，继续执行并核对用户已经授权的 Git 交付；Run 完成不能证明提交、推送或 PR 已完成。'
+            ? 'SDK 归档已完成。宣告任务完成前，继续执行并核对用户已经授权的 Git 交付；Run 完成不能证明提交、推送或 PR 已完成。核对与变更证据关联的项目知识，显式更正或停用过期条目。'
             : 'Run 已结束，但 Native change 尚未完成。核对保留的结果并按 Doctor 恢复，不能宣告完成。',
         ),
       ),
+      ...(state.status === 'done' ? projectSupervisorGitDelivery(run, state, projectRoot) : {}),
     };
   } else if (childVerifierWaits.length > 0) {
     continuation = {
@@ -1408,7 +1411,29 @@ async function projectNativeSdkContinuationValue(options: {
       ),
     };
   }
+  const builderResults = await projectNativeBuilderResultHandoffs(run, projectRoot);
+  if (continuation.mode === 'wait' && builderResults.length) {
+    if (builderResults.some(({ state }) => state === 'ready')) {
+      continuation = {
+        ...continuation,
+        mode: 'execute',
+        commandArgs: ['comet', 'native', 'next', state.name],
+        requiredInputs: [],
+        userCommunication: communication(
+          localized('Receive the saved Builder report.', '接收已保存的 Builder 报告。'),
+        ),
+      };
+    } else {
+      continuation.userCommunication = communication(
+        localized(
+          'Builder has claimed the Action. Execution state is unknown; check the original task or recover its actual report.',
+          'Builder 已领取，执行情况未知。核对原任务，或按任务信息补录实际报告。',
+        ),
+      );
+    }
+  }
   return {
+    ...(builderResults.length ? { builderResults } : {}),
     continuation: bindSdkContinuation(continuation, projectRoot),
 
     ...(active.length > 0

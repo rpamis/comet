@@ -54,25 +54,42 @@ export const numeric = (value, suffix = '') =>
   typeof value === 'number' && Number.isFinite(value)
     ? `${value.toLocaleString(getDashboardLocale())}${suffix}`
     : '—';
-const cost = (value) => (typeof value === 'number' ? `$${value.toFixed(4)}` : '—');
+const cost = (value) =>
+  typeof value === 'number'
+    ? new Intl.NumberFormat(getDashboardLocale(), {
+        style: 'currency',
+        currency: 'USD',
+        currencyDisplay: 'narrowSymbol',
+        minimumFractionDigits: 4,
+        maximumFractionDigits: 4,
+      }).format(value)
+    : '—';
 
 const duration = (value) => {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return '—';
   const seconds = Math.round(value);
-  const english = getDashboardLocale() === 'en-US';
-  if (seconds < 60) return english ? `${seconds}s` : `${seconds}秒`;
+  const locale = getDashboardLocale();
+  const chineseUnits = { hour: '时', minute: '分', second: '秒' };
+  const format = (amount, unit, digits = 1) => {
+    if (locale === 'zh-CN') return String(amount).padStart(digits, '0') + chineseUnits[unit];
+    return new Intl.NumberFormat(locale, {
+      style: 'unit',
+      unit,
+      unitDisplay: locale === 'ja-JP' ? 'short' : 'narrow',
+      minimumIntegerDigits: digits,
+    }).format(amount);
+  };
+  if (seconds < 60) return format(seconds, 'second');
   const minutes = Math.floor(seconds / 60);
-  const remaining = String(seconds % 60).padStart(2, '0');
-  if (minutes < 60) return english ? `${minutes}m ${remaining}s` : `${minutes}分${remaining}秒`;
+  const remaining = format(seconds % 60, 'second', 2);
+  const separator = /^(?:zh|ja)-/u.test(locale) ? '' : ' ';
+  if (minutes < 60) return [format(minutes, 'minute'), remaining].join(separator);
   const hours = Math.floor(minutes / 60);
-  const remainingMinutes = String(minutes % 60).padStart(2, '0');
-  return english
-    ? `${hours}h ${remainingMinutes}m ${remaining}s`
-    : `${hours}时${remainingMinutes}分${remaining}秒`;
+  return [format(hours, 'hour'), format(minutes % 60, 'minute', 2), remaining].join(separator);
 };
 const compactNumber = (value) =>
   typeof value === 'number' && Number.isFinite(value)
-    ? new Intl.NumberFormat('en-US', {
+    ? new Intl.NumberFormat(getDashboardLocale() === 'zh-CN' ? 'en-US' : getDashboardLocale(), {
         notation: 'compact',
         maximumFractionDigits: 2,
       }).format(value)

@@ -70,7 +70,10 @@ export async function runExternalCommandAsync(
         if (bytes > maxBuffer) stop(false, '命令输出超过限制');
         else chunks.push(chunk);
       };
-      child.stdout.on('data', (chunk: Buffer) => collect(stdout, chunk));
+      child.stdout.on('data', (chunk: Buffer) => {
+        collect(stdout, chunk);
+        if (!settled) options.onStdout?.(chunk);
+      });
       child.stderr.on('data', (chunk: Buffer) => {
         collect(stderr, chunk);
         if (!settled) options.onStderr?.(chunk.toString('utf8'));
@@ -109,6 +112,7 @@ export interface ExternalCommandOptions {
   input?: string;
   signal?: AbortSignal;
   onStderr?: (chunk: string) => void;
+  onStdout?: (chunk: Buffer) => void;
 }
 
 export class ExternalCommandError extends Error {

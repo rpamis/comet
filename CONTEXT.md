@@ -36,3 +36,9 @@ _Avoid_: 将确定性 Runtime 检查或阶段产物验收称为模型 Eval。
 **Baseline**：同一评估范围中被选作比较参照的完整 Eval Run。
 
 **Projection**：从已记录事实生成的状态视图，可供 CLI、Dashboard 或恢复流程读取。推进仍由拥有该状态的领域或 Runtime 执行。
+
+**Personal Memory（个人记忆）**：显式保存的个人偏好和协作约定，按用户或项目范围提供。
+
+**Project Memory（项目记忆）**：显式保存的可复用项目经验，正文和索引使用 Markdown。
+
+**Project Knowledge（项目知识）**：供当前项目检索和交付的项目模型、策略及经验，引用仓库证据和项目记忆。

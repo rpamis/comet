@@ -1,0 +1,49 @@
+{
+  "cases": [
+    {
+      "id": "deferred-memory-observation-queue",
+      "kind": "feature-removed",
+      "authorization": "https://github.com/rpamis/comet/issues/611",
+      "record": "docs/research/2026-12-03-memory-observation-retirement/README.zh.md",
+      "tests": [
+        {
+          "file": "test/app/cli-smoke.test.ts",
+          "namePattern": "^built CLI smoke rejects retired memory observations and completes tasks without recording personal learning$",
+          "requiredNames": [
+            "built CLI smoke rejects retired memory observations and completes tasks without recording personal learning"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "workflow-simplification-t18-empty-learning",
+      "kind": "feature-removed",
+      "authorization": "https://github.com/rpamis/comet/issues/611",
+      "record": "docs/research/2026-12-03-memory-observation-retirement/README.zh.md",
+      "tests": [
+        {
+          "file": "test/domains/skill/workflow-optimization-contract.test.ts",
+          "namePattern": "skips empty learning maintenance while preserving current-change reviews and failure reporting",
+          "requiredNames": [
+            "Chinese Classic efficiency contracts skips empty learning maintenance while preserving current-change reviews and failure reporting"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "issue-423-learning-receipt",
+      "kind": "feature-removed",
+      "authorization": "https://github.com/rpamis/comet/issues/611",
+      "record": "docs/research/2026-12-03-memory-observation-retirement/README.zh.md",
+      "tests": [
+        {
+          "file": "test/app/cli-smoke.test.ts",
+          "namePattern": "^built CLI smoke rejects retired memory observations and completes tasks without recording personal learning$",
+          "requiredNames": [
+            "built CLI smoke rejects retired memory observations and completes tasks without recording personal learning"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -2,6 +2,7 @@ import { build as bundle, transform } from 'esbuild';
 import { build as buildWeb } from 'vite';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { resolveRepositoryPath } from '../lib/repository-layout.mjs';
 
 export function renderDashboardMcpHtml(template, script, style = '') {
@@ -12,6 +13,23 @@ export function renderDashboardMcpHtml(template, script, style = '') {
       () => `<style>${style.replace(/<\/style/giu, '<\\/style')}</style>`,
     )
     .replace('<!-- COMET_MCP_SCRIPT -->', () => `<script type="module">${safeScript}</script>`);
+}
+
+function compressDashboardMcpScript(script) {
+  // The complete Dashboard travels as one MCP message with a 10 MiB stdio limit.
+  const encoded = gzipSync(script).toString('base64');
+  return `
+    try {
+      const bytes = Uint8Array.from(atob(${JSON.stringify(encoded)}), (value) => value.charCodeAt(0));
+      const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+      const module = document.createElement('script');
+      module.type = 'module';
+      module.textContent = await new Response(stream).text();
+      document.head.append(module);
+    } catch (error) {
+      document.getElementById('connection-status').textContent = '无法加载 Comet Dashboard：' + error.message;
+    }
+  `;
 }
 
 export async function buildDashboardMcp({ outputRoot, version }) {
@@ -49,6 +67,7 @@ export async function buildDashboardMcp({ outputRoot, version }) {
       minify: true,
       target: 'es2022',
       format: 'esm',
+      charset: 'utf8',
       legalComments: 'none',
     },
   );
@@ -56,7 +75,7 @@ export async function buildDashboardMcp({ outputRoot, version }) {
     path.join(outputRoot, 'dashboard-app.html'),
     renderDashboardMcpHtml(
       template,
-      script.code,
+      compressDashboardMcpScript(script.code),
       output
         .filter((item) => item.type === 'asset' && item.fileName.endsWith('.css'))
         .map((item) => item.source)

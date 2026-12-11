@@ -1,0 +1,55 @@
+{
+  "cases": [
+    {
+      "id": "manual-project-knowledge-next-context",
+      "behavior": "手动保存的项目知识按作用域启用，无需来源、验证命令或任务关键词即可在匹配的上下文中提供正文。",
+      "sources": [
+        "report:2026-11-30-manual-memory-knowledge-activation"
+      ],
+      "coverageLevel": "runtime",
+      "reproduction": "在隔离项目的 Verify 会话中保存三条适用的项目约束并刷新上下文。0.5.7 和 616386c8 均只提供两条。616386c8 的 Dashboard 对无来源的手动规则额外给出证据不足警告。",
+      "expected": "上下文预算足够时三条规则均随下次匹配的上下文提供，Dashboard 显示已启用并在详情单独列出来源。",
+      "forbidden": "因普通检索结果条数限制丢失手动规则，或在阶段缺失、不匹配时自动提供该阶段限定规则的正文，或继续提供已替代规则。",
+      "rootCause": "手动项目知识与普通搜索共享关键词、排序和结果条数限制；Dashboard 将可选证据作为行和详情警告展示。",
+      "tests": [
+        {
+          "file": "test/domains/comet-plugin/context-retrieval.test.ts",
+          "namePattern": "^task context retrieval delivers newly saved project rules by scope without task keywords$",
+          "requiredNames": [
+            "task context retrieval delivers newly saved project rules by scope without task keywords"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "Windows Playwright Chromium，dashboard-browser.spec.ts > shows Project Knowledge status and project pause transitions，保存无来源的约束后显示已启用，详情显示来源留空且没有证据不足提示。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "native-claim-discloses-project-policy-before-path-is-known",
+      "behavior": "Native 领取任务时，目标路径未知则保留相关项目规则的可展开摘要，路径匹配后提供正文。",
+      "sources": [
+        "report:2026-11-30-manual-memory-knowledge-activation"
+      ],
+      "coverageLevel": "public-cli",
+      "reproduction": "在临时项目手动保存限定 src/storage/、Build 和 edit 的规则，使用公开 runtime dispatch 领取 Native Builder 任务。616386c8 的 Ubuntu SDK 检查通过，6524d112 中省略路径时丢失规则摘要，本地使用同一测试复现。",
+      "expected": "缺少目标路径时相关规则仍有可展开的摘要。提供匹配路径时，领取和恢复均交付正文，并保留扩展所需的选择条件。",
+      "forbidden": "丢失缺少路径时的摘要，或向已明确不匹配的路径或操作交付规则。",
+      "rootCause": "优先提供手动记录时，把仅适用于正文的严格作用域判断也用在了相关摘要的选择上。",
+      "tests": [
+        {
+          "file": "test/app/native-runtime-dispatch.test.ts",
+          "namePattern": "^Claim context delivery delivers a scoped policy on claim and keeps its selectors for expansion and restoration$",
+          "requiredNames": [
+            "Claim context delivery delivers a scoped policy on claim and keeps its selectors for expansion and restoration"
+          ]
+        }
+      ]
+    }
+  ]
+}

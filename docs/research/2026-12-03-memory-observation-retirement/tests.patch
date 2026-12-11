@@ -1,0 +1,1170 @@
+diff --git a/test/app/cli-smoke.test.ts b/test/app/cli-smoke.test.ts
+index 128614742..29a26b226 100644
+--- a/test/app/cli-smoke.test.ts
++++ b/test/app/cli-smoke.test.ts
+@@ -32,6 +32,54 @@ describe('built CLI smoke', () => {
+     await fs.rm(projectRoot, { recursive: true, force: true });
+   });
+ 
++  it('rejects retired memory observations and completes tasks without recording personal learning', () => {
++    const env = {
++      ...process.env,
++      HOME: projectRoot,
++      USERPROFILE: projectRoot,
++      APPDATA: path.join(projectRoot, 'AppData/Roaming'),
++      LOCALAPPDATA: path.join(projectRoot, 'AppData/Local'),
++      XDG_CACHE_HOME: path.join(projectRoot, 'cache'),
++    };
++    const invoke = (...args: string[]) =>
++      spawnSync(process.execPath, [cli, ...args], { cwd: projectRoot, env, encoding: 'utf8' });
++    const observation = invoke(
++      'memory',
++      'observe',
++      projectRoot,
++      '--text',
++      '使用简洁中文',
++      '--workflow',
++      'native',
++      '--change',
++      'memory-removal',
++      '--candidate-key',
++      'language',
++    );
++    expect(observation.status).not.toBe(0);
++    expect(observation.stderr).toMatch(/unknown command.*observe/iu);
++    const complete = [
++      'task',
++      projectRoot,
++      '--task',
++      'Finish the task',
++      '--complete',
++      '--workflow',
++      'native',
++      '--change',
++      'memory-removal',
++      '--json',
++    ];
++    const learning = invoke(...complete, '--learning-check', 'submitted');
++    expect(learning.status).not.toBe(0);
++    expect(learning.stderr).toMatch(/unknown option.*learning-check/iu);
++    const completed = invoke(...complete);
++    expect(completed.status, completed.stderr).toBe(0);
++    expect(JSON.parse(completed.stdout)).not.toHaveProperty('learningCheck');
++    expect(completed.stderr).toContain('comet memory remember');
++    expect(JSON.parse(invoke('memory', 'list', projectRoot, '--json').stdout).records).toEqual([]);
++  });
++
+   it('exposes edit review and returns structured errors for invalid workflow input', () => {
+     const help = runCli('edit-review', '--help');
+     expect(help.status).toBe(0);
+diff --git a/test/app/comet-task-command.test.ts b/test/app/comet-task-command.test.ts
+index d04ff8252..077fc752d 100644
+--- a/test/app/comet-task-command.test.ts
++++ b/test/app/comet-task-command.test.ts
+@@ -43,18 +43,16 @@ describe('ordinary Comet task host', () => {
+     });
+   });
+ 
+-  it('reports project learning as not checked independently of a successful personal memory check', async () => {
+-    recordCometWorkflowResult.mockResolvedValueOnce({ submissionVerified: true });
++  it('reports project learning as not checked on ordinary completion', async () => {
+     const { cometTaskCommand } = await import('../../app/commands/comet-task.js');
+     const result = await cometTaskCommand('D:/repo', {
+       task: 'Finish the change',
+       complete: true,
+       workflow: 'native',
+       change: 'learning-a',
+-      learningCheck: 'submitted',
+       json: true,
+     });
+-    expect(result.learningCheckVerified).toBe(true);
++    expect(result).not.toHaveProperty('learningCheckVerified');
+     expect(result.projectLearning).toMatchObject({ check: 'not-run', submissionVerified: false });
+   });
+ 
+@@ -136,7 +134,6 @@ describe('ordinary Comet task host', () => {
+         workflow: 'native',
+         changeId: 'change-1',
+         command: 'task',
+-        learningCheck: 'not-run',
+       }),
+     );
+     expect(recordCometWorkflowResult.mock.calls[0]?.[0]).not.toHaveProperty('summary');
+@@ -144,84 +141,22 @@ describe('ordinary Comet task host', () => {
+     expect(result.context).toEqual([]);
+   });
+ 
+-  it('records an explicit task-end learning check in the completion checkpoint', async () => {
+-    const { cometTaskCommand } = await import('../../app/commands/comet-task.js');
+-    recordCometWorkflowResult.mockResolvedValueOnce({ submissionVerified: false });
+-    const first = await cometTaskCommand('D:/repo', {
+-      task: '完成变更',
+-      complete: true,
+-      workflow: 'native',
+-      change: 'change-learning-check',
+-      learningCheck: 'submitted',
+-      json: true,
+-    });
+-    expect(first.learningCheckVerified).toBe(false);
+-
+-    await cometTaskCommand('D:/repo', {
+-      task: '完成变更',
+-      complete: true,
+-      workflow: 'native',
+-      change: 'change-learning-check',
+-      learningCheck: 'no-observation',
+-      json: true,
+-    });
+-
+-    expect(recordCometWorkflowResult).toHaveBeenCalledWith(
+-      expect.objectContaining({ learningCheck: 'no-observation' }),
+-    );
+-    expect(
+-      (
+-        await cometTaskCommand('D:/repo', {
+-          task: '完成变更',
+-          complete: true,
+-          workflow: 'native',
+-          change: 'change-learning-check-2',
+-          learningCheck: 'no-observation',
+-          json: true,
+-        })
+-      ).learningCheck,
+-    ).toBe('no-observation');
+-  });
+-
+-  it('warns on stderr when a submitted learning check has no matching observation', async () => {
++  it('prints both optional memory reminders without recording a learning check', async () => {
+     const { cometTaskCommand } = await import('../../app/commands/comet-task.js');
+     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+-    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+-    const observeWarnings = () =>
+-      error.mock.calls.filter(([message]) => String(message).includes('comet memory observe'));
+     try {
+-      recordCometWorkflowResult.mockResolvedValueOnce({ submissionVerified: false });
+-      const first = await cometTaskCommand('D:/repo', {
+-        task: '完成变更',
+-        complete: true,
+-        workflow: 'native',
+-        change: 'change-learning-warning',
+-        learningCheck: 'submitted',
+-        json: true,
+-      });
+-      expect(observeWarnings()).toHaveLength(1);
+-      expect(first.projectMemory).toMatchObject({
+-        count: expect.any(Number),
+-        reminder: expect.stringContaining('comet knowledge remember'),
+-      });
+-      expect(
+-        error.mock.calls.some(([message]) => String(message).includes('Project memory:')),
+-      ).toBe(true);
+-
+-      recordCometWorkflowResult.mockResolvedValueOnce({ submissionVerified: true });
+-      await cometTaskCommand('D:/repo', {
++      const result = await cometTaskCommand('D:/repo', {
+         task: '完成变更',
+         complete: true,
+         workflow: 'native',
+-        change: 'change-learning-warning',
+-        learningCheck: 'submitted',
++        change: 'completion-reminders',
+         json: true,
+       });
+-      expect(observeWarnings()).toHaveLength(1);
+-      expect(log).toHaveBeenCalledWith(expect.stringContaining('"learningCheckVerified": true'));
++      expect(error).toHaveBeenCalledWith(expect.stringContaining('Project memory:'));
++      expect(error).toHaveBeenCalledWith(expect.stringContaining('comet memory remember'));
++      expect(result).not.toHaveProperty('learningCheck');
+     } finally {
+       error.mockRestore();
+-      log.mockRestore();
+     }
+   });
+ 
+diff --git a/test/domains/comet-plugin/plugin-integration.test.ts b/test/domains/comet-plugin/plugin-integration.test.ts
+index f95f7c5fd..6c300a6d7 100644
+--- a/test/domains/comet-plugin/plugin-integration.test.ts
++++ b/test/domains/comet-plugin/plugin-integration.test.ts
+@@ -37,43 +37,6 @@ interface WorkflowExperienceFixture {
+ }
+ 
+ describe('application plugin registration', () => {
+-  test('queues deferred implicit observations once without running reflection before returning', async () => {
+-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-deferred-observation-'));
+-    let reviewCalls = 0;
+-    try {
+-      const bridge = await createProductionCometPluginBridge({
+-        projectRoot: root,
+-        projectId: 'deferred-project',
+-        homeDirectory: root,
+-        scheduleLearning: (task) => task(),
+-        runMemoryReview: async () => {
+-          reviewCalls += 1;
+-          throw new Error('review unavailable');
+-        },
+-      });
+-      const observation = {
+-        scope: 'project' as const,
+-        projectKey: 'deferred-project',
+-        workflow: 'native',
+-        changeId: 'deferred',
+-        category: '协作偏好',
+-        text: '以后优先展示结论，再列出实际验证。',
+-        success: true,
+-      };
+-      expect(await bridge.observeMemory(observation, { deferReflection: true })).toMatchObject({
+-        deferred: true,
+-      });
+-      expect(reviewCalls).toBe(1);
+-      const journal = await bridge.pluginRuntime.learningStatus();
+-      expect(journal.pending).toBeGreaterThan(0);
+-      expect(await bridge.observeMemory(observation, { deferReflection: true })).toMatchObject({
+-        deferred: true,
+-      });
+-      expect((await bridge.pluginRuntime.learningStatus()).pending).toBe(journal.pending);
+-    } finally {
+-      await fs.rm(root, { recursive: true, force: true });
+-    }
+-  });
+   const descriptor: PluginDescriptor = {
+     id: 'example.notes',
+     kind: 'third-party',
+@@ -374,90 +337,7 @@ describe('Comet plugin integration bridge', () => {
+       expect(result).toMatchObject({ learning: { status: 'partial', ...outstanding } });
+     });
+   });
+-  test.each(['synchronous', 'background'] as const)(
+-    'bounds explicit maintenance with a %s scheduler without consuming retries',
+-    async (scheduler) => {
+-      const root = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-maintenance-budget-'));
+-      const projectRoot = path.join(root, 'project');
+-      await fs.mkdir(projectRoot);
+-      const sockets = new Set<import('node:net').Socket>();
+-      const server = createServer((request) => {
+-        sockets.add(request.socket);
+-      });
+-      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+-      try {
+-        const bridge = await createProductionCometPluginBridge({
+-          projectRoot,
+-          projectId: 'project',
+-          homeDirectory: root,
+-          stateRoot: path.join(root, 'plugins'),
+-          memoryRoot: path.join(root, 'memory'),
+-          knowledgeCacheRoot: path.join(root, 'knowledge'),
+-          ...(scheduler === 'synchronous'
+-            ? { scheduleLearning: (task: () => Promise<void>) => task() }
+-            : {}),
+-          memoryProviderConfig: {
+-            provider: 'remote',
+-            profileCharLimit: 1000,
+-            taskContextCharLimit: 3000,
+-            remote: {
+-              endpoint: `http://127.0.0.1:${(server.address() as { port: number }).port}`,
+-              timeoutMs: 120000,
+-            },
+-          },
+-        });
+-        await bridge.pluginRuntime.enqueueEvents(
+-          Array.from({ length: 80 }, (_, i) => ({
+-            schema: AGENT_EXPERIENCE_SCHEMA,
+-            eventId: `event-${i}`,
+-            episodeId: 'episode',
+-            occurredAt: new Date().toISOString(),
+-            type: 'episode.completed',
+-            actor: 'workflow',
+-            scope: 'project',
+-            projectId: 'project',
+-            source: {
+-              kind: 'workflow',
+-              name: 'native',
+-              workflow: 'native',
+-              changeId: 'change',
+-              command: 'archive',
+-            },
+-            context: { workflow: 'native', changeId: 'change' },
+-            evidence: [
+-              { id: 'user', kind: 'user', summary: 'Use focused checks in future tasks.' },
+-            ],
+-          })),
+-        );
+-        const started = performance.now();
+-        const result = await bridge.syncMemory({ timeoutMs: 400 });
+-        expect(performance.now() - started).toBeLessThan(1800);
+-        expect(result).toMatchObject({
+-          status: 'failed',
+-          retryable: true,
+-          learning: { status: 'partial', pending: 80, failed: 0 },
+-        });
+-        await new Promise((resolve) => setTimeout(resolve, 30));
+-        expect([...sockets].every((socket) => socket.destroyed)).toBe(true);
+-        const journal = JSON.parse(
+-          await fs.readFile(
+-            path.join(root, 'plugins', 'storage', 'comet.agent-learning-project-project.json'),
+-            'utf8',
+-          ),
+-        );
+-        expect(
+-          Object.values(journal.reflections).every((entry) => {
+-            const reflection = entry as { status: string; attempts: number };
+-            return reflection.status === 'pending' && reflection.attempts === 0;
+-          }),
+-        ).toBe(true);
+-      } finally {
+-        server.closeAllConnections();
+-        await new Promise<void>((resolve) => server.close(() => resolve()));
+-        await fs.rm(root, { recursive: true, force: true });
+-      }
+-    },
+-  );
++
+   test('retries a captured batch after acknowledgement failure without duplicating events or losing later feedback', async () => {
+     let value: unknown = null;
+     let failAcknowledgement = true;
+@@ -830,158 +710,6 @@ describe('Comet plugin integration bridge', () => {
+     }
+   });
+ 
+-  test('blocks automatic learning when the project policy disables it', async () => {
+-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-plugin-memory-policy-learning-'));
+-    const memoryRoot = path.join(root, 'memory');
+-    const projectRoot = path.join(root, 'project');
+-    await fs.mkdir(path.join(projectRoot, '.comet'), { recursive: true });
+-    await fs.writeFile(
+-      path.join(projectRoot, '.comet', 'config.yaml'),
+-      [
+-        'schema: comet.project.v1',
+-        'default_workflow: native',
+-        'workflows: [native]',
+-        'memory:',
+-        '  learning: false',
+-        '  retrieval: true',
+-        'native:',
+-        '  artifact_root: docs',
+-        '',
+-      ].join('\n'),
+-      'utf8',
+-    );
+-    try {
+-      const bridge = await createDefaultCometPluginBridge({
+-        projectRoot,
+-        memoryRoot,
+-        projectId: 'policy-learning-project',
+-        stateRoot: path.join(root, 'plugin-state'),
+-      });
+-
+-      await dispatchWorkflowExperience(bridge, {
+-        name: 'verification.completed',
+-        workflow: 'native',
+-        changeId: 'policy-learning-1',
+-        success: true,
+-        category: '工作方式',
+-        text: '验证后再提交',
+-        candidateKey: 'verify-before-submit',
+-      });
+-
+-      expect(
+-        (await bridge.retrieve({ projectKey: 'policy-learning-project' })).records,
+-      ).toHaveLength(0);
+-    } finally {
+-      await fs.rm(root, { recursive: true, force: true });
+-    }
+-  });
+-
+-  test('skips paused CLI observations before invoking the memory reviewer', async () => {
+-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-plugin-paused-cli-learning-'));
+-    const memoryRoot = path.join(root, 'memory');
+-    let reviewCalls = 0;
+-    try {
+-      const bridge = await createDefaultCometPluginBridge({
+-        projectRoot: root,
+-        memoryRoot,
+-        projectId: 'paused-cli-project',
+-        stateRoot: path.join(root, 'plugin-state'),
+-        runMemoryReview: async (packet) => {
+-          reviewCalls += 1;
+-          return {
+-            schema: 'comet.memory.actions.v1',
+-            actions: [
+-              {
+-                action: 'create',
+-                scope: 'project',
+-                projectKey: packet.projectKey,
+-                language: packet.language,
+-                category: '协作偏好',
+-                text: '恢复后可以学习',
+-                candidateKey: 'resume-cli',
+-              },
+-            ],
+-          };
+-        },
+-      });
+-      await bridge.pauseProjectLearning(true);
+-      const observation = {
+-        scope: 'project' as const,
+-        projectKey: 'paused-cli-project',
+-        category: '协作偏好',
+-        text: '暂停期间不应保存',
+-        language: 'zh-CN' as const,
+-        workflow: 'native',
+-        changeId: 'paused-cli-change',
+-        candidateKey: 'resume-cli',
+-        success: true,
+-      };
+-
+-      await expect(bridge.observeMemory(observation)).resolves.toMatchObject({
+-        action: 'skip',
+-        persisted: false,
+-        observation: { result: 'ignored', ignored: true },
+-      });
+-      expect(reviewCalls).toBe(0);
+-      await expect(bridge.manage({ projectKey: 'paused-cli-project' })).resolves.toMatchObject({
+-        records: [],
+-      });
+-
+-      await bridge.pauseProjectLearning(false);
+-      await expect(bridge.observeMemory(observation)).resolves.toMatchObject({
+-        action: 'create',
+-        persisted: true,
+-      });
+-      expect(reviewCalls).toBe(1);
+-    } finally {
+-      await fs.rm(root, { recursive: true, force: true });
+-    }
+-  });
+-
+-  test('skips paused lifecycle observations before invoking the memory reviewer', async () => {
+-    const root = await fs.mkdtemp(
+-      path.join(os.tmpdir(), 'comet-plugin-paused-lifecycle-learning-'),
+-    );
+-    let reviewCalls = 0;
+-    try {
+-      const bridge = await createDefaultCometPluginBridge({
+-        projectRoot: root,
+-        memoryRoot: path.join(root, 'memory'),
+-        projectId: 'paused-lifecycle-project',
+-        stateRoot: path.join(root, 'plugin-state'),
+-        runMemoryReview: async () => {
+-          reviewCalls += 1;
+-          return {
+-            schema: 'comet.memory.actions.v1',
+-            actions: [],
+-          };
+-        },
+-      });
+-      await bridge.pauseProjectLearning(true);
+-
+-      await expect(
+-        dispatchWorkflowExperience(bridge, {
+-          name: 'verification.completed',
+-          workflow: 'native',
+-          changeId: 'paused-lifecycle-change',
+-          success: true,
+-          category: '协作偏好',
+-          text: '暂停期间不应评审',
+-          userEvidence: ['以后暂停期间不应评审'],
+-          candidateKey: 'resume-lifecycle',
+-        }),
+-      ).resolves.toBeUndefined();
+-      expect(reviewCalls).toBe(0);
+-      await expect(
+-        bridge.manage({ projectKey: 'paused-lifecycle-project' }),
+-      ).resolves.toMatchObject({
+-        records: [],
+-      });
+-    } finally {
+-      await fs.rm(root, { recursive: true, force: true });
+-    }
+-  });
+-
+   test('blocks automatic context injection when the project policy disables it', async () => {
+     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-plugin-memory-policy-retrieval-'));
+     const memoryRoot = path.join(root, 'memory');
+@@ -1025,290 +753,36 @@ describe('Comet plugin integration bridge', () => {
+     }
+   });
+ 
+-  test('invokes the configured comet-memory Skill runner with a bounded packet', async () => {
+-    await withBridge(async (bridge) => {
+-      const calls: unknown[] = [];
+-      const root = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-plugin-skill-runner-'));
+-      try {
+-        const skillBridge = await createDefaultCometPluginBridge({
+-          projectRoot: root,
+-          memoryRoot: path.join(root, 'memory'),
+-          projectId: 'skill-project',
+-          stateRoot: path.join(root, 'plugin-state'),
+-          runMemoryReview: async (packet) => {
+-            calls.push(packet);
+-            return {
+-              schema: 'comet.memory.actions.v1',
+-              actions: [
+-                {
+-                  action: 'skip',
+-                  language: packet.language,
+-                  reason:
+-                    packet.language === 'en' ? 'No reusable preference.' : '没有长期可复用内容',
+-                },
+-              ],
+-            };
+-          },
+-        });
+-        await dispatchWorkflowExperience(skillBridge, {
+-          name: 'task.completed',
+-          workflow: 'native',
+-          changeId: 'skill-runner-1',
+-          success: true,
+-          category: '工作习惯',
+-          text: '完成命令检查点',
+-          userEvidence: ['请帮我修复登录页面样式'],
+-          candidateKey: 'login',
+-        });
+-        expect(calls).toHaveLength(1);
+-        expect(calls[0]).toMatchObject({
+-          schema: 'comet.memory.review.v1',
+-          language: 'zh-CN',
+-          workflow: 'native',
+-          changeId: 'skill-runner-1',
+-        });
+-        expect((await skillBridge.retrieve({ projectKey: 'skill-project' })).records).toHaveLength(
+-          0,
+-        );
+-        expect(await skillBridge.status()).toMatchObject({
+-          learning: {
+-            lastCheck: 'submitted',
+-            lastResult: 'skipped',
+-            lastProjectKey: 'skill-project',
+-            lastWorkflow: 'native',
+-            lastChangeId: 'skill-runner-1',
+-          },
+-        });
+-      } finally {
+-        await fs.rm(root, { recursive: true, force: true });
+-      }
+-      expect((await bridge.retrieve({ projectKey: 'demo-project' })).records).toHaveLength(0);
+-    });
+-  });
+-
+-  test('does not persist workflow observations when no user evidence was supplied', async () => {
+-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-plugin-agent-memory-filter-'));
++  test('persists explicit memory writes through the default bridge', async () => {
++    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-plugin-direct-memory-'));
+     try {
+       const bridge = await createDefaultCometPluginBridge({
+         projectRoot: root,
+         memoryRoot: path.join(root, 'memory'),
+-        projectId: 'agent-memory-filter-project',
++        projectId: 'direct-memory-project',
+         stateRoot: path.join(root, 'plugin-state'),
+-        runMemoryReview: async (packet) => ({
+-          schema: 'comet.memory.actions.v1',
+-          actions: [
+-            {
+-              action: 'create',
+-              language: packet.language,
+-              scope: 'project',
+-              projectKey: packet.projectKey,
+-              category: '工作流操作',
+-              text: '完成命令检查点',
+-              candidateKey: 'agent-work-item',
+-            },
+-          ],
+-        }),
+       });
+ 
+-      await dispatchWorkflowExperience(bridge, {
+-        name: 'task.completed',
+-        workflow: 'native',
+-        changeId: 'agent-memory-filter-1',
+-        success: true,
+-        category: '工作流操作',
+-        text: '完成命令检查点',
+-        candidateKey: 'agent-work-item',
+-      });
+-
+-      expect((await bridge.manage({ projectKey: 'agent-memory-filter-project' })).records).toEqual(
+-        [],
+-      );
+-    } finally {
+-      await fs.rm(root, { recursive: true, force: true });
+-    }
+-  });
+-
+-  test('exposes only first activation and conflict notices to the workflow caller', async () => {
+-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-plugin-notices-'));
+-    try {
+-      const notices: string[] = [];
+-      const bridge = await createDefaultCometPluginBridge({
+-        projectRoot: root,
+-        memoryRoot: path.join(root, 'memory'),
+-        projectId: 'notice-project',
+-        stateRoot: path.join(root, 'plugin-state'),
+-        onMemoryReviewNotice: (notice) => notices.push(notice),
+-      });
+-      const observation = {
+-        name: 'change.completed' as const,
+-        workflow: 'native',
+-        success: true,
+-        category: '工作习惯',
+-        text: '完成命令检查点',
+-        userEvidence: ['提交前只暂存本次改动文件'],
+-        candidateKey: 'staging',
+-      };
+-      await dispatchWorkflowExperience(bridge, { ...observation, changeId: 'notice-1' });
+-      await dispatchWorkflowExperience(bridge, { ...observation, changeId: 'notice-2' });
+-      expect(notices).toHaveLength(0);
+-      await bridge.retrieve({ task: '暂存改动' });
+-      expect(notices).toHaveLength(1);
+-      expect(notices[0]).toContain('应用');
+-    } finally {
+-      await fs.rm(root, { recursive: true, force: true });
+-    }
+-  });
+-
+-  test('keeps unavailable implicit Skill review nonblocking and replays it later', async () => {
+-    await withBridge(async (bridge) => {
+-      const root = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-plugin-skill-failure-'));
+-      try {
+-        let skillAvailable = false;
+-        const failingBridge = await createDefaultCometPluginBridge({
+-          projectRoot: root,
+-          memoryRoot: path.join(root, 'memory'),
+-          projectId: 'skill-failure-project',
+-          stateRoot: path.join(root, 'plugin-state'),
+-          runMemoryReview: async (packet) => {
+-            if (!skillAvailable) throw new Error('Skill host unavailable');
+-            return {
+-              schema: 'comet.memory.actions.v1',
+-              actions: [
+-                {
+-                  action: 'create',
+-                  scope: 'project',
+-                  language: packet.language,
+-                  category: '工作习惯',
+-                  text: '提交前只暂存本次改动文件',
+-                },
+-              ],
+-            };
+-          },
+-        });
+-        await expect(
+-          dispatchWorkflowExperience(failingBridge, {
+-            name: 'task.completed',
+-            workflow: 'native',
+-            changeId: 'skill-failure-1',
+-            success: true,
+-            category: '工作习惯',
+-            text: '完成命令检查点',
+-            userEvidence: ['提交前只暂存本次改动文件'],
+-            candidateKey: 'staging',
+-          }),
+-        ).resolves.toBeUndefined();
+-        expect(
+-          (await failingBridge.retrieve({ projectKey: 'skill-failure-project' })).records,
+-        ).toHaveLength(0);
+-
+-        skillAvailable = true;
+-        await failingBridge.collectContext({ task: '准备提交当前改动' });
+-        expect(
+-          (await failingBridge.retrieve({ projectKey: 'skill-failure-project' })).records,
+-        ).toHaveLength(0);
+-        await failingBridge.pluginRuntime.replayLearning({ retryNow: true });
+-        expect(
+-          (await failingBridge.retrieve({ projectKey: 'skill-failure-project' })).records,
+-        ).toEqual([expect.objectContaining({ text: '提交前只暂存本次改动文件' })]);
+-      } finally {
+-        await fs.rm(root, { recursive: true, force: true });
+-      }
+-      expect((await bridge.retrieve({ projectKey: 'demo-project' })).records).toHaveLength(0);
+-    });
+-  });
+-
+-  test('replay respects a pause and permanent forget made while review is pending', async () => {
+-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-plugin-learning-recovery-'));
+-    const queued: Array<() => Promise<void>> = [];
+-    let reviewAvailable = false;
+-    try {
+-      const projectRoot = path.join(root, 'project');
+-      await fs.mkdir(projectRoot, { recursive: true });
+-      const bridge = await createDefaultCometPluginBridge({
+-        projectRoot,
+-        memoryRoot: path.join(root, 'memory'),
+-        projectId: 'learning-recovery-project',
+-        stateRoot: path.join(root, 'plugin-state'),
+-        scheduleLearning: (task) => {
+-          queued.push(task);
+-        },
+-        runMemoryReview: async (packet) => {
+-          if (!reviewAvailable) throw new Error('semantic reviewer unavailable');
+-          return {
+-            schema: 'comet.memory.actions.v1',
+-            actions: [
+-              {
+-                action: 'create',
+-                scope: 'project',
+-                projectKey: packet.projectKey,
+-                language: packet.language,
+-                category: '工作习惯',
+-                text: '提交前只暂存本次改动文件',
+-                candidateKey: 'staging',
+-              },
+-            ],
+-          };
+-        },
+-      });
+-      const explicit = await bridge.remember({
+-        scope: 'project',
+-        category: '工作习惯',
+-        text: '提交前只暂存本次改动文件',
+-      });
+-      expect(explicit).not.toBeNull();
+-
+-      await dispatchWorkflowExperience(bridge, {
+-        name: 'change.completed',
+-        workflow: 'native',
+-        changeId: 'learning-recovery-1',
+-        success: true,
+-        category: '工作习惯',
+-        text: '完成提交检查点',
+-        userEvidence: ['提交前只暂存本次改动文件'],
+-        candidateKey: 'staging',
+-      });
+-      expect(queued).toHaveLength(1);
+-      await queued.shift()!();
+-
+-      await bridge.pauseProjectLearning(true);
+-      await bridge.forget(explicit!.id, true);
+-      reviewAvailable = true;
+-      await bridge.syncMemory();
+-      expect(queued).toHaveLength(0);
+-
+-      const managed = await bridge.manage({ projectKey: 'learning-recovery-project' });
+-      expect(managed.records).toEqual([]);
+-      const status = (await bridge.status()) as {
+-        learning: { lastResult?: string };
+-        counts: { tombstones: number };
+-      };
+-      expect(status.counts.tombstones).toBe(1);
+-      expect(status.learning.lastResult).toBe('ignored');
+-    } finally {
+-      await fs.rm(root, { recursive: true, force: true });
+-    }
+-  });
+-
+-  test('uses the deterministic review fallback for an explicit memory request', async () => {
+-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-plugin-explicit-failure-'));
+-    try {
+-      const bridge = await createDefaultCometPluginBridge({
+-        projectRoot: root,
+-        memoryRoot: path.join(root, 'memory'),
+-        projectId: 'explicit-failure-project',
+-        stateRoot: path.join(root, 'plugin-state'),
+-        runMemoryReview: async () => {
+-          throw new Error('Skill host unavailable');
+-        },
+-      });
+-
+-      await expect(
+-        bridge.remember({ scope: 'global', category: '沟通偏好', text: '使用中文回复' }),
+-      ).resolves.toMatchObject({
++      const record = (await bridge.remember({
++        scope: 'global',
++        category: '沟通偏好',
++        text: '使用中文回复',
++      }))!;
++      expect(record).toMatchObject({
+         scope: 'global',
+         text: '使用中文回复',
+         state: 'proven',
+       });
++      await expect(
++        bridge.correct(record.id, { text: '使用简洁的中文回复' }),
++      ).resolves.toMatchObject({
++        id: record.id,
++        text: '使用简洁的中文回复',
++      });
++      await bridge.forget(record.id);
++      expect((await bridge.manage({ scope: 'global' })).records).toMatchObject([
++        { id: record.id, status: 'tombstoned' },
++      ]);
+     } finally {
+       await fs.rm(root, { recursive: true, force: true });
+     }
+@@ -1339,101 +813,6 @@ describe('Comet plugin integration bridge', () => {
+     });
+   });
+ 
+-  test('forms a structured Personal Episode from reusable implicit user feedback', async () => {
+-    await withBridge(async (bridge) => {
+-      await bridge.dispatchExperience({
+-        schema: AGENT_EXPERIENCE_SCHEMA,
+-        eventId: 'implicit-reusable-feedback',
+-        episodeId: 'implicit-reusable-feedback-episode',
+-        occurredAt: '2026-08-24T00:00:00.000Z',
+-        type: 'episode.completed',
+-        actor: 'user',
+-        scope: 'user',
+-        source: { kind: 'user', name: 'conversation' },
+-        context: { task: '审查变更风险' },
+-        signal: {
+-          kind: 'acceptance',
+-          explicit: false,
+-          longTerm: false,
+-          text: '先给风险摘要，再展开具体问题。',
+-          category: '审查偏好',
+-        },
+-        evidence: [
+-          {
+-            id: 'implicit-reusable-feedback-evidence',
+-            kind: 'user',
+-            summary: '用户选择先查看风险摘要，再展开具体问题。',
+-            success: true,
+-          },
+-        ],
+-        outcome: { status: 'used-successfully', summary: '用户接受了分层审查结果。' },
+-      });
+-
+-      expect((await bridge.manage({ scope: 'global' })).records).toEqual([
+-        expect.objectContaining({
+-          memoryType: 'personal-episode',
+-          status: 'trial',
+-          episode: {
+-            situation: expect.any(String),
+-            actionSummary: '用户选择先查看风险摘要，再展开具体问题。',
+-            outcome: '成功',
+-            lesson: '先给风险摘要，再展开具体问题。',
+-          },
+-        }),
+-      ]);
+-    });
+-  });
+-
+-  test('bridges bounded user evidence and supports an optional nonblocking host adapter', async () => {
+-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-plugin-background-'));
+-    const memoryRoot = path.join(root, 'memory');
+-    const projectRoot = path.join(root, 'project');
+-    let backgroundTask: (() => Promise<void>) | undefined;
+-    await fs.mkdir(projectRoot, { recursive: true });
+-    try {
+-      const bridge = await createDefaultCometPluginBridge({
+-        projectRoot,
+-        memoryRoot,
+-        projectId: 'demo-project',
+-        stateRoot: path.join(root, 'plugin-state'),
+-        scheduleLearning: (task) => {
+-          backgroundTask = task;
+-        },
+-      });
+-      await dispatchWorkflowExperience(bridge, {
+-        name: 'change.completed',
+-        workflow: 'native',
+-        changeId: 'background-1',
+-        success: true,
+-        category: '工作习惯',
+-        text: '完成命令检查点',
+-        userEvidence: ['提交前只暂存本次改动文件'],
+-        candidateKey: 'staging',
+-      });
+-
+-      expect(backgroundTask).toBeTypeOf('function');
+-      expect((await bridge.retrieve({ task: '暂存改动' })).records).toHaveLength(0);
+-      await backgroundTask?.();
+-      expect((await bridge.manage({ task: '暂存改动' })).records).toEqual([
+-        expect.objectContaining({ status: 'trial' }),
+-      ]);
+-      await dispatchWorkflowExperience(bridge, {
+-        name: 'change.completed',
+-        workflow: 'native',
+-        changeId: 'background-2',
+-        success: true,
+-        category: '工作习惯',
+-        text: '完成命令检查点',
+-        userEvidence: ['提交前只暂存本次改动文件'],
+-        candidateKey: 'staging',
+-      });
+-      await backgroundTask?.();
+-      expect((await bridge.retrieve({ task: '暂存改动' })).records).toHaveLength(1);
+-    } finally {
+-      await fs.rm(root, { recursive: true, force: true });
+-    }
+-  });
+-
+   test('collects personal memory context through the public runtime', async () => {
+     await withBridge(async (bridge) => {
+       const remembered = await bridge.remember({
+@@ -1518,225 +897,4 @@ describe('Comet plugin integration bridge', () => {
+       await fs.rm(root, { recursive: true, force: true });
+     }
+   });
+-
+-  test('keeps lifecycle memory in the project scope with candidate and configured language', async () => {
+-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-plugin-lifecycle-'));
+-    const memoryRoot = path.join(root, 'memory');
+-    const projectRoot = path.join(root, 'project');
+-    await fs.mkdir(projectRoot, { recursive: true });
+-    try {
+-      const bridge = await createDefaultCometPluginBridge({
+-        projectRoot,
+-        memoryRoot,
+-        projectId: 'demo-project',
+-        language: 'zh-CN',
+-        stateRoot: path.join(root, 'plugin-state'),
+-      });
+-      const observation = {
+-        name: 'change.completed' as const,
+-        workflow: 'hotfix',
+-        changeId: 'change-scope-language',
+-        success: true,
+-        category: '操作习惯',
+-        text: '提交前只暂存本次改动文件',
+-        userEvidence: ['用户要求提交前只暂存本次改动文件'],
+-        candidateKey: 'stage-scope',
+-      };
+-      await dispatchWorkflowExperience(bridge, observation);
+-      await dispatchWorkflowExperience(bridge, {
+-        ...observation,
+-        changeId: 'change-scope-language-2',
+-      });
+-
+-      const state = JSON.parse(
+-        await fs.readFile(path.join(memoryRoot, '.comet', 'runtime', 'memory-state.json'), 'utf8'),
+-      ) as {
+-        observations: Array<Record<string, unknown>>;
+-      };
+-      expect(state.observations).toEqual([
+-        expect.objectContaining({
+-          scope: 'project',
+-          projectKey: 'demo-project',
+-          candidateKey: 'stage-scope',
+-        }),
+-        expect.objectContaining({
+-          scope: 'project',
+-          projectKey: 'demo-project',
+-          candidateKey: 'stage-scope',
+-        }),
+-      ]);
+-      await expect(fs.stat(path.join(memoryRoot, 'profile.md'))).rejects.toThrow();
+-      expect((await bridge.retrieve({ scope: 'global', task: '提交' })).records).toHaveLength(0);
+-      expect((await bridge.retrieve({ scope: 'project', task: '提交' })).records).toHaveLength(1);
+-    } finally {
+-      await fs.rm(root, { recursive: true, force: true });
+-    }
+-  });
+-
+-  test('resolves lifecycle language from the active project configuration', async () => {
+-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-plugin-language-'));
+-    const memoryRoot = path.join(root, 'memory');
+-    const projectRoot = path.join(root, 'project');
+-    await fs.mkdir(path.join(projectRoot, '.comet'), { recursive: true });
+-    await fs.writeFile(
+-      path.join(projectRoot, '.comet', 'config.yaml'),
+-      [
+-        'schema: comet.project.v1',
+-        'default_workflow: native',
+-        'workflows: [native]',
+-        'native:',
+-        '  artifact_root: docs',
+-        '  language: en',
+-        '',
+-      ].join('\n'),
+-      'utf8',
+-    );
+-    try {
+-      const bridge = await createDefaultCometPluginBridge({
+-        projectRoot,
+-        memoryRoot,
+-        projectId: 'english-project',
+-        stateRoot: path.join(root, 'plugin-state'),
+-      });
+-      for (const changeId of ['language-1', 'language-2']) {
+-        await dispatchWorkflowExperience(bridge, {
+-          name: 'verification.completed',
+-          workflow: 'native',
+-          changeId,
+-          success: true,
+-          category: 'Workflow habit',
+-          text: 'Run tests before commit',
+-          userEvidence: ['I prefer running tests before commit'],
+-          candidateKey: 'verify-before-commit',
+-        });
+-      }
+-      const records = (await bridge.retrieve({ scope: 'project', task: 'tests commit' })).records;
+-      expect(records).toHaveLength(1);
+-      expect(records[0]).toMatchObject({
+-        language: 'en',
+-        scope: 'project',
+-        projectKey: 'english-project',
+-      });
+-    } finally {
+-      await fs.rm(root, { recursive: true, force: true });
+-    }
+-  });
+-
+-  test('persists workflow observations without synchronizing unrelated memory history', async () => {
+-    await withBridge(async (bridge) => {
+-      const sync = vi.spyOn(bridge, 'syncMemory').mockResolvedValue({
+-        status: 'local-only',
+-        retryable: false,
+-        message: 'No memory Git remote is configured',
+-      });
+-
+-      await dispatchWorkflowExperience(bridge, {
+-        name: 'change.completed',
+-        workflow: 'native',
+-        changeId: 'change-checkpoint',
+-        success: true,
+-        category: 'checkpoint',
+-        text: 'workflow completed',
+-      });
+-
+-      expect(sync).not.toHaveBeenCalled();
+-    });
+-  });
+-
+-  test("does not expose another project's last learning diagnostic", async () => {
+-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-plugin-learning-scope-'));
+-    const memoryRoot = path.join(root, 'memory');
+-    const stateRoot = path.join(root, 'plugin-state');
+-    const review = async (packet: { readonly language: 'zh-CN' | 'en' }) => ({
+-      schema: 'comet.memory.actions.v1' as const,
+-      actions: [
+-        {
+-          action: 'skip' as const,
+-          language: packet.language,
+-          reason: '没有长期可复用内容',
+-        },
+-      ],
+-    });
+-    try {
+-      const projectARoot = path.join(root, 'project-a');
+-      const projectBRoot = path.join(root, 'project-b');
+-      await fs.mkdir(projectARoot, { recursive: true });
+-      await fs.mkdir(projectBRoot, { recursive: true });
+-      const bridgeA = await createDefaultCometPluginBridge({
+-        projectRoot: projectARoot,
+-        memoryRoot,
+-        projectId: 'project-a',
+-        stateRoot,
+-        runMemoryReview: review,
+-      });
+-      await dispatchWorkflowExperience(bridgeA, {
+-        name: 'task.completed',
+-        workflow: 'native',
+-        changeId: 'scope-a',
+-        success: true,
+-        category: '工作习惯',
+-        text: '项目 A 的一次性说明',
+-        userEvidence: ['只用于这次任务'],
+-        candidateKey: 'scope-a',
+-      });
+-      expect(await bridgeA.status()).toMatchObject({
+-        learning: { lastProjectKey: 'project-a', lastChangeId: 'scope-a' },
+-      });
+-
+-      const bridgeB = await createDefaultCometPluginBridge({
+-        projectRoot: projectBRoot,
+-        memoryRoot,
+-        projectId: 'project-b',
+-        stateRoot,
+-        runMemoryReview: review,
+-      });
+-      const statusB = (await bridgeB.status()) as { learning: Record<string, unknown> };
+-      expect(statusB.learning).toMatchObject({ lastCheck: 'not-run' });
+-      expect(statusB.learning.lastProjectKey).toBeUndefined();
+-      expect(statusB.learning.lastChangeId).toBeUndefined();
+-    } finally {
+-      await fs.rm(root, { recursive: true, force: true });
+-    }
+-  });
+-
+-  test('routes lifecycle checkpoints through semantic review and keeps command summaries out', async () => {
+-    await withBridge(async (bridge) => {
+-      for (const changeId of ['checkpoint-noise-1', 'checkpoint-noise-2']) {
+-        await dispatchWorkflowExperience(bridge, {
+-          name: 'task.completed',
+-          workflow: 'native',
+-          changeId,
+-          success: true,
+-          category: '工作流检查点',
+-          text: '完成命令检查点',
+-          candidateKey: 'native:build',
+-          operations: ['build'],
+-        });
+-      }
+-
+-      expect((await bridge.retrieve({ projectKey: 'demo-project' })).records).toHaveLength(0);
+-      expect((await bridge.manage({ projectKey: 'demo-project' })).records).toHaveLength(0);
+-    });
+-  });
+-
+-  test('consumes verification and review lifecycle events as memory observations', async () => {
+-    await withBridge(async (bridge) => {
+-      for (const [name, changeId] of [
+-        ['verification.completed', 'verify-1'],
+-        ['review.completed', 'review-1'],
+-      ] as const) {
+-        await dispatchWorkflowExperience(bridge, {
+-          name,
+-          workflow: 'native',
+-          changeId,
+-          success: true,
+-          category: '工作方式',
+-          text: '验证后再提交',
+-          userEvidence: ['以后验证后再提交'],
+-          candidateKey: 'verify-before-submit',
+-        });
+-      }
+-      expect((await bridge.retrieve({ task: '验证 提交' })).records).toHaveLength(1);
+-    });
+-  });
+ });
+diff --git a/test/domains/skill/workflow-optimization-contract.test.ts b/test/domains/skill/workflow-optimization-contract.test.ts
+index 1fdd59e2d..638c5972f 100644
+--- a/test/domains/skill/workflow-optimization-contract.test.ts
++++ b/test/domains/skill/workflow-optimization-contract.test.ts
+@@ -97,7 +97,7 @@ describe('Chinese Classic efficiency contracts', () => {
+     expect(immediate).toContain('复验通过后按需记');
+     expect(immediate).toContain('comet knowledge remember');
+     expect(immediate).toContain('comet memory remember');
+-    expect(immediate).toContain('没有学习提交时，使用默认的 `not-run`');
++    expect(immediate).toContain('没有项目学习提交时，使用默认的 `not-run`');
+     expect(immediate).not.toContain('--learning-file');
+     const scripts = await readChineseReference('scripts');
+     expect(scripts).toContain('(../../comet/reference/task-learning.md)');
+@@ -132,7 +132,7 @@ describe('Chinese Classic efficiency contracts', () => {
+ 
+   it('skips empty learning maintenance while preserving current-change reviews and failure reporting', async () => {
+     const scripts = await readChineseReference('scripts');
+-    expect(scripts).toContain('没有合格观察、可复用经验或已知待评审');
++    expect(scripts).toContain('没有可复用项目经验或已知待评审时');
+     expect(scripts).toContain('不调用 review，不创建空动作文件');
+     expect(scripts).toContain('只处理本次 change');
+     expect(scripts).toContain('学习失败不阻断已完成的开发任务');
+@@ -142,10 +142,10 @@ describe('Chinese Classic efficiency contracts', () => {
+       'utf8',
+     );
+     expect(learning).toContain('不创建空学习文件');
+-    expect(learning).toContain(
+-      '--complete --learning-check no-observation --project-learning-check no-observation',
+-    );
++    expect(learning).toContain('--project-learning-check no-observation');
+     expect(learning).toContain('不能声明已经检查');
++    expect(learning).not.toContain('--learning-check');
++    expect(scripts).not.toContain('comet memory observe');
+     const english = await fs.readFile(
+       path.join(skillRoot, 'comet-classic/reference/scripts.md'),
+       'utf8',
+@@ -157,10 +157,9 @@ describe('Chinese Classic efficiency contracts', () => {
+       path.join(skillRoot, 'comet/reference/task-learning.md'),
+       'utf8',
+     );
+-    expect(englishLearning).toContain(
+-      '--complete --learning-check no-observation --project-learning-check no-observation',
+-    );
+-    expect(englishLearning).toContain('do not claim they occurred');
++    expect(englishLearning).toContain('--project-learning-check no-observation');
++    expect(englishLearning).toContain('only after checking and finding nothing');
++    expect(englishLearning).not.toContain('--learning-check');
+   });
+   it('keeps standalone stage entry pointers while sharing layout and edit-review instructions', async () => {
+     const scripts = await readChineseReference('scripts');

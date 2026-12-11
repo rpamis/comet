@@ -2379,11 +2379,20 @@ async function selectChange(
 async function rebind(output: CommandOutput, name: string): Promise<void> {
   validateChangeName(name);
   const projectRoot = classicCommandProjectRoot();
-  if (await readSdkChangeOwner(projectRoot, 'classic', name)) {
+  const assertSdkWorkspace = () => {
     const invocationRoot = inspectGitWorktree(classicCommandInvocationCwd()).currentWorktreeRoot;
     const changeRoot = inspectGitWorktree(projectRoot).currentWorktreeRoot;
     if (!invocationRoot || !changeRoot || !samePath(invocationRoot, changeRoot))
       fail('ERROR: rebind must run in the change workspace');
+  };
+  const owner = await resolveClassicChangeRuntimeOwner(projectRoot, name, {
+    beforePortableRebind: () => {
+      assertSdkWorkspace();
+      if (!liveGitBranch(projectRoot)) fail('ERROR: cannot rebind while HEAD is detached');
+    },
+  });
+  if (owner?.format === 'sdk') {
+    assertSdkWorkspace();
     const run = await rebindClassicSdkWork(projectRoot, name);
     output.stderr.push(
       green(`[REBIND] bound_branch: ${(run.state as unknown as ClassicState).boundBranch}`),
@@ -2938,13 +2947,13 @@ export const classicStateCommand: ClassicCommandHandler = withProjectContext(
         const completionOptions: Record<string, string> = {};
         for (let i = 1; i < rest.length; i += 2) {
           if (
-            !['--session', '--checks'].includes(rest[i]) ||
+            !['--session', '--checks', '--recover-action'].includes(rest[i]) ||
             !rest[i + 1]?.trim() ||
             rest[i + 1].startsWith('--') ||
             completionOptions[rest[i]]
           )
             fail(
-              'Usage: comet state complete-build <change-name> [--session <execution-reference>] [--checks <checks-json-file>]',
+              'Usage: comet state complete-build <change-name> [--session <execution-reference>] [--checks <checks-json-file>] [--recover-action <id>]',
             );
           completionOptions[rest[i]] = rest[i + 1];
         }
@@ -2961,6 +2970,7 @@ export const classicStateCommand: ClassicCommandHandler = withProjectContext(
           change: rest[0],
           sessionId: completionOptions['--session'],
           checksRef: completionOptions['--checks'],
+          recoveryActionId: completionOptions['--recover-action'],
         });
         await nextSdk(output, rest[0], run, workspace.projectRoot);
       } else if (subcommand === 'transition') {

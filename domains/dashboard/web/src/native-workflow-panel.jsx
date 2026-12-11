@@ -752,7 +752,7 @@ function NativeChangesExplorer({
     <aside className="native-changes-explorer flex min-h-0 flex-col rounded-lg border border-border bg-bg shadow-raised">
       <div className="native-changes-explorer-header flex flex-none items-center border-b border-border-soft">
         <h3 className="font-semibold">
-          Changes Explorer{' '}
+          {t('变更浏览器')}{' '}
           <Badge count={String(badgeTotal)} showZero className="native-changes-count ml-2" />
         </h3>
       </div>

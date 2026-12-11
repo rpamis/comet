@@ -20,7 +20,6 @@ export interface CometWorkflowResult {
   }[];
   readonly summary?: string;
   /** Whether the host performed the task-end learning check. */
-  readonly learningCheck?: 'submitted' | 'no-observation' | 'not-run';
   /** Persist the checkpoint before a worker begins optional Provider maintenance. */
   readonly captureOnly?: boolean;
 }
@@ -37,7 +36,6 @@ export async function areCometWorkflowResultsProcessed(
       (result) =>
         !fitsReceiptBudget(result) ||
         !result.changeId.trim() ||
-        result.learningCheck !== undefined ||
         result.captureOnly ||
         path.resolve(result.projectRoot) !== path.resolve(results[0]!.projectRoot),
     )

@@ -23,19 +23,11 @@ Every question and artifact-generation request passed to OpenSpec must specify t
 
 When the response already includes `agent.continuation.mode`, follow `comet-classic/reference/auto-transition.md` first. `wait` distinguishes manual handoff from waiting for the original executor under auto-transition.md, without running recovery queries merely because the compatibility field says `nextAction.kind: reconcile`. Use the current response’s commands and inputs; submit `completion` only after the Skill’s actual work is complete. Recovery rules below based on `nextAction.kind` apply only to older responses without `mode`.
 
-When resuming an existing change, reuse the latest valid continuation and ownership for the same workspace and Run. Query `comet state next <name> --json` only on cold recovery, external changes, or missing information:
+When resuming an existing change, reuse the latest valid continuation and ownership for the same workspace and Run. If selection is needed, follow [Workspace location and recovery](../comet-classic/reference/scripts.md#workspace-location-and-recovery) and reuse the result. Run `comet state next <name> --json` in the bound directory only when a valid continuation is missing. Follow `data.runtimeFormat`:
 
 - `sdk`: reuse the Run and recover according to `data.nextAction.kind`. Investigate a claimed Action with an unknown outcome before recreating or redispatching work.
 - `compat`: reuse the original flow and `.comet.yaml`; never migrate it automatically.
 - If the command fails, inspect its error, ownership record, Run, and actual state file. Stop on conflict or malformed state. If local Run history is missing, first check `run_checkpoint` in the state file and follow `/comet-classic`'s recovery steps to resume the saved phase. Only an older state without a checkpoint may return to Open after the user explicitly consents to restoration and fresh evidence and approvals. Prepare and initialize a workspace only when no Runtime owns a valid change directory. A missing filename alone is not evidence that initialization is needed.
-
-For SDK and Compat, resolve and bind the workspace on cold recovery, changed workspace, or missing bindings. Reuse an existing valid selection and projectRoot:
-
-```bash
-comet classic workspace resolve <change-name> --json
-# Enter the returned projectRoot
-comet state select <change-name>
-```
 
 For a new change, follow Step 2 after creating the basic OpenSpec directory to initialize and select it together. Runtime writes the selection after initialization.
 
@@ -214,6 +206,8 @@ Then inspect content: proposal must cover the problem, goals, scope, and non-goa
 After all OpenSpec artifacts and content checks are complete, use `runtimeFormat` from the current valid response; run `comet state next <name> --json` only if ownership information is missing or external state has changed. For SDK, run `comet guard <change-name> open --json` to obtain the preview, content summary, and `data.approvalHash`; repair any failed checks. Then check authorization under `comet-classic/reference/decision-point.md`. If no valid authority covers the current artifacts, ask for a decision before applying the phase guard.
 
 The final review checks the change name, scope, and artifact content against the authorized requirements. Do not add routine summary or naming confirmation when name and scope are already clear.
+
+When presenting Open confirmation, follow [Choose the output](../comet/reference/change-walkthrough.md#choose-the-output) and offer an HTML walkthrough or summary in the same confirmation.
 
 Check current artifacts against existing authorization under `comet-classic/reference/decision-point.md`. Record the basis and continue when authority still covers the content. Present the matters requiring confirmation and wait only when a new decision is needed.
 

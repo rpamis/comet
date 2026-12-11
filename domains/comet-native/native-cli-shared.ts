@@ -53,6 +53,8 @@ export interface NativeCliErrorShape {
 export interface DispatchResult {
   /** 仅供 CLI 学习桥使用，不加入公开输出；false 表示仅领取或重复回报。 */
   workflowCompleted?: boolean;
+  /** Completed Archive evidence for the CLI learning bridge, not part of public output. */
+  completedArchiveLearning?: { readonly changedPaths: string[]; readonly artifactRefs: string[] };
   executionCwd?: string;
   command: string | null;
   exitCode: number;

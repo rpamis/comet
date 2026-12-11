@@ -60,10 +60,9 @@ describe('task context usage', () => {
     expect(snapshot.p95Ms).toBe(45);
     expect(snapshot.recentTasks).toHaveLength(2);
     expect(snapshot.recentTasks.find((row) => row.episodeId === 'zero')?.candidateCount).toBe(0);
-    expect(snapshot.feedbackRate).toBeNull();
   });
 
-  test('counts manifest expansion once and keeps adoption distinct from delivery', async () => {
+  test('counts repeated manifest expansion as one full delivery', async () => {
     const { tracker } = fixture();
     const application = {
       applicationId: 'a1',
@@ -74,7 +73,6 @@ describe('task context usage', () => {
       appliedAt: '2026-10-16T08:00:00Z',
       candidateTitle: '先复现',
       whyApplied: '适用于修复',
-      outcome: undefined,
     } as const;
     await tracker.record({
       request,
@@ -85,24 +83,17 @@ describe('task context usage', () => {
     });
     const before = await tracker.snapshot(owner, 'project-a', [application]);
     expect(before.fullDeliveries).toBe(0);
-    expect(before.feedbackRate).toBe(0);
-    expect(before.successRate).toBeNull();
     await tracker.recordExpansion(request, owner, 'm1', '先复现');
     await tracker.recordExpansion(request, owner, 'm1', '先复现');
-    const after = await tracker.snapshot(owner, 'project-a', [
-      { ...application, outcome: 'used-successfully' },
-    ]);
+    const after = await tracker.snapshot(owner, 'project-a', [application]);
     expect(after.requests).toBe(1);
     expect(after.fullDeliveries).toBe(1);
-    expect(after.feedbackRate).toBe(1);
-    expect(after.successes).toBe(1);
     expect(after.recentTasks[0].items[0]).toMatchObject({
       delivery: 'full',
-      outcome: 'used-successfully',
     });
   });
 
-  test('does not count ignored feedback as a failed adoption, and expires old requests', async () => {
+  test('counts partial requests and expires old requests', async () => {
     const { tracker, advance } = fixture();
     const application = {
       applicationId: 'a1',
@@ -112,7 +103,6 @@ describe('task context usage', () => {
       delivery: 'full',
       candidateTitle: '偏好',
       appliedAt: '2026-10-16T08:00:00Z',
-      outcome: 'ignored',
     } as const;
     await tracker.record({
       request,
@@ -122,8 +112,6 @@ describe('task context usage', () => {
       applications: [application],
     });
     const snapshot = await tracker.snapshot(owner, 'project-a', [application]);
-    expect(snapshot.successRate).toBeNull();
-    expect(snapshot.ignored).toBe(1);
     expect(snapshot.limitedRequests).toBe(1);
     advance(8);
     const expired = await tracker.snapshot(owner, 'project-a', [application]);
@@ -175,7 +163,7 @@ describe('task context usage', () => {
     expect(snapshot.recentTasks[0].counted).toBe(false);
   });
 
-  test('marks omitted items and never borrows another project feedback', async () => {
+  test('marks omitted items and isolates other projects’ application details', async () => {
     const { tracker } = fixture();
     const applications = Array.from({ length: 25 }, (_, index) => ({
       applicationId: `a${index}`,
@@ -197,12 +185,12 @@ describe('task context usage', () => {
         ...applications[0],
         scope: 'project',
         projectId: 'project-b',
-        outcome: 'used-successfully',
+        candidateTitle: 'Another project',
       },
     ]);
     expect(snapshot.truncated).toBe(true);
-    expect(snapshot.feedbackCount).toBe(0);
     expect(snapshot.recommendations).toBe(24);
+    expect(snapshot.recentTasks[0].items[0].title).toBe('m0');
   });
 
   test('stores application references instead of duplicating titles and matching explanations', async () => {

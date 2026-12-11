@@ -2,19 +2,62 @@
 
 All notable changes to @rpamis/comet will be documented in this file.
 
-## What's Changed [0.5.9] - 2026-12-02
+## What's Changed [0.6.0] - 2026-12-10
+
+### Fixed
+
+- **Codex plugin Dashboard updates**: The update job now uses the absolute CLI entry validated by `ensureCodexPluginCli()` instead of re-resolving `comet` on PATH, so updates work correctly when the global npm bin directory is not in the plugin process's PATH ([#609](https://github.com/rpamis/comet/issues/609)).
+- **Codex plugin Dashboard update banner**: The version banner now compares against the installed CLI version rather than the plugin bundle's own version, so the banner clears correctly after installation and reflects upgrades while the process is running. The same CLI entry is used for both version checks and update jobs. With `COMET_PLUGIN_SKIP_CLI_INSTALL=1`, version discovery is read-only and confirmation is enabled once the CLI is located ([#609](https://github.com/rpamis/comet/issues/609)).
+- **Claude plugin Dashboard update banner**: The version banner now reports the installed CLI version instead of the bundled plugin version, consistent with the Codex plugin ([#609](https://github.com/rpamis/comet/issues/609)).
+
+## What's Changed [0.5.9] - 2026-12-09
 
 ### Added
 
 - **ZCode plugin Guard**: The market-installed Comet plugin protects workflow writes from the project root and its subdirectories. It checks large `Write` and `Edit` requests that include ZCode's duplicate tool fields, and blocks the write if the Guard process fails. Start a new project with `/comet` without registering a separate project Hook. The plugin's `check_comet` tool identifies old file-based hooks that also match `Write` or `Edit` and points to the right place to disable them when switching to the plugin Guard ([#605](https://github.com/rpamis/comet/issues/605)).
 
+- **Dashboard and README languages**: Choose from 12 interface languages using the translation icon in the Dashboard header or the Appearance settings. Dashboard remembers your selection across sessions. Project content and personal memory notes retain their original wording. The repository README is available in the same languages, and the English documentation uses localized illustrations and installation images ([#616](https://github.com/rpamis/comet/issues/616)).
+
+### Changed
+
+- **Task context retrieval**: Set the explicit task lookup timeout to 10–60 seconds in Project Settings (default 30 seconds). A slow knowledge provider can return partial context with completed personal and project memories. Local knowledge includes eligible documents beyond the former 512-file limit and skips rereading unchanged sources on repeated lookups ([#623](https://github.com/rpamis/comet/issues/623)).
+- **Native Supervisor delivery**: After Archive, see which commit reached the change branch, where its worktree is, and which Git delivery options are available. Resume from `comet native status` to keep, merge, push, or open a PR using the existing authorization and Git receipts ([#614](https://github.com/rpamis/comet/issues/614)).
+- **Workflow command discovery**: Classic Skills point Agents to public command help. Native `next --help` starts with claiming and reporting a regular SDK task.
+- **Change walkthrough choices**: Choose an HTML walkthrough or a short summary in the existing Native Shape or Classic Open confirmation. Walkthroughs use the actual Verify results. Classic Build previews are available on request.
+- **Classic resume**: Select a change directly when its bound workspace is known and continue from the returned action.
+
+- **Explicit memory**: Saved preferences and project lessons take effect in the next matching task. Existing trial records are read as active. Correct or forget entries directly when their content changes. Dashboard opens on current personal memories and offers separate superseded and history filters.
+- **Project knowledge in Dashboard**: New manual rules are saved as Markdown with optional paths, operations, phases and verification commands. Open them in Project Memory. Existing SQLite records remain editable and delivery history and performance metrics remain available.
+- **Task completion**: `comet task --complete` records the workflow result and prints two memory reminders. Use `--task` when selecting or expanding task context.
+- **Memory sync and pause**: Sync performs Git sync. Use `comet memory pause --retrieval` to pause and `comet memory pause --retrieval resume` to resume project retrieval.
+
 ### Fixed
 
+- **Classic branch rebind**: Rebind a valid portable SDK checkpoint in the new checkout even without a local Run record. The original Build and approvals remain available, and inconsistent checkpoints are still rejected ([#624](https://github.com/rpamis/comet/issues/624)).
+
+- **Native project knowledge**: SDK auto-archive records the finalized archive and changed Spec evidence, and prompts a review of related project knowledge without rewriting it automatically ([#622](https://github.com/rpamis/comet/issues/622)).
+
+- **Desktop plugin migration**: Restore standalone Codex and DSH skills and hooks after removing Comet. Claude Code users can back up and restore their file-based Routers when switching installations. Run `comet plugin restore . --platform <platform>` in each affected project ([#612](https://github.com/rpamis/comet/issues/612)).
+
+- **Builder result recovery**: Native Supervisor Child Builders save reports before notifying their Supervisor. Resume on another agent platform to receive saved reports or recover an original Builder report, including corrections to a rejected Child report. Classic Build completion can resume an interrupted submission and safely repeat a saved result ([#613](https://github.com/rpamis/comet/issues/613)).
+
+- **Native verification capabilities**: Check for a separate session when independent verification is required or selected. Eligible tasks can continue in the current session on platforms without delegation.
+- **Classic check help**: The command group explains that legacy `check run` returns platform execution guidance.
+- **Codex Supervisor dispatch**: Native SDK Supervisor follows the selected independent-chat path when the tools are available. Switching to subagents requires the user's authorization.
+
 - **Hook Router project discovery**: Keep ordinary writes working when a registered checkout is offline or when a session starts from the user home directory. Runtime files remain protected even while the checkout is offline.
-- **Status task counts**: `comet status` takes plain OpenSpec task progress from `openspec list --json`, so a change with an open `* [ ]`, `+ [ ]` or empty `- [ ]` item is no longer shown as ready to archive. When OpenSpec cannot confirm the progress, status does not call the change ready. The suggested archive command adds `-y` only for a ready change, and the progress lookup runs OpenSpec with telemetry off. Classic progress counts the same `-` and `*` task items that Classic reads and skips fenced examples ([#596](https://github.com/rpamis/comet/issues/596)).
-- **Codex plugin Dashboard updates**: The update job now uses the absolute CLI entry validated by `ensureCodexPluginCli()` instead of re-resolving `comet` on PATH, so updates work correctly when the global npm bin directory is not in the plugin process's PATH ([#609](https://github.com/rpamis/comet/issues/609)).
-- **Codex plugin Dashboard update banner**: The version banner now compares against the installed CLI version rather than the plugin bundle's own version, so the banner clears correctly after installation and reflects upgrades while the process is running. The same CLI entry is used for both version checks and update jobs. With `COMET_PLUGIN_SKIP_CLI_INSTALL=1`, version discovery is read-only and confirmation is enabled once the CLI is located ([#609](https://github.com/rpamis/comet/issues/609)).
-- **Claude plugin Dashboard update banner**: The version banner now reports the installed CLI version instead of the bundled plugin version, consistent with the Codex plugin ([#609](https://github.com/rpamis/comet/issues/609)).
+- **Status task counts**: `comet status` uses OpenSpec task counts for plain changes and suggests `archive -y` only after OpenSpec confirms all tasks are complete. If progress is unavailable, status returns a labeled local estimate in text and JSON. The read-only lookup gives up after 3 seconds. Classic progress uses the same task lines as the Classic parser and skips fenced examples ([#596](https://github.com/rpamis/comet/issues/596)).
+
+### Removed
+
+- **Automatic memory observation and review**: Removed `comet memory observe`, the `comet-memory` review Skill and `comet task --learning-check`. Updates preserve custom files named `comet-memory`. Save confirmed preferences with `comet memory remember`.
+- **Project review queue**: Removed `comet knowledge review` and the `comet task` options `--learning-file`, `--project-learning-check` and `--memory`. Save reusable lessons with `comet knowledge remember` or Dashboard.
+- **Context outcome feedback**: Removed `comet knowledge feedback` and the `comet task` options `--application`, `--outcome`, `--decision`, `--verification` and `--verification-result`. Use explicit correction or forgetting. Dashboard removes feedback metrics, automatic-learning controls and review status while continuing to show delivery.
+- **Memory maintenance options**: Removed `memory.learning`, `comet memory pause --learning`, `comet memory pause --resume` and `comet memory sync --learning-timeout-ms`. Retrieval uses `memory.retrieval` or `pause --retrieval`.
+
+### Security
+
+- **Dependency updates**: Update cross-spawn in the MCP runtime, DOMPurify in Dashboard previews, minimatch in development tooling, and filelock in the optional Python Eval environment to patched versions.
 
 ## What's Changed [0.5.8] - 2026-12-01
 

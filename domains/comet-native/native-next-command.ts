@@ -106,6 +106,15 @@ async function advanceNativeNext(
   const name = requiredPositional(args, 'change name');
   const resultFile = takeOption(args, '--result');
   const sessionId = takeOption(args, '--session');
+  const saveResult = takeFlag(args, '--save-result');
+  const recoveryClaim = takeOption(args, '--recover-result');
+  if (
+    (saveResult || recoveryClaim !== undefined) &&
+    (!resultFile || (saveResult && recoveryClaim !== undefined))
+  )
+    throw new NativeUsageError(
+      '--save-result 与 --recover-result 各自需要 --result，不能一起使用。',
+    );
   const actionId = takeOption(args, '--action');
   const review = takeOption(args, '--review');
   const acceptOnPass = takeOption(args, '--accept-on-pass');
@@ -257,6 +266,8 @@ async function advanceNativeNext(
           sessionId,
           actionId,
           resultFile,
+          saveResult,
+          recoveryClaim,
           review,
           acceptOnPass,
           details,

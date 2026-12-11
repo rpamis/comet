@@ -291,7 +291,7 @@ export class LocalProjectKnowledgeProvider implements ProjectKnowledgeProvider {
           record &&
           store?.canDeliverRecord(record) &&
           (!request.projectId || record.projectId === request.projectId)
-            ? record
+            ? activeKnowledgeRecord(record)
             : null,
         diagnostics: store ? [] : [this.recordStoreError!],
       };
@@ -315,7 +315,7 @@ export class LocalProjectKnowledgeProvider implements ProjectKnowledgeProvider {
           : undefined;
       return {
         kind: 'list',
-        records,
+        records: records.map(activeKnowledgeRecord),
         ...(counts === undefined ? {} : { counts }),
         truncated:
           request.limit !== undefined &&
@@ -328,7 +328,9 @@ export class LocalProjectKnowledgeProvider implements ProjectKnowledgeProvider {
       return {
         kind: 'get',
         record:
-          record && (!request.projectId || record.projectId === request.projectId) ? record : null,
+          record && (!request.projectId || record.projectId === request.projectId)
+            ? activeKnowledgeRecord(record)
+            : null,
         diagnostics: store ? [] : [this.recordStoreError!],
       };
     }
@@ -517,11 +519,7 @@ export class LocalProjectKnowledgeProvider implements ProjectKnowledgeProvider {
     if (normalizedMutation === null) {
       return { kind: mutation.kind, changed: false, diagnostics: [] };
     }
-    const result = await store.apply(
-      mutation.kind === 'experience-delta' && normalizedMutation.kind === 'feedback'
-        ? { ...normalizedMutation, idempotencyKey: mutation.idempotencyKey }
-        : normalizedMutation,
-    );
+    const result = await store.apply(normalizedMutation);
     if (mutation.kind === 'experience-delta') {
       await store.markMutationApplied(mutation.idempotencyKey, mutation.updatedAt);
     }
@@ -581,7 +579,7 @@ export class LocalProjectKnowledgeProvider implements ProjectKnowledgeProvider {
           reads.set(source, read);
         }
         const passage = await read;
-        return passage ? { ...section, ...passage } : section;
+        return passage ? { ...section, ...passage } : null;
       } catch {
         diagnostics.push({
           code: 'local-document',
@@ -786,21 +784,6 @@ function projectKnowledgeMutationFromDelta(
   if (delta.owner !== 'project-knowledge' && delta.owner !== 'comet.project-knowledge') {
     throw new Error('Learning Delta owner does not match Project Knowledge');
   }
-  if (delta.feedback !== undefined) {
-    if (!delta.targetId) throw new Error('Learning Delta feedback target is required');
-    return {
-      kind: 'feedback',
-      id: delta.targetId,
-      projectId: delta.applicability.projectId ?? current?.projectId ?? fallbackProjectId,
-      outcome: delta.feedback.status,
-      ...(delta.feedback.previousStatus === undefined
-        ? {}
-        : { previousOutcome: delta.feedback.previousStatus }),
-      applicationId: delta.feedback.applicationId,
-      revision: delta.feedback.revision,
-      updatedAt,
-    };
-  }
   if (delta.payload?.kind === 'record') {
     return {
       kind: 'upsert',
@@ -912,3 +895,7 @@ function projectKnowledgeTypeFromDelta(
 }
 
 export { MAX_RG_MATCHES, MAX_RG_OUTPUT_BYTES };
+
+function activeKnowledgeRecord(record: ProjectKnowledgeRecord): ProjectKnowledgeRecord {
+  return record.state === 'trial' ? { ...record, state: 'proven' } : record;
+}

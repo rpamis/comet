@@ -79,7 +79,8 @@ beforeAll(async () => {
     path.join(root, 'runner.mjs'),
     `
     import { cometTaskCommand } from './command.mjs';
-    await cometTaskCommand(process.argv[2], { task: '开启全新的报表功能 change', json: true, ...JSON.parse(process.argv[3] ?? '{}') });
+    const options = JSON.parse(process.argv[3] ?? '{}');
+    await cometTaskCommand(process.argv[2], { ...(options.complete ? {} : { task: '开启全新的报表功能 change' }), json: true, ...options });
   `,
   );
 });
@@ -102,6 +103,8 @@ function fixtureEnvironment(home: string): NodeJS.ProcessEnv {
     USERPROFILE: home,
     XDG_CACHE_HOME: path.join(home, '.cache'),
     LOCALAPPDATA: path.join(home, 'AppData', 'Local'),
+    // The temporary worker bundle resolves the packaged ripgrep dependency outside the checkout.
+    NODE_PATH: path.resolve('node_modules'),
   };
 }
 async function run(home: string, project: string, options = {}) {
@@ -169,148 +172,7 @@ test('associates real task-context retrieval with its explicitly selected Change
   expect(JSON.stringify(spans)).not.toContain('开启全新的报表功能');
 });
 
-test('completes a task with one learning file and reuses durable receipts after process restart', async () => {
-  const { home, project } = await fixture('learning-file');
-  await fs.writeFile(path.join(project, 'migration.md'), '# Migration\n\nValidated migration.\n');
-  const learningFile = path.join(root, 'learning.json');
-  await fs.writeFile(
-    learningFile,
-    JSON.stringify({
-      schema: 'comet.task-learning.v1',
-      personal: { check: 'no-observation' },
-      project: {
-        check: 'submitted',
-        memories: [
-          {
-            title: 'Validated migration',
-            text: 'Run the validated migration.',
-            evidence: ['migration.md'],
-          },
-        ],
-      },
-    }),
-  );
-  const options = { complete: true, workflow: 'classic', change: 'learning-file', learningFile };
-  const first = JSON.parse((await run(home, project, options)).stdout);
-  expect(first.learningSubmission, JSON.stringify(first.learningSubmission)).toMatchObject({
-    status: 'applied',
-    errors: [],
-  });
-  expect(first.projectLearning).toMatchObject({
-    submissionVerified: true,
-    pendingReflectionCount: 0,
-    pendingHostReviewCount: 0,
-  });
-  const second = JSON.parse((await run(home, project, options)).stdout);
-  expect(second.learningSubmission).toMatchObject({
-    status: 'applied',
-    memorySlugs: first.learningSubmission.memorySlugs,
-  });
-  const invalid = await run(home, project, { learningFile }).then(
-    () => null,
-    (error) => error,
-  );
-  expect(invalid?.stderr).toContain('--learning-file requires --complete');
-});
-
-test('reports a real waiting lifecycle review and closes only the reviewed change after application', async () => {
-  const { home, project } = await fixture('review-lifecycle');
-  const env = fixtureEnvironment(home);
-  await fs.writeFile(path.join(project, 'retry.ts'), 'retry(1);');
-  await execFileAsync(process.execPath, ['--check', path.join(project, 'retry.ts')], {
-    env,
-    windowsHide: true,
-  });
-  await fs.writeFile(
-    path.join(root, 'checkpoint.mjs'),
-    `
-    import { recordCometWorkflowResult } from './bridge.mjs';
-    await recordCometWorkflowResult({ projectRoot: process.argv[2], workflow: 'native', changeId: process.argv[3], command: 'archive', success: true, changedPaths: ['retry.ts'], verificationResults: [{ command: 'node --check retry.ts', success: true }] });
-  `,
-  );
-  for (const change of ['current', 'other'])
-    await execFileAsync(process.execPath, [path.join(root, 'checkpoint.mjs'), project, change], {
-      env,
-      timeout: 20_000,
-      windowsHide: true,
-    });
-  const options = {
-    complete: true,
-    workflow: 'native',
-    change: 'current',
-    projectLearningCheck: 'no-observation',
-  };
-  const waiting = JSON.parse((await run(home, project, options)).stdout);
-  expect(waiting.projectLearning).toMatchObject({
-    submissionVerified: false,
-    pendingHostReviewCount: 1,
-    pendingReflectionCount: 1,
-  });
-  await fs.writeFile(
-    path.join(root, 'review.mjs'),
-    `
-    import { projectKnowledgeReviewCommand } from './knowledge.mjs';
-    await projectKnowledgeReviewCommand(process.argv[2], { workflow: 'native', change: 'current', json: true, ...(process.argv[3] ? { id: process.argv[3], file: process.argv[4] } : {}) });
-  `,
-  );
-  const pending = JSON.parse(
-    (
-      await execFileAsync(process.execPath, [path.join(root, 'review.mjs'), project], {
-        env,
-        timeout: 20_000,
-        windowsHide: true,
-      })
-    ).stdout,
-  );
-  expect(pending.pending).toHaveLength(1);
-  const actions = path.join(project, 'actions.json');
-  await fs.writeFile(actions, '[]');
-  const reviewed = JSON.parse(
-    (
-      await execFileAsync(
-        process.execPath,
-        [path.join(root, 'review.mjs'), project, pending.pending[0].id, actions],
-        { env, timeout: 20_000, windowsHide: true },
-      )
-    ).stdout,
-  );
-  expect(reviewed.submission.status).toBe('applied');
-  const complete = JSON.parse((await run(home, project, options)).stdout);
-  expect(complete.projectLearning).toMatchObject({
-    submissionVerified: true,
-    pendingHostReviewCount: 0,
-    pendingReflectionCount: 0,
-  });
-  const unrelated = JSON.parse((await run(home, project, { ...options, change: 'other' })).stdout);
-  expect(unrelated.projectLearning.pendingHostReviewCount).toBe(1);
-}, 60_000);
-
-test('keeps completion usable when a mismatched helper returns an invalid learning response', async () => {
-  const { home, project } = await fixture('invalid-learning-helper');
-  const worker = path.join(root, 'comet-task-context-worker.js');
-  const original = await fs.readFile(worker);
-  try {
-    await fs.writeFile(
-      worker,
-      `process.stdin.resume(); process.stdin.on('end', () => process.stdout.write('[]'));`,
-    );
-    const result = JSON.parse(
-      (
-        await run(home, project, {
-          complete: true,
-          workflow: 'native',
-          change: 'current',
-          projectLearningCheck: 'no-observation',
-        })
-      ).stdout,
-    );
-    expect(result.projectLearning).toMatchObject({ unavailable: true, submissionVerified: false });
-  } finally {
-    await fs.writeFile(worker, original);
-  }
-});
-
-test('checks real helper receipts after source edits and rejects deleted memory', async () => {
+test('expands real project memory after source edits and rejects deleted memory', async () => {
   const { home, project } = await fixture('completion');
   await fs.writeFile(path.join(project, 'retry.ts'), 'retry(1);');
   await fs.writeFile(
@@ -340,23 +202,16 @@ test('checks real helper receipts after source edits and rejects deleted memory'
     ).stdout,
   );
   expect(expanded.expansion.content).toContain('Retry once after a transient failure.');
-  const options = {
-    complete: true,
-    workflow: 'native',
-    change: 'current',
-    projectLearningCheck: 'submitted',
-    memory: receipt.slug,
-  };
-  const completion = JSON.parse((await run(home, project, options)).stdout);
-  expect(completion.projectLearning).toMatchObject({
-    submissionVerified: true,
-    pendingHostReviewCount: 0,
-    pendingReflectionCount: 0,
-  });
+  const options = { complete: true, workflow: 'native', change: 'current' };
+  const completion = await run(home, project, options);
+  expect(JSON.parse(completion.stdout)).not.toHaveProperty('projectLearning');
+  expect(completion.stderr).toContain('Project memory:');
+  expect(completion.stderr).toContain('Personal memory:');
   await fs.writeFile(path.join(project, 'retry.ts'), 'retry(2);');
-  const afterEdit = JSON.parse((await run(home, project, options)).stdout);
-  expect(afterEdit.projectLearning.submissionVerified).toBe(true);
-  expect(afterEdit.projectLearning.memories).toEqual([{ slug: receipt.slug, verified: true }]);
+  const request = { task: 'Retry once', expandContext: 'project-memory:' + receipt.slug };
+  expect(JSON.parse((await run(home, project, request)).stdout).expansion.content).toContain(
+    'Retry once after a transient failure.',
+  );
   await fs.writeFile(
     path.join(root, 'forget.mjs'),
     `
@@ -370,11 +225,11 @@ test('checks real helper receipts after source edits and rejects deleted memory'
     { env: fixtureEnvironment(home), timeout: 18_000, windowsHide: true },
   );
   expect(JSON.parse(forgotten.stdout)).toMatchObject({ removed: true });
-  const afterRemoval = JSON.parse((await run(home, project, options)).stdout);
-  expect(afterRemoval.projectLearning.submissionVerified).toBe(false);
-  expect(afterRemoval.projectLearning.memories).toMatchObject([
-    { slug: receipt.slug, verified: false },
-  ]);
+  await expect(run(home, project, request)).rejects.toMatchObject({
+    stderr: expect.stringContaining(
+      'Unknown or unavailable context: project-memory:' + receipt.slug,
+    ),
+  });
 }, 45_000);
 
 test('a new change still recalls user preferences and persists their application for later feedback', async () => {
@@ -417,8 +272,166 @@ test('a new change still recalls user preferences and persists their application
   expect(await applicationStore.list()).toHaveLength(3);
 });
 
+async function explicitTask(home: string, project: string, task: string, ...flags: string[]) {
+  return execFileAsync(
+    process.execPath,
+    [path.join(root, 'facade-runner.mjs'), project, '--task', task, '--json', ...flags],
+    { env: fixtureEnvironment(home), timeout: 20_000, windowsHide: true },
+  );
+}
+
+test('finds a changed source at the end of a 661-file knowledge corpus', async () => {
+  const { home, project } = await fixture('661-sources');
+  const specs = path.join(project, 'docs/comet/specs');
+  await fs.mkdir(specs, { recursive: true });
+  await fs.mkdir(path.join(project, '.comet'), { recursive: true });
+  await fs.writeFile(
+    path.join(project, '.comet/config.yaml'),
+    'schema: comet.project.v1\ndefault_workflow: native\nnative:\n  artifact_root: docs\n',
+  );
+  const tail = path.join(specs, '660.md');
+  await Promise.all(
+    Array.from({ length: 661 }, (_, index) =>
+      fs.writeFile(
+        path.join(specs, String(index).padStart(3, '0') + '.md'),
+        '# Inventory\n\n' + 'Inventory procedure for this module. '.repeat(119),
+      ),
+    ),
+  );
+  await fs.writeFile(tail, '# RadishNeedle\n\nRadishNeedle uses violet receipts.\n');
+  const delayIndexRead = path.join(root, 'delay-index-read.cjs');
+  await fs.writeFile(
+    delayIndexRead,
+    `
+      const fs = require('node:fs/promises');
+      const path = require('node:path');
+      const open = fs.open;
+      let delayed = false;
+      fs.open = async function (file, ...options) {
+        if (!delayed && typeof file === 'string' && path.basename(file) === '000.md') {
+          delayed = true;
+          await new Promise((resolve) => setTimeout(resolve, 2100));
+        }
+        return open(file, ...options);
+      };
+    `,
+  );
+  const cold = await execFileAsync(
+    process.execPath,
+    [path.join(root, 'facade-runner.mjs'), project, '--task', 'RadishNeedle', '--json'],
+    {
+      env: {
+        ...fixtureEnvironment(home),
+        PATH: home,
+        NODE_OPTIONS:
+          `${process.env.NODE_OPTIONS ?? ''} --require="${delayIndexRead.replaceAll('\\', '/')}"`.trim(),
+      },
+      timeout: 20_000,
+      windowsHide: true,
+    },
+  );
+  expect(cold.stderr).toContain('[index-budget]');
+  expect(cold.stderr).not.toContain('[local-tool-missing]');
+  expect(JSON.stringify(JSON.parse(cold.stdout).context), cold.stderr).toContain('violet receipts');
+  const query = async (task: string) =>
+    JSON.parse((await explicitTask(home, project, task)).stdout).context;
+  await fs.writeFile(tail, '# ParsleyNeedle\n\nParsleyNeedle uses orange receipts.\n');
+  expect(JSON.stringify(await query('ParsleyNeedle'))).toContain('orange receipts');
+  expect(JSON.stringify(await query('RadishNeedle'))).not.toContain('violet receipts');
+}, 45_000);
+
+test('returns completed personal and project memory when knowledge exceeds the task deadline', async () => {
+  const { home, project } = await fixture('partial-knowledge');
+  await fs.mkdir(path.join(project, '.comet'), { recursive: true });
+  await fs.mkdir(path.join(home, '.comet/memory'), { recursive: true });
+  await fs.writeFile(
+    path.join(home, '.comet/memory/profile.md'),
+    '# Profile\n\n## Preferences\n\n- Always answer in Spanish.\n',
+  );
+  const remember = path.join(root, 'partial-remember.mjs');
+  await fs.writeFile(
+    remember,
+    "import {projectKnowledgeRememberCommand} from './knowledge.mjs'; await projectKnowledgeRememberCommand(process.argv[2], {title:'Retry policy',text:'Retry after a transient fault.',json:true});",
+  );
+  await execFileAsync(process.execPath, [remember, project], { env: fixtureEnvironment(home) });
+  const server = createServer(() => {});
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const port = (server.address() as { port: number }).port;
+    await fs.writeFile(
+      path.join(project, '.comet/config.yaml'),
+      `schema: comet.project.v1\ndefault_workflow: native\nnative:\n  artifact_root: docs\ntask_context:\n  timeout_ms: 10000\nknowledge:\n  provider: remote\n  remote:\n    endpoint: http://127.0.0.1:${port}\n    timeout_ms: 30000\n`,
+    );
+    const result = await explicitTask(home, project, 'Retry policy', '--session', 'partial');
+    const response = JSON.parse(result.stdout);
+    expect(response.retrieval).toEqual({
+      status: 'incomplete',
+      timeoutMs: 10000,
+      sources: ['comet.project-knowledge'],
+    });
+    expect(response.context[0].text).toContain('Always answer in Spanish.');
+    expect(response.context[0].text).toContain('Retry after a transient fault.');
+    const store = new SqliteAgentContextApplicationStore(
+      path.join(home, '.comet/plugins/storage/context-applications.sqlite'),
+    );
+    expect((await store.list()).map((item) => item.applicationId).sort()).toEqual(
+      response.context[0].applications
+        .map((item: { applicationId: string }) => item.applicationId)
+        .sort(),
+    );
+    expect(result.stderr).toMatch(/10-second deadline/);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+}, 30_000);
+
+test('accepts a knowledge response after ten seconds within the configured task timeout', async () => {
+  const { home, project } = await fixture('slow-knowledge');
+  await fs.mkdir(path.join(project, '.comet'), { recursive: true });
+  let searches = 0;
+  const server = createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    const envelope = JSON.parse(body);
+    const kind = envelope.input.kind;
+    if (kind === 'search') {
+      searches++;
+      await new Promise((resolve) => setTimeout(resolve, 10_500));
+    }
+    res.end(
+      JSON.stringify({
+        schema: envelope.schema,
+        operation: envelope.operation,
+        projectId: envelope.projectId,
+        result: { kind, hits: [], records: [], results: [], truncated: false, diagnostics: [] },
+      }),
+    );
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const port = (server.address() as { port: number }).port;
+    await fs.writeFile(
+      path.join(project, '.comet/config.yaml'),
+      `schema: comet.project.v1\ndefault_workflow: native\nnative:\n  artifact_root: docs\ntask_context:\n  timeout_ms: 16000\nknowledge:\n  provider: remote\n  remote:\n    endpoint: http://127.0.0.1:${port}\n    timeout_ms: 20000\n`,
+    );
+    const result = await explicitTask(home, project, 'Find slow knowledge');
+    expect(searches).toBe(1);
+    expect(JSON.parse(result.stdout)).toEqual({ context: [] });
+    expect(result.stderr).not.toMatch(/canceled|incomplete|unavailable/i);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+}, 30_000);
+
 test('an unresponsive memory provider is canceled without blocking a new task or requiring retry', async () => {
   const { home, project } = await fixture('unavailable');
+  await fs.mkdir(path.join(project, '.comet'), { recursive: true });
+  await fs.writeFile(
+    path.join(project, '.comet/config.yaml'),
+    'schema: comet.project.v1\ndefault_workflow: native\nnative:\n  artifact_root: docs\ntask_context:\n  timeout_ms: 10000\n',
+  );
   let requests = 0;
   const server = createServer(() => {
     requests += 1;
@@ -432,7 +445,10 @@ test('an unresponsive memory provider is canceled without blocking a new task or
   try {
     const result = await run(home, project);
     expect(requests).toBeGreaterThan(0);
-    expect(JSON.parse(result.stdout)).toEqual({ context: [] });
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      context: [],
+      retrieval: { status: 'incomplete', timeoutMs: 10000 },
+    });
     expect(result.stderr).toMatch(/canceled/i);
     expect(result.stderr).toMatch(/continue/i);
     await expect
@@ -455,7 +471,7 @@ test('an unresponsive memory provider is canceled without blocking a new task or
   // Cancellation and recovery each launch a CLI with its own 18-second harness limit.
 }, 45_000);
 
-test('cancels checkpoint learning after one budget and preserves all queued events', async () => {
+test('captures all implicit checkpoints without contacting the personal provider', async () => {
   const { home, project } = await fixture('checkpoint-unavailable');
   let requests = 0;
   const server = createServer(() => {
@@ -480,7 +496,7 @@ test('cancels checkpoint learning after one budget and preserves all queued even
     import { recordCometTaskWorkflowResults } from './checkpoint-helper.mjs';
     const started = performance.now();
     const results = await recordCometTaskWorkflowResults(['native', 'classic', 'native'].map((workflow, i) => ({
-      projectRoot: process.argv[2], workflow, changeId: 'checkpoint-' + i, command: 'check', success: true, learningCheck: 'not-run'
+      projectRoot: process.argv[2], workflow, changeId: 'checkpoint-' + i, command: 'check', success: true
     })));
     console.log(JSON.stringify({ results, elapsed: performance.now() - started }));
   `,
@@ -496,10 +512,10 @@ test('cancels checkpoint learning after one budget and preserves all queued even
       },
     );
     const response = JSON.parse(result.stdout);
-    expect(response.results).toEqual([]);
+    expect(response.results).toEqual([null, null, null]);
     expect(response.elapsed).toBeLessThan(9_000);
-    expect(result.stderr).toContain('exceeded 5 seconds');
-    expect(requests).toBeGreaterThan(0);
+    expect(result.stderr).not.toContain('exceeded 5 seconds');
+    expect(requests).toBe(0);
     const files = await fs.readdir(path.join(home, '.comet/plugins/storage'));
     const journalFile = files.find(
       (file) => file.startsWith('comet.agent-learning-project-') && file.endsWith('.json'),

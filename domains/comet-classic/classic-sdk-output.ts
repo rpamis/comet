@@ -398,6 +398,27 @@ export function classicSdkContinuation(
       instruction:
         'Build 配置提案已被拒绝。修正配置后重提；沿用原 claim 补交结果并保留拒绝记录，随后仍须用户批准新提案。不要释放领取或重放执行任务。',
     });
+  if (
+    action?.stepId === state.workflow + '.build.execute' &&
+    action.claim?.executorId === 'comet-classic-state' &&
+    ['running', 'unknown'].includes(action.status)
+  ) {
+    return result({
+      mode: 'reconcile',
+      commandArgs: command(
+        'complete-build',
+        '--recover-action',
+        action.id,
+        '--session',
+        '<receiving-session>',
+        '--checks',
+        '<original-checks-json>',
+      ),
+      requiredInputs: ['原 Builder 本轮的检查报告'],
+      instruction:
+        '核对原 Builder 的任务和检查结果，再补录同一 Build Action。缺少报告时保留当前领取。',
+    });
+  }
   if (action?.status === 'running')
     return result({
       mode: 'wait',

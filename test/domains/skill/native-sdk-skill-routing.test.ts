@@ -188,12 +188,14 @@ it.each(['skills', 'skills-zh'])(
     expect(skill).toContain('sessionRequirements.independent');
     expect(commands).toContain('sessionRequirements.independent');
     expect(skill).toContain(root === 'skills' ? 'only when the user requests' : '仅在用户要求');
-    expect(commands).toContain(root === 'skills' ? 'asynchronous maintenance' : '异步维护');
+    expect(commands).toContain('--complete --workflow native --change <change-id>');
+    expect(commands).not.toContain('--learning-file');
+    expect(commands).not.toContain('--project-learning-check');
+    expect(commands).not.toContain('comet knowledge review');
     expect(commands).not.toContain(
       root === 'skills'
         ? 'Before every task ends, complete one learning check'
         : '每次任务结束前必须完成一次学习检查',
     );
-    expect(commands).toContain('not-run');
   },
 );

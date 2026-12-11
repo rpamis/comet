@@ -20,7 +20,6 @@ describe('internal Skill assets', () => {
   it('binds every Classic entry Skill to an explicit current change', async () => {
     const skillNames = [
       'comet-classic',
-      'comet-open',
       'comet-design',
       'comet-build',
       'comet-verify',
@@ -39,6 +38,14 @@ describe('internal Skill assets', () => {
       expect(english, `${name} English selection protocol`).toContain(
         'comet state select <change-name>',
       );
+    }
+
+    for (const root of ['assets/skills-zh', 'assets/skills']) {
+      const open = await readSkillWithCompat(root, 'comet-open');
+      expect(open).toContain(
+        'comet state init <name> full --isolation <selected-isolation> --select --json',
+      );
+      expect(open).toContain('../comet-classic/reference/scripts.md#');
     }
 
     const [chineseRule, englishRule] = await Promise.all([
@@ -114,14 +121,13 @@ describe('internal Skill assets', () => {
           skillPath === 'comet/scripts/comet-entry-runtime.mjs' ||
           skillPath === 'comet/scripts/comet-hook-router.mjs' ||
           skillPath === 'comet/scripts/comet-hook-router-guard.mjs' ||
-          skillPath.startsWith('comet-memory/') ||
           skillPath.startsWith('comet-native/') ||
           skillPath.startsWith('comet-any/'),
       ),
     );
     expect(native).toContain('comet-any/SKILL.md');
     expect(native).toContain('comet-review/SKILL.md');
-    expect(native).toContain('comet/reference/task-learning.md');
+    expect(native).toContain('comet/reference/memory.md');
     expect(native).toContain('comet/reference/host-check.md');
     expect(native).not.toContain('comet-classic/SKILL.md');
     expect(native).not.toContain('comet-classic/reference/scripts.md');
@@ -129,7 +135,7 @@ describe('internal Skill assets', () => {
 
     expect(classic).toContain('comet-any/SKILL.md');
     expect(classic).toContain('comet-review/SKILL.md');
-    expect(classic).toContain('comet/reference/task-learning.md');
+    expect(classic).toContain('comet/reference/memory.md');
     expect(classic).toContain('comet/reference/host-check.md');
     expect(classic).toContain('comet-classic/SKILL.md');
     expect(classic).toContain('comet-classic/reference/scripts.md');

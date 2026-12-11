@@ -9,7 +9,7 @@ import React, {
 import { Button, Radio, Select, Slider } from 'antd';
 import { MoonOutlined, SunOutlined } from '@ant-design/icons';
 import './dashboard-appearance.css';
-import { setDashboardLanguage, t } from './dashboard-i18n.js';
+import { dashboardLanguageOptions, setDashboardLanguage, t } from './dashboard-i18n.js';
 import { useDashboardLanguage } from './dashboard-language.jsx';
 import {
   FONT_SCALE_STORAGE_KEY,
@@ -69,10 +69,8 @@ export function DashboardAppearanceSettings() {
           aria-labelledby="dashboard-language-label"
           value={language}
           onChange={setDashboardLanguage}
-          options={[
-            { value: 'zh', label: '简体中文' },
-            { value: 'en', label: 'English' },
-          ]}
+          options={dashboardLanguageOptions}
+          optionRender={({ data }) => <span lang={data.locale}>{data.label}</span>}
           className="dashboard-language-select"
         />
       </section>

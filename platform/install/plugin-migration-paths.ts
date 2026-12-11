@@ -1,6 +1,17 @@
 import path from 'node:path';
+import os from 'node:os';
 import { promises as fs } from 'node:fs';
 import { PLATFORMS, getPlatformConfigDir, getPlatformSkillsDirs } from './platforms.js';
+
+export type MigrationPlatform = 'codex' | 'dsh' | 'claude';
+export function pluginMigrationConfigRoot(platform: MigrationPlatform, home = os.homedir()) {
+  const override = {
+    codex: process.env.CODEX_HOME,
+    dsh: process.env.DSH_HOME,
+    claude: process.env.CLAUDE_CONFIG_DIR,
+  };
+  return path.resolve(override[platform] || path.join(home, '.' + platform));
+}
 
 export interface PluginMigrationArea {
   root: string;
@@ -12,7 +23,7 @@ export interface PluginMigrationArea {
 
 /** 只检查当前工作区的发现链和用户目录，不递归扫描磁盘上的其他项目。 */
 export async function pluginMigrationAreas(options: {
-  platform: 'codex' | 'dsh';
+  platform: MigrationPlatform;
   homeDir: string;
   configRoot: string;
   projectPath?: string;
@@ -22,6 +33,15 @@ export async function pluginMigrationAreas(options: {
     const config = global
       ? options.configRoot
       : path.join(root, getPlatformConfigDir(platform, 'project'));
+    if (options.platform === 'claude')
+      return {
+        root: global ? config : root,
+        skills: [path.join(config, 'skills')],
+        rules: [],
+        hooks: (global ? ['settings.json'] : ['settings.local.json', 'settings.json']).map((name) =>
+          path.join(config, name),
+        ),
+      };
     return {
       root,
       skills: global

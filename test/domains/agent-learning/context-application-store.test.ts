@@ -8,6 +8,7 @@ import {
   SqliteAgentContextApplicationStore,
   StorageAgentContextApplicationStore,
   ContextDirector,
+  MemoryAgentContextApplicationStore,
 } from '../../../domains/agent-learning/index.js';
 import type {
   AgentContextApplicationRecord,
@@ -42,6 +43,23 @@ const record = (i: number): AgentContextApplicationRecord => ({
   whyApplied: 'Explicit preference',
   delivery: 'full',
   appliedAt: new Date(1760000000000 + i * 1000).toISOString(),
+});
+
+test('records explicit selections only after they are delivered', async () => {
+  const store = new MemoryAgentContextApplicationStore();
+  const director = new ContextDirector({ applications: store });
+  const request = { task: 'Verify', projectId: 'project', sessionId: 'task' };
+  await expect(
+    director.select([candidate], request, async () => {
+      throw new Error('delivery interrupted');
+    }),
+  ).rejects.toThrow('delivery interrupted');
+  expect(await store.list()).toEqual([]);
+  const recovered = await director.select([candidate], request, async (selection) => {
+    expect(selection.text).toContain('Run focused checks.');
+    expect(await store.list()).toEqual([]);
+  });
+  expect(await store.list()).toEqual(recovered.applications);
 });
 
 test('restores full profile delivery across incremental phases from indexed history only', async () => {
@@ -138,13 +156,20 @@ test('resumes a canceled large legacy import from committed batches', async () =
   }
 });
 
-test('imports legacy history once, pages stable history, and preserves feedback across concurrent writers', async () => {
+test('imports legacy history once, pages stable history, and ignores obsolete outcome fields', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-applications-'));
   let legacyReads = 0;
   const legacy = {
     read: async () => {
       legacyReads++;
-      return { version: 5, records: Array.from({ length: 301 }, (_, i) => record(i)) };
+      return {
+        version: 5,
+        records: Array.from({ length: 301 }, (_, i) => ({
+          ...record(i),
+          outcome: 'ignored',
+          outcomeRevision: 1,
+        })),
+      };
     },
     write: async () => {
       throw new Error('legacy state is read-only after migration');
@@ -161,6 +186,7 @@ test('imports legacy history once, pages stable history, and preserves feedback 
       limit: 20,
     });
     expect(page.items).toHaveLength(20);
+    expect(page.items[0]).not.toHaveProperty('outcome');
     expect(page.total).toBe(301);
     expect(page.nextCursor).toBeTruthy();
     const older = await second.query({
@@ -174,40 +200,18 @@ test('imports legacy history once, pages stable history, and preserves feedback 
         (item) => !page.items.some((prior) => prior.applicationId === item.applicationId),
       ),
     ).toBe(true);
-    await Promise.all([
-      first.setOutcome('app-000001', 'ignored', 'project-a'),
-      second.setOutcome('app-000002', 'corrected', 'project-a'),
-    ]);
-    expect(
-      (await first.list())
-        .filter((item) => item.outcome)
-        .map((item) => item.outcome)
-        .sort(),
-    ).toEqual(['corrected', 'ignored']);
     expect(legacyReads).toBe(1);
-    await expect(first.setOutcome('app-000002', 'ignored', 'project-b')).resolves.toBeNull();
     await expect(first.query({ cursor: 'invalid' })).rejects.toThrow('cursor');
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }
 });
 
-test('uses indexed feedback and exact delivery context without reading all application records', async () => {
+test('uses indexed delivery context without reading all application records', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-applications-selection-'));
   const store = new SqliteAgentContextApplicationStore(path.join(root, 'applications.sqlite'));
   try {
-    await store.appendMany(
-      Array.from({ length: 1000 }, (_, i) => ({
-        ...record(i),
-        outcome: i % 2 ? 'ignored' : 'used-successfully',
-      })),
-    );
-    const history = await store.selectionHistory([candidate], {
-      task: 'Fix login',
-      projectId: 'project-a',
-    });
-    expect(history.records).toHaveLength(1);
-    expect(history.feedbackScores[`${candidate.owner}:${candidate.id}`]).toBe(9000);
+    await store.appendMany(Array.from({ length: 1000 }, (_, i) => record(i)));
     store.list = async () => {
       throw new Error('full history read');
     };

@@ -50,7 +50,7 @@ describe('observability time filtering', () => {
       to: '2026-10-16T12:00:00Z',
     });
   });
-  it('recomputes totals, deduplicated deliveries and outcomes from all bounded samples', () => {
+  it('recomputes totals, deduplicated deliveries from all bounded samples', () => {
     const snapshot = {
       available: true,
       requests: 30,
@@ -83,7 +83,6 @@ describe('observability time filtering', () => {
               applicationId: 'a',
               candidateId: 'a',
               delivery: 'manifest',
-              outcome: 'used-successfully',
             },
           ],
         },
@@ -97,7 +96,6 @@ describe('observability time filtering', () => {
               applicationId: 'a',
               candidateId: 'a',
               delivery: 'full',
-              outcome: 'used-successfully',
             },
           ],
         },
@@ -113,8 +111,6 @@ describe('observability time filtering', () => {
       hitRate: 0.5,
       fullDeliveries: 1,
       recommendations: 1,
-      feedbackCount: 1,
-      successes: 1,
       p95Ms: 30,
       lastQueryMs: 30,
     });
@@ -122,6 +118,6 @@ describe('observability time filtering', () => {
     expect(snapshot.requests).toBe(30);
     expect(
       filterContextUsage(snapshot, { from: '2026-10-18T11:00:00Z', to: '2026-10-18T12:00:00Z' }),
-    ).toMatchObject({ requests: 0, successRate: null, p95Ms: null });
+    ).toMatchObject({ requests: 0, p95Ms: null });
   });
 });

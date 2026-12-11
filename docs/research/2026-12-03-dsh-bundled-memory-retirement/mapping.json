@@ -1,0 +1,62 @@
+{
+  "cases": [
+    {
+      "id": "dsh-plugin-npm-includes-skills",
+      "kind": "feature-removed",
+      "authorization": "https://github.com/rpamis/comet/issues/611",
+      "record": "docs/research/2026-12-03-dsh-bundled-memory-retirement/README.zh.md",
+      "tests": [
+        {
+          "file": "test/scripts/dsh-plugin-build.test.ts",
+          "namePattern": "includes bundled skills and runtime in the npm package",
+          "requiredNames": [
+            "DeepSeek Harness plugin package includes bundled skills and runtime in the npm package"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dsh-plugin-automatic-official-hook-bridge",
+      "kind": "feature-removed",
+      "authorization": "https://github.com/rpamis/comet/issues/611",
+      "record": "docs/research/2026-12-03-dsh-bundled-memory-retirement/README.zh.md",
+      "tests": [
+        {
+          "file": "test/domains/skill/plugin-integration.test.ts",
+          "namePattern": "^gives DSH a private bridge config and does not rewrite profiles or copy skills$",
+          "requiredNames": [
+            "gives DSH a private bridge config and does not rewrite profiles or copy skills"
+          ]
+        },
+        {
+          "file": "test/scripts/dsh-plugin-build.test.ts",
+          "namePattern": "mounts and disposes its hook bridge without rewriting a profile or initializing projects",
+          "requiredNames": [
+            "DeepSeek Harness plugin package mounts and disposes its hook bridge without rewriting a profile or initializing projects"
+          ]
+        },
+        {
+          "file": "test/scripts/dsh-plugin-build.test.ts",
+          "namePattern": "includes bundled skills and runtime in the npm package",
+          "requiredNames": [
+            "DeepSeek Harness plugin package includes bundled skills and runtime in the npm package"
+          ]
+        },
+        {
+          "file": "test/domains/skill/plugin-hook.test.ts",
+          "namePattern": "^denies modified packages and DSH startup failures using the platform protocol$",
+          "requiredNames": [
+            "denies modified packages and DSH startup failures using the platform protocol"
+          ]
+        },
+        {
+          "file": "test/domains/skill/plugin-hook.test.ts",
+          "namePattern": "^does not turn a failed DSH router process into an allowed tool execution$",
+          "requiredNames": [
+            "does not turn a failed DSH router process into an allowed tool execution"
+          ]
+        }
+      ]
+    }
+  ]
+}

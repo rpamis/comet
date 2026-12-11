@@ -2381,8 +2381,11 @@ const demoMemoryRecords = [
 ];
 
 const demoMemoryPageSize = 5;
+const demoCurrentMemoryRecords = demoMemoryRecords.filter((record) =>
+  ['trial', 'proven'].includes(record.status),
+);
 const demoMemoryCounts = {
-  active: demoMemoryRecords.filter((record) => ['trial', 'proven'].includes(record.status)).length,
+  active: demoCurrentMemoryRecords.length,
   trial: demoMemoryRecords.filter((record) => record.status === 'trial').length,
   proven: demoMemoryRecords.filter((record) => record.status === 'proven').length,
   history: demoMemoryRecords.filter((record) => !['trial', 'proven'].includes(record.status))
@@ -2403,6 +2406,7 @@ const demoMemoryFilterCounts = {
       ['trial', 'proven'].includes(record.status) && record.memoryType === 'personal-episode',
   ).length,
   history: demoMemoryCounts.history,
+  superseded: demoMemoryRecords.filter((record) => record.status === 'superseded').length,
 };
 
 const demoProjectKnowledgeRecords = [
@@ -2566,23 +2570,11 @@ function demoContextUsage(records, source) {
       ];
   const requests = projectKnowledge ? 30 : 24;
   const hits = projectKnowledge ? 24 : 18;
-  const feedbackCount = projectKnowledge ? 15 : 9;
-  const successes = projectKnowledge ? 12 : 7;
   const observedAt = Date.now() - 1000;
   const samples = Array.from({ length: requests }, (_, index) => {
     const hitIndex = index === 1 ? -1 : index === 0 ? 0 : index - 1;
     const hit = hitIndex >= 0 && hitIndex < hits;
     const [task, elapsedMs] = tasks[index % tasks.length];
-    const outcome =
-      hitIndex < successes
-        ? 'used-successfully'
-        : hitIndex === successes
-          ? 'corrected'
-          : hitIndex === successes + 1
-            ? 'ignored'
-            : projectKnowledge && hitIndex === successes + 2
-              ? 'overridden'
-              : undefined;
     return {
       episodeId: `demo-${source}-sample-${index}`,
       task,
@@ -2600,7 +2592,6 @@ function demoContextUsage(records, source) {
               candidateId: records[index % records.length].id,
               title: records[index % records.length].title ?? task,
               delivery: hitIndex < (projectKnowledge ? 16 : 12) ? 'full' : 'manifest',
-              outcome,
             },
           ]
         : [],
@@ -2619,14 +2610,6 @@ function demoContextUsage(records, source) {
     limitedRequests: projectKnowledge ? 0 : 1,
     fullDeliveries: projectKnowledge ? 16 : 12,
     recommendations: hits,
-    feedbackCount,
-    feedbackRate: feedbackCount / hits,
-    successes,
-    corrections: 1,
-    failures: 0,
-    ignored: 1,
-    overridden: projectKnowledge ? 1 : 0,
-    successRate: successes / (successes + 1),
     p95Ms: projectKnowledge ? 68 : 42,
     lastQueryMs: tasks[0][1],
     samples,
@@ -2644,16 +2627,6 @@ function demoContextUsage(records, source) {
         title: record.title ?? record.category,
         delivery: index % 2 ? 'manifest' : (record.lastApplication?.delivery ?? 'full'),
         whyApplied: record.lastApplication?.whyApplied ?? '适用于当前阶段',
-        outcome: [
-          'used-successfully',
-          undefined,
-          'used-successfully',
-          'corrected',
-          'used-successfully',
-          projectKnowledge ? 'overridden' : undefined,
-          'used-successfully',
-          'ignored',
-        ][index],
       })),
     })),
   };
@@ -2671,7 +2644,6 @@ export const DEMO_PLUGIN_PAGES = [
     data: {
       contextUsage: demoContextUsage(demoMemoryRecords, 'personal-memory'),
       status: {
-        learningEnabled: true,
         retrievalEnabled: true,
         files: ['.comet/memory/profile.md', '.comet/memory/projects/comet.md'],
         pausedLearningProjects: [],
@@ -2687,15 +2659,15 @@ export const DEMO_PLUGIN_PAGES = [
         ),
       },
       management: {
-        records: demoMemoryRecords.slice(0, demoMemoryPageSize),
+        records: demoCurrentMemoryRecords.slice(0, demoMemoryPageSize),
         conflicts: [],
         counts: demoMemoryFilterCounts,
-        total: demoMemoryRecords.length,
+        total: demoCurrentMemoryRecords.length,
         offset: 0,
         nextOffset: demoMemoryPageSize,
         truncated: true,
       },
-      policy: { learning: true, retrieval: true },
+      policy: { retrieval: true },
       projectKey: 'comet',
       providerConfig: {
         provider: 'local',

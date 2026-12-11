@@ -6,7 +6,7 @@ import {
   contextValueMatches as includesNormalized,
 } from './context-selectors.js';
 
-import type { AgentContextCandidate, AgentContextOutcomeStatus } from './types.js';
+import type { AgentContextCandidate } from './types.js';
 import { validateAgentContextCandidate } from './types.js';
 
 export interface AgentContextRequest {
@@ -58,30 +58,6 @@ export interface AgentContextApplicationRecord {
   readonly delivery: 'full' | 'manifest';
   readonly appliedAt: string;
   readonly appliedEventDispatchedAt?: string;
-  readonly outcome?: AgentContextOutcomeStatus;
-  readonly outcomeRevision?: number;
-  readonly outcomeEvents?: readonly AgentContextOutcomeEvent[];
-}
-
-export interface AgentContextOutcomeEvent {
-  readonly revision: number;
-  readonly status: AgentContextOutcomeStatus;
-  readonly previousStatus?: AgentContextOutcomeStatus;
-  readonly occurredAt: string;
-  readonly dispatchedAt?: string;
-  readonly evidence?: AgentContextOutcomeEvidence;
-}
-
-/** Host-reported adoption evidence; a passing task alone does not establish use. */
-export interface AgentContextOutcomeEvidence {
-  readonly decision: string;
-  readonly verification: { readonly command: string; readonly success: boolean };
-}
-
-export interface AgentContextOutcomeUpdate {
-  readonly changed: boolean;
-  readonly previousOutcome?: AgentContextOutcomeStatus;
-  readonly record: AgentContextApplicationRecord;
 }
 
 export interface AgentContextApplicationStore {
@@ -93,20 +69,9 @@ export interface AgentContextApplicationStore {
   list(candidateId?: string): Promise<readonly AgentContextApplicationRecord[]>;
   append(record: AgentContextApplicationRecord): Promise<void>;
   appendMany?(records: readonly AgentContextApplicationRecord[]): Promise<void>;
-  setOutcome(
-    applicationId: string,
-    outcome: AgentContextOutcomeStatus,
-    expectedProjectId?: string,
-    evidence?: AgentContextOutcomeEvidence,
-  ): Promise<AgentContextOutcomeUpdate | null>;
   markAppliedEventDispatched(applicationId: string, dispatchedAt?: string): Promise<void>;
-  markOutcomeEventDispatched(
-    applicationId: string,
-    revision: number,
-    dispatchedAt?: string,
-  ): Promise<void>;
   markEventsDispatched?(
-    events: readonly { readonly applicationId: string; readonly outcomeRevision?: number }[],
+    events: readonly { readonly applicationId: string }[],
     dispatchedAt?: string,
   ): Promise<void>;
 }
@@ -130,7 +95,6 @@ export interface AgentContextApplicationPage {
 
 export interface AgentContextSelectionHistory {
   readonly records: readonly AgentContextApplicationRecord[];
-  readonly feedbackScores: Readonly<Record<string, number>>;
 }
 
 export function pageContextApplications(
@@ -217,7 +181,7 @@ export class MemoryAgentContextApplicationStore implements AgentContextApplicati
   }
 
   public async markEventsDispatched(
-    events: readonly { readonly applicationId: string; readonly outcomeRevision?: number }[],
+    events: readonly { readonly applicationId: string }[],
     dispatchedAt = new Date().toISOString(),
   ): Promise<void> {
     this.records = acknowledgeContextEvents(this.records, events, dispatchedAt);
@@ -232,37 +196,6 @@ export class MemoryAgentContextApplicationStore implements AgentContextApplicati
     }
   }
 
-  public async setOutcome(
-    applicationId: string,
-    outcome: AgentContextOutcomeStatus,
-    expectedProjectId?: string,
-    evidence?: AgentContextOutcomeEvidence,
-  ): Promise<AgentContextOutcomeUpdate | null> {
-    const index = this.records.findIndex((record) => record.applicationId === applicationId);
-    if (index < 0) return null;
-    const current = this.records[index]!;
-    if (!applicationIsVisibleFromProject(current, expectedProjectId)) return null;
-    if (sameOutcome(current, outcome, evidence))
-      return { changed: false, record: cloneApplicationRecord(current) };
-    const next = {
-      ...current,
-      outcome,
-      outcomeRevision: (current.outcomeRevision ?? 0) + 1,
-      outcomeEvents: [
-        ...(current.outcomeEvents ?? []),
-        contextOutcomeEvent(current, outcome, evidence),
-      ],
-    };
-    this.records = this.records.map((record, currentIndex) =>
-      currentIndex === index ? next : record,
-    );
-    return {
-      changed: true,
-      ...(current.outcome === undefined ? {} : { previousOutcome: current.outcome }),
-      record: cloneApplicationRecord(next),
-    };
-  }
-
   public async markAppliedEventDispatched(
     applicationId: string,
     dispatchedAt = new Date().toISOString(),
@@ -273,64 +206,19 @@ export class MemoryAgentContextApplicationStore implements AgentContextApplicati
         : record,
     );
   }
-
-  public async markOutcomeEventDispatched(
-    applicationId: string,
-    revision: number,
-    dispatchedAt = new Date().toISOString(),
-  ): Promise<void> {
-    this.records = this.records.map((record) =>
-      record.applicationId === applicationId
-        ? {
-            ...record,
-            outcomeEvents: (record.outcomeEvents ?? []).map((event) =>
-              event.revision === revision && event.dispatchedAt === undefined
-                ? { ...event, dispatchedAt }
-                : event,
-            ),
-          }
-        : record,
-    );
-  }
 }
 
 function acknowledgeContextEvents(
   records: readonly AgentContextApplicationRecord[],
-  events: readonly { readonly applicationId: string; readonly outcomeRevision?: number }[],
+  events: readonly { readonly applicationId: string }[],
   dispatchedAt: string,
 ): AgentContextApplicationRecord[] {
-  const applied = new Set<string>();
-  const outcomes = new Map<string, Set<number>>();
-  for (const event of events) {
-    if (event.outcomeRevision === undefined) applied.add(event.applicationId);
-    else {
-      const revisions = outcomes.get(event.applicationId) ?? new Set<number>();
-      revisions.add(event.outcomeRevision);
-      outcomes.set(event.applicationId, revisions);
-    }
-  }
-  return records.map((record) => {
-    const markApplied =
-      applied.has(record.applicationId) && record.appliedEventDispatchedAt === undefined;
-    const revisions = outcomes.get(record.applicationId);
-    const markOutcome = record.outcomeEvents?.some(
-      (event) => revisions?.has(event.revision) && event.dispatchedAt === undefined,
-    );
-    if (!markApplied && !markOutcome) return record;
-    return {
-      ...record,
-      ...(markApplied ? { appliedEventDispatchedAt: dispatchedAt } : {}),
-      ...(markOutcome
-        ? {
-            outcomeEvents: record.outcomeEvents!.map((event) =>
-              revisions?.has(event.revision) && event.dispatchedAt === undefined
-                ? { ...event, dispatchedAt }
-                : event,
-            ),
-          }
-        : {}),
-    };
-  });
+  const ids = new Set(events.map(({ applicationId }) => applicationId));
+  return records.map((record) =>
+    ids.has(record.applicationId) && record.appliedEventDispatchedAt === undefined
+      ? { ...record, appliedEventDispatchedAt: dispatchedAt }
+      : record,
+  );
 }
 
 export class StorageAgentContextApplicationStore implements AgentContextApplicationStore {
@@ -350,7 +238,7 @@ export class StorageAgentContextApplicationStore implements AgentContextApplicat
   }
 
   public async markEventsDispatched(
-    events: readonly { readonly applicationId: string; readonly outcomeRevision?: number }[],
+    events: readonly { readonly applicationId: string }[],
     dispatchedAt = new Date().toISOString(),
   ): Promise<void> {
     if (events.length === 0) return;
@@ -376,41 +264,6 @@ export class StorageAgentContextApplicationStore implements AgentContextApplicat
     });
   }
 
-  public async setOutcome(
-    applicationId: string,
-    outcome: AgentContextOutcomeStatus,
-    expectedProjectId?: string,
-    evidence?: AgentContextOutcomeEvidence,
-  ): Promise<AgentContextOutcomeUpdate | null> {
-    return this.serialized(async () => {
-      const records = await this.read();
-      const index = records.findIndex((record) => record.applicationId === applicationId);
-      if (index < 0) return null;
-      const current = records[index]!;
-      if (!applicationIsVisibleFromProject(current, expectedProjectId)) return null;
-      if (sameOutcome(current, outcome, evidence))
-        return { changed: false, record: cloneApplicationRecord(current) };
-      const next = {
-        ...current,
-        outcome,
-        outcomeRevision: (current.outcomeRevision ?? 0) + 1,
-        outcomeEvents: [
-          ...(current.outcomeEvents ?? []),
-          contextOutcomeEvent(current, outcome, evidence),
-        ],
-      };
-      await this.storage.write({
-        version: 5,
-        records: records.map((record, currentIndex) => (currentIndex === index ? next : record)),
-      });
-      return {
-        changed: true,
-        ...(current.outcome === undefined ? {} : { previousOutcome: current.outcome }),
-        record: { ...next },
-      };
-    });
-  }
-
   public async markAppliedEventDispatched(
     applicationId: string,
     dispatchedAt = new Date().toISOString(),
@@ -430,39 +283,6 @@ export class StorageAgentContextApplicationStore implements AgentContextApplicat
     });
   }
 
-  public async markOutcomeEventDispatched(
-    applicationId: string,
-    revision: number,
-    dispatchedAt = new Date().toISOString(),
-  ): Promise<void> {
-    await this.serialized(async () => {
-      const records = await this.read();
-      const current = records.find((record) => record.applicationId === applicationId);
-      if (
-        current === undefined ||
-        !(current.outcomeEvents ?? []).some(
-          (event) => event.revision === revision && event.dispatchedAt === undefined,
-        )
-      )
-        return;
-      await this.storage.write({
-        version: 5,
-        records: records.map((record) =>
-          record.applicationId === applicationId
-            ? {
-                ...record,
-                outcomeEvents: (record.outcomeEvents ?? []).map((event) =>
-                  event.revision === revision && event.dispatchedAt === undefined
-                    ? { ...event, dispatchedAt }
-                    : event,
-                ),
-              }
-            : record,
-        ),
-      });
-    });
-  }
-
   private async read(): Promise<AgentContextApplicationRecord[]> {
     const value = await this.storage.read();
     if (value === null) return [];
@@ -476,7 +296,7 @@ export class StorageAgentContextApplicationStore implements AgentContextApplicat
     if (!state.records.every(isApplicationRecord)) {
       throw new Error('Context application state contains an invalid record');
     }
-    return state.records.map((record) => ({ ...record }));
+    return state.records.map(cloneApplicationRecord);
   }
 
   private async serialized<T>(operation: () => Promise<T>): Promise<T> {
@@ -530,6 +350,7 @@ export class ContextDirector {
   public async select(
     values: readonly AgentContextCandidate[],
     request: AgentContextRequest,
+    deliver?: (selection: AgentContextSelection) => Promise<void>,
   ): Promise<AgentContextSelection> {
     const candidates = values.map(validateAgentContextCandidate);
     const episodeId = `context:${randomUUID()}`;
@@ -573,13 +394,6 @@ export class ContextDirector {
         }
       }
     }
-    const history = new Map<string, AgentContextApplicationRecord[]>();
-    for (const application of persisted) {
-      const key = applicationKey(application.owner, application.candidateId);
-      const entries = history.get(key) ?? [];
-      entries.push(application);
-      history.set(key, entries);
-    }
     const ranked: {
       candidate: AgentContextCandidate;
       whyApplied: string;
@@ -595,17 +409,12 @@ export class ContextDirector {
         delivered.get(applicationKey(candidate.owner, candidate.id)) === digest
       )
         continue;
-      const candidateHistory = (
-        history.get(applicationKey(candidate.owner, candidate.id)) ?? []
-      ).filter((application) => applicationMatchesCandidate(application, candidate, request));
-      const whyApplied = whyCandidateApplied(candidate, request, candidateHistory);
+      const whyApplied = whyCandidateApplied(candidate, request);
       ranked.push({
         candidate,
         whyApplied,
         deliveryPriority: contextDeliveryPriority(candidate),
-        score:
-          this.score(candidate, request, indexed === undefined ? candidateHistory : []) +
-          (indexed?.feedbackScores[applicationKey(candidate.owner, candidate.id)] ?? 0),
+        score: this.score(candidate, request),
       });
     }
     ranked.sort(
@@ -636,7 +445,7 @@ export class ContextDirector {
         ((isUserProvidedContext(candidate) ||
           candidate.memoryType === 'collaboration-policy' ||
           candidate.memoryType === 'project-policy') &&
-          (candidate.state === 'proven' || candidate.state === 'enforced') &&
+          candidate.state !== 'superseded' &&
           candidateSelectorsMatch(candidate, request));
       const candidateDigest = candidate.digest ?? digestCandidate(candidate);
       const attempt = (delivery: 'full' | 'manifest', summaryLimit = 320): boolean => {
@@ -687,21 +496,7 @@ export class ContextDirector {
       if (fullDelivery && attempt('full')) continue;
       if ([320, 160, 80, 32, 0].some((limit) => attempt('manifest', limit))) continue;
     }
-    const knownIds = new Set(persisted.map((record) => record.applicationId));
-    const additions = applications.filter(
-      (application) => !knownIds.has(application.applicationId),
-    );
-    if (additions.length > 0) {
-      if (this.applications.appendMany) await this.applications.appendMany(additions);
-      else for (const application of additions) await this.applications.append(application);
-    }
-    for (const application of applications) {
-      delivered.set(
-        applicationKey(application.owner, application.candidateId),
-        application.candidateDigest,
-      );
-    }
-    return {
+    const selection = {
       episodeId,
       coreMemory,
       activePolicies,
@@ -717,6 +512,22 @@ export class ContextDirector {
       ),
       expandHint,
     };
+    if (deliver) await deliver(selection);
+    const knownIds = new Set(persisted.map((record) => record.applicationId));
+    const additions = applications.filter(
+      (application) => !knownIds.has(application.applicationId),
+    );
+    if (additions.length > 0) {
+      if (this.applications.appendMany) await this.applications.appendMany(additions);
+      else for (const application of additions) await this.applications.append(application);
+    }
+    for (const application of applications) {
+      delivered.set(
+        applicationKey(application.owner, application.candidateId),
+        application.candidateDigest,
+      );
+    }
+    return selection;
   }
 
   public expand(
@@ -749,42 +560,17 @@ export class ContextDirector {
     };
   }
 
-  public async recordOutcome(
-    applicationId: string,
-    outcome: AgentContextOutcomeStatus,
-    expectedProjectId?: string,
-    evidence?: AgentContextOutcomeEvidence,
-  ): Promise<AgentContextOutcomeUpdate | null> {
-    if (evidence !== undefined && !isOutcomeEvidence(evidence))
-      throw new Error('Context outcome evidence requires a decision and a verification result');
-    if (outcome === 'used-successfully' && evidence?.verification.success === false)
-      throw new Error('Successful use cannot reference failed verification');
-    return this.applications.setOutcome(applicationId, outcome, expectedProjectId, evidence);
-  }
-
   public async applicationHistory(
     candidateId?: string,
   ): Promise<readonly AgentContextApplicationRecord[]> {
     return this.applications.list(candidateId);
   }
 
-  private score(
-    candidate: AgentContextCandidate,
-    request: AgentContextRequest,
-    history: readonly AgentContextApplicationRecord[],
-  ): number {
+  private score(candidate: AgentContextCandidate, request: AgentContextRequest): number {
     let score = candidate.priority ?? 0;
     score += candidate.state === 'enforced' ? 500 : candidate.state === 'proven' ? 300 : 100;
     score += candidate.authority === 'explicit' || candidate.authority === 'user' ? 160 : 0;
     score += selectorSpecificity(candidate, request) * 25;
-    for (const application of history) {
-      score += application.outcome === 'used-successfully' ? 20 : 0;
-      score -= application.outcome === 'ignored' ? 2 : 0;
-      score -=
-        application.outcome === 'corrected' || application.outcome === 'contributed-to-failure'
-          ? 80
-          : 0;
-    }
     return score;
   }
 }
@@ -846,7 +632,7 @@ export function renderAgentContext(
     )
   ) {
     sections.push(
-      '<knowledge_usage>Follow user-provided project rules when they apply. Treat retrieved project knowledge as reference and check current sources before using it. Delivery is not adoption. Report used-successfully only for knowledge actually used and verified, with --application, --decision, --verification and --verification-result passed. Task completion alone is not evidence of benefit.</knowledge_usage>',
+      '<knowledge_usage>Follow user-provided project rules when they apply. Treat retrieved project knowledge as reference and check current sources before using it. If a delivered lesson is outdated or wrong, use comet memory correct, comet memory forget, or comet knowledge forget as appropriate.</knowledge_usage>',
     );
   }
   return `<agent_context>\n${sections.join('\n')}\n</agent_context>`;
@@ -855,7 +641,6 @@ export function renderAgentContext(
 export function whyCandidateApplied(
   candidate: AgentContextCandidate,
   request: AgentContextRequest,
-  history: readonly AgentContextApplicationRecord[] = [],
 ): string {
   const english = request.language === 'en';
   const separator = english ? '; ' : '；';
@@ -882,21 +667,7 @@ export function whyCandidateApplied(
   }
   if (matchesTask(candidate.selectors.tasks, request.task))
     reasons.push(english ? 'Current task matches' : '当前任务匹配');
-  const latestOutcome = [...history]
-    .reverse()
-    .find((entry) => entry.outcome !== undefined)?.outcome;
-  if ((latestOutcome ?? candidate.application?.lastOutcome) === 'used-successfully')
-    reasons.push(english ? 'Recently applied successfully' : '最近应用成功');
-  if (reasons.length === 0)
-    reasons.push(
-      english
-        ? candidate.state === 'trial'
-          ? 'Relevant trial experience'
-          : 'Relevant proven experience'
-        : candidate.state === 'trial'
-          ? '相关试用经验'
-          : '相关已验证经验',
-    );
+  if (reasons.length === 0) reasons.push(english ? 'Relevant project experience' : '相关经验');
   return [...new Set(reasons)].join(separator);
 }
 
@@ -910,16 +681,6 @@ export function parseContextExpansionId(
   const separator = value.indexOf('::');
   if (separator <= 0 || separator >= value.length - 2) return null;
   return { owner: value.slice(0, separator), candidateId: value.slice(separator + 2) };
-}
-
-export function contextOutcomeTargetIds(
-  unitIds: readonly string[] | undefined,
-  owner: string,
-): string[] {
-  return (unitIds ?? []).flatMap((reference) => {
-    const parsed = parseContextExpansionId(reference);
-    return parsed?.owner === owner ? [parsed.candidateId] : [];
-  });
 }
 
 export function candidateCanBeConsidered(
@@ -961,7 +722,6 @@ function selectorSpecificity(
 }
 
 function contextDeliveryPriority(candidate: AgentContextCandidate): number {
-  if (candidate.state === 'trial') return 0;
   if (candidate.memoryType === 'project-policy' && candidate.state === 'enforced') return 6;
   if (
     isUserProvidedContext(candidate) &&
@@ -1046,7 +806,6 @@ function contextApplication(options: {
     whyApplied: options.whyApplied,
     delivery: options.delivery,
     appliedAt: options.appliedAt,
-    outcomeRevision: 0,
   };
 }
 
@@ -1145,116 +904,23 @@ function isApplicationRecord(value: unknown): value is AgentContextApplicationRe
     (record.sessionId === undefined || typeof record.sessionId === 'string') &&
     (record.path === undefined || typeof record.path === 'string') &&
     (record.operation === undefined || typeof record.operation === 'string') &&
-    (record.phase === undefined || typeof record.phase === 'string') &&
-    (record.outcome === undefined ||
-      [
-        'used-successfully',
-        'ignored',
-        'overridden',
-        'corrected',
-        'contributed-to-failure',
-      ].includes(String(record.outcome))) &&
-    (record.outcomeRevision === undefined ||
-      (Number.isSafeInteger(record.outcomeRevision) && Number(record.outcomeRevision) >= 0)) &&
-    (record.outcomeEvents === undefined ||
-      (Array.isArray(record.outcomeEvents) && record.outcomeEvents.every(isOutcomeEvent)))
+    (record.phase === undefined || typeof record.phase === 'string')
   );
 }
 
 function cloneApplicationRecord(
   record: AgentContextApplicationRecord,
 ): AgentContextApplicationRecord {
-  return {
-    ...record,
-    ...(record.outcomeEvents === undefined
-      ? {}
-      : {
-          outcomeEvents: record.outcomeEvents.map((event) => ({
-            ...event,
-            ...(event.evidence === undefined
-              ? {}
-              : {
-                  evidence: { ...event.evidence, verification: { ...event.evidence.verification } },
-                }),
-          })),
-        }),
-  };
-}
-
-function contextOutcomeEvent(
-  current: AgentContextApplicationRecord,
-  outcome: AgentContextOutcomeStatus,
-  evidence?: AgentContextOutcomeEvidence,
-): AgentContextOutcomeEvent {
-  return {
-    revision: (current.outcomeRevision ?? 0) + 1,
-    status: outcome,
-    ...(current.outcome === undefined ? {} : { previousStatus: current.outcome }),
-    occurredAt: new Date().toISOString(),
-    ...(evidence === undefined
-      ? {}
-      : {
-          evidence: { ...evidence, verification: { ...evidence.verification } },
-        }),
-  };
-}
-
-function isOutcomeEvent(value: unknown): value is AgentContextOutcomeEvent {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-  const event = value as Record<string, unknown>;
-  return (
-    Number.isSafeInteger(event.revision) &&
-    Number(event.revision) >= 1 &&
-    isOutcomeStatus(event.status) &&
-    (event.evidence === undefined || isOutcomeEvidence(event.evidence)) &&
-    (event.previousStatus === undefined || isOutcomeStatus(event.previousStatus)) &&
-    typeof event.occurredAt === 'string' &&
-    !Number.isNaN(Date.parse(event.occurredAt)) &&
-    (event.dispatchedAt === undefined ||
-      (typeof event.dispatchedAt === 'string' && !Number.isNaN(Date.parse(event.dispatchedAt))))
-  );
-}
-
-function isOutcomeEvidence(value: unknown): value is AgentContextOutcomeEvidence {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-  const evidence = value as Record<string, unknown>;
-  const verification = evidence.verification as Record<string, unknown> | undefined;
-  return (
-    typeof evidence.decision === 'string' &&
-    evidence.decision.trim().length > 0 &&
-    evidence.decision.length <= 4000 &&
-    verification !== null &&
-    typeof verification === 'object' &&
-    typeof verification.command === 'string' &&
-    verification.command.trim().length > 0 &&
-    verification.command.length <= 2000 &&
-    typeof verification.success === 'boolean'
-  );
-}
-
-function sameOutcome(
-  current: AgentContextApplicationRecord,
-  outcome: AgentContextOutcomeStatus,
-  evidence?: AgentContextOutcomeEvidence,
-): boolean {
-  if (current.outcome !== outcome) return false;
-  if (evidence === undefined) return true;
-  const previous = current.outcomeEvents?.at(-1)?.evidence;
-  return (
-    previous?.decision === evidence.decision &&
-    previous.verification.command === evidence.verification.command &&
-    previous.verification.success === evidence.verification.success
-  );
-}
-
-function isOutcomeStatus(value: unknown): value is AgentContextOutcomeStatus {
-  return [
-    'used-successfully',
-    'ignored',
-    'overridden',
-    'corrected',
-    'contributed-to-failure',
-  ].includes(String(value));
+  const { outcome, outcomeRevision, outcomeEvents, ...current } =
+    record as AgentContextApplicationRecord & {
+      outcome?: unknown;
+      outcomeRevision?: unknown;
+      outcomeEvents?: unknown;
+    };
+  void outcome;
+  void outcomeRevision;
+  void outcomeEvents;
+  return current;
 }
 
 function contextDeliveryMatchesRequest(
@@ -1282,18 +948,5 @@ function applicationMatchesCandidate(
     application.candidateId === candidate.id &&
     application.scope === candidate.scope &&
     (candidate.scope === 'user' || application.projectId === request.projectId)
-  );
-}
-
-function applicationIsVisibleFromProject(
-  application: AgentContextApplicationRecord,
-  expectedProjectId: string | undefined,
-): boolean {
-  return (
-    expectedProjectId === undefined ||
-    (application.scope === 'user' &&
-      (application.contextProjectId === undefined ||
-        application.contextProjectId === expectedProjectId)) ||
-    application.projectId === expectedProjectId
   );
 }

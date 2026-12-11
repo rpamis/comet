@@ -41,6 +41,37 @@ describe('Dashboard project config settings', () => {
     await fs.rm(projectRoot, { recursive: true, force: true });
   });
 
+  it('saves and reloads the explicit task lookup timeout', async () => {
+    const current = await collectDashboardProjectConfigSettings(projectRoot);
+    expect(current.taskContextTimeoutSeconds).toBe(30);
+    await updateDashboardProjectConfigSettings(projectRoot, {
+      expectedRevision: current.revision,
+      config: { ...current, taskContextTimeoutSeconds: 15 },
+    });
+    expect(
+      (await collectDashboardProjectConfigSettings(projectRoot)).taskContextTimeoutSeconds,
+    ).toBe(15);
+    const other = path.join(projectRoot, 'another-project');
+    await fs.mkdir(path.join(other, '.comet'), { recursive: true });
+    await fs.writeFile(
+      path.join(other, '.comet/config.yaml'),
+      'schema: comet.project.v1\ndefault_workflow: native\nnative:\n  artifact_root: docs\n',
+    );
+    expect((await collectDashboardProjectConfigSettings(other)).taskContextTimeoutSeconds).toBe(30);
+    const saved = await collectDashboardProjectConfigSettings(projectRoot);
+    for (const invalid of [9, 61, 12.5]) {
+      await expect(
+        updateDashboardProjectConfigSettings(projectRoot, {
+          expectedRevision: saved.revision,
+          config: { ...saved, taskContextTimeoutSeconds: invalid },
+        }),
+      ).rejects.toMatchObject({ statusCode: 400 });
+    }
+    expect((await collectDashboardProjectConfigSettings(projectRoot)).revision).toBe(
+      saved.revision,
+    );
+  });
+
   it('round-trips Supervisor parallel children and retains the limit from an older settings client', async () => {
     const loaded = await collectDashboardProjectConfigSettings(projectRoot);
     expect(loaded.native.maxParallelChildren).toBe(2);

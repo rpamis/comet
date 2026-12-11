@@ -4,6 +4,7 @@ import path from 'node:path';
 import { readFileRaceSafe } from '../../platform/fs/race-safe-read.js';
 
 import { resolveProjectKnowledgeStorageLocation } from '../../platform/paths/project-knowledge-storage.js';
+import type { AgentContextVerification } from '../agent-learning/index.js';
 import { parseProjectKnowledgePath } from './records.js';
 
 export const PROJECT_MEMORY_TYPES = [
@@ -35,7 +36,13 @@ const LOCK_STALE_MS = 10_000;
 const LOCK_TIMEOUT_MS = 4_000;
 const LOCK_POLL_MS = 50;
 
-export interface ProjectMemoryEntry {
+interface ProjectMemoryScope {
+  readonly operations?: readonly string[];
+  readonly phases?: readonly string[];
+  readonly verification?: readonly AgentContextVerification[];
+}
+
+export interface ProjectMemoryEntry extends ProjectMemoryScope {
   readonly slug: string;
   readonly title: string;
   readonly description: string;
@@ -56,7 +63,7 @@ export interface ProjectMemoryIndexEntry {
   readonly description: string;
 }
 
-export interface WriteProjectMemoryInput {
+export interface WriteProjectMemoryInput extends ProjectMemoryScope {
   readonly title: string;
   readonly text: string;
   readonly type?: ProjectMemoryType;
@@ -144,6 +151,9 @@ function serializeMemoryDocument(entry: ProjectMemoryEntry): string {
     `created: ${entry.created}`,
     `updated: ${entry.updated}`,
     `paths: ${JSON.stringify(entry.paths.map((value) => singleLine(value, 200)))}`,
+    ...(['operations', 'phases', 'verification'] as const).flatMap((field) =>
+      entry[field] === undefined ? [] : [field + ': ' + JSON.stringify(entry[field])],
+    ),
     ...(entry.source === undefined ? [] : [`source: ${singleLine(entry.source, 200)}`]),
     ...(entry.workflow === undefined
       ? []
@@ -170,6 +180,34 @@ function parseMemoryEvidence(fields: ReadonlyMap<string, string>): readonly stri
   } catch {
     return undefined;
   }
+}
+
+function validateProjectMemoryScope(input: {
+  readonly [Field in keyof ProjectMemoryScope]?: unknown;
+}): ProjectMemoryScope {
+  function entries(field: keyof ProjectMemoryScope): unknown[] | undefined {
+    const value = input[field];
+    if (value === undefined) return undefined;
+    if (!Array.isArray(value) || value.length > MAX_PATHS)
+      throw new Error(field + ' must contain at most ' + MAX_PATHS + ' entries');
+    return value;
+  }
+  function text(value: unknown, field: string): string {
+    if (typeof value !== 'string' || !value.trim())
+      throw new Error(field + ' must contain non-empty text');
+    return value.trim();
+  }
+  const operations = entries('operations')?.map((value) => text(value, 'operations'));
+  const phases = entries('phases')?.map((value) => text(value, 'phases'));
+  const verification = entries('verification')?.map((value) => {
+    if (value === null || typeof value !== 'object' || !('command' in value))
+      throw new Error('verification requires a command');
+    const command = text(value.command, 'verification command');
+    return 'expected' in value && value.expected !== undefined
+      ? { command, expected: text(value.expected, 'verification expected result') }
+      : { command };
+  });
+  return { operations, phases, verification };
 }
 
 function parseMemoryDocument(raw: string): ProjectMemoryEntry | null {
@@ -204,6 +242,20 @@ function parseMemoryDocument(raw: string): ProjectMemoryEntry | null {
       paths = [];
     }
   }
+  let scope: ProjectMemoryScope;
+  try {
+    const parse = (field: keyof ProjectMemoryScope): unknown => {
+      const value = fields.get(field);
+      return value === undefined ? undefined : JSON.parse(value);
+    };
+    scope = validateProjectMemoryScope({
+      operations: parse('operations'),
+      phases: parse('phases'),
+      verification: parse('verification'),
+    });
+  } catch {
+    return null;
+  }
   const source = fields.get('source');
   const workflow = fields.get('workflow');
   const change = fields.get('change');
@@ -218,6 +270,7 @@ function parseMemoryDocument(raw: string): ProjectMemoryEntry | null {
     created,
     updated,
     paths,
+    ...scope,
     ...(source === undefined ? {} : { source }),
     ...(workflow === undefined ? {} : { workflow, change }),
     ...(evidence === undefined ? {} : { evidence }),
@@ -393,7 +446,7 @@ export async function readProjectMemory(
   return parsed?.slug === slug ? parsed : null;
 }
 
-export interface ProjectMemoryEntrySummary {
+export interface ProjectMemoryEntrySummary extends ProjectMemoryScope {
   readonly slug: string;
   readonly title: string;
   readonly description: string;
@@ -418,18 +471,14 @@ export async function readProjectMemoryEntries(
   return [...entries]
     .sort((left, right) => right.updated.localeCompare(left.updated))
     .slice(0, MAX_SUMMARY_ENTRIES)
-    .map((entry) => ({
-      slug: entry.slug,
-      title: entry.title,
-      description: entry.description,
-      type: entry.type,
-      created: entry.created,
-      updated: entry.updated,
-      paths: entry.paths,
-      ...(entry.source === undefined ? {} : { source: entry.source }),
-      ...(entry.evidence === undefined ? {} : { evidence: entry.evidence }),
-      ...(entry.workflow === undefined ? {} : { workflow: entry.workflow, change: entry.change }),
-    }));
+    .map(summarizeProjectMemory);
+}
+
+export function summarizeProjectMemory({
+  body: _body,
+  ...summary
+}: ProjectMemoryEntry): ProjectMemoryEntrySummary {
+  return summary;
 }
 
 export async function writeProjectMemory(
@@ -457,6 +506,7 @@ export async function writeProjectMemory(
     .map((value) => singleLine(value, 200))
     .filter(Boolean)
     .slice(0, MAX_PATHS);
+  const scope = validateProjectMemoryScope(input);
   const source = input.source === undefined ? undefined : singleLine(input.source, 200);
   const workflow = input.workflow === undefined ? undefined : singleLine(input.workflow, 200);
   const change = input.change === undefined ? undefined : singleLine(input.change, 200);
@@ -503,7 +553,13 @@ export async function writeProjectMemory(
       type,
       created: previous?.created ?? now,
       updated: now,
-      paths,
+      paths: input.paths === undefined ? (previous?.paths ?? paths) : paths,
+      ...Object.fromEntries(
+        (['operations', 'phases', 'verification'] as const).flatMap((field) => {
+          const value = scope[field] ?? previous?.[field];
+          return value === undefined ? [] : [[field, value]];
+        }),
+      ),
       ...(source === undefined && previous?.source === undefined
         ? {}
         : { source: source ?? previous?.source }),

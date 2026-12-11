@@ -17,10 +17,8 @@ import type {
   AgentContextApplicationRecord,
   AgentContextRequest,
   AgentContextSelectionHistory,
-  AgentContextOutcomeEvidence,
-  AgentContextOutcomeUpdate,
 } from './context-director.js';
-import type { AgentContextCandidate, AgentContextOutcomeStatus } from './types.js';
+import type { AgentContextCandidate } from './types.js';
 
 /** 应用历史独立存储；页面和任务读取使用索引，旧 JSON 只在首次打开时导入。 */
 export class SqliteAgentContextApplicationStore implements AgentContextApplicationStore {
@@ -39,7 +37,7 @@ export class SqliteAgentContextApplicationStore implements AgentContextApplicati
         CREATE TABLE IF NOT EXISTS applications (
           sequence INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, owner TEXT NOT NULL, candidate TEXT NOT NULL,
           scope TEXT NOT NULL, project TEXT, context_project TEXT, session TEXT, task TEXT NOT NULL,
-          phase TEXT, path TEXT, operation TEXT, applied TEXT NOT NULL, outcome TEXT, pending INTEGER NOT NULL, data TEXT NOT NULL);
+          phase TEXT, path TEXT, operation TEXT, applied TEXT NOT NULL, pending INTEGER NOT NULL, data TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS application_candidate ON applications(owner,candidate,scope,project,sequence);
         CREATE INDEX IF NOT EXISTS application_recent ON applications(owner,applied DESC,id DESC);
         CREATE INDEX IF NOT EXISTS application_session ON applications(owner,candidate,session,context_project,task,phase,path,operation);
@@ -121,8 +119,8 @@ export class SqliteAgentContextApplicationStore implements AgentContextApplicati
   private insert(database: DatabaseSync, record: AgentContextApplicationRecord): void {
     database
       .prepare(
-        `INSERT INTO applications (id,owner,candidate,scope,project,context_project,session,task,phase,path,operation,applied,outcome,pending,data)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`,
+        `INSERT INTO applications (id,owner,candidate,scope,project,context_project,session,task,phase,path,operation,applied,pending,data)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`,
       )
       .run(...this.values(record));
   }
@@ -141,11 +139,7 @@ export class SqliteAgentContextApplicationStore implements AgentContextApplicati
       record.path ?? null,
       record.operation ?? null,
       record.appliedAt,
-      record.outcome ?? null,
-      record.appliedEventDispatchedAt === undefined ||
-      record.outcomeEvents?.some((event) => event.dispatchedAt === undefined)
-        ? 1
-        : 0,
+      record.appliedEventDispatchedAt === undefined ? 1 : 0,
       JSON.stringify(record),
     ];
   }
@@ -182,7 +176,7 @@ export class SqliteAgentContextApplicationStore implements AgentContextApplicati
         args.push(query.contextProjectId);
       }
       if (query.undispatched) {
-        conditions.push('pending=1');
+        conditions.push("pending=1 AND json_extract(data,'$.appliedEventDispatchedAt') IS NULL");
         if (query.projectId !== undefined) {
           conditions.push("(scope='project' OR context_project IS NULL OR context_project=?)");
           args.push(query.projectId);
@@ -246,21 +240,9 @@ export class SqliteAgentContextApplicationStore implements AgentContextApplicati
   ): Promise<AgentContextSelectionHistory> {
     return this.database((database) => {
       const records = new Map<string, AgentContextApplicationRecord>();
-      const feedbackScores: Record<string, number> = {};
       for (const candidate of candidates) {
         const where = "owner=? AND candidate=? AND scope=? AND (scope='user' OR project IS ?)";
         const args = [candidate.owner, candidate.id, candidate.scope, request.projectId ?? null];
-        const aggregate = database
-          .prepare(
-            `SELECT SUM(CASE outcome WHEN 'used-successfully' THEN 20 WHEN 'ignored' THEN -2 WHEN 'corrected' THEN -80 WHEN 'contributed-to-failure' THEN -80 ELSE 0 END) AS score FROM applications WHERE ${where}`,
-          )
-          .get(...args);
-        feedbackScores[`${candidate.owner}:${candidate.id}`] = Number(aggregate?.score ?? 0);
-        const latest = database
-          .prepare(
-            `SELECT data FROM applications WHERE ${where} AND outcome IS NOT NULL ORDER BY sequence DESC LIMIT 1`,
-          )
-          .get(...args);
         const crossPhase =
           request.contextMode === 'incremental' && candidate.memoryType === 'core-profile';
         const delivered =
@@ -279,13 +261,12 @@ export class SqliteAgentContextApplicationStore implements AgentContextApplicati
                   request.operation ?? null,
                   request.projectId ?? null,
                 );
-        for (const row of [latest, delivered])
-          if (row) {
-            const record = validateAgentContextApplicationRecord(JSON.parse(String(row.data)));
-            records.set(record.applicationId, record);
-          }
+        if (delivered) {
+          const record = validateAgentContextApplicationRecord(JSON.parse(String(delivered.data)));
+          records.set(record.applicationId, record);
+        }
       }
-      return { records: [...records.values()], feedbackScores };
+      return { records: [...records.values()] };
     });
   }
 
@@ -338,7 +319,7 @@ export class SqliteAgentContextApplicationStore implements AgentContextApplicati
             const values = this.values(record);
             database
               .prepare(
-                'UPDATE applications SET owner=?,candidate=?,scope=?,project=?,context_project=?,session=?,task=?,phase=?,path=?,operation=?,applied=?,outcome=?,pending=?,data=? WHERE id=?',
+                'UPDATE applications SET owner=?,candidate=?,scope=?,project=?,context_project=?,session=?,task=?,phase=?,path=?,operation=?,applied=?,pending=?,data=? WHERE id=?',
               )
               .run(...values.slice(1), values[0]);
           }
@@ -352,22 +333,11 @@ export class SqliteAgentContextApplicationStore implements AgentContextApplicati
     );
   }
 
-  public setOutcome(
-    id: string,
-    outcome: AgentContextOutcomeStatus,
-    projectId?: string,
-    evidence?: AgentContextOutcomeEvidence,
-  ): Promise<AgentContextOutcomeUpdate | null> {
-    return this.mutate([id], (store) => store.setOutcome(id, outcome, projectId, evidence));
-  }
   public markAppliedEventDispatched(id: string, at?: string): Promise<void> {
     return this.mutate([id], (store) => store.markAppliedEventDispatched(id, at));
   }
-  public markOutcomeEventDispatched(id: string, revision: number, at?: string): Promise<void> {
-    return this.mutate([id], (store) => store.markOutcomeEventDispatched(id, revision, at));
-  }
   public markEventsDispatched(
-    events: readonly { readonly applicationId: string; readonly outcomeRevision?: number }[],
+    events: readonly { readonly applicationId: string }[],
     at?: string,
   ): Promise<void> {
     return this.mutate(

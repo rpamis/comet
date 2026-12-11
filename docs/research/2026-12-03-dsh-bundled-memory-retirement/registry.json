@@ -1,0 +1,97 @@
+{
+  "cases": [
+    {
+      "id": "dsh-plugin-npm-includes-skills",
+      "sources": [
+        "report:2026-11-07-plugin-verification"
+      ],
+      "coverageLevel": "public-cli",
+      "behavior": "Include all bundled Comet skills and runtime files in the DSH npm package.",
+      "reproduction": "npm pack on the original DSH build included 10 files and omitted skills/comet/SKILL.md; the same inventory test failed before the fix.",
+      "rootCause": "The npm files allowlist omitted skills even though the raw tar build copied that directory.",
+      "expected": "The npm package contains all 13 skill entrypoints and the shared runtime router.",
+      "forbidden": "Claim the raw tar archive proves npm installation includes the skills.",
+      "tests": [
+        {
+          "file": "test/scripts/dsh-plugin-build.test.ts",
+          "namePattern": "includes bundled skills and runtime in the npm package",
+          "requiredNames": [
+            "DeepSeek Harness plugin package includes bundled skills and runtime in the npm package"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dsh-plugin-automatic-official-hook-bridge",
+      "sources": [
+        "report:2026-11-07-plugin-install-ready"
+      ],
+      "coverageLevel": "runtime",
+      "behavior": "Mount the official DSH Hook bridge when the Comet bundle activates and dispose it with the plugin, without manual project init or profile patch edits.",
+      "reproduction": "The prior plugin registered Skills and Dashboard routes without mounting a tool-event bridge. Real desktop installation of the first integration attempt then exposed missing optional bridge and runtime peer packages; explicit plugin dependencies were added. An old/new automated comparison of the native desktop was not run; the packaged Host lifecycle test, real ready status and installed official bridge offline event test cover distinct boundaries.",
+      "rootCause": "The existing init adapter installed bridge configuration, but the plugin did not invoke the bridge lifecycle; DSH 0.2.2-rc.1 did not itself supply all optional bridge modules.",
+      "expected": "The npm package includes required bridge runtime dependencies and Rule/Router assets; activation mounts a private configuration, new sessions receive Rule context, cross-change writes deny, legitimate writes pass, disposal unmounts, and Router failures encode a denial.",
+      "forbidden": "Require a manual init for plugin setup, rewrite a user profile patch, treat a missing bridge as active, or convert a failed Router process into an allowed tool.",
+      "tests": [
+        {
+          "file": "test/domains/skill/plugin-integration.test.ts",
+          "namePattern": "^gives DSH a private bridge config and does not rewrite profiles or copy skills$",
+          "requiredNames": [
+            "gives DSH a private bridge config and does not rewrite profiles or copy skills"
+          ]
+        },
+        {
+          "file": "test/scripts/dsh-plugin-build.test.ts",
+          "namePattern": "mounts and disposes its hook bridge without rewriting a profile or initializing projects",
+          "requiredNames": [
+            "DeepSeek Harness plugin package mounts and disposes its hook bridge without rewriting a profile or initializing projects"
+          ]
+        },
+        {
+          "file": "test/scripts/dsh-plugin-build.test.ts",
+          "namePattern": "includes bundled skills and runtime in the npm package",
+          "requiredNames": [
+            "DeepSeek Harness plugin package includes bundled skills and runtime in the npm package"
+          ]
+        },
+        {
+          "file": "test/domains/skill/plugin-hook.test.ts",
+          "namePattern": "^denies modified packages and DSH startup failures using the platform protocol$",
+          "requiredNames": [
+            "denies modified packages and DSH startup failures using the platform protocol"
+          ]
+        },
+        {
+          "file": "test/domains/skill/plugin-hook.test.ts",
+          "namePattern": "^does not turn a failed DSH router process into an allowed tool execution$",
+          "requiredNames": [
+            "does not turn a failed DSH router process into an allowed tool execution"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "real-dsh-desktop-bridge-mount",
+          "status": "verified",
+          "evidence": [
+            "docs/research/2026-11-06-053-agent-plugins-desktop-dashboard.zh.md#17-插件启用时自动接入2026-11-07: actual desktop profile reports integration ready with bundled CLI 0.5.3 and 13 Skills after installation"
+          ]
+        },
+        {
+          "layer": "installed-official-bridge-offline-events",
+          "status": "verified",
+          "evidence": [
+            "docs/research/2026-11-06-053-agent-plugins-desktop-dashboard.zh.md#17-插件启用时自动接入2026-11-07: installed official bridge receives offline SessionStart and PreToolUse fixtures, runs actual packaged commands, injects Rule context, denies cross-change writes and permits source writes; event context and shell adapter are fixtures, no model invoked"
+          ]
+        },
+        {
+          "layer": "native-dsh-agent-and-tool-execution",
+          "status": "verified",
+          "evidence": [
+            "docs/research/2026-11-06-053-agent-plugins-desktop-dashboard.zh.md#20-最终接入验证2026-11-07: Installed DSH 0.2.2-rc.1 actual Cordis Agent factory, Session, Shell, ShellEnv, NativeToolExecutor and filesystem tools injected session rules, migrated a stock legacy entry, rejected a cross-change write, performed a legal write and removed the bridge on plugin disposal. Bundled CLI returned 0.5.3 without global CLI PATH. Restarted desktop loaded fingerprint ccd4d495d17dba18238ee125 with 13 plugin Skills and bundled CLI 0.5.3. No real model."
+          ]
+        }
+      ]
+    }
+  ]
+}

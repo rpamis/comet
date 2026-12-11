@@ -317,10 +317,15 @@ describe('Claude Code plugin marketplace', () => {
         return new EventEmitter();
       };`,
     );
-    const cli = `require('node:fs').writeFileSync(${JSON.stringify(invocation)}, JSON.stringify({
-      args: process.argv.slice(2),
-      cwd: require('node:fs').realpathSync(process.cwd())
-    }));`;
+    const cli = `const _args = process.argv.slice(2);
+    if (_args[0] === '--version') {
+      process.stdout.write(${JSON.stringify(latestVersion)} + '\\n');
+    } else {
+      require('node:fs').writeFileSync(${JSON.stringify(invocation)}, JSON.stringify({
+        args: _args,
+        cwd: require('node:fs').realpathSync(process.cwd())
+      }));
+    }`;
     if (process.platform === 'win32') {
       await writeFile(path.join(cliPath, 'comet.cjs'), cli);
       await writeFile(

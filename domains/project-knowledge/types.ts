@@ -1,9 +1,5 @@
 import type { PluginDiagnostic } from '../comet-plugin/index.js';
-import type {
-  AgentLearningDelta,
-  AgentContextApplicationRecord,
-  AgentContextOutcomeStatus,
-} from '../agent-learning/index.js';
+import type { AgentLearningDelta, AgentContextApplicationRecord } from '../agent-learning/index.js';
 import type {
   WorkflowKnowledgeProjectConfig,
   WorkflowKnowledgeProvider,
@@ -18,7 +14,6 @@ import type {
   ProjectKnowledgeRecordType,
   ProjectKnowledgeRecordVerification,
 } from './records.js';
-import type { ProjectKnowledgeSemanticReviewer } from './learning.js';
 
 export type ProjectKnowledgeDocumentKind =
   'native-spec' | 'native-archive' | 'classic-spec' | 'classic-archive' | 'superpowers' | 'custom';
@@ -216,18 +211,6 @@ export interface ProjectKnowledgeRefreshMutation {
   readonly projectId?: string;
 }
 
-export interface ProjectKnowledgeFeedbackMutation {
-  readonly kind: 'feedback';
-  readonly id: string;
-  readonly projectId: string;
-  readonly outcome: AgentContextOutcomeStatus;
-  readonly previousOutcome?: AgentContextOutcomeStatus;
-  readonly applicationId?: string;
-  readonly revision?: number;
-  readonly idempotencyKey?: string;
-  readonly updatedAt: string;
-}
-
 export interface ProjectKnowledgeVerifyMutation {
   readonly kind: 'verify';
   readonly projectId: string;
@@ -247,7 +230,6 @@ export type ProjectKnowledgeMutation =
   | ProjectKnowledgeCorrectMutation
   | ProjectKnowledgeSupersedeMutation
   | ProjectKnowledgeRefreshMutation
-  | ProjectKnowledgeFeedbackMutation
   | ProjectKnowledgeVerifyMutation
   | ProjectKnowledgeExperienceDeltaMutation;
 
@@ -266,6 +248,7 @@ export interface ProjectKnowledgeProvider {
 }
 
 export interface ProjectKnowledgeCorpusOptions {
+  readonly fullDiscovery?: boolean;
   readonly projectRoot: string;
   readonly reportDiagnostic?: ProjectKnowledgeDiagnosticReporter;
 }
@@ -285,7 +268,6 @@ export interface ProjectKnowledgePluginOptions {
   readonly version?: string;
   readonly cometVersionRange?: (cometVersion: string) => boolean;
   readonly cacheRoot?: string;
-  readonly semanticReviewer?: ProjectKnowledgeSemanticReviewer;
   readonly updateKnowledgeConfig?: (config: WorkflowKnowledgeProjectConfig) => void | Promise<void>;
   readonly listContextApplications?: (
     candidateId?: string,
@@ -372,11 +354,8 @@ export interface ProjectKnowledgeDashboardSnapshot {
     readonly summary: string;
     readonly whyApplied: string;
     readonly applicationCount: number;
-    readonly successCount: number;
-    readonly failureCount: number;
     readonly delivery: AgentContextApplicationRecord['delivery'];
     readonly appliedAt: string;
-    readonly outcome?: AgentContextOutcomeStatus;
     readonly lastApplication: AgentContextApplicationRecord;
   }[];
   readonly diagnostics: readonly ProjectKnowledgeDashboardDiagnostic[];

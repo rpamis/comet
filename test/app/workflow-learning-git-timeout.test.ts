@@ -1,4 +1,4 @@
-import { beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ run: vi.fn(), processed: vi.fn() }));
 vi.mock('../../platform/process/external-command.js', async (original) => ({
@@ -14,9 +14,12 @@ import { stableProjectId } from '../../platform/paths/project-identity.js';
 import { recordCometTaskWorkflowResults } from '../../app/commands/comet-task-context.js';
 
 beforeEach(() => {
+  // These cases drive the Git probe via mock results. Module loading must not consume their budget.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   mocks.run.mockReset();
   mocks.processed.mockReset();
 });
+afterEach(() => vi.useRealTimers());
 
 test('keeps the original learning worker when the actual receipt identity probe times out', async () => {
   const result = {

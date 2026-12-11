@@ -47,7 +47,7 @@ target-version = "py311"
 [tool.uv]
 constraint-dependencies = [
     "certifi>=2026.10.19",
-    "filelock>=4.2.1",
+    "filelock>=4.3.0",
     "langgraph>=1.2.14",
     "langgraph-sdk>=0.4.6",
     "opentelemetry-api>=1.45.2",

@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { codexPluginKey, enabledCodexPlugins } from './plugin-migration-files.js';
 import { createHash } from 'node:crypto';
 import { withRecoverableFileLock } from '../../platform/fs/recoverable-file-lock.js';
 import { buildNodeHookCommand } from '../../platform/process/hook-command.js';
@@ -84,9 +85,7 @@ export async function preparePluginIntegration(options: {
     });
   if (!(await fs.readFile(entry)).equals(bytes))
     throw new Error('Comet 插件启动器内容与安装包不一致');
-  const name = path.basename(path.dirname(pluginRoot));
-  const pluginKey =
-    name === 'comet' ? `comet@${path.basename(path.dirname(path.dirname(pluginRoot)))}` : undefined;
+  const pluginKey = codexPluginKey(pluginRoot);
   const command = (event: string) =>
     buildNodeHookCommand([
       entry,
@@ -106,6 +105,10 @@ export async function preparePluginIntegration(options: {
   await withRecoverableFileLock(
     path.join(configRoot, 'comet-plugin-setup.lock'),
     async () => {
+      if (platform === 'codex' && pluginKey) {
+        const enabled = await enabledCodexPlugins(configRoot);
+        if (enabled && !enabled.includes(pluginKey)) return;
+      }
       await regularFile(hookConfigPath, true);
       const previous = await fs.readFile(hookConfigPath, 'utf8').catch((error) => {
         if (error.code === 'ENOENT') return '{}';

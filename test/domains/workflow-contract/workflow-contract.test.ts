@@ -84,7 +84,6 @@ describe('workflow contract normalization', () => {
       ].join('\n'),
     );
     expect((withoutMemory.config as unknown as { memory: unknown }).memory).toEqual({
-      learning: true,
       retrieval: true,
     });
 
@@ -102,7 +101,6 @@ describe('workflow contract normalization', () => {
       ].join('\n'),
     );
     expect((disabled.config as unknown as { memory: unknown }).memory).toEqual({
-      learning: false,
       retrieval: true,
     });
 
@@ -126,13 +124,13 @@ describe('workflow contract normalization', () => {
           'default_workflow: native',
           'workflows: [native]',
           'memory:',
-          '  learning: yes',
+          '  retrieval: yes',
           'native:',
           '  artifact_root: docs',
           '',
         ].join('\n'),
       ),
-    ).toThrow('memory.learning must be true or false');
+    ).toThrow('memory.retrieval must be true or false');
   });
 
   it('includes memory policy in managed config writes without dropping extensions', () => {
@@ -150,11 +148,11 @@ describe('workflow contract normalization', () => {
     );
     const config = {
       ...parsed.config!,
-      memory: { learning: false, retrieval: true },
+      memory: { retrieval: true },
     };
     const merged = mergeWorkflowProjectConfigDocument(parsed.value, config);
 
-    expect(merged.memory).toEqual({ learning: false, retrieval: true });
+    expect(merged.memory).toEqual({ retrieval: true });
     expect(merged.extension).toEqual({ keep: true });
   });
 

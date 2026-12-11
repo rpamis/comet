@@ -1,0 +1,70 @@
+{
+  "cases": [
+    {
+      "id": "task-unavailable-context-cli-diagnostic",
+      "kind": "feature-removed",
+      "authorization": "https://github.com/rpamis/comet/issues/611",
+      "record": "docs/research/2026-12-03-host-review-retirement/README.zh.md",
+      "tests": [
+        {
+          "file": "test/app/comet-task-context-process.test.ts",
+          "namePattern": "an unavailable project memory expansion returns a CLI diagnostic without a Node stack",
+          "requiredNames": [
+            "an unavailable project memory expansion returns a CLI diagnostic without a Node stack"
+          ]
+        },
+        {
+          "file": "test/app/comet-task-context-process.test.ts",
+          "namePattern": "expands real project memory after source edits and rejects deleted memory",
+          "requiredNames": [
+            "expands real project memory after source edits and rejects deleted memory"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sdk-claim-context-delivery",
+      "kind": "feature-removed",
+      "authorization": "https://github.com/rpamis/comet/issues/611",
+      "record": "docs/research/2026-12-03-host-review-retirement/README.zh.md",
+      "tests": [
+        {
+          "file": "test/app/native-runtime-dispatch.test.ts",
+          "namePattern": "delivers real memory once per receiver and restores it explicitly through the public CLI",
+          "requiredNames": [
+            "Claim context delivery delivers real memory once per receiver and restores it explicitly through the public CLI"
+          ]
+        },
+        {
+          "file": "test/app/native-runtime-dispatch.test.ts",
+          "namePattern": "delivers context to the actual receiver without changing the claimed input or SDK response",
+          "requiredNames": [
+            "Claim context delivery delivers context to the actual receiver without changing the claimed input or SDK response"
+          ]
+        },
+        {
+          "file": "test/app/native-runtime-dispatch.test.ts",
+          "namePattern": "keeps a successful claim usable when context retrieval is unavailable",
+          "requiredNames": [
+            "Claim context delivery keeps a successful claim usable when context retrieval is unavailable"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "workflow-simplification-t18-empty-learning",
+      "kind": "feature-removed",
+      "authorization": "https://github.com/rpamis/comet/issues/611",
+      "record": "docs/research/2026-12-03-host-review-retirement/README.zh.md",
+      "tests": [
+        {
+          "file": "test/domains/skill/workflow-optimization-contract.test.ts",
+          "namePattern": "records completion directly and saves only reusable memory in both languages",
+          "requiredNames": [
+            "Chinese Classic efficiency contracts records completion directly and saves only reusable memory in both languages"
+          ]
+        }
+      ]
+    }
+  ]
+}

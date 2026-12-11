@@ -152,6 +152,11 @@ describe('Codex plugin package', () => {
         stderr: 'pipe',
       });
       const client = new Client({ name: 'packaged-dashboard-test', version: '1.0.0' });
+      const packagedHtml = await readFile(
+        path.join(extracted, 'server/dashboard-app.html'),
+        'utf8',
+      );
+      expect(Buffer.byteLength(JSON.stringify(packagedHtml))).toBeLessThan(10 * 1024 * 1024);
       try {
         await client.connect(transport);
         const logo = await readFile(
@@ -172,6 +177,7 @@ describe('Codex plugin package', () => {
         const content = resource.contents[0];
         expect(content.mimeType).toBe('text/html;profile=mcp-app');
         if (!('text' in content)) throw new Error('Comet Dashboard 必须返回文本资源');
+        expect(content.text).toBe(packagedHtml);
         expect(content.text).toContain('Comet Dashboard');
         const markup = content.text.replace(/<script\b[^>]*>[\s\S]*?<\/script>/giu, '');
         expect(/<iframe\b/iu.test(markup)).toBe(false);

@@ -1,6 +1,6 @@
 # Comet 现行架构
 
-Comet 由五个可独立阅读的产品模块组成。Agent 平台负责推理、Skill 调用和会话，Comet 将流程定义、决定、结果和恢复位置持久化。下图按调用与读取方向绘制，页面中的聚合视图可以从来源重建。
+下表列出可独立阅读的 Comet 产品模块。Agent 平台负责推理、Skill 调用和会话，Comet 将流程定义、决定、结果和恢复位置持久化。下图按调用与读取方向绘制，页面中的聚合视图可以从来源重建。
 
 ```mermaid
 flowchart LR
@@ -16,6 +16,8 @@ flowchart LR
     Dashboard -->|流程投影| Workflow
     Dashboard -->|创作和运行观察| Any
     Dashboard -->|评估查询与操作| Eval
+    Skill -->|任务上下文| Memory[记忆与项目知识]
+    Dashboard -->|保存与交付观测| Memory
 ```
 
 | 模块                                     | 负责的事实                                             | 从哪里进入                                         |
@@ -25,6 +27,8 @@ flowchart LR
 | [Comet Eval](comet-eval.zh.md)           | 评估输入、用例、执行结果、报告与基线资格               | `comet eval`、Dashboard 的 Eval 页面               |
 | [Comet Dashboard](comet-dashboard.zh.md) | 项目和 Run 的查询、索引、展示与明确的管理操作          | `comet dashboard`                                  |
 | [Comet SDK](comet-sdk.zh.md)             | 版本化工作流、Run 推进、Action 回报和恢复契约          | `@rpamis/comet/runtime`、应用和插件导出            |
+
+[记忆的写入、存储与交付](memory-mechanism.zh.md) · [English](memory-mechanism.md)
 
 ## 代码和状态归属
 

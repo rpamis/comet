@@ -6,17 +6,8 @@ import {
   withoutOperationBudget,
 } from '../../platform/process/operation-budget.js';
 
-import type {
-  AgentContextOutcomeStatus,
-  AgentExperienceEvent,
-  AgentLearningDelta,
-} from './types.js';
-import { AGENT_EXPERIENCE_SCHEMA } from './types.js';
-import type {
-  AgentExperienceCaptureResult,
-  AgentLearningStatus,
-  AgentLearningWait,
-} from './experience-journal.js';
+import type { AgentExperienceEvent, AgentLearningDelta } from './types.js';
+import type { AgentExperienceCaptureResult, AgentLearningStatus } from './experience-journal.js';
 import { AgentExperienceJournal } from './experience-journal.js';
 
 export interface AgentReflectionRequest {
@@ -38,13 +29,6 @@ export interface AgentReflectionResult {
   readonly deltas: readonly AgentLearningDelta[];
   /** Deterministic deltas may be consolidated while semantic work remains replayable. */
   readonly deferred: boolean;
-  readonly waitFor?: readonly AgentLearningWait[];
-}
-
-class AgentReflectionWaiting extends Error {
-  public constructor(readonly waitFor: readonly AgentLearningWait[]) {
-    super('Agent Reflection awaits host review');
-  }
 }
 
 export type AgentReflectionOutput = readonly AgentLearningDelta[] | AgentReflectionResult;
@@ -70,7 +54,6 @@ export interface AgentLearningCoordinatorOptions {
   readonly schedule?: (task: () => Promise<void>) => void | Promise<void>;
   readonly maxEventsPerReflection?: number;
   readonly maxEvidencePerReflection?: number;
-  readonly isWaitingResolved?: (wait: AgentLearningWait) => Promise<boolean>;
   readonly onDiagnostic?: (message: string) => void;
 }
 
@@ -85,7 +68,6 @@ export class AgentLearningCoordinator {
   private readonly schedule: (task: () => Promise<void>) => void | Promise<void>;
   private readonly maxEvents: number;
   private readonly maxEvidence: number;
-  private readonly isWaitingResolved?: (wait: AgentLearningWait) => Promise<boolean>;
   private readonly onDiagnostic?: (message: string) => void;
   private readonly episodeQueues = new Map<string, Promise<readonly AgentLearningDelta[]>>();
   private readonly scheduledEventIds = new Set<string>();
@@ -96,15 +78,12 @@ export class AgentLearningCoordinator {
     this.schedule = options.schedule ?? ((task) => void task());
     this.maxEvents = positive(options.maxEventsPerReflection, 8);
     this.maxEvidence = positive(options.maxEvidencePerReflection, 16);
-    this.isWaitingResolved = options.isWaitingResolved;
     this.onDiagnostic = options.onDiagnostic;
   }
 
   public async capture(event: AgentExperienceEvent): Promise<AgentLearningCaptureResult> {
     const captured = await this.journal.capture(event);
     if (!captured.pending) return { ...captured, reflectedSynchronously: false, deltas: [] };
-    const synchronous =
-      event.type === 'user.signal' && event.signal?.explicit === true && event.signal.longTerm;
     let deltas: readonly AgentLearningDelta[] = [];
     const work = async (): Promise<void> => {
       try {
@@ -117,22 +96,19 @@ export class AgentLearningCoordinator {
       return { ...captured, reflectedSynchronously: false, deltas: [] };
     }
     this.scheduledEventIds.add(captured.event.eventId);
-    if (synchronous) await work();
-    else {
-      try {
-        await this.schedule(async () => {
-          try {
-            await work();
-          } catch (error) {
-            this.onDiagnostic?.(`Agent Reflection failed: ${errorMessage(error)}`);
-          }
-        });
-      } catch (error) {
-        this.scheduledEventIds.delete(captured.event.eventId);
-        this.onDiagnostic?.(`Agent Reflection scheduling failed: ${errorMessage(error)}`);
-      }
+    try {
+      await this.schedule(async () => {
+        try {
+          await work();
+        } catch (error) {
+          this.onDiagnostic?.(`Agent Reflection failed: ${errorMessage(error)}`);
+        }
+      });
+    } catch (error) {
+      this.scheduledEventIds.delete(captured.event.eventId);
+      this.onDiagnostic?.(`Agent Reflection scheduling failed: ${errorMessage(error)}`);
     }
-    return { ...captured, reflectedSynchronously: synchronous, deltas };
+    return { ...captured, reflectedSynchronously: false, deltas };
   }
 
   public async replayPending(
@@ -179,64 +155,6 @@ export class AgentLearningCoordinator {
     await this.replayPending(50, options);
   }
 
-  public async resumeReview(
-    review: AgentLearningWait,
-    matchesLegacy?: (event: AgentExperienceEvent) => Promise<boolean>,
-  ): Promise<number> {
-    const ready = [...(await this.journal.releaseWaiting(review))];
-    if (matchesLegacy) {
-      const legacyIds: string[] = [];
-      for (const event of await this.journal.legacyReviewCandidates()) {
-        if (await matchesLegacy(event)) legacyIds.push(event.eventId);
-      }
-      ready.push(...(await this.journal.releaseLegacyReview(legacyIds)));
-    }
-    for (const event of ready) {
-      await this.processAndRecord(event);
-    }
-    return ready.length;
-  }
-
-  public async feedback(options: {
-    readonly episodeId: string;
-    readonly projectId?: string;
-    readonly applicationId: string;
-    readonly unitIds: readonly string[];
-    readonly status: AgentContextOutcomeStatus;
-    readonly summary?: string;
-    readonly occurredAt?: string;
-  }): Promise<AgentLearningCaptureResult> {
-    const eventId = createHash('sha256')
-      .update(
-        JSON.stringify({
-          applicationId: options.applicationId,
-          status: options.status,
-          summary: options.summary ?? '',
-        }),
-      )
-      .digest('hex')
-      .slice(0, 24);
-    return this.capture({
-      schema: AGENT_EXPERIENCE_SCHEMA,
-      eventId: `context-outcome:${eventId}`,
-      episodeId: options.episodeId,
-      occurredAt: options.occurredAt ?? new Date().toISOString(),
-      type: 'context.outcome',
-      actor: 'agent',
-      scope: options.projectId === undefined ? 'user' : 'project',
-      ...(options.projectId === undefined ? {} : { projectId: options.projectId }),
-      source: { kind: 'system', name: 'context-director' },
-      context: {},
-      evidence: [],
-      outcome: {
-        status: options.status,
-        applicationId: options.applicationId,
-        unitIds: options.unitIds,
-        ...(options.summary === undefined ? {} : { summary: options.summary }),
-      },
-    });
-  }
-
   private async processEpisode(
     claim: import('./experience-journal.js').AgentExperienceReflectionClaim,
   ): Promise<readonly AgentLearningDelta[]> {
@@ -260,7 +178,6 @@ export class AgentLearningCoordinator {
     }
 
     const failures: string[] = [];
-    const waiting: AgentLearningWait[] = [];
     const deltas: AgentLearningDelta[] = [];
     for (const { learner, events: learnerEvents } of byOwner.values()) {
       throwIfOperationAborted();
@@ -273,14 +190,12 @@ export class AgentLearningCoordinator {
         );
         const reflectedDeltas: AgentLearningDelta[] = [];
         let reflectionDeferred = false;
-        const ownerWaiting: AgentLearningWait[] = [];
         for (const request of requests) {
           throwIfOperationAborted();
           await this.journal.renewClaim(claim);
           const reflected = normalizeReflectionResult(await learner.reflect(request));
           throwIfOperationAborted();
           reflectionDeferred ||= reflected.deferred;
-          ownerWaiting.push(...(reflected.waitFor ?? []));
           for (const delta of reflected.deltas) {
             if (delta.owner !== learner.owner) {
               throw new Error(`${learner.owner} returned a Learning Delta owned by ${delta.owner}`);
@@ -301,13 +216,7 @@ export class AgentLearningCoordinator {
           await learner.consolidate({ episodeId, eventIds, deltas: consolidationDeltas });
           deltas.push(...consolidationDeltas.map((entry) => entry.delta));
         }
-        if (reflectionDeferred) {
-          if (ownerWaiting.length > 0) {
-            waiting.push(...ownerWaiting);
-            continue;
-          }
-          throw new Error(`${learner.owner} semantic Reflection deferred`);
-        }
+        if (reflectionDeferred) throw new Error(learner.owner + ' Reflection deferred');
         await this.journal.markLearnerCompleted(
           claim,
           learner.owner,
@@ -321,7 +230,6 @@ export class AgentLearningCoordinator {
       }
     }
     if (failures.length > 0) throw new Error(failures.join('; '));
-    if (waiting.length > 0) throw new AgentReflectionWaiting(waiting);
     return deltas;
   }
 
@@ -360,18 +268,6 @@ export class AgentLearningCoordinator {
           if (error instanceof OperationBudgetError || operationSignal()?.aborted) {
             await withoutOperationBudget(() => this.journal.releaseClaim(claim));
             throw error;
-          }
-          if (error instanceof AgentReflectionWaiting) {
-            await this.journal.waitClaim(claim, error.waitFor);
-            let released = false;
-            for (const wait of error.waitFor) {
-              if (await this.isWaitingResolved?.(wait)) {
-                const ready = await this.journal.releaseWaiting(wait);
-                released = released || ready.length > 0;
-              }
-            }
-            if (released) continue;
-            return deltas;
           }
           await this.journal.failClaim(claim, errorMessage(error));
           throw error;
@@ -522,7 +418,6 @@ function canonicalLearningDelta(delta: AgentLearningDelta): unknown {
               `${right.command}\u0000${right.expected ?? ''}`,
             ),
           ),
-    feedback: delta.feedback,
     payload: canonicalValue(delta.payload),
     recommendedState: delta.recommendedState,
   };

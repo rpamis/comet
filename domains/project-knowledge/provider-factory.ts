@@ -7,6 +7,7 @@ import { DEFAULT_WORKFLOW_KNOWLEDGE_PROJECT_CONFIG } from '../workflow-contract/
 
 export interface ProjectKnowledgeProviderFactoryOptions {
   readonly projectRoot: string;
+  readonly fullDiscovery?: boolean;
   readonly cacheRoot?: string;
   readonly reportDiagnostic?: ProjectKnowledgeDiagnosticReporter;
 }
@@ -24,6 +25,7 @@ export async function createProjectKnowledgeProvider(
     });
   }
   const corpus = await discoverProjectKnowledgeCorpusSnapshot({
+    fullDiscovery: options.fullDiscovery,
     projectRoot: options.projectRoot,
     ...(options.reportDiagnostic ? { reportDiagnostic: options.reportDiagnostic } : {}),
   });
