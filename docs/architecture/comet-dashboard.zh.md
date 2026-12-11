@@ -11,7 +11,9 @@ flowchart LR
     Server --> Collect
     Server --> Commands[设置、分发与 Eval 管理入口]
     Server --> Agent[Agent 会话服务]
+    Agent --> Catalog[本机平台目录]
     Agent --> Transport[已配置的传输连接]
+    Server -->|已关联的 Wait| Runtime[Comet Runtime SDK]
     Server --> Update[更新状态和发布说明]
     Server --> Memory[记忆与项目知识管理]
     Memory --> Files[项目记忆 Markdown]
@@ -64,9 +66,11 @@ Dashboard 的个人记忆默认列出当前有效的条目，本地服务在分�
 
 ## Agent 聊天
 
-「设置 → Agent」在本机保存开关和新会话的默认连接。默认关闭，开启后聊天位于主侧栏首项。Dashboard 服务可以通过 `startDashboardServer({ agent: { dataDir, connections } })` 注入本机连接来源。连接来源列举可用连接及其能力，并按已保存的连接引用解析对应传输。连接的发现、检查和配置由平台接入层负责。
+「设置 → Agent」在本机保存开关和新会话的默认连接。默认关闭，开启后聊天位于主侧栏首项。`startDashboardServer` 默认使用内置平台连接目录。设置页列出全部 39 个平台。启用后可在当前项目中检查指定平台的版本、认证、模型来源与能力。只有平台适配器能落实执行范围的连接可用于发消息。其他调用方仍可以注入自己的连接来源。
 
-首条消息通过现有项目 ID 和 worktree ID 选择目录，会话固定原目录、执行范围和连接。后续请求通过会话 ID 查找原绑定。Dashboard 校验会话归属后才允许订阅、答复、停止或核对。界面通过服务端发送事件（SSE）读取快照和增量，刷新只重新订阅，短时断线使用最后的事件游标续读。停用之前可等活动轮次结束，或在对应连接支持时停止后关闭。再次启用可访问原历史。
+首条消息通过现有项目 ID 和 worktree ID 选择目录，会话固定原目录、执行范围和连接。后续请求通过会话 ID 查找原绑定。Dashboard 校验会话归属后才允许订阅、答复、停止或核对。界面通过服务端发送事件（SSE）读取快照和增量，刷新只重新订阅。短时断线使用最后的事件游标续读，恢复连接时若原轮次仍未知且平台支持核对，就用原轮次引用核对。平台问题和工具许可使用原请求 ID 答复，已保存的原题与答案随历史一同显示。停用之前可等活动轮次结束，或在对应连接支持时停止后关闭。再次启用可访问原历史。
+
+聊天可显式关联同一工作区已有的 Run。业务决定读取原提案，并将原 Wait ID、提案引用、Run 修订号和选项交给 Runtime。当前可在聊天中提交 Native Shape 确认与独立 SDK 应用的业务决定。需专用预检或恢复命令的 Wait 仍在其原 Runtime 处理。Run 有进行中或结果未知的 Action 时，聊天仅显示其状态和提案。已有决定从 Run 读取原回执。普通消息沿原平台对话执行。
 
 ## 界面语言
 
@@ -93,7 +97,7 @@ erDiagram
 | 职责                             | 源码入口                                                                                                                                                                                                                 |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | CLI、HTTP 与客户端               | [dashboard.ts](../../app/commands/dashboard.ts)、[server.ts](../../domains/dashboard/server.ts)、[界面](../../domains/dashboard/web/)                                                                                    |
-| Agent 设置、工作目录与事件流     | [Agent HTTP 路由](../../domains/dashboard/agent-routes.ts)、[聊天界面](../../domains/dashboard/web/src/dashboard-agent-chat.jsx)                                                                                         |
+| Agent 设置、工作目录与事件流     | [Agent HTTP 路由](../../domains/dashboard/agent-routes.ts)、[工作流决定](../../domains/dashboard/agent-workflow.ts)、[聊天界面](../../domains/dashboard/web/src/dashboard-agent-chat.jsx)                                |
 | 版本检查、更新与发布说明         | [update-service.ts](../../domains/dashboard/update-service.ts)、[update-release-notes.ts](../../domains/dashboard/update-release-notes.ts)                                                                               |
 | Native/Classic Change 和摘要索引 | [native-collector.ts](../../domains/dashboard/native-collector.ts)、[collector.ts](../../domains/dashboard/collector.ts)、[summary-index.ts](../../domains/dashboard/summary-index.ts)                                   |
 | Any 和 Eval 的投影               | [application-collector.ts](../../domains/dashboard/application-collector.ts)、[application-evidence.ts](../../domains/dashboard/application-evidence.ts)、[eval-collector.ts](../../domains/dashboard/eval-collector.ts) |

@@ -25,6 +25,7 @@ import {
   type AgentSettings,
   type AgentTurn,
   type AgentWorkspace,
+  type AgentWorkflowLink,
 } from './types.js';
 
 export interface AgentSessionService {
@@ -33,6 +34,7 @@ export interface AgentSessionService {
   setDefaultConnection(connection: AgentConnection | null): AgentSettings;
   listSessions(filter?: { projectRoot?: string; worktreeRoot?: string }): AgentSessionSnapshot[];
   getSession(sessionId: string): AgentSessionSnapshot;
+  linkWorkflow(sessionId: string, link: AgentWorkflowLink): void;
   readEvents(sessionId: string, afterCursor?: number): AgentEvent[];
   subscribe(
     sessionId: string,
@@ -212,7 +214,12 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
         ),
       };
     }
-    return { ...session, turn, cursor: store.cursor(session.id) };
+    return {
+      ...session,
+      turn,
+      cursor: store.cursor(session.id),
+      canReply: turn.status === 'running' && Boolean(active.get(turn.id)?.transport.reply),
+    };
   }
 
   function notify(sessionId: string): void {
@@ -413,6 +420,27 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
     getSession(sessionId) {
       return snapshot(requireSession(sessionId, 'read'));
     },
+    linkWorkflow(sessionId, link) {
+      assertEnabled();
+      store.transaction(() => {
+        const session = requireSession(sessionId, 'link-workflow');
+        const current = session.workflowLink;
+        if (current) {
+          if (
+            current.workflow === link.workflow &&
+            current.runId === link.runId &&
+            (current.workflow !== 'application' ||
+              (link.workflow === 'application' && current.applicationId === link.applicationId))
+          )
+            return;
+          throw new AgentSessionError(
+            'workflow-conflict',
+            'The conversation is already linked to another Run.',
+          );
+        }
+        store.saveSession({ ...session, workflowLink: structuredClone(link) });
+      });
+    },
     readEvents(sessionId, afterCursor = 0) {
       requireSession(sessionId, 'read');
       return store.readEvents(sessionId, afterCursor);
@@ -475,9 +503,30 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
       }
       assertEnabled();
       if (!existing) assertAuthorized('send', binding);
-      const transport = transportFor(binding);
-      const turnId = randomUUID();
-      const [session, turn] = store.transaction(() => {
+      const submitted = store.transaction(() => {
+        const receipt = input.submissionId && store.sendReceipt(input.submissionId);
+        if (receipt) {
+          const original = requireSession(receipt.sessionId, 'send').binding;
+          if (
+            (existing && existing.id !== receipt.sessionId) ||
+            original.projectRoot !== binding.projectRoot ||
+            original.worktreeRoot !== binding.worktreeRoot ||
+            original.cwd !== binding.cwd ||
+            original.executionScope !== binding.executionScope ||
+            original.connection.id !== binding.connection.id ||
+            original.connection.platformId !== binding.connection.platformId ||
+            original.connection.adapterId !== binding.connection.adapterId ||
+            store.sentText(receipt) !== text
+          ) {
+            throw new AgentSessionError(
+              'submission-conflict',
+              'This message submission already has different input.',
+            );
+          }
+          return { receipt };
+        }
+        const transport = transportFor(binding);
+        const turnId = randomUUID();
         const current = existing && store.session(existing.id)!;
         if (current && !isTerminal(requireTurn(current, current.latestTurnId).status)) {
           throw new AgentSessionError(
@@ -509,13 +558,18 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
         store.saveSession(session);
         store.saveTurn(turn);
         store.append(session.id, turn.id, { type: 'user-message', text });
-        return [session, turn] as const;
+        const sent = { sessionId: session.id, turnId };
+        if (input.submissionId) store.saveSendReceipt(input.submissionId, sent);
+        return { receipt: sent, session, turn, transport };
       });
-      const execution = beginExecution(turnId, transport);
-      notify(session.id);
-      if (active.get(turnId) === execution)
-        void drive(session, turn, execution, text).catch(() => {});
-      return { sessionId: session.id, turnId };
+      if (submitted.transport) {
+        const { session, turn, transport } = submitted;
+        const execution = beginExecution(turn.id, transport);
+        notify(session.id);
+        if (active.get(turn.id) === execution)
+          void drive(session, turn, execution, text).catch(() => {});
+      }
+      return submitted.receipt;
     },
     async reply(sessionId, turnId, requestId, answer) {
       const session = requireSession(sessionId, 'reply');
@@ -544,7 +598,7 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
         );
       }
       assertEnabled();
-      if (!execution || isTerminal(turn.status)) {
+      if (!execution || turn.status !== 'running') {
         throw new AgentSessionError(
           'inactive-turn',
           'The original Agent turn is no longer attached.',

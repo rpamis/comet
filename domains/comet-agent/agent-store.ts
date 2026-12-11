@@ -6,6 +6,7 @@ import type {
   AgentEvent,
   AgentEventData,
   AgentSession,
+  AgentSendReceipt,
   AgentSettings,
   AgentTurn,
 } from './types.js';
@@ -35,7 +36,8 @@ export class AgentStore {
           'CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, value TEXT NOT NULL);' +
           'CREATE TABLE IF NOT EXISTS turns (id TEXT PRIMARY KEY, value TEXT NOT NULL);' +
           'CREATE TABLE IF NOT EXISTS events (cursor INTEGER PRIMARY KEY, session_id TEXT NOT NULL, turn_id TEXT NOT NULL, value TEXT NOT NULL);' +
-          'CREATE INDEX IF NOT EXISTS agent_session_events ON events (session_id, cursor);',
+          'CREATE INDEX IF NOT EXISTS agent_session_events ON events (session_id, cursor);' +
+          'CREATE TABLE IF NOT EXISTS send_receipts (id TEXT PRIMARY KEY, value TEXT NOT NULL);',
       );
     } catch (error) {
       db.close();
@@ -105,6 +107,26 @@ export class AgentStore {
     this.open(true)!
       .prepare('INSERT OR REPLACE INTO turns VALUES (?, ?)')
       .run(turn.id, JSON.stringify(turn));
+  }
+
+  sendReceipt(id: string): AgentSendReceipt | undefined {
+    return json(this.open(false)?.prepare('SELECT value FROM send_receipts WHERE id = ?').get(id));
+  }
+
+  saveSendReceipt(id: string, receipt: AgentSendReceipt): void {
+    this.open(true)!
+      .prepare('INSERT INTO send_receipts VALUES (?, ?)')
+      .run(id, JSON.stringify(receipt));
+  }
+
+  sentText({ sessionId, turnId }: AgentSendReceipt): string | undefined {
+    const row = this.open(false)
+      ?.prepare(
+        'SELECT value FROM events WHERE session_id = ? AND turn_id = ? ORDER BY cursor LIMIT 1',
+      )
+      .get(sessionId, turnId);
+    const event = json<AgentEventData>(row);
+    return event?.type === 'user-message' ? event.text : undefined;
   }
 
   cursor(sessionId: string): number {

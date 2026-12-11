@@ -4,7 +4,7 @@
 
 ## Dashboard 与无界面接线
 
-服务端为同一个 Agent 会话服务保留一个 `createLocalAgentConnections()` 实例。包消费者从 `@rpamis/comet/plugins/agent` 导入。Dashboard 服务端直接调用 [平台入口](../../platform/agent/local-connections.ts)。
+服务端为同一个 Agent 会话服务保留一个 `createLocalAgentConnections()` 实例。包消费者从 `@rpamis/comet/plugins/agent` 导入。Dashboard 通过 [连接来源](../../domains/dashboard/agent-connections.ts) 调用 [平台入口](../../platform/agent/local-connections.ts)。设置页先读取目录，用户选择平台和工作目录后才发起检查。
 
 - `list(query?)` 返回可按 ID、名称和候选协议搜索的目录。这个调用不启动进程。
 - `inspect(platformId, { cwd })` 在调用方选定且已获授权的工作目录检查一个平台，返回实际版本、认证、配置模型或 CLI 默认来源、执行范围、协议能力及不可用原因。调用方可以把详情投影到设置页。详情含有 `connection` 时可以把它交给会话服务。
