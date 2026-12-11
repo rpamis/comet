@@ -28,27 +28,23 @@ acceptance:
     text: 设置中 Agent 独立且默认关闭。启用后聊天位于侧栏第一项。关闭前可处理活动轮次，重新启用可回看历史。无可用连接时输入区可直达设置。
     result: passed
     reason:
-      text: 设置入口独立且默认关闭，启用即出现首位聊天。实测等待活动轮次后关闭、重新启用恢复历史，以及无连接时打开设置。
+      text: 候选复跑确认设置独立、默认关闭、启用后聊天位于侧栏第一项。等待轮次结束后停用和从无连接入口打开设置均通过。
       truncated: false
   - id: A6
     source: brief.md
     text: 会话按原归属和顺序渲染公开消息与增量；工具回执更新原折叠行。上翻、刷新、窄窗切换和减少动态效果均可用；页面与交互原型、三张视觉稿核对。
     result: passed
     reason:
-      text: 实测流式原文、原工具活动行、原许可回执、刷新和长对话上翻，三档宽度与减少动态效果。真实 CLI 接线和强制停止关闭仍待父级场景验证。
+      text: 候选复跑确认流式、工具回执、长对话上翻、刷新、减少动态与窄窗。对照已确认原型与视觉稿。
       truncated: false
 builder_handoff:
-  candidate_id: a9239b0ae401e47f79121bd35a241a6739ebde34
+  candidate_id: 9cdaa2d47307df6ca9bea70b4ee5cbc534fc5972
   identity_provider: skill-coordinated
-  builder_execution_ref: 01a26497-a486-7401-8ec1-62c4bce86a9a
+  builder_execution_ref: 01a26592-3a5b-7cd2-94cb-042826c6c35e
   iteration: 1
   summary:
-    text: 完成 Dashboard Agent 聊天。设置独立、默认关闭，启用后 Chat 位于侧栏首项，支持活动轮次等待结束或停止再关闭。复用项目及
-      worktree 目录，首条消息固定目录、连接和执行范围。用会话服务及 SSE
-      渲染原文增量、工具折叠行、待答与回执，支持刷新续订、阅读位置和窄窗。父级接线入口为
-      DashboardServerOptions.agent.connections，list() 返回可用的
-      DashboardAgentConnection，resolveTransport 按原 AgentConnection
-      解析适配器。平台目录、真实平台调用、Run Wait 与 Electron 属于后续集成。本子任务只登记候选。
+    text: Windows Dashboard 聊天续行。原子任务已集成，Child 从 4d08dd570 快进到 Runtime 指派基线，候选即当前
+      HEAD。A5、A6 的定向 Chromium 场景复跑通过，并对照了原型与普通会话、工具、许可三张视觉稿。
     truncated: false
   addressed_acceptance_ids:
     - A5
@@ -58,10 +54,10 @@ builder_handoff:
   known_limits: []
   known_limits_truncated: false
   review: null
-  submitted_at: 2026-12-11T18:34:55+08:00
+  submitted_at: 2026-12-11T22:46:16+08:00
 blockers: []
 verification:
-  candidate_id: a9239b0ae401e47f79121bd35a241a6739ebde34
+  candidate_id: 9cdaa2d47307df6ca9bea70b4ee5cbc534fc5972
   identity_provider: skill-coordinated
   verifier_execution_ref: 01a263c8-a751-7aa3-a0db-e1df472c79dd
   iteration: 1
@@ -71,23 +67,23 @@ verification:
   checks: []
   reported_checks:
     - name:
-        text: pnpm exec playwright test --config
-          test/domains/dashboard/playwright.config.ts
-          dashboard-agent-browser.spec.ts
+        text: Windows 候选 Chromium 场景与独立证据比对
         truncated: false
       result: passed
       note:
-        text: 1 场景通过，基于本次构建、Dashboard HTTP、SSE、SQLite 和确定性适配器。
+        text: 当前候选 Chromium 1 项通过。独立复核与此前 Chromium 核验候选 b64606326 的
+          Dashboard、会话、平台及测试文件没有差异。
         truncated: false
       acceptance_ids:
         - A5
         - A6
   summary:
-    text: 独立复跑当前 Dashboard 候选的 Chromium 场景，确认启停、布局与会话数据通路。
+    text: 当前候选 Chromium 1 项通过。独立复核与此前 Chromium 核验候选 b64606326 的
+      Dashboard、会话、平台及测试文件没有差异。
     truncated: false
   risks: []
   risks_truncated: false
-  completed_at: 2026-12-11T18:34:55+08:00
+  completed_at: 2026-12-11T22:46:16+08:00
 history: []
 history_overflow:
   dropped_entries: 0
@@ -102,4 +98,4 @@ history_overflow:
 verification_result: pass
 verification_report: verification.md
 archived: true
-created_at: 2026-12-11T18:34:55+08:00
+created_at: 2026-12-11T22:46:16+08:00
