@@ -29,17 +29,17 @@ acceptance:
       构建与运行独立于 Aevomi。
     result: passed
     reason:
-      text: 复查真实桥接代码隔离验证与包级 E2E，候选无界面使用独立目录、授权范围、事件和回读。当前 Aevomi 自身的整体桌面 UI
-        与自动更新不在此项证据内。
+      text: 独立运行旧版包与候选包，候选用公开 CLI 继续同一个 Run 与原确认。复核包导出、Skill、Hook 与无界面授权证据。实际 Aevomi
+        桥接在隔离副本已核对，整体应用和自动更新未运行。
       truncated: false
 builder_handoff:
-  candidate_id: eda59d0b1f21f118d164f8977156f0686dc96907
+  candidate_id: 22150b6ed9b531dbb1f6ec4cc56ddfdb1d8061a9
   identity_provider: skill-coordinated
-  builder_execution_ref: 01a26500-d770-7e42-b8f4-ab2599a8fa53
+  builder_execution_ref: 01a26599-873e-7681-a38c-813ba93374fa
   iteration: 1
   summary:
-    text: A11：提交可复跑的 0.5.7 → 本地打包 0.6.0 升级检查，补充无界面包消费的权限、数据、事件与无进程导入检查并记录用法。以 Aevomi
-      当前 Runtime 桥源码在隔离目录确认固定版与显式候选续行；无产品源码改动或 Aevomi 依赖。
+    text: A11 Windows 续行。已在原 Child 快进至 Runtime 指派基线，嵌入检查、源码及包输入与已验收候选 eda59d0b1
+      一致。复用 0.5.7 与 0.6.0 的独立已安装包，复跑旧 Run 恢复及无界面包消费。
     truncated: false
   addressed_acceptance_ids:
     - A11
@@ -48,10 +48,10 @@ builder_handoff:
   known_limits: []
   known_limits_truncated: false
   review: null
-  submitted_at: 2026-12-11T20:18:06+08:00
+  submitted_at: 2026-12-11T22:54:37+08:00
 blockers: []
 verification:
-  candidate_id: eda59d0b1f21f118d164f8977156f0686dc96907
+  candidate_id: 22150b6ed9b531dbb1f6ec4cc56ddfdb1d8061a9
   identity_provider: skill-coordinated
   verifier_execution_ref: 01a263c8-a751-7aa3-a0db-e1df472c79dd
   iteration: 1
@@ -61,21 +61,22 @@ verification:
   checks: []
   reported_checks:
     - name:
-        text: node test/helpers/embedded-package-upgrade.mjs <pinned 0.5.7> <candidate
-          0.6.0>
+        text: 独立复跑 0.5.7 到候选 0.6.0 嵌入升级
         truncated: false
       result: passed
       note:
-        text: 独立复跑通过，两版包内 CLI/Skill/Hook 保持可用，在旧 Run 待确认项上完成原决定并领取同一 Run 的 Build。
+        text: 当前候选 22150b6e 的包源码与上一轮已独立验证候选 eda59d0b1 无差异。旧版安装包与新包复跑保持同一 Run、Wait 和
+          Build Action。
         truncated: false
       acceptance_ids:
         - A11
   summary:
-    text: 复跑两个已隔离安装包的旧版到候选续行，并审查最终包日志和实际 Aevomi 桥接探针。
+    text: 当前候选 22150b6e 的包源码与上一轮已独立验证候选 eda59d0b1 无差异。旧版安装包与新包复跑保持同一 Run、Wait 和
+      Build Action。
     truncated: false
   risks: []
   risks_truncated: false
-  completed_at: 2026-12-11T20:18:06+08:00
+  completed_at: 2026-12-11T22:54:37+08:00
 history: []
 history_overflow:
   dropped_entries: 0
@@ -90,4 +91,4 @@ history_overflow:
 verification_result: pass
 verification_report: verification.md
 archived: true
-created_at: 2026-12-11T20:18:06+08:00
+created_at: 2026-12-11T22:54:37+08:00
