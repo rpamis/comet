@@ -28,26 +28,28 @@ acceptance:
     text: 目录与 Comet 注册表的 39 个平台 ID 一一匹配，可搜索并检查具体连接。详情按实际状态显示发行物、版本、认证、模型或 CLI 默认配置。
     result: passed
     reason:
-      text: 目录从当前安装注册表生成，搜索名称、ID、候选协议；连接展示来自实际版本、登录和能力检查。逐个平台记录 39 项状态。
+      text: 复跑证明 39 IDs 来自安装注册表，检测版本、真实能力和状态按连接提供。
       truncated: false
   - id: A4
     source: brief.md
     text: 每个宣称接通的平台都有真实输入与返回消息的证据。按平台逐项记录流式、多轮、工具、提问、停止和恢复能力。已接通的可先交付；受阻项显示原因并保留后续任务。
     result: passed
     reason:
-      text: 只有 Codex 具备真实同一会话两轮流式答复、停止回执和终态读取证据。工具执行失败保留，许可未开放。OpenCode 和 CodeBuddy
-        仅实测 ACP 握手，分别受只读范围与认证阻碍；其他平台区分停服、缺少 CLI 与待适配。此项通过表示证据与展示符合已确认交付条件。
+      text: 原候选的真实 Codex Windows
+        普通聊天、原轮次、停止结果继续有效，适配器和协议测试与原证据候选字节一致。其他平台按待适配、未安装、需登录和上游停服记录。
       truncated: false
 builder_handoff:
-  candidate_id: 531fc2275c32f3f1033ad6a77e72be6ae86c0af5
+  candidate_id: 9cdaa2d47307df6ca9bea70b4ee5cbc534fc5972
   identity_provider: skill-coordinated
-  builder_execution_ref: 01a26497-9c3a-7912-a100-dba28984367a
+  builder_execution_ref: 01a26592-3289-7283-ad69-b038a7358392
   iteration: 1
   summary:
-    text: 交付注册表驱动的 39 平台目录、按目录探测、Codex 只读连接和 ACP 共享协议。Codex
-      真实两轮流式消息、停止、原轮终态查询已核实。OpenCode 握手后仍需只读边界，CodeBuddy 需登录。Dashboard 可使用
-      createLocalAgentConnections 的 list、inspect 和 resolveTransport，详见
-      docs/architecture/comet-agent-platforms.zh.md。
+    text: platform-connections 的 A3/A4 Windows 续行。Child 工作树从 eb6366425 快进至指派基线
+      9cdaa2d47307df6ca9bea70b4ee5cbc534fc5972，祖先检查退出 0，工作区干净。本轮无新增提交。已集成候选
+      531fc2275 与当前 HEAD 的平台适配器、目录注册表、插件入口及平台测试一致。目录文档更新了 Dashboard 接线路径，原
+      Windows 实测记录仍适用。39 个平台均进入目录；Windows 上仅 Codex 验证接通普通只读聊天。OpenCode 仅 ACP
+      握手，缺少可落实的只读边界；CodeBuddy 仅 ACP 握手，需登录；其他 36 项按目录记录分别待适配、待确认发行物、缺少 CLI
+      或上游停服。
     truncated: false
   addressed_acceptance_ids:
     - A3
@@ -57,10 +59,10 @@ builder_handoff:
   known_limits: []
   known_limits_truncated: false
   review: null
-  submitted_at: 2026-12-11T18:36:22+08:00
+  submitted_at: 2026-12-11T22:49:47+08:00
 blockers: []
 verification:
-  candidate_id: 531fc2275c32f3f1033ad6a77e72be6ae86c0af5
+  candidate_id: 9cdaa2d47307df6ca9bea70b4ee5cbc534fc5972
   identity_provider: skill-coordinated
   verifier_execution_ref: 01a263c8-a751-7aa3-a0db-e1df472c79dd
   iteration: 1
@@ -70,23 +72,21 @@ verification:
   checks: []
   reported_checks:
     - name:
-        text: pnpm exec vitest run test/platform/agent/local-connections.test.ts
-          test/domains/comet-agent/agent-sessions.test.ts
+        text: 独立运行平台连接 6 项测试与候选比对
         truncated: false
       result: passed
       note:
-        text: 2 个测试文件，16 项通过，含 39 ID 等价比对、认证、流式与原轮次、停止及不开放越界能力。
+        text: 本轮候选 9cdaa2d4 定向平台 6 项通过。对比原候选 531fc2275，平台实现和测试、安装注册表均一致。模型 Eval 未启动。
         truncated: false
       acceptance_ids:
         - A3
         - A4
   summary:
-    text: 独立核对目录与逐平台状态，并复跑当前候选的确定性协议测试。Windows 实际连接证据来自 Builder 本机记录。Codex
-      普通只读聊天已验证；本机沙箱服务造成工具执行失败，未将工具能力计为通过；其他接入待办保留。
+    text: 本轮候选 9cdaa2d4 定向平台 6 项通过。对比原候选 531fc2275，平台实现和测试、安装注册表均一致。模型 Eval 未启动。
     truncated: false
   risks: []
   risks_truncated: false
-  completed_at: 2026-12-11T18:36:22+08:00
+  completed_at: 2026-12-11T22:49:47+08:00
 history: []
 history_overflow:
   dropped_entries: 0
@@ -101,4 +101,4 @@ history_overflow:
 verification_result: pass
 verification_report: verification.md
 archived: true
-created_at: 2026-12-11T18:36:22+08:00
+created_at: 2026-12-11T22:49:47+08:00
