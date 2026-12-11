@@ -628,6 +628,7 @@
   "domainModules": [
     "agent-learning",
     "bundle",
+    "comet-agent",
     "comet-classic",
     "comet-entry",
     "comet-memory",
@@ -644,7 +645,7 @@
     "workflow-creation",
     "workflow-generation"
   ],
-  "platformModules": ["fs", "http", "install", "paths", "process", "version"],
+  "platformModules": ["agent", "fs", "http", "install", "paths", "process", "version"],
   "scriptModules": ["benchmark", "build", "install", "lib", "lint", "release"],
   "allowedCodeFiles": [
     "eval/local/fixtures/edit-continuation-052/a3/classic/common.mjs",
@@ -670,5 +671,5 @@
     "bin/fast-runtime-router.js"
   ],
   "testRoots": ["test"],
-  "pluginModules": ["claude", "codex", "dsh", "zcode"]
+  "pluginModules": ["agent", "claude", "codex", "dsh", "zcode"]
 }

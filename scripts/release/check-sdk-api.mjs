@@ -20,6 +20,7 @@ const entrypoints = [
   './applications/classic',
   './plugins',
   './plugins/comet',
+  './plugins/agent',
 ];
 
 async function main() {
