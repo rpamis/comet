@@ -299,6 +299,7 @@ describe('Claude Code plugin marketplace', () => {
     const invocation = path.join(temp, 'update.json');
     const npmFixture = path.join(temp, 'npm-registry.cjs');
     const latestVersion = '99.0.0';
+    const installedVersion = '98.0.0';
     await upsertProjectInstallation(project, [{ platform: 'claude', language: 'en' }], 'init', {
       homeDir: home,
     });
@@ -317,10 +318,15 @@ describe('Claude Code plugin marketplace', () => {
         return new EventEmitter();
       };`,
     );
-    const cli = `require('node:fs').writeFileSync(${JSON.stringify(invocation)}, JSON.stringify({
-      args: process.argv.slice(2),
-      cwd: require('node:fs').realpathSync(process.cwd())
-    }));`;
+    const cli = `const _args = process.argv.slice(2);
+    if (_args[0] === '--version') {
+      process.stdout.write(${JSON.stringify(installedVersion)} + '\\n');
+    } else {
+      require('node:fs').writeFileSync(${JSON.stringify(invocation)}, JSON.stringify({
+        args: _args,
+        cwd: require('node:fs').realpathSync(process.cwd())
+      }));
+    }`;
     if (process.platform === 'win32') {
       await writeFile(path.join(cliPath, 'comet.cjs'), cli);
       await writeFile(

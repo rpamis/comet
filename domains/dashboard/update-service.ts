@@ -5,6 +5,7 @@ import { spawnCometCommand } from '../../platform/process/comet-command.js';
 import { redactCommandOutput } from '../../platform/process/redact-command-output.js';
 import {
   checkForUpdate,
+  compareVersions,
   parseSemver,
   type VersionCheckResult,
 } from '../../platform/version/version.js';
@@ -41,6 +42,7 @@ export type DashboardUpdateCommand = typeof spawnCometCommand;
 export function createDashboardUpdateService(
   cwd: string,
   spawnUpdateCommand: DashboardUpdateCommand = spawnCometCommand,
+  cliVersionProvider?: () => Promise<string | undefined>,
 ) {
   let version: VersionCheckResult | null = null;
   let checkedAt = 0;
@@ -60,7 +62,16 @@ export function createDashboardUpdateService(
           checking = null;
         });
     }
-    return checking ? await checking : version!;
+    const base = checking ? await checking : version!;
+    // When a CLI version provider is set (e.g. inside a plugin process), compare the
+    // installed CLI version against npm latest rather than the plugin bundle's version.
+    const injected = cliVersionProvider ? await cliVersionProvider() : undefined;
+    if (!injected) return base;
+    return {
+      ...base,
+      currentVersion: injected,
+      hasUpdate: base.latestVersion ? compareVersions(base.latestVersion, injected) > 0 : false,
+    };
   };
   const projects = async () => {
     const entries = await listProjectRegistryEntries({ strict: true });

@@ -2,6 +2,14 @@
 
 All notable changes to @rpamis/comet will be documented in this file.
 
+## What's Changed [0.6.0] - 2026-12-10
+
+### Fixed
+
+- **Codex plugin Dashboard updates**: The update job now uses the absolute CLI entry validated by `ensureCodexPluginCli()` instead of re-resolving `comet` on PATH, so updates work correctly when the global npm bin directory is not in the plugin process's PATH ([#609](https://github.com/rpamis/comet/issues/609)).
+- **Codex plugin Dashboard update banner**: The version banner now compares against the installed CLI version rather than the plugin bundle's own version, so the banner clears correctly after installation and reflects upgrades while the process is running. The same CLI entry is used for both version checks and update jobs. With `COMET_PLUGIN_SKIP_CLI_INSTALL=1`, version discovery is read-only and confirmation is enabled once the CLI is located ([#609](https://github.com/rpamis/comet/issues/609)).
+- **Claude plugin Dashboard update banner**: The version banner now reports the installed CLI version instead of the bundled plugin version, consistent with the Codex plugin ([#609](https://github.com/rpamis/comet/issues/609)).
+
 ## What's Changed [0.5.9] - 2026-12-09
 
 ### Added
