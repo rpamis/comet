@@ -19,6 +19,7 @@ All notable changes to @rpamis/comet will be documented in this file.
 
 ### Fixed
 
+- **Native Builder recovery**: When another session owns an ordinary Builder, `next --session` now shows how to report a confirmed failure against the original task. After approval, a new Builder can continue in the same workspace without losing partial work ([#630](https://github.com/rpamis/comet/issues/630)).
 - **Native branch rebind**: Keep an existing delivery branch when continuing a change on a different working branch. Rebind saves the updated workspace and checkpoint immediately. Use `select --rebind --target-branch <branch>` to correct an existing change's delivery target ([#628](https://github.com/rpamis/comet/issues/628)).
 - **Native write protection**: Hooks stop implementation and formal requirement edits after a branch switch until the original branch is restored or the Run is rebound. A Hook event from the current SDK Verifier session also keeps those files read-only under the default edit policy.
 

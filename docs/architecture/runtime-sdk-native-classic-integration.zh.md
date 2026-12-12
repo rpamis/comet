@@ -6,6 +6,18 @@
 
 同一检出换 Agent 平台时，普通 Native Builder 使用原 Action 回报或补录。多会话 Supervisor 的 Child Builder 先把报告存入其 worktree 专属 Runtime 目录，父级 `status` 只读展示，`next` 串行接收至原 Action。保存报告与 Run 接受结果各有自己的回执。如果 Run 拒收了已保存的 Child 回报，原 Builder 可重新保存修正后的报告，新会话也可凭原领取凭据补录。两条路径都沿用原 Action、保留拒收记录，并核对当前候选；已接受的回报只能原样重放。Classic SDK 用 `state complete-build` 续接原领取，成功后的相同回报沿用已有结果。原领取继续标识 Builder，换会话补录记实际提交者。
 
+普通 Native Builder 换会话时，在原工作区执行 `comet native next <change> --session <当前会话> --json`，省略 `--action`。若原会话仍持有任务，`next.commandArgs` 保持为空。核对平台任务、子进程和已有改动后，用 `builderResults` 中同一 Action 的 `commandArgs` 补录真实报告。该命令已绑定原领取凭据和当前提交会话。仅在确认原执行已停止且失败后，才填写 `failedResultTemplate.output.summary`，说明失败依据和已完成的工作，将整个模板保存为结果文件。用户决定继续后，执行返回的 `--continue-builder` 命令，再用当前会话领取新 Action。[任务响应](../../domains/comet-native/native-sdk-task-command.ts) · [补录命令](../../domains/comet-native/native-sdk-builder-results.ts)
+
+```mermaid
+flowchart LR
+    Claim[其他会话已领取 Builder] --> Inspect[核对原执行和工作区]
+    Inspect -->|仅失联或结果未知| Hold[保留原领取和现场]
+    Inspect -->|已有真实成功报告| Report[向原 Action 补录报告]
+    Inspect -->|确认停止且失败| Fail[向原 Action 补录失败]
+    Fail --> Wait[等待用户决定]
+    Wait -->|确认继续| New[从原工作区领取新 Builder]
+```
+
 Classic 在当前 change 工作区显式执行 `comet state rebind <change>` 时，如果本机没有归属记录，先用原有 SDK 校验恢复便携 Run，再更新原 Run 的绑定并同步状态文件。只允许当前 Git 分支与已保存分支不同；状态字段与检查点本身不一致时仍拒绝。操作不重开 Open，也不把旧分支的交付批准用于新分支。
 
 Native 在原工作区执行 `comet native select <change> --rebind` 时，把空闲 Run 绑定到当前分支，并保留仍存在的原交付分支。原目标与原工作分支相同且该本地分支已不存在时，目标跟随当前分支，以支持重命名。要修正已有 Run 的目标，可由用户指定 `--target-branch <branch>`，即使当前工作分支未变。重绑提交后即用同一 Run 写出 `comet-state.yaml` 顶层状态与 `run_checkpoint`，不等到下一次 Shape 或 Build 交接。[命令入口](../../domains/comet-native/native-select-command.ts) · [状态投影](../../domains/comet-native/native-sdk-state-store.ts)

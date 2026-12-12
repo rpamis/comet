@@ -35,7 +35,9 @@ async function supervisorBuilderFixture(
   );
   const name = 'frontier';
   const invoke = async (...args: string[]) => {
-    const input = [...args, '--project-root', root, '--json'];
+    const input = args.includes('--project-root')
+      ? args
+      : [...args, '--project-root', root, '--json'];
     if (!bundle) return runNativeCli(input);
     const result = spawnSync(process.execPath, [path.resolve(bundle), ...input], {
       cwd: root,
@@ -348,6 +350,95 @@ it.each(['recover-result', 'save-result'] as const)(
     expect((await invoke(...correct)).exitCode).not.toBe(0);
   },
 );
+
+it('directs a different session to reconcile the claimed ordinary Builder without starting work', async () => {
+  const { name, cli, invoke, task } = await supervisorBuilderFixture('ordinary');
+  const original = await cli('status', name, '--details');
+  const receiver = ['next', name, '--session', 'new-session'];
+  const observed = await cli(...receiver);
+  expect(observed.task).toMatchObject({
+    actionId: task.task.actionId,
+    session: task.task.session,
+    status: 'running',
+  });
+  expect(observed.next.commandArgs).toBeNull();
+  expect(observed.resultTemplate).toBeUndefined();
+  expect(observed.next.instruction).toContain('builderResults');
+  expect(observed.next.instruction).toContain(task.task.session);
+  expect(observed.task.instruction).toBe(observed.next.instruction);
+  expect(observed.result.summary).toBe(observed.next.instruction);
+  const denied = await invoke(...receiver, '--action', task.task.actionId);
+  expect(denied.exitCode).not.toBe(0);
+  expect(denied.stdout).toContain('builderResults');
+  expect((await cli('status', name)).run).toEqual(original.run);
+  const owner = await cli('next', name, '--session', task.task.session);
+  expect(owner.next.commandArgs).toEqual(task.next.commandArgs);
+  expect(owner.resultTemplate).toEqual(task.resultTemplate);
+});
+
+it('recovers a confirmed ordinary Builder failure and resumes partial work only after approval', async () => {
+  const { name, cli, invoke, task, root, result } = await supervisorBuilderFixture('ordinary');
+  const partial = path.join(root, 'partial.txt');
+  await fs.writeFile(partial, 'preserved');
+  const receiver = ['next', name, '--session', 'new-session'];
+  const original = (await cli('status', name, '--details')).activeActions[0];
+  const observed = await cli(...receiver);
+  const recovery = observed.builderResults[0];
+  expect(recovery.commandArgs).toEqual([
+    'comet',
+    'native',
+    'next',
+    name,
+    '--action',
+    task.task.actionId,
+    '--session',
+    'new-session',
+    '--recover-result',
+    original.claim.token,
+    '--result',
+    '<original-report.json>',
+    '--project-root',
+    root,
+    '--json',
+  ]);
+  expect(recovery.failedResultTemplate).toMatchObject({
+    status: 'failed',
+    output: { summary: expect.any(String) },
+  });
+  recovery.failedResultTemplate.output.summary =
+    'Platform confirmed the original Builder stopped with partial work.';
+  await fs.writeFile(result, JSON.stringify(recovery.failedResultTemplate));
+  const report = recovery.commandArgs.slice(2);
+  report[report.indexOf('--result') + 1] = result;
+  const stale = [...report];
+  stale[stale.indexOf('--recover-result') + 1] = 'wrong-claim';
+  expect((await invoke(...stale)).exitCode).not.toBe(0);
+  expect((await cli('status', name)).activeActions[0].claim).toEqual(original.claim);
+  const failed = await cli(...report);
+  expect(failed.next.askUser).toBeTruthy();
+  expect(failed.task).toBeUndefined();
+  const waiting = (await cli('status', name)).run;
+  expect(waiting.actions.find((a: { id: string }) => a.id === original.id)?.status).toBe('failed');
+  await cli(...report);
+  await cli(...receiver);
+  expect((await cli('status', name)).run).toEqual(waiting);
+  const resume = failed.next.commandAlternatives
+    .find((choice: { name: string }) => choice.name === 'continue-builder')
+    .commandArgs.slice(2);
+  resume[resume.indexOf('--summary') + 1] = 'User approved continuing the preserved work.';
+  await cli(...resume);
+  const fresh = await cli(...receiver);
+  expect(fresh.task).toMatchObject({ role: 'build', session: 'new-session', status: 'running' });
+  expect(fresh.task.actionId).not.toBe(original.id);
+  expect(fresh.next.commandArgs).toContain('--result');
+  expect(await fs.readFile(partial, 'utf8')).toBe('preserved');
+  const { run } = await inspectNativeSdkRun(root, name);
+  expect(run.actions.find((a) => a.id === original.id)).toMatchObject({
+    claim: original.claim,
+    outcome: { status: 'failed', summary: 'Recovered by new-session' },
+  });
+  expect(run.actions.filter((a) => a.stepId === 'build.builder')).toHaveLength(2);
+});
 
 it.each([true, false])(
   'recovers an ordinary Native Builder without a Git commit and keeps its independent Verify choice (%s)',

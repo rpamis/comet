@@ -113,6 +113,31 @@ export async function nativeBuilderResultHandoffs(run: WorkflowRun, projectRoot:
   );
 }
 
+export function nativeBuilderRecoveryCommand(
+  runId: string,
+  projectRoot: string,
+  action: RuntimeAction,
+  sessionId?: string,
+) {
+  return [
+    'comet',
+    'native',
+    'next',
+    runId,
+    '--action',
+    action.id,
+    '--session',
+    sessionId ?? '<receiving-session>',
+    '--recover-result',
+    sessionId && action.claim ? action.claim.token : '<original-claim-token>',
+    '--result',
+    '<original-report.json>',
+    '--project-root',
+    projectRoot,
+    '--json',
+  ];
+}
+
 export async function projectNativeBuilderResultHandoffs(run: WorkflowRun, projectRoot: string) {
   const handoffs = await nativeBuilderResultHandoffs(run, projectRoot);
   return handoffs.map(({ action, worktree, report, problem }) => ({
@@ -136,23 +161,7 @@ export async function projectNativeBuilderResultHandoffs(run: WorkflowRun, proje
       : {
           requiredEvidence:
             'Original Builder report with the matching claim, candidate and actual checks',
-          commandArgs: [
-            'comet',
-            'native',
-            'next',
-            run.runId,
-            '--action',
-            action.id,
-            '--session',
-            '<receiving-session>',
-            '--recover-result',
-            '<original-claim-token>',
-            '--result',
-            '<original-report.json>',
-            '--project-root',
-            projectRoot,
-            '--json',
-          ],
+          commandArgs: nativeBuilderRecoveryCommand(run.runId, projectRoot, action),
         }),
   }));
 }

@@ -34,6 +34,7 @@ import {
 import {
   assertSavedChildBuilderResultMatches,
   isNativeBuilderAction,
+  nativeBuilderRecoveryCommand,
   saveNativeChildBuilderResult,
 } from './native-sdk-builder-results.js';
 import { advanceNativeSdkChange } from './native-sdk-next.js';
@@ -231,6 +232,16 @@ async function projectTaskResult(
     continuation.mode === 'reconcile' ||
     continuation.action === 'review-edit';
   const currentTask = blocked ? undefined : action;
+  const otherBuilder =
+    currentTask?.stepId === 'build.builder' && currentTask.claim && !claimed
+      ? currentTask
+      : undefined;
+  const recoveryInstruction = otherBuilder
+    ? state.language === 'zh-CN'
+      ? `Builder ${otherBuilder.id} 已由会话 ${otherBuilder.claim!.sessionId} 领取。先核对原任务、子进程和工作区。仅凭会话失联不能判定失败，结果未知时保留现场。确认原执行已停止且失败后，填写 builderResults 中的 failedResultTemplate，用对应的 commandArgs 补录。用户确认继续后再领取新任务。`
+      : `Session ${otherBuilder.claim!.sessionId} claimed Builder ${otherBuilder.id}. Check the original task, its subprocesses and workspace. A missing session does not prove failure. Preserve the workspace if the outcome is unknown. Only after confirming execution stopped and failed, fill failedResultTemplate in builderResults and submit it with the matching commandArgs. Wait for user approval before claiming a new task.`
+    : undefined;
+  const builderResults = 'builderResults' in status ? status.builderResults : undefined;
   const commandArgs =
     run.status === 'completed' || run.status === 'cancelled'
       ? null
@@ -289,7 +300,7 @@ async function projectTaskResult(
               ? '实现结果已保存，当前会话已领取验收任务。'
               : '实现结果已保存，请交给实际验收会话领取。'
             : currentTask && isNativeBuilderAction(currentTask)
-              ? '继续实现当前已批准的需求。'
+              ? (recoveryInstruction ?? '继续实现当前已批准的需求。')
               : currentTask?.stepId === 'shape.prepare'
                 ? '继续澄清当前需求。'
                 : awaitingUser
@@ -384,7 +395,8 @@ async function projectTaskResult(
                   ? '在当前 Child 工作区完成实现，用平台工具运行必要检查并读取实际结果。提交真实 candidateCommit、实现摘要和 checks 报告，再继续本子任务验收。'
                   : currentTask.stepId === 'supervisor.parent.builder'
                     ? '在集成工作区覆盖全部验收项，复用适用的子结果并用平台工具补足集成检查。提交真实 candidateCommit、实现摘要和 checks 报告，再完成父级验收。'
-                    : '按已批准的需求完成实现，用平台工具执行必要检查并等待真实结果。将命令、目录、结果和日志引用写入 checks 的 name/result/note，提交实现和实际报告后直接验收；不提交 Runtime 检查计划或收据。',
+                    : (recoveryInstruction ??
+                      '按已批准的需求完成实现，用平台工具执行必要检查并等待真实结果。将命令、目录、结果和日志引用写入 checks 的 name/result/note，提交实现和实际报告后直接验收；不提交 Runtime 检查计划或收据。'),
       }
     : undefined;
   const data = {
@@ -400,7 +412,8 @@ async function projectTaskResult(
       ownerProjectRoot: options.projectRoot,
     },
     result: {
-      summary: verified?.summary ?? state.verification?.summary.text ?? summary,
+      summary:
+        recoveryInstruction ?? verified?.summary ?? state.verification?.summary.text ?? summary,
       ...(state.verification
         ? {
             verdict: state.verification_result,
@@ -457,7 +470,29 @@ async function projectTaskResult(
         ? { commandAlternatives: continuation.commandAlternatives }
         : {}),
     },
-    ...('builderResults' in status ? { builderResults: status.builderResults } : {}),
+    ...(builderResults
+      ? {
+          builderResults: builderResults.map((entry) =>
+            otherBuilder && entry.actionId === otherBuilder.id
+              ? {
+                  ...entry,
+                  requiredEvidence:
+                    'Original report with actual checks, or confirmed execution failure after the original Builder and its subprocesses stopped.',
+                  failedResultTemplate: {
+                    status: 'failed',
+                    output: { summary: '<failure evidence and partial work>' },
+                  },
+                  commandArgs: nativeBuilderRecoveryCommand(
+                    run.runId,
+                    options.projectRoot,
+                    otherBuilder,
+                    options.sessionId,
+                  ),
+                }
+              : entry,
+          ),
+        }
+      : {}),
     ...('warning' in status
       ? { warning: status.warning }
       : priorStatus?.warning
@@ -549,8 +584,13 @@ export async function advanceNativeSdkTask(options: NativeTaskOptions): Promise<
     const selected = run.actions.find((action) => action.id === options.actionId);
     if (!selected || !ordinaryTask(selected) || !['pending', 'running'].includes(selected.status))
       throw new NativeUsageError('--action 必须绑定当前可领取或已领取的任务。');
-    if (selected.claim && selected.claim.sessionId !== options.sessionId)
+    if (selected.claim && selected.claim.sessionId !== options.sessionId) {
+      if (selected.stepId === 'build.builder')
+        throw new NativeUsageError(
+          `Builder ${selected.id} 已由会话 ${selected.claim.sessionId} 领取。去掉 --action，使用当前 --session 和 --json 查看 builderResults，核对原执行后再补录真实结果。`,
+        );
       throw new NativeUsageError('该任务已由另一个实际会话领取，请等待原会话回报。');
+    }
   }
   let reported: RuntimeAction | undefined;
   let reportedByIndependentVerifier = false;

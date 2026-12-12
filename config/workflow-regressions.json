@@ -2,6 +2,50 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "native-builder-other-session-instruction",
+      "behavior": "普通 Builder 已由其他会话领取时，新会话应先核对原任务。",
+      "sources": [
+        "report:2026-12-12-native-builder-session-failure",
+        "https://github.com/rpamis/comet/issues/630"
+      ],
+      "coverageLevel": "public-cli",
+      "reproduction": "在临时 Git 项目中用会话 A 领取普通 Builder，再用 B 执行 next --session。0.5.9 和 415c77451 仍提示 B 继续实现，指定原 Action 时仅提示等待。",
+      "expected": "指出原领取会话并指引核对 builderResults，保留原领取者的正常提交路径。",
+      "forbidden": "提示新会话直接实现、允许抢占原 Action 或根据失联自动判定失败。",
+      "rootCause": "高层任务响应根据 Builder 角色输出执行指引，未区分当前会话与原领取者。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-supervisor-current-delivery-boundaries.test.ts",
+          "namePattern": "^directs a different session to reconcile the claimed ordinary Builder without starting work$",
+          "requiredNames": [
+            "directs a different session to reconcile the claimed ordinary Builder without starting work"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "native-builder-confirmed-failure-handoff",
+      "behavior": "普通 Builder 在原会话失败且未回报时，新会话可补录确认的失败，经用户决定后续接。",
+      "sources": [
+        "report:2026-12-12-native-builder-session-failure",
+        "https://github.com/rpamis/comet/issues/630"
+      ],
+      "coverageLevel": "public-cli",
+      "reproduction": "用会话 A 领取并保留部分修改，切换到 B。0.5.9 和 415c77451 返回的补录命令缺少实际会话和原领取凭据，也没有失败报告模板。",
+      "expected": "返回绑定原 Action 和当前提交会话的补录命令及失败模板。确认继续后在同一工作区领取新 Action，保留原失败记录及部分修改。",
+      "forbidden": "错误领取凭据仍可提交、未确认就派发、重复补录重复推进或覆盖原领取。",
+      "rootCause": "任务响应原样透传通用补录占位符，仅描述成功候选和检查，未提供已确认失败的补录途径。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-supervisor-current-delivery-boundaries.test.ts",
+          "namePattern": "^recovers a confirmed ordinary Builder failure and resumes partial work only after approval$",
+          "requiredNames": [
+            "recovers a confirmed ordinary Builder failure and resumes partial work only after approval"
+          ]
+        }
+      ]
+    },
+    {
       "id": "native-hook-rejects-branch-binding-mismatch",
       "behavior": "Native SDK 在工作分支绑定失效时拦截源码和正式需求写入。",
       "sources": ["report:2026-12-11-comet-hook-rule-skill-alignment"],
