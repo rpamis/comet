@@ -560,7 +560,21 @@ for (const width of [1600, 1280, 390]) {
     await expect.soft(drawer.locator('.any-evidence-cards')).not.toContainText('v2.1.0');
     await expect(drawer).toContainText('v2.1.0');
     await drawer.locator('.any-proposal-disclosure summary').click();
-    await expect(drawer.locator('.any-proposal-body pre')).toBeVisible();
+    const body = drawer.locator('.any-proposal-body');
+    await expect(body).toBeVisible();
+    expect(await body.locator('pre').count()).toBe(0);
+    await expect(body).toContainText(english ? 'Version' : '版本');
+    await expect(body).toContainText('0.5.0');
+    await expect(body).not.toContainText('proposalHash');
+    await body.screenshot({ path: testInfo.outputPath(`proposal-${width}.png`) });
+    const raw = drawer.getByRole('button', {
+      name: english ? 'Run identity and raw record' : '运行标识与原始记录',
+    });
+    await raw.click();
+    await expect(
+      drawer.locator('.any-detail-content pre').filter({ hasText: '"proposal"' }),
+    ).toBeVisible();
+    await raw.click();
     await drawer.locator('.any-proposal-disclosure summary').click();
     await drawer.locator('.any-flow-connections button').first().click();
     await expect(drawer.locator('h3')).not.toContainText(

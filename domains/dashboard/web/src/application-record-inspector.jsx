@@ -14,7 +14,21 @@ import {
   FileProtectOutlined,
 } from '@ant-design/icons';
 import { t, systemText } from './dashboard-i18n.js';
+import { ApplicationValue } from './application-value.jsx';
 import { ApplicationStepDefinition } from './application-step-definition.jsx';
+
+const choiceLabels = new Map(
+  Object.entries({
+    approved: '批准',
+    rejected: '拒绝',
+    revise: '修订',
+    skip: '跳过',
+    cancel: '取消',
+  }),
+);
+function choiceLabel(choice) {
+  return choiceLabels.has(choice) ? t(choiceLabels.get(choice)) : choice;
+}
 
 const statusLabels = {
   succeeded: '已完成',
@@ -258,39 +272,19 @@ export function ApplicationRecordInspector({
             {data.choices?.length > 0 && (
               <div className="any-choice-tags">
                 {data.choices.map((choice) => (
-                  <Tag key={choice}>
-                    {t(
-                      {
-                        approved: '批准',
-                        rejected: '拒绝',
-                        revise: '修订',
-                        skip: '跳过',
-                        cancel: '取消',
-                      }[choice] ?? choice,
-                    )}
-                  </Tag>
+                  <Tag key={choice}>{choiceLabel(choice)}</Tag>
                 ))}
               </div>
             )}
-            {data.decision && <p>{t('已记录决定：{0}', [data.decision.choice])}</p>}
+            {data.decision && <p>{t('已记录决定：{0}', [choiceLabel(data.decision.choice)])}</p>}
             <details key={record.id} className="any-proposal-disclosure">
               <summary>
                 {data.choices?.length || data.decision ? t('完整提案与决定') : t('提案与用户决定')}
                 <RightOutlined aria-hidden="true" />
               </summary>
               <div className="any-proposal-body">
-                <pre>
-                  {JSON.stringify(
-                    {
-                      proposal: data.proposal,
-                      choices: data.choices,
-                      proposalHash: data.proposalHash,
-                      decision: data.decision,
-                    },
-                    null,
-                    2,
-                  )}
-                </pre>
+                <ApplicationValue value={data.proposal} />
+                {data.decision?.reason && <p>{data.decision.reason}</p>}
               </div>
             </details>
             <div className="any-note">
@@ -305,13 +299,9 @@ export function ApplicationRecordInspector({
         {record.kind === 'evidence' && (
           <>
             <h4>{t('证据要求')}</h4>
-            <pre>
-              {JSON.stringify(
-                { kind: data.kind, receipt: data.receipt, invalidation: data.invalidation },
-                null,
-                2,
-              )}
-            </pre>
+            <ApplicationValue
+              value={{ kind: data.kind, receipt: data.receipt, invalidation: data.invalidation }}
+            />
           </>
         )}
         {history.length > 0 && (

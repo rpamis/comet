@@ -15,9 +15,9 @@ All notable changes to @rpamis/comet will be documented in this file.
 
 ### Changed
 
-- **Dashboard readability**: Classic and Native share a Change workspace with blue highlights for selected metrics. Compact headings leave more room for content across panels and dialogs. Personal memory rows keep consistent spacing across categories and search results, even on tall screens. Bundled Geist and Geist Mono keep Latin text, numbers, and code consistent offline, and Agent chat uses 16px text by default.
+- **Dashboard readability**: Classic and Native share a Change workspace with blue highlights for selected metrics. Compact headings leave more room for content across panels and dialogs. Personal memory rows keep consistent spacing across categories and search results, even on tall screens. Project knowledge timestamps stay visible at intermediate desktop widths. Bundled Geist and Geist Mono keep Latin text, numbers, and code consistent offline, and Agent chat uses 16px text by default.
 
-- **Workflow navigation**: Expand a custom workflow or Comet Any run to focus on its steps without losing the selection or filters. Follow parallel branches on the workflow canvas and jump between creation stages on narrow screens. The step drawer shows outgoing paths and execution history before the version’s validation evidence.
+- **Workflow navigation**: Expand a custom workflow or Comet Any run to focus on its steps without losing the selection or filters. Follow parallel branches on the workflow canvas and jump between creation stages on narrow screens. Proposals, evidence, and nested results appear as labeled fields and lists. Expand the raw record for technical details. The step drawer shows outgoing paths and execution history before the version’s validation evidence.
 
 - **Workflow questions and approvals**: Native, Classic, and Comet Any use the current platform's single-select, multi-select, or approval cards in both languages. Ambient Resume uses a card when available. Native Batch keeps supported questions in cards and uses text only for questions the available tools cannot present.
 

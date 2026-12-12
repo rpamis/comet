@@ -5547,6 +5547,12 @@ test('keeps memory columns aligned and project knowledge timestamps visible', as
   await expect
     .poll(() => knowledgeTime.evaluate((element) => element.scrollWidth <= element.clientWidth + 1))
     .toBe(true);
+  for (const width of [1444, 1401]) {
+    await page.setViewportSize({ width, height: 901 });
+    await compareColumnStart(knowledgeHead.locator('span').nth(3), knowledgeTime);
+    await expect(knowledgeTime).toBeInViewport({ ratio: 1 });
+    expect(await knowledgeRow.evaluate((row) => row.scrollWidth <= row.clientWidth + 1)).toBe(true);
+  }
 });
 
 test('keeps personal memory context and application history easy to scan', async ({ page }) => {
@@ -8469,7 +8475,16 @@ test('opens the Any proposal on the first frame without a height transition', as
   });
   expect(heights[0]).toBeGreaterThan(100);
   expect(new Set(heights).size).toBe(1);
-  await expect(disclosure.locator('pre')).toContainText('proposal');
+  await expect(disclosure).toContainText('增加独立审查与恢复路径。');
+  await expect(disclosure).toContainText('1.2.0');
+  await expect(disclosure.locator('pre')).toHaveCount(0);
+  await expect(disclosure).not.toContainText('"proposal"');
+  const raw = page.getByRole('button', { name: '运行标识与原始记录' });
+  await raw.click();
+  await expect(
+    page.locator('.any-detail-content pre').filter({ hasText: '"proposal"' }),
+  ).toBeVisible();
+  await raw.click();
   await summary.focus();
   await page.keyboard.press('Enter');
   await expect(disclosure).not.toHaveAttribute('open');

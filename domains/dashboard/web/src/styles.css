@@ -2789,7 +2789,7 @@ body {
 .dashboard-knowledge-ledger-head,
 .dashboard-knowledge-ledger-row {
   display: grid;
-  grid-template-columns: minmax(210px, 1.55fr) minmax(116px, 0.88fr) 88px minmax(150px, 1fr);
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 0.88fr) 88px minmax(150px, 1fr);
   gap: 12px;
   align-items: center;
 }

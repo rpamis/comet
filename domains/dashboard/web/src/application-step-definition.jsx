@@ -1,6 +1,7 @@
 import React from 'react';
 import { Collapse, Descriptions, Tag } from 'antd';
 import { t } from './dashboard-i18n.js';
+import { ApplicationValue } from './application-value.jsx';
 import { applicationOutputSummary } from './application-data.js';
 
 export function ApplicationStepDefinition({ step, record }) {
@@ -40,7 +41,7 @@ export function ApplicationStepDefinition({ step, record }) {
               ) : !field.available ? (
                 t('尚无该字段')
               ) : typeof field.value === 'object' ? (
-                <pre>{JSON.stringify(field.value, null, 2)}</pre>
+                <ApplicationValue value={field.value} />
               ) : (
                 String(field.value)
               ),

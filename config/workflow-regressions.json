@@ -2,6 +2,36 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "dashboard-workflow-readable-proposal",
+      "behavior": "用户查看提案时，按名称和值阅读内容，技术标识保留在原始记录中。",
+      "sources": ["report:2026-12-12-dashboard-proposal-json"],
+      "coverageLevel": "unit",
+      "reproduction": "原聊天面板将 shape.confirm 提案序列化为 JSON。撤下关联入口后，在 060 分支的演示项目打开 Comet Any 或自定义工作流的提案，仍展示同类 JSON。",
+      "expected": "用户看到提案正文、字段、列表和已记录的决定。只有主动打开运行标识与原始记录时才读取完整技术数据。",
+      "forbidden": "在提案正文显示整段 JSON 或因简化展示丢失原始记录、布尔值、零值或数组成员。",
+      "rootCause": "详情组件直接序列化工作流对象，展示协议字段而未区分用户阅读和诊断。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/application-value.test.ts",
+          "namePattern": "^renders proposal data as readable nested fields and lists without raw JSON$",
+          "requiredNames": [
+            "renders proposal data as readable nested fields and lists without raw JSON"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-any-browser.spec.ts verifies readable proposal fields and access to the raw record at 390, 1280 and 1600 pixels.",
+            "test/domains/dashboard/dashboard-browser.spec.ts verifies keyboard toggling and the proposal text in Comet Any.",
+            "test/domains/dashboard/dashboard-agent-browser.spec.ts verifies that the retired workflow panel is absent from chat."
+          ]
+        }
+      ]
+    },
+    {
       "id": "dashboard-agent-settings-current-project",
       "behavior": "Agent 设置中的连接检查跟随顶部所选项目，工作目录只在提示中显示。",
       "sources": ["report:2026-12-12-dashboard-agent-settings-current-project"],
