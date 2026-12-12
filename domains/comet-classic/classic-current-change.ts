@@ -31,7 +31,8 @@ import {
 } from './classic-paths.js';
 import { readClassicDelivery } from './classic-progress.js';
 import { readClassicState } from './classic-store.js';
-import { resolveClassicWorkspace } from './classic-workspace.js';
+import { readClassicChangeIdentity } from './classic-runtime-paths.js';
+import { resolveClassicCheckout, resolveClassicWorkspace } from './classic-workspace.js';
 import { ClassicLayoutUnavailableError, assertClassicLayoutReadable } from './classic-layout.js';
 
 // Share the current-selection read with the router layer when both execute
@@ -187,6 +188,39 @@ async function validateSelectableChange(projectRoot: string, changeName: string)
   }
 }
 
+export async function readExplicitClassicSelection(projectRoot: string, name: string) {
+  const current = await readCometCurrentSelection(projectRoot);
+  if (
+    current.status === 'selected' &&
+    current.selection.workflow === 'classic' &&
+    current.selection.change === name &&
+    current.selection.changeId
+  ) {
+    return { ...current.selection, changeId: current.selection.changeId };
+  }
+}
+
+export async function resolveExplicitClassicSelection(
+  projectRoot: string,
+  selection: CurrentChangeSelection & { changeId: string },
+  allowArchived = false,
+) {
+  const checked = await resolveClassicCheckout(
+    projectRoot,
+    selection.change,
+    {
+      checkout: projectRoot,
+      changeId: selection.changeId,
+    },
+    allowArchived,
+  );
+  if (checked.workspace.branch !== selection.branch)
+    throw new Error(
+      `Classic selection no longer matches the checkout branch. Run 'comet state select ${selection.change}' in this checkout to select the same change again.`,
+    );
+  return checked;
+}
+
 export async function selectCurrentChange(
   projectRoot: string,
   changeName: string,
@@ -262,7 +296,19 @@ export async function resolveCurrentChange(projectRoot: string): Promise<Current
 
   const selection = current.selection;
   try {
+    if (
+      selection.changeId &&
+      (await inspectClassicActiveChangeDirectory(selection.change, projectRoot)).stateExists
+    ) {
+      await resolveExplicitClassicSelection(projectRoot, {
+        ...selection,
+        changeId: selection.changeId,
+      });
+      return { status: 'selected', selection };
+    }
     if (await readSdkChangeOwner(projectRoot, 'classic', selection.change, { readOnly: true })) {
+      if (selection.changeId)
+        return { status: 'stale', reason: 'Explicit Classic selection requires a Compat change' };
       const branch = await sdkSelectionBranch(projectRoot, selection.change);
       if (selection.branch !== null && branch !== selection.branch) {
         return {
@@ -299,6 +345,21 @@ export async function resolveCurrentChange(projectRoot: string): Promise<Current
     }
   }
 
+  if (selection.changeId) {
+    try {
+      const { id, source } = await readClassicChangeIdentity(projectRoot, changeDir);
+      if (id !== selection.changeId || hasClassicManagedRunMarker(source)) {
+        return {
+          status: 'stale',
+          reason:
+            'Explicit Classic selection no longer matches the requested change_id and Compat state',
+        };
+      }
+    } catch (error) {
+      return { status: 'stale', reason: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
   const outcome = await resolveBranchBinding(changeDir, {
     heal: false,
     cwd: projectRoot,
@@ -312,7 +373,7 @@ export async function resolveCurrentChange(projectRoot: string): Promise<Current
   if (outcome.status === 'unbound-detached') {
     return { status: 'stale', reason: unboundDetachedMessage(selection.change) };
   }
-  if (outcome.status === 'ok') return { status: 'selected', selection };
+  if (outcome.status === 'ok' && !selection.changeId) return { status: 'selected', selection };
   if (selection.branch !== null && outcome.currentBranch !== selection.branch) {
     return {
       status: 'stale',

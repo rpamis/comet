@@ -35,6 +35,10 @@ import { classicLayoutPaths, readClassicArtifactLayout } from './classic-layout.
 import { findClassicSdkWorkspace } from './classic-sdk-status.js';
 import { classicSdkEntryData } from './classic-sdk-output.js';
 import { readSdkChangeOwner } from '../workflow-contract/change-runtime-owner.js';
+import { readClassicProjectFile } from './classic-protected-path.js';
+import { readClassicState } from './classic-store.js';
+import { requiresBranchBinding } from './classic-branch-binding.js';
+import { hasClassicManagedRunMarker } from './classic-state.js';
 
 async function ensureWorkspaceConfig(sourceRoot: string, targetRoot: string): Promise<void> {
   if (samePath(sourceRoot, targetRoot)) return;
@@ -149,6 +153,7 @@ export interface ClassicWorkspacePreparation {
 export interface ClassicWorkspaceResolution {
   schema: 'comet.classic.workspace-resolution.v1';
   change: string;
+  changeId?: string;
   projectRoot: string;
   branch: string | null;
   isolation: string | null;
@@ -514,6 +519,134 @@ async function recreateWorktree(
   }
   await excludeWorktree(primaryRoot, target);
   return target;
+}
+
+export interface ClassicCheckoutScope {
+  checkout: string;
+  changeId: string;
+}
+
+/** Consume the paired flags, leaving each caller's existing options to its own parser. */
+export function takeClassicCheckoutScope(args: string[]): ClassicCheckoutScope | undefined {
+  const take = (option: string): string | undefined => {
+    const index = args.indexOf(option, 1);
+    if (index < 0) return undefined;
+    const value = args[index + 1];
+    if (!value || value.startsWith('--') || args.indexOf(option, index + 1) >= 0) {
+      throw new Error(`${option} requires exactly one value`);
+    }
+    args.splice(index, 2);
+    return value;
+  };
+  const checkout = take('--checkout');
+  const changeId = take('--change-id');
+  if (checkout === undefined && changeId === undefined) return undefined;
+  if (!checkout || !changeId)
+    throw new Error('--checkout and --change-id must be supplied together');
+  return { checkout, changeId };
+}
+
+export async function resolveClassicCheckout(
+  projectRoot: string,
+  name: string,
+  { checkout, changeId }: ClassicCheckoutScope,
+  allowArchived = false,
+) {
+  assertOpenSpecChangeName(name);
+  const requestedRoot = await fs.realpath(projectRoot);
+  const targetRoot = await fs.realpath(path.resolve(requestedRoot, checkout));
+  const commonDir = (cwd: string) =>
+    fs.realpath(runGitCommand(cwd, ['rev-parse', '--path-format=absolute', '--git-common-dir']));
+  const targetCommon = await commonDir(targetRoot);
+  if (!samePath(await commonDir(requestedRoot), targetCommon)) {
+    throw new Error('Classic checkout must belong to the same Git common directory');
+  }
+  const topLevel = await fs.realpath(runGitCommand(targetRoot, ['rev-parse', '--show-toplevel']));
+  if (!samePath(topLevel, targetRoot)) {
+    throw new Error('Classic checkout must be the Git worktree root');
+  }
+  const gitDir = await fs.realpath(runGitCommand(targetRoot, ['rev-parse', '--absolute-git-dir']));
+  const dotGit = path.join(targetRoot, '.git');
+  const identity = await fs.lstat(dotGit);
+  if (samePath(gitDir, targetCommon)) {
+    if (!identity.isDirectory() || !samePath(dotGit, gitDir)) {
+      throw new Error('Classic primary checkout does not own its Git common directory');
+    }
+  } else {
+    if (
+      !identity.isFile() ||
+      !samePath(path.dirname(gitDir), path.join(targetCommon, 'worktrees'))
+    ) {
+      throw new Error(
+        'Classic checkout must have a registered Git worktree administration directory',
+      );
+    }
+    const pointer = (
+      await readProtectedProjectFile(gitDir, 'gitdir', 4096, {
+        label: 'Git worktree reverse pointer',
+      })
+    ).bytes
+      .toString('utf8')
+      .replace(/\r?\n$/u, '');
+    if (
+      !pointer ||
+      /[\r\n\0]/u.test(pointer) ||
+      !samePath(await fs.realpath(path.resolve(gitDir, pointer)), dotGit)
+    ) {
+      throw new Error('Classic checkout does not match its Git worktree reverse pointer');
+    }
+  }
+  const active = await inspectClassicActiveChangeDirectory(name, targetRoot);
+  const archived =
+    !active.stateExists && allowArchived
+      ? await findClassicArchiveChangeDirectory(name, targetRoot)
+      : null;
+  if (!active.stateExists && !archived)
+    throw new Error(`Active Classic change '${name}' not found in explicit checkout`);
+  const directory = archived?.directory ?? active.directory;
+  const file = await resolveClassicStateFile(directory);
+  const content = await readClassicProjectFile(targetRoot, file, {
+    label: 'Explicit Classic checkout state',
+  });
+  if (
+    hasClassicManagedRunMarker(content) ||
+    (await readSdkChangeOwner(targetRoot, 'classic', name, { readOnly: true }))
+  ) {
+    throw new Error('Explicit Classic checkout selection requires a Compat change');
+  }
+  const document = parseDocument(content);
+  if (document.errors.length || document.get('change_id') !== changeId) {
+    throw new Error(
+      `Classic change '${name}' does not match the requested change_id in explicit checkout`,
+    );
+  }
+  const projection = await readClassicState(directory, {
+    migrate: false,
+    expectedSource: content,
+  });
+  const state = projection.classic;
+  if (!state || state.archived !== Boolean(archived))
+    throw new Error('Explicit Classic checkout requires a matching Compat state');
+  const currentBranch = runGitCommand(targetRoot, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
+  if (
+    (state.boundBranch !== null || requiresBranchBinding(state.isolation)) &&
+    state.boundBranch !== currentBranch
+  ) {
+    throw new Error(
+      `Classic branch binding does not match explicit checkout branch '${currentBranch}'`,
+    );
+  }
+  const workspace: ClassicWorkspaceResolution = {
+    schema: 'comet.classic.workspace-resolution.v1',
+    change: name,
+    changeId,
+    projectRoot: targetRoot,
+    branch: currentBranch,
+    isolation: state.isolation,
+    routed: !samePath(targetRoot, requestedRoot),
+    recreatedWorktree: false,
+  };
+  return { workspace, directory, state, run: projection.run, source: content };
 }
 
 export async function resolveClassicWorkspace(options: {

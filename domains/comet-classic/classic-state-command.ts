@@ -4,6 +4,7 @@ import path from 'path';
 import { Document, parseDocument } from 'yaml';
 import { readRunState } from '../../domains/engine/state.js';
 import { inspectGitWorktree, samePath } from '../../platform/paths/git-worktree.js';
+import { runGitCommand } from '../../platform/process/git.js';
 import { measureCometGitCommand } from '../../platform/process/runtime-metrics.js';
 import {
   createPortableRunCheckpoint,
@@ -18,6 +19,7 @@ import {
   readSdkChangeOwner,
   registerCompatChangeOwner,
 } from '../workflow-contract/change-runtime-owner.js';
+import { writeCometCurrentSelection } from '../workflow-contract/current-selection.js';
 import type { CliOutputEnvelope } from '../workflow-contract/output-envelope.js';
 import { formatCliCommandArgs } from '../workflow-contract/output-envelope.js';
 import { readClassicArtifactRequirements } from './classic-artifact-requirements.js';
@@ -44,6 +46,8 @@ import {
   clearCurrentChange,
   clearCurrentChangeIf,
   resolveCurrentChange,
+  readExplicitClassicSelection,
+  resolveExplicitClassicSelection,
   selectCurrentChange,
 } from './classic-current-change.js';
 import { collectClassicEvidence } from './classic-evidence.js';
@@ -92,7 +96,11 @@ import {
   restoreClassicSdkChange,
   withClassicChangeOwnership,
 } from './classic-runtime-ownership.js';
-import { resolveClassicLocalTarget, resolveClassicRunDirectory } from './classic-runtime-paths.js';
+import {
+  readClassicChangeIdentity,
+  resolveClassicLocalTarget,
+  resolveClassicRunDirectory,
+} from './classic-runtime-paths.js';
 import { reconcileClassicRuntimeRun, transitionClassicRuntimeRun } from './classic-runtime-run.js';
 import {
   decideClassicSdkArchive,
@@ -153,7 +161,12 @@ import {
   CLASSIC_TRANSITION_EVENTS,
   type ClassicTransitionEvent,
 } from './classic-transitions.js';
-import { resolveClassicWorkspace } from './classic-workspace.js';
+import {
+  resolveClassicCheckout,
+  resolveClassicWorkspace,
+  takeClassicCheckoutScope,
+  type ClassicCheckoutScope,
+} from './classic-workspace.js';
 const GREEN = '\u001b[32m';
 const RED = '\u001b[31m';
 const YELLOW = '\u001b[33m';
@@ -421,8 +434,9 @@ function sparseClassicState(record: Record<string, unknown>): ClassicState {
 }
 async function projectConfigValue(
   field: 'context_compression' | 'auto_transition' | 'review_mode' | 'language',
+  projectRoot = classicCommandProjectRoot(),
 ): Promise<string | null> {
-  return (await readClassicConfigValue(field, { cwd: classicCommandProjectRoot() }))?.value ?? null;
+  return (await readClassicConfigValue(field, { cwd: projectRoot }))?.value ?? null;
 }
 export async function projectLanguageDefault(
   projectRoot = classicCommandProjectRoot(),
@@ -445,9 +459,11 @@ async function contextCompression(): Promise<string> {
   }
   return value;
 }
-async function autoTransition(): Promise<string> {
+async function autoTransition(projectRoot = classicCommandProjectRoot()): Promise<string> {
   const value =
-    process.env.COMET_AUTO_TRANSITION ?? (await projectConfigValue('auto_transition')) ?? 'true';
+    process.env.COMET_AUTO_TRANSITION ??
+    (await projectConfigValue('auto_transition', projectRoot)) ??
+    'true';
   if (!['true', 'false'].includes(value)) {
     fail(`ERROR: Invalid auto_transition: '${value}'\nValid values: true, false`);
   }
@@ -1120,6 +1136,88 @@ async function nextSdk(
 ): Promise<void> {
   await nextSdkEntry(output, name, { run, projectRoot });
 }
+async function explicitClassicEntry(
+  name: string,
+  { workspace, directory, state, run }: Awaited<ReturnType<typeof resolveClassicCheckout>>,
+  details: boolean,
+) {
+  const { continuation, ...recovery } = await classicRecoveryContext(
+    workspace.projectRoot,
+    directory,
+    state,
+    details,
+    run,
+  );
+  const delivery = state.archived
+    ? await readClassicDelivery(workspace.projectRoot, directory)
+    : null;
+  const complete = Boolean(
+    delivery && ['complete', 'local-verified'].includes(delivery.verification.status),
+  );
+  const automatic =
+    state.archived ||
+    (state.autoTransition ?? (await autoTransition(workspace.projectRoot)) === 'true');
+  const data = {
+    ...recovery,
+    ...(complete ? {} : { continuation: { ...continuation, automatic } }),
+    change: name,
+    changeId: workspace.changeId,
+    runtimeFormat: 'compat',
+    phase: state.phase,
+    configuration: state,
+    ...(delivery ? { delivery, nextAction: { kind: complete ? 'done' : 'delivery' } } : {}),
+  };
+  const skill = complete ? '' : continuation.skill;
+  const envelope = classicNextEnvelope({
+    name,
+    phase: complete ? 'done' : state.phase,
+    skill,
+    automatic,
+    locale: classicLocale(state.language ?? (await projectLanguageDefault(workspace.projectRoot))),
+  });
+  const hint = state.archived ? (complete ? 'done' : 'delivery') : automatic ? 'auto' : 'manual';
+  return { data, envelope, hint, skill };
+}
+async function selectClassicCheckout(
+  projectRoot: string,
+  changeName: string,
+  scope: ClassicCheckoutScope,
+  details: boolean,
+  allowArchived = false,
+) {
+  const checked = await resolveClassicCheckout(projectRoot, changeName, scope, allowArchived);
+  const { workspace, directory, source } = checked;
+  await assertClassicLayoutWritable(workspace.projectRoot);
+  const entry = await explicitClassicEntry(changeName, checked, details);
+  await writeCometCurrentSelection(
+    workspace.projectRoot,
+    {
+      schema: 'comet.selection.v2',
+      workflow: 'classic',
+      change: changeName,
+      branch: workspace.branch,
+      changeId: workspace.changeId,
+    },
+    {
+      beforeCommit: async () => {
+        if (
+          (await readSdkChangeOwner(workspace.projectRoot, 'classic', changeName, {
+            readOnly: true,
+          })) ||
+          (await readClassicChangeIdentity(workspace.projectRoot, directory)).source !== source
+        )
+          throw new Error('Classic state changed during explicit checkout selection');
+        if (
+          runGitCommand(workspace.projectRoot, ['symbolic-ref', '--quiet', '--short', 'HEAD']) !==
+          workspace.branch
+        )
+          throw new Error('Classic branch changed during explicit checkout selection');
+      },
+    },
+  );
+  return { workspace, ...entry };
+}
+
 async function next(
   output: CommandOutput,
   name: string,
@@ -1129,6 +1227,23 @@ async function next(
 ): Promise<void> {
   validateChangeName(name);
   const projectRoot = classicCommandProjectRoot();
+  const selectionRead = readExplicitClassicSelection(projectRoot, name);
+  // A named query can inspect local state even when the optional selection is unreadable.
+  const explicitSelection = await (continueRun
+    ? selectionRead
+    : selectionRead.catch(() => undefined));
+  if (explicitSelection) {
+    if (continueRun)
+      fail(
+        '--continue requires the current built-in Classic SDK Run; use the Compat continuation command.',
+      );
+    const resolved = await resolveExplicitClassicSelection(projectRoot, explicitSelection, true);
+    const { data, envelope, hint, skill } = await explicitClassicEntry(name, resolved, details);
+    output.data = data;
+    output.envelope = envelope;
+    output.stdout.push(envelope.summary, 'NEXT: ' + hint, ...(skill ? ['SKILL: ' + skill] : []));
+    return;
+  }
   const owner = readOnly
     ? await readChangeRuntimeOwner(projectRoot, 'classic', name, { readOnly: true })
     : await resolveClassicChangeRuntimeOwner(projectRoot, name);
@@ -2447,7 +2562,18 @@ export const classicStateCommand: ClassicCommandHandler = withProjectContext(
     try {
       const [subcommand, ...rest] = args;
       let initializedSdk = false;
-      let selectedSdk = false;
+      let selectedWithEntry = false;
+      const suppliedScope = subcommand === 'select' ? takeClassicCheckoutScope(rest) : undefined;
+      const previousExplicit =
+        subcommand === 'select' && !suppliedScope && rest[0]
+          ? await readExplicitClassicSelection(classicCommandProjectRoot(), rest[0])
+          : undefined;
+      const checkoutScope =
+        suppliedScope ??
+        (previousExplicit && {
+          checkout: classicCommandProjectRoot(),
+          changeId: previousExplicit.changeId,
+        });
       const arity: Record<string, number> = {
         scale: 1,
         'task-checkoff': 2,
@@ -2477,7 +2603,7 @@ export const classicStateCommand: ClassicCommandHandler = withProjectContext(
         )
       ) {
         fail(
-          `Usage: comet state ${subcommand} <change-name> [--details]${subcommand === 'next' ? ' [--continue]' : ''}`,
+          `Usage: comet state ${subcommand} <change-name> [--details]${subcommand === 'next' ? ' [--continue]' : ' [--checkout <path> --change-id <id>]'}`,
         );
       }
       if (
@@ -2489,8 +2615,10 @@ export const classicStateCommand: ClassicCommandHandler = withProjectContext(
       ) {
         fail('Usage: comet state check <change-name> <phase> [--recover] [--details]');
       }
-      await assertStateChangeNotSdkOwned(subcommand, rest);
-      await assertStateCommandWritable(subcommand);
+      if (!checkoutScope) {
+        await assertStateChangeNotSdkOwned(subcommand, rest);
+        await assertStateCommandWritable(subcommand);
+      }
       if (subcommand === 'tasks' && rest.includes('--assign-ids'))
         await assertStateCommandWritable('set');
       if (subcommand === 'init') {
@@ -2976,6 +3104,9 @@ export const classicStateCommand: ClassicCommandHandler = withProjectContext(
       } else if (subcommand === 'transition') {
         required(rest, 2, 'Usage: comet state transition <change-name> <event>');
         const projectRoot = classicCommandProjectRoot();
+        const explicitSelection = await readExplicitClassicSelection(projectRoot, rest[0]);
+        if (explicitSelection)
+          await resolveExplicitClassicSelection(projectRoot, explicitSelection);
         const owner = await resolveClassicChangeRuntimeOwner(projectRoot, rest[0]);
         const workspace =
           owner?.format === 'compat' ? null : await findClassicSdkWorkspace(projectRoot, rest[0]);
@@ -3126,7 +3257,25 @@ export const classicStateCommand: ClassicCommandHandler = withProjectContext(
         requiredExact(rest, 1, 'Usage: comet state rebind <change-name>');
         await rebind(output, rest[0]);
       } else if (subcommand === 'select') {
-        selectedSdk = await selectChange(output, rest[0], rest.includes('--details'));
+        if (checkoutScope) {
+          const { workspace, data, envelope } = await selectClassicCheckout(
+            classicCommandProjectRoot(),
+            rest[0],
+            checkoutScope,
+            rest.includes('--details'),
+            previousExplicit !== undefined,
+          );
+          output.stderr.push(
+            green(
+              `[SELECTED] current change: ${rest[0]} (branch: ${workspace.branch}) (workspace: ${workspace.projectRoot})`,
+            ),
+          );
+          output.data = data;
+          output.envelope = envelope;
+          selectedWithEntry = true;
+        } else {
+          selectedWithEntry = await selectChange(output, rest[0], rest.includes('--details'));
+        }
       } else if (subcommand === 'current') {
         requiredExact(rest, 0, 'Usage: comet state current');
         await currentChange(output);
@@ -3151,7 +3300,7 @@ export const classicStateCommand: ClassicCommandHandler = withProjectContext(
       if (
         options.json &&
         !initializedSdk &&
-        !selectedSdk &&
+        !selectedWithEntry &&
         !updatedSdkChange &&
         ['init', 'set', 'transition', 'select'].includes(subcommand)
       ) {

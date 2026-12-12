@@ -59366,6 +59366,291 @@
           ]
         }
       ]
+    },
+    {
+      "id": "classic-explicit-checkout-local-state",
+      "behavior": "指定 Classic checkout 时使用该 checkout 的唯一活动 Compat 状态，拒绝身份或分支不匹配。",
+      "sources": ["https://github.com/rpamis/comet/issues/618"],
+      "coverageLevel": "runtime",
+      "reproduction": "同一 Git 仓库存在无配置的同名历史工作树，0.5.8 的无范围解析返回 layout unavailable。",
+      "expected": "显式 resolve/select 使用已绑定的 checkout 和精确 change_id，既有状态字节不变。",
+      "forbidden": "选择同名历史状态、接受双状态文件、错误 ID 或分支绑定。",
+      "rootCause": "旧入口先扫描全部旁支，并在无配置旁支的归档检查中终止。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-workspace-command.test.ts",
+          "namePattern": "^classicWorkspaceCommand pins resolve and Compat select to an explicit checkout and identity$",
+          "requiredNames": [
+            "classicWorkspaceCommand pins resolve and Compat select to an explicit checkout and identity"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-explicit-checkout-no-enumeration",
+      "behavior": "显式 Classic resolve 和 select 不依赖全量 Git 工作树枚举。",
+      "sources": ["https://github.com/rpamis/comet/issues/618"],
+      "coverageLevel": "runtime",
+      "reproduction": "让 git worktree list 上报 ETIMEDOUT，同时保留目标 Git 元数据读取。",
+      "expected": "有效指定 checkout 仍可解析和选择，且不调用工作树枚举。",
+      "forbidden": "把枚举超时解释为有效目标未登记，或在显式模式尝试全量枚举。",
+      "rootCause": "共享枚举函数曾把超时当作空列表。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-workspace-command.test.ts",
+          "namePattern": "^classicWorkspaceCommand does not enumerate worktrees for explicit resolve or select$",
+          "requiredNames": [
+            "classicWorkspaceCommand does not enumerate worktrees for explicit resolve or select"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-explicit-checkout-linked-pointer",
+      "behavior": "显式选择 linked checkout 核对 Git 行政目录反向指针。",
+      "sources": ["https://github.com/rpamis/comet/issues/618"],
+      "coverageLevel": "runtime",
+      "reproduction": "创建正常 linked checkout，再将其 .git 文件复制到另一个目录。",
+      "expected": "正常 linked checkout 可选，借用路径不生成选择。",
+      "forbidden": "通过复制另一个 checkout 的 .git 指针获得其登记身份。",
+      "rootCause": "仅检查 common dir 和分支不足以证明 linked checkout 路径身份。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-workspace-command.test.ts",
+          "namePattern": "^classicWorkspaceCommand requires a linked checkout reverse pointer to identify the same root$",
+          "requiredNames": [
+            "classicWorkspaceCommand requires a linked checkout reverse pointer to identify the same root"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-explicit-checkout-unrestored-sdk",
+      "behavior": "显式 Classic resolve 和 select 拒绝本机尚未恢复的 SDK 状态。",
+      "sources": ["https://github.com/rpamis/comet/pull/619#discussion_r4800271895"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在目标 checkout 放入带 managed-run 标记、没有本机归属记录的状态，再显式解析或选择。",
+      "expected": "两个命令均拒绝该状态，状态文件字节保持不变。",
+      "forbidden": "将 SDK 状态作为 Compat 返回或写入选择。",
+      "rootCause": "显式解析只依据本机归属记录区分运行格式。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-workspace-command.test.ts",
+          "namePattern": "^classicWorkspaceCommand rejects explicit resolve and select for unrestored managed SDK state$",
+          "requiredNames": [
+            "classicWorkspaceCommand rejects explicit resolve and select for unrestored managed SDK state"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-explicit-checkout-unbound-compat",
+      "behavior": "尚未选择隔离方式的 Classic Compat 状态可以显式解析和选择。",
+      "sources": ["https://github.com/rpamis/comet/pull/619#discussion_r4849581917"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在带空格和中文的 linked checkout 中初始化无隔离方式的 Compat 状态，98fbcc2 的 resolve 和 select 均返回 70。",
+      "expected": "绝对和相对 checkout 路径都定位到同一状态，选择和下一步保留任务进度。",
+      "forbidden": "要求未配置隔离方式的状态补写分支绑定，或者改变状态和任务。",
+      "rootCause": "将没有分支绑定的 Compat 状态和必须绑定的状态一律与当前分支比较。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-workspace-command.test.ts",
+          "namePattern": "^classicWorkspaceCommand resolves and selects an explicitly checked out Compat change before isolation is chosen$",
+          "requiredNames": [
+            "classicWorkspaceCommand resolves and selects an explicitly checked out Compat change before isolation is chosen"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-explicit-checkout-preserve-selection-on-context-error",
+      "behavior": "显式 Classic select 无法读取恢复信息时保留原选择。",
+      "sources": ["https://github.com/rpamis/comet/pull/619#discussion_r4849439632"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在已有 selection 的 checkout 中选择引用非法任务 ID 的 Compat 状态，98fbcc2 在提示 SELECTED 后报错。",
+      "expected": "公开 CLI 返回计划错误，原 current-change.json 字节不变。",
+      "forbidden": "命令返回恢复错误时把原 selection 替换成目标。",
+      "rootCause": "在读取 Classic 恢复上下文之前已落盘选择。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-workspace-command.test.ts",
+          "namePattern": "^classicWorkspaceCommand preserves the previous selection when explicit recovery cannot read the plan$",
+          "requiredNames": [
+            "classicWorkspaceCommand preserves the previous selection when explicit recovery cannot read the plan"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-explicit-checkout-replacement-identity",
+      "behavior": "读取显式 Classic selection 时拒绝同名同分支的替代状态。",
+      "sources": ["https://github.com/rpamis/comet/pull/619#discussion_r4849439623"],
+      "coverageLevel": "public-cli",
+      "reproduction": "显式选择后仅替换 change_id，98fbcc2 的 state current 仍以成功读取该名称。",
+      "expected": "state current 对原 ID 成功，对换过 ID 的同名状态报告原选择已失效。",
+      "forbidden": "让同名的新状态继承显式选择。",
+      "rootCause": "选择文件只记录名称和分支。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-workspace-command.test.ts",
+          "namePattern": "^classicWorkspaceCommand rejects a replacement state when reading an explicit Classic selection$",
+          "requiredNames": [
+            "classicWorkspaceCommand rejects a replacement state when reading an explicit Classic selection"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-explicit-checkout-transition-identity",
+      "behavior": "Classic transition 拒绝改变已经被其他 change_id 替换的同名状态。",
+      "sources": ["https://github.com/rpamis/comet/pull/619#pullrequestreview-6265232548"],
+      "coverageLevel": "public-cli",
+      "reproduction": "显式选择 A，然后在同一 checkout 以同名 ID B 替换状态，执行 state transition verify-fail。",
+      "expected": "ID B 的状态字节保持不变，恢复到 ID A 后仍可执行合法 transition。",
+      "forbidden": "把同名替代状态从 Verify 推回 Build 或增加失败次数。",
+      "rootCause": "transition 在按名称修改状态前没有核对显式选择的 change_id。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-workspace-command.test.ts",
+          "namePattern": "^classicWorkspaceCommand rejects a replacement state when reading an explicit Classic selection$",
+          "requiredNames": [
+            "classicWorkspaceCommand rejects a replacement state when reading an explicit Classic selection"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-explicit-select-target-preflight",
+      "behavior": "Classic 显式 select 校验目标 checkout 的状态与布局。",
+      "sources": ["https://github.com/rpamis/comet/pull/619#discussion_r4800271903"],
+      "coverageLevel": "public-cli",
+      "reproduction": "调用方有同名双状态文件，显式选择另一个已登记 worktree 中的有效变更。",
+      "expected": "显式选择仅写入目标；目标有双状态文件或未完成根目录迁移时拒绝写入，隐式选择仍校验调用方。",
+      "forbidden": "调用方的状态冲突阻止显式选择有效目标，或让无效目标写入选择。",
+      "rootCause": "显式选择进入目标 resolver 前，无条件按调用方执行状态与布局预检。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-workspace-command.test.ts",
+          "namePattern": "^classicWorkspaceCommand preflights the explicit select target even when the caller has conflicting state$",
+          "requiredNames": [
+            "classicWorkspaceCommand preflights the explicit select target even when the caller has conflicting state"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-explicit-checkout-selection-read",
+      "behavior": "读取选择文件失败时拒绝裸选，但允许具名只读查询。",
+      "sources": ["https://github.com/rpamis/comet/pull/619#discussion_r4859207351"],
+      "coverageLevel": "public-cli",
+      "reproduction": "损坏 JSON 被裸选成功覆盖。",
+      "expected": "具名 next 仍返回本地状态，裸 select 报读取或格式错误并保留原文件，缺失时允许选择。",
+      "forbidden": "具名 next 或失败的 select 改写原有状态或选择文件。",
+      "rootCause": "显式选择读取吞掉所有错误。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-workspace-command.test.ts",
+          "namePattern": "^classicWorkspaceCommand preserves a malformed selection instead of selecting implicitly$",
+          "requiredNames": [
+            "classicWorkspaceCommand preserves a malformed selection instead of selecting implicitly"
+          ]
+        },
+        {
+          "file": "test/domains/comet-classic/classic-workspace-command.test.ts",
+          "namePattern": "^classicWorkspaceCommand preserves an unreadable selection instead of selecting implicitly$",
+          "requiredNames": [
+            "classicWorkspaceCommand preserves an unreadable selection instead of selecting implicitly"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-explicit-checkout-rebind-reselect",
+      "behavior": "重绑后提示可保留原 changeId 的同 checkout 重新选择。",
+      "sources": [
+        "https://github.com/rpamis/comet/pull/619#discussion_r4859207363",
+        "https://github.com/rpamis/comet/pull/619#discussion_r4860358281"
+      ],
+      "coverageLevel": "public-cli",
+      "reproduction": "重绑成功后 next 报分支不匹配，未给出可执行路径。",
+      "expected": "失败的 next 保留选择文件原字节并提示裸 select；执行后保留原身份并继续归档。",
+      "forbidden": "自动改写选择或重新选中另一 worktree 的同名状态。",
+      "rootCause": "旧选择仍带原分支，校验错误未给出续接操作。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-workspace-command.test.ts",
+          "namePattern": "^classicWorkspaceCommand retains explicit identity when rebinding and resuming pending archive delivery$",
+          "requiredNames": [
+            "classicWorkspaceCommand retains explicit identity when rebinding and resuming pending archive delivery"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-explicit-checkout-auto-transition",
+      "behavior": "旧状态缺省 auto_transition 时使用目标配置。",
+      "sources": [
+        "https://github.com/rpamis/comet/pull/619#discussion_r4859207374",
+        "https://github.com/rpamis/comet/pull/619#pullrequestreview-6265232548"
+      ],
+      "coverageLevel": "public-cli",
+      "reproduction": "目标配置为 false，显式 next 的 continuation 和文本仍提示自动执行。",
+      "expected": "显式 select 和 next 对缺省字段均采用目标配置，并优先采用状态中已记录的布尔值。",
+      "forbidden": "在配置或显示中把 false 当作缺省。",
+      "rootCause": "显式 next 硬编码了缺省 true。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-workspace-command.test.ts",
+          "namePattern": "^classicWorkspaceCommand uses target project auto_transition for legacy explicit next and prefers saved state$",
+          "requiredNames": [
+            "classicWorkspaceCommand uses target project auto_transition for legacy explicit next and prefers saved state"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-explicit-checkout-delivery-done",
+      "behavior": "确认交付终态后不提供可执行归档续行。",
+      "sources": [
+        "https://github.com/rpamis/comet/pull/619#discussion_r4859207392",
+        "https://github.com/rpamis/comet/pull/619#pullrequestreview-6263744666"
+      ],
+      "coverageLevel": "public-cli",
+      "reproduction": "真实本地归档提交已可验证，nextAction 为 done，仍带 delivery continuation。",
+      "expected": "next 和重新 select 均仅提供终态，待交付时保留归档续行。",
+      "forbidden": "终态暴露可执行归档 Skill。",
+      "rootCause": "显式 next 将旧 recovery continuation 与终态一起输出。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-workspace-command.test.ts",
+          "namePattern": "^classicWorkspaceCommand reports completed explicit archive delivery without runnable continuation$",
+          "requiredNames": [
+            "classicWorkspaceCommand reports completed explicit archive delivery without runnable continuation"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-explicit-checkout-language",
+      "behavior": "旧状态缺省 language 时使用目标配置。",
+      "sources": [
+        "https://github.com/rpamis/comet/pull/619#discussion_r4859207411",
+        "https://github.com/rpamis/comet/pull/619#discussion_r4860358300"
+      ],
+      "coverageLevel": "public-cli",
+      "reproduction": "目标配置为 zh-CN，旧状态显式 next 仍输出英文摘要。",
+      "expected": "缺省时按目标配置，状态中显式语言优先。",
+      "forbidden": "无条件回退到英文或改写状态。",
+      "rootCause": "显式 next 将缺省字段直接传入 locale 映射。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-workspace-command.test.ts",
+          "namePattern": "^classicWorkspaceCommand uses target project language for legacy explicit next and prefers saved state$",
+          "requiredNames": [
+            "classicWorkspaceCommand uses target project language for legacy explicit next and prefers saved state"
+          ]
+        }
+      ]
     }
   ],
   "historicalTestMigrations": [

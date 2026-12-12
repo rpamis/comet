@@ -25,6 +25,8 @@ All notable changes to @rpamis/comet will be documented in this file.
 
 ### Fixed
 
+- **Classic checkout selection**: Opt in to an exact checkout and change ID with `--checkout` and `--change-id`. Classic resolve and Compat select validate that checkout without scanning sibling worktrees. Selection keeps the change ID when reading the next step ([#618](https://github.com/rpamis/comet/issues/618)).
+
 - **Classic branch rebind**: Rebind a valid portable SDK checkpoint in the new checkout even without a local Run record. The original Build and approvals remain available, and inconsistent checkpoints are still rejected ([#624](https://github.com/rpamis/comet/issues/624)).
 
 - **Native project knowledge**: SDK auto-archive records the finalized archive and changed Spec evidence, and prompts a review of related project knowledge without rewriting it automatically ([#622](https://github.com/rpamis/comet/issues/622)).

@@ -33,7 +33,7 @@ function derivedIdentity(seed: string): string {
   return `${digest.slice(0, 8)}-${digest.slice(8, 12)}-${digest.slice(12, 16)}-${digest.slice(16, 20)}-${digest.slice(20, 32)}`;
 }
 
-async function readChangeIdentity(projectRoot: string, changeDir: string) {
+export async function readClassicChangeIdentity(projectRoot: string, changeDir: string) {
   const file = await resolveClassicStateFile(changeDir);
   const relative = path.relative(projectRoot, file).replaceAll('\\', '/');
   let source: string | null = null;
@@ -60,7 +60,7 @@ async function readChangeIdentity(projectRoot: string, changeDir: string) {
 async function changeIdentity(projectRoot: string, changeDir: string): Promise<string> {
   const file = await resolveClassicStateFile(changeDir);
   const relative = path.relative(projectRoot, file).replaceAll('\\', '/');
-  const read = () => readChangeIdentity(projectRoot, changeDir);
+  const read = () => readClassicChangeIdentity(projectRoot, changeDir);
   const initial = await read();
   if (initial.id) return initial.id;
   const { source, document } = initial;
@@ -91,9 +91,9 @@ export async function resolveClassicRunDirectoryForRead(
   options: { includeMissing?: boolean } = {},
 ): Promise<string | null> {
   const root = projectRoot ?? (await discoverClassicProject(changeDir));
-  let saved: Awaited<ReturnType<typeof readChangeIdentity>>;
+  let saved: Awaited<ReturnType<typeof readClassicChangeIdentity>>;
   try {
-    saved = await readChangeIdentity(root, changeDir);
+    saved = await readClassicChangeIdentity(root, changeDir);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw error;

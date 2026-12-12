@@ -46,6 +46,10 @@ comet classic intent route --stdin
 - Reuse the current continuation when the workspace and selection are valid. If selection is needed and the bound directory is known, run `comet state select <change-name> --json` there and continue from the response. Run `comet state next <change-name> --json` in the same directory only when a valid continuation is missing.
 - If the bound directory is unknown, consult the previous `agent.workspace.cwd`, recovery guidance, or a verified Git worktree record. Enter the bound directory explicitly for an SDK change. Use `comet classic workspace resolve <change-name> --json` to locate a Compat change when needed, then enter the returned `projectRoot` before selecting it. Resolve ambiguous ownership before selection.
 
+When the target checkout in the same Git repository and the existing Compat state’s `change_id` are known, add `--checkout <path> --change-id <id>` to both resolve and select. Use an absolute path or a path relative to the current Comet project root. Explicit mode validates the selected checkout configuration, single state file, and branch binding. An identity mismatch stops selection. Omit both flags to keep the existing workspace discovery behavior.
+
+Explicit mode supports a primary checkout with a `.git` directory and a linked worktree with a verifiable Git reverse pointer. A primary checkout created with `git init --separate-git-dir` is currently unsupported.
+
 ## Queries and results
 
 Entry check --json returns layout, configuration, nextAction, task summaries, coordination, and delivery. Do not separately query fields already returned. If session recovery lacks context, start with --recover for a summary; add --details only for complete tasks, checkpoints, or evidence. See context-recovery.md.
