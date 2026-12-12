@@ -59397,7 +59397,7 @@
           "layer": "browser",
           "status": "verified",
           "evidence": [
-            "Windows Playwright Chromium, test/scripts/claude-plugin-build.test.ts > runs a confirmed Dashboard update through the Comet CLI on PATH from the relocated plugin. Update job completed with exit code 0 using PATH-resolved comet entry; no PATH lookup after ensureCodexPluginCli() resolves the absolute entry."
+            "Packaged plugin (test/scripts/claude-plugin-build.test.ts > runs a confirmed Dashboard update through the Comet CLI on PATH from the relocated plugin): update job submitted through the Dashboard API completed with exit code 0; the CLI invocation record confirmed args ['update', '--all-projects', '--yes', '--target-version', '99.0.0'] and cwd matched the project path."
           ]
         }
       ]
@@ -59439,7 +59439,7 @@
           "layer": "browser",
           "status": "verified",
           "evidence": [
-            "Windows Playwright Chromium, test/domains/dashboard/update-service.test.ts > Dashboard update confirmation and logs reports no update when the injected cli version already matches npm latest. Banner uses injected installed CLI version; hasUpdate is false when versions match."
+            "Chromium via packaged plugin (test/scripts/claude-plugin-build.test.ts > runs a confirmed Dashboard update through the Comet CLI on PATH from the relocated plugin): MCP server process kept running throughout; Dashboard reported hasUpdate true with installed version 98.0.0 behind npm latest 99.0.0; after confirming the update, the CLI upgraded and the job completed with exit code 0; 'Check for updates' reflects the new target version and the update prompt clears."
           ]
         }
       ]

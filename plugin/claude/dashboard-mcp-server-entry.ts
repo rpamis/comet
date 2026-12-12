@@ -18,7 +18,8 @@ const execute = promisify(execFile);
 
 const server = new McpServer({ name: 'comet-dashboard', version: getCurrentVersion() });
 let dashboard:
-  Promise<Awaited<ReturnType<typeof startDashboardServer>> & { projectPath: string }> | undefined;
+  | Promise<Awaited<ReturnType<typeof startDashboardServer>> & { projectPath: string }>
+  | undefined;
 
 // Discover the installed CLI so the update banner reports the installed version
 // rather than the bundled plugin version, and updates use the same entry.
@@ -80,7 +81,7 @@ server.registerTool(
             // PATH fallback: resolve the same way as spawnInstalledCometCommand.
             try {
               const invocation = resolveNodeCliCommand('comet', ['--version'], {
-                cwd: process.cwd(),
+                cwd: projectPath,
                 env,
               });
               const result = await execute(invocation.command, invocation.args, {

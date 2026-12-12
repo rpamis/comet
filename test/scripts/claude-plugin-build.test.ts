@@ -299,6 +299,7 @@ describe('Claude Code plugin marketplace', () => {
     const invocation = path.join(temp, 'update.json');
     const npmFixture = path.join(temp, 'npm-registry.cjs');
     const latestVersion = '99.0.0';
+    const installedVersion = '98.0.0';
     await upsertProjectInstallation(project, [{ platform: 'claude', language: 'en' }], 'init', {
       homeDir: home,
     });
@@ -319,7 +320,7 @@ describe('Claude Code plugin marketplace', () => {
     );
     const cli = `const _args = process.argv.slice(2);
     if (_args[0] === '--version') {
-      process.stdout.write(${JSON.stringify(latestVersion)} + '\\n');
+      process.stdout.write(${JSON.stringify(installedVersion)} + '\\n');
     } else {
       require('node:fs').writeFileSync(${JSON.stringify(invocation)}, JSON.stringify({
         args: _args,
