@@ -12,10 +12,12 @@ flowchart LR
     CLI[comet dashboard --json] --> Collect[项目采集与投影]
     Server --> Collect
     Server --> Commands[设置、分发与 Eval 管理入口]
-    Server --> Agent[Agent 会话服务]
+    Server -->|管理会话与平台请求| Agent[Agent 会话服务]
     Agent --> Catalog[本机平台目录]
+    Server -->|会话原工作区| Changes
+    Transport -->|Codex 查询变更名称| Changes
     Agent --> Transport[已配置的传输连接]
-    Server -->|已关联的 Wait| Runtime[Comet Runtime SDK]
+    Server -->|查询所选连接的模型| Transport
     Server --> Update[更新状态和发布说明]
     Server --> Memory[记忆与项目知识管理]
     Memory --> Files[项目记忆 Markdown]
@@ -70,9 +72,15 @@ Dashboard 的个人记忆默认列出当前有效的条目，本地服务在分�
 
 「设置 → Agent」在本机保存开关和新会话的默认连接。默认关闭，开启后聊天位于主侧栏首项。`startDashboardServer` 默认使用内置平台连接目录。设置页列出全部 39 个平台。启用后可在当前项目中检查指定平台的版本、认证、模型来源与能力。只有平台适配器能落实执行范围的连接可用于发消息。其他调用方仍可以注入自己的连接来源。
 
-首条消息通过现有项目 ID 和 worktree ID 选择目录，会话固定原目录、执行范围和连接。后续请求通过会话 ID 查找原绑定。Dashboard 校验会话归属后才允许订阅、答复、停止或核对。界面通过服务端发送事件（SSE）读取快照和增量，刷新只重新订阅。短时断线使用最后的事件游标续读，恢复连接时若原轮次仍未知且平台支持核对，就用原轮次引用核对。平台问题和工具许可使用原请求 ID 答复，已保存的原题与答案随历史一同显示。停用之前可等活动轮次结束，或在对应连接支持时停止后关闭。再次启用可访问原历史。
+打开模型菜单时，Dashboard 通过项目下的 `POST /agent/models` 按顶部当前项目的工作目录和所选连接查询模型。已有会话只传会话 ID，由服务端读取原绑定。查询不会创建会话或发送消息。
 
-聊天可显式关联同一工作区已有的 Run。业务决定读取原提案，并将原 Wait ID、提案引用、Run 修订号和选项交给 Runtime。当前可在聊天中提交 Native Shape 确认与独立 SDK 应用的业务决定。需专用预检或恢复命令的 Wait 仍在其原 Runtime 处理。Run 有进行中或结果未知的 Action 时，聊天仅显示其状态和提案。已有决定从 Run 读取原回执。普通消息沿原平台对话执行。
+选择模型后，浏览器立即按项目和连接保存模型 ID 与显示名称，无需先发送消息。刷新或新建会话时直接恢复选择，不额外启动 CLI。没有本地偏好时，已有会话沿用最近一轮的模型。执行中或状态未知的轮次仍显示该轮实际使用的模型。选择「沿用 CLI 配置」会记住这一选择，发送时省略模型 ID。
+
+新会话跟随 Dashboard 顶部所选项目，模型查询和首条消息使用该项目标记为 `current` 的工作树。聊天输入框不再提供目录切换。已有会话固定原目录和连接。输入框根据连接支持的执行范围显示权限。Codex 新会话默认只读，发送前可选择工作区写入。续聊时显示最近一次发送的权限，可以在下一轮发送前调整。运行中的轮次不变。后续请求通过会话 ID 查找原绑定。Dashboard 校验会话归属后才允许订阅、答复、停止或核对。界面通过服务端发送事件（SSE）读取快照和增量，刷新只重新订阅。短时断线使用最后的事件游标续读，恢复连接时若原轮次仍未知且平台支持核对，就用原轮次引用核对。平台问题和工具许可使用原请求 ID 答复，已保存的原题与答案随历史一同显示。停用之前可等活动轮次结束，或在对应连接支持时停止后关闭。再次启用可访问原历史。
+
+聊天按轮次折叠工具活动，消息和待答复请求仍独立展示。命令失败后可展开并选择「查看项目变更」。[会话路由](../../domains/dashboard/agent-routes.ts) 通过 `GET /agent/sessions/:id/changes` 校验项目归属，再[只读查询](../../domains/dashboard/agent-workflow.ts)会话原工作树的 Native 和 Classic 变更名称，分别列出活跃和已归档变更。读取失败与空列表分开显示。
+
+消息提到 Comet change、项目变更或变更列表等关键词时，[连接层](../../domains/dashboard/agent-connections.ts) 也会把当轮查询结果提供给 Codex。查询不依赖本地命令执行服务，不附带提案正文或项目路径。工作流提案和确认由对应 Runtime 处理。
 
 ## 独立桌面应用
 
@@ -106,13 +114,13 @@ erDiagram
 
 应用观察按固定包身份关联 Creator 的本地和模型证据，另行显示历史或不可用的证据。读取详情只使用 SDK 观察入口和已保存的应用材料。运行中的创作、审批、重试与业务推进由 Agent 使用对应 Runtime；明确的分发操作交给应用领域。详见 [Any 过程观测](dashboard-any.zh.md)。
 
-| 职责                             | 源码入口                                                                                                                                                                                                                 |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| CLI、HTTP 与客户端               | [dashboard.ts](../../app/commands/dashboard.ts)、[server.ts](../../domains/dashboard/server.ts)、[界面](../../domains/dashboard/web/)                                                                                    |
-| Agent 设置、工作目录与事件流     | [Agent HTTP 路由](../../domains/dashboard/agent-routes.ts)、[工作流决定](../../domains/dashboard/agent-workflow.ts)、[聊天界面](../../domains/dashboard/web/src/dashboard-agent-chat.jsx)                                |
-| 版本检查、更新与发布说明         | [update-service.ts](../../domains/dashboard/update-service.ts)、[update-release-notes.ts](../../domains/dashboard/update-release-notes.ts)                                                                               |
-| Native/Classic Change 和摘要索引 | [native-collector.ts](../../domains/dashboard/native-collector.ts)、[collector.ts](../../domains/dashboard/collector.ts)、[summary-index.ts](../../domains/dashboard/summary-index.ts)                                   |
-| Any 和 Eval 的投影               | [application-collector.ts](../../domains/dashboard/application-collector.ts)、[application-evidence.ts](../../domains/dashboard/application-evidence.ts)、[eval-collector.ts](../../domains/dashboard/eval-collector.ts) |
+| 职责                             | 源码入口                                                                                                                                                                                                                                                                                                                             |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| CLI、HTTP 与客户端               | [dashboard.ts](../../app/commands/dashboard.ts)、[server.ts](../../domains/dashboard/server.ts)、[界面](../../domains/dashboard/web/)                                                                                                                                                                                                |
+| Agent 设置、工作目录与事件流     | [Agent HTTP 路由](../../domains/dashboard/agent-routes.ts)、[变更查询](../../domains/dashboard/agent-workflow.ts)、[聊天界面](../../domains/dashboard/web/src/dashboard-agent-chat.jsx)、[会话组件](../../domains/dashboard/web/src/agent-conversation.jsx)、[划词操作](../../domains/dashboard/web/src/agent-selection-toolbar.jsx) |
+| 版本检查、更新与发布说明         | [update-service.ts](../../domains/dashboard/update-service.ts)、[update-release-notes.ts](../../domains/dashboard/update-release-notes.ts)                                                                                                                                                                                           |
+| Native/Classic Change 和摘要索引 | [native-collector.ts](../../domains/dashboard/native-collector.ts)、[collector.ts](../../domains/dashboard/collector.ts)、[summary-index.ts](../../domains/dashboard/summary-index.ts)                                                                                                                                               |
+| Any 和 Eval 的投影               | [application-collector.ts](../../domains/dashboard/application-collector.ts)、[application-evidence.ts](../../domains/dashboard/application-evidence.ts)、[eval-collector.ts](../../domains/dashboard/eval-collector.ts)                                                                                                             |
 
 嵌入其他平台的入口由各自的插件维护。Claude Code 的 MCP 入口优先使用会话通过 MCP roots 提供的启动目录，缺少该目录时使用配置项目目录。它为对应项目或 worktree 启动本地 Dashboard，返回 Browser 能打开的地址。用户在 Dashboard 确认更新后，服务通过桌面进程 PATH 中的 Comet CLI 执行更新。ZCode 的启动入口连接 MCP 服务，服务通过现有 CLI 读取面板状态并启动完整 Dashboard。[Claude Code MCP 入口](../../plugin/claude/dashboard-mcp-server-entry.ts) · [ZCode MCP 入口](../../plugin/zcode/mcp-server-entry.ts) · [ZCode MCP 服务](../../plugin/zcode/mcp-server.ts)
 

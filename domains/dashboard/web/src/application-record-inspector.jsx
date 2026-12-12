@@ -9,6 +9,9 @@ import {
   BranchesOutlined,
   RightOutlined,
   ExportOutlined,
+  ExperimentOutlined,
+  DesktopOutlined,
+  FileProtectOutlined,
 } from '@ant-design/icons';
 import { t, systemText } from './dashboard-i18n.js';
 import { ApplicationStepDefinition } from './application-step-definition.jsx';
@@ -60,12 +63,6 @@ export function formatApplicationRecordType(value) {
     }[value] ?? value,
   );
 }
-const kindLabels = {
-  action: '执行动作',
-  decision: '用户决定',
-  evidence: '等待证据',
-  ready: '待执行工作',
-};
 const evidenceLabels = { local: '本地校验', model: '模型 Eval', host: 'Agent 平台验证' };
 const evidenceStates = {
   passed: '通过',
@@ -76,34 +73,72 @@ const evidenceStates = {
   unavailable: '无法读取',
   skipped: '已跳过',
 };
-export function ApplicationEvidenceCards({ detail, onEvidence }) {
+const evidenceIcons = {
+  local: FileProtectOutlined,
+  model: ExperimentOutlined,
+  host: DesktopOutlined,
+};
+export function ApplicationEvidenceCards({ detail, onEvidence, compact = false, sharedVersion }) {
+  const first = detail.evidence[0];
+  const shared =
+    compact &&
+    detail.evidence.length > 1 &&
+    detail.evidence.every(
+      (item) =>
+        item.summary === first.summary &&
+        item.status === first.status &&
+        item.version === first.version &&
+        item.sourceRunId === first.sourceRunId,
+    );
   return (
     <div className="any-evidence-cards">
-      {detail.evidence.map((e) => (
-        <button key={e.kind} className="any-evidence-card" onClick={() => onEvidence(e)}>
-          <span>
-            <b>{t(evidenceLabels[e.kind])}</b>
-            <Tag
-              color={
-                e.status === 'passed'
-                  ? 'success'
-                  : e.status === 'failed'
-                    ? 'error'
-                    : e.status === 'stale'
-                      ? 'warning'
-                      : undefined
-              }
-            >
-              {t(evidenceStates[e.status])}
-            </Tag>
-          </span>
-          <small>{systemText(e.summary)}</small>
-          <em>
-            {e.version ? `v${e.version}` : t('尚未生成版本')}
-            {e.sourceRunId ? ` · ${e.sourceRunId}` : ''}
-          </em>
-        </button>
-      ))}
+      {shared && (
+        <p className="any-evidence-summary">
+          {first.version ? <code>v{first.version}</code> : t('尚未生成版本')}
+          {first.sourceRunId && <code>{first.sourceRunId}</code>}
+          {systemText(first.summary)}
+        </p>
+      )}
+      {detail.evidence.map((e) => {
+        const Icon = evidenceIcons[e.kind] ?? FileTextOutlined;
+        const version = e.version
+          ? e.version === sharedVersion
+            ? null
+            : `v${e.version}`
+          : t('尚未生成版本');
+        return (
+          <button key={e.kind} className="any-evidence-card" onClick={() => onEvidence(e)}>
+            <span>
+              <b>
+                <Icon aria-hidden="true" />
+                {t(evidenceLabels[e.kind])}
+              </b>
+              <Tag
+                color={
+                  e.status === 'passed'
+                    ? 'success'
+                    : e.status === 'failed'
+                      ? 'error'
+                      : e.status === 'stale'
+                        ? 'warning'
+                        : undefined
+                }
+              >
+                {t(evidenceStates[e.status])}
+              </Tag>
+              <RightOutlined aria-hidden="true" />
+            </span>
+            {!shared && (
+              <>
+                <small>{systemText(e.summary)}</small>
+                {(version || e.sourceRunId) && (
+                  <em>{[version, e.sourceRunId].filter(Boolean).join(' · ')}</em>
+                )}
+              </>
+            )}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -116,6 +151,7 @@ export function ApplicationRecordInspector({
   onEvidence,
   onEvidenceTab,
   onAttempt,
+  children,
 }) {
   const motion = useDashboardMotion(
     `${detail?.summary?.locator ?? ''}:${record?.id ?? ''}`,
@@ -181,72 +217,66 @@ export function ApplicationRecordInspector({
   const artifacts = detail.artifacts.filter((a) => a.recordId === record.id);
   return (
     <div ref={motion} className="any-inspector-inner" data-dashboard-motion="detail">
-      <div className="any-panel-heading">
-        <b>{t('步骤详情')}</b>
-        <span>{t(kindLabels[record.kind])}</span>
-      </div>
       <div className="any-detail-content">
-        <h3>{record.title === record.stepId ? record.title : t(record.title)}</h3>
-        <ApplicationStatus value={record.status} />
-        <p>
-          {record.kind === 'action'
-            ? record.status === 'running'
-              ? t('已领取，等待原执行端回传结果；这不代表 Agent 当前在线。')
-              : record.status === 'unknown'
-                ? t('执行结果需要核对，保留原 Action 后由 Agent 继续。')
-                : (data.reason ?? data.outcome?.summary ?? t('保存的执行动作与回报'))
-            : record.kind === 'decision'
-              ? t('查看当前提案、选项及其对应决定')
+        <div className="any-step-title">
+          <h3>{record.title === record.stepId ? record.title : t(record.title)}</h3>
+          <ApplicationStatus value={record.status} />
+        </div>
+        <div className="any-step-meta">
+          <span>{formatApplicationRecordType(record.type)}</span>
+          <span>
+            {t('执行顺序')} {record.sequence === null ? t('尚未分配') : `#${record.sequence}`}
+          </span>
+          {record.attempt != null && (
+            <span>
+              {t('动作尝试')} {record.attempt}
+            </span>
+          )}
+        </div>
+        {record.kind !== 'decision' && (
+          <p>
+            {record.kind === 'action'
+              ? record.status === 'running'
+                ? t('已领取，等待原执行端回传结果；这不代表 Agent 当前在线。')
+                : record.status === 'unknown'
+                  ? t('执行结果需要核对，保留原 Action 后由 Agent 继续。')
+                  : (data.reason ?? data.outcome?.summary ?? t('保存的执行动作与回报'))
               : record.kind === 'evidence'
                 ? t('查看所需证据类型、回执与失效原因')
                 : t('此步骤已准备就绪，等待 Runtime 调度')}
-        </p>
+          </p>
+        )}
         {record.childLocator && (
           <Button block icon={<BranchesOutlined />} onClick={() => onChild(record)}>
             {t('进入子流程')}
           </Button>
         )}
-        <Descriptions
-          size="small"
-          column={1}
-          items={[
-            {
-              key: 'sequence',
-              label: t('执行顺序'),
-              children: record.sequence === null ? t('尚未分配') : `#${record.sequence}`,
-            },
-            {
-              key: 'type',
-              label: t('执行方式'),
-              children: formatApplicationRecordType(record.type),
-            },
-            { key: 'attempt', label: t('动作尝试'), children: record.attempt ?? t('不适用') },
-          ]}
-        />
         <ApplicationStepDefinition step={definitionStep} record={record} />
         {record.kind === 'decision' && (
-          <>
-            <h4>{t('提案与用户决定')}</h4>
-            <div className="any-choice-tags">
-              {(data.choices ?? []).map((choice) => (
-                <Tag key={choice}>
-                  {t(
-                    {
-                      approved: '批准',
-                      rejected: '拒绝',
-                      revise: '修订',
-                      skip: '跳过',
-                      cancel: '取消',
-                    }[choice] ?? choice,
-                  )}
-                </Tag>
-              ))}
-            </div>
+          <section className="any-step-decision">
+            {(data.choices?.length > 0 || data.decision) && <h4>{t('提案与用户决定')}</h4>}
+            {data.choices?.length > 0 && (
+              <div className="any-choice-tags">
+                {data.choices.map((choice) => (
+                  <Tag key={choice}>
+                    {t(
+                      {
+                        approved: '批准',
+                        rejected: '拒绝',
+                        revise: '修订',
+                        skip: '跳过',
+                        cancel: '取消',
+                      }[choice] ?? choice,
+                    )}
+                  </Tag>
+                ))}
+              </div>
+            )}
             {data.decision && <p>{t('已记录决定：{0}', [data.decision.choice])}</p>}
             <details key={record.id} className="any-proposal-disclosure">
               <summary>
+                {data.choices?.length || data.decision ? t('完整提案与决定') : t('提案与用户决定')}
                 <RightOutlined aria-hidden="true" />
-                {t('完整提案与决定')}
               </summary>
               <div className="any-proposal-body">
                 <pre>
@@ -270,7 +300,7 @@ export function ApplicationRecordInspector({
                   : '本页只读；决定必须由 Agent 按当前提案继续处理。',
               )}
             </div>
-          </>
+          </section>
         )}
         {record.kind === 'evidence' && (
           <>
@@ -334,17 +364,29 @@ export function ApplicationRecordInspector({
             ))}
           </>
         )}
-        <h4>{t('应用版本的验证证据')}</h4>
-        {detail.application ? (
-          <>
-            <ApplicationEvidenceCards detail={detail} onEvidence={onEvidence} />
-            <Button type="link" size="small" onClick={onEvidenceTab}>
-              {t('查看证据来源与历史')}
-            </Button>
-          </>
-        ) : (
-          <p className="any-muted">{t('应用尚未生成，暂时没有版本验证证据。')}</p>
-        )}
+
+        {children}
+        <section className="any-step-evidence">
+          <div className="any-step-section-title">
+            <h4>{t('验证证据')}</h4>
+            {detail.application?.version && <span>v{detail.application.version}</span>}
+          </div>
+          {detail.application ? (
+            <>
+              <ApplicationEvidenceCards
+                detail={detail}
+                onEvidence={onEvidence}
+                sharedVersion={detail.application.version}
+              />
+              <Button type="link" size="small" onClick={onEvidenceTab}>
+                {t('查看证据来源与历史')}
+                <RightOutlined />
+              </Button>
+            </>
+          ) : (
+            <p className="any-muted">{t('应用尚未生成，暂时没有版本验证证据。')}</p>
+          )}
+        </section>
         <Collapse
           size="small"
           ghost
@@ -372,9 +414,11 @@ export function ApplicationRecordInspector({
           ]}
         />
       </div>
-      <div className="any-inspector-foot">
-        {t(detail.archive ? '历史实验 · 只读' : '只读观测 · 决定与恢复由 Agent 继续')}
-      </div>
+      {record.kind !== 'decision' && (
+        <div className="any-inspector-foot">
+          {t(detail.archive ? '历史实验 · 只读' : '只读观测 · 决定与恢复由 Agent 继续')}
+        </div>
+      )}
     </div>
   );
 }

@@ -2,6 +2,7 @@ import {
   useWorkflowSummary,
   matchesSummary,
   SummaryFilterBar,
+  WorkflowSummaryCard,
   SummaryDetails,
 } from './workflow-summary.jsx';
 import {
@@ -165,10 +166,10 @@ const DASHBOARD_MONO_FONT_FAMILY = 'var(--font-mono)';
 const DASHBOARD_FONT_TOKENS = {
   fontSize: 14,
   fontSizeSM: 13,
-  fontSizeHeading1: 28,
-  fontSizeHeading2: 24,
-  fontSizeHeading3: 20,
-  fontSizeHeading4: 16,
+  fontSizeHeading1: 20,
+  fontSizeHeading2: 18,
+  fontSizeHeading3: 16,
+  fontSizeHeading4: 14,
   fontSizeHeading5: 14,
   fontWeightStrong: 600,
 };
@@ -531,11 +532,21 @@ export function App({
           colorFillAlter: theme === 'dark' ? '#182131' : '#f6f8fb',
           colorInfoBg: theme === 'dark' ? '#1a202b' : '#e6f4ff',
           colorInfoBorder: theme === 'dark' ? '#34597f' : '#91caff',
-          borderRadius: 12,
+          borderRadius: 7,
+          borderRadiusLG: 12,
+          motionDurationFast: '0.1s',
+          motionDurationMid: '0.16s',
+          motionDurationSlow: '0.22s',
+          colorPrimaryHover: theme === 'dark' ? '#99bcff' : '#2054c1',
           fontFamily: DASHBOARD_FONT_FAMILY,
           fontFamilyCode: DASHBOARD_MONO_FONT_FAMILY,
           ...DASHBOARD_FONT_TOKENS,
           ...scaledFontTokens,
+        },
+        components: {
+          Button: { fontWeight: 500, primaryShadow: 'none' },
+          Table: { headerBg: theme === 'dark' ? '#1a202b' : '#f7f9fc' },
+          Tabs: { horizontalItemGutter: 24 },
         },
       }}
     >
@@ -2167,6 +2178,7 @@ function DashboardApp({
             {chatSelected ? (
               <Suspense fallback={<LoadingState />}>
                 <DashboardAgentChat
+                  key={activeProjectId}
                   projectId={activeProjectId}
                   projectName={activeProject?.name}
                   config={agent.config}
@@ -2885,9 +2897,7 @@ function SectionHead({ title, hint }) {
   useDashboardLanguage();
   return (
     <div className="mb-4 mt-6 flex flex-wrap items-baseline gap-3 first:mt-2">
-      <h2 className="dashboard-section-heading text-[20px] font-semibold leading-[1.3] tracking-[-0.018em]">
-        {title}
-      </h2>
+      <h2 className="dashboard-section-heading">{title}</h2>
       <span className="dashboard-section-hint text-[13px] leading-5 text-muted">{hint}</span>
     </div>
   );
@@ -2962,7 +2972,7 @@ function ArtifactList({ change, onPreview }) {
   return (
     <article className="min-w-0 rounded-xl border border-border-soft bg-bg px-5 py-4">
       <div className="mb-4 flex items-baseline justify-between">
-        <h4 className="text-lg font-semibold tracking-tight">{t('关键产物')}</h4>
+        <h4 className="dashboard-section-title">{t('关键产物')}</h4>
         <span className="font-mono text-[13px] text-meta">
           {ready}/{total}
         </span>
@@ -3084,7 +3094,7 @@ function TaskProgress({ change }) {
   return (
     <article className="min-w-0 rounded-xl border border-border-soft bg-bg px-5 py-4">
       <div className="mb-4 flex items-baseline justify-between">
-        <h4 className="text-lg font-semibold tracking-tight">{t('任务进度')}</h4>
+        <h4 className="dashboard-section-title">{t('任务进度')}</h4>
         <span
           className={`rounded-full px-2 py-0.5 text-[13px] font-medium ${isComplete ? 'bg-ok-soft text-success' : 'bg-accent-soft text-accent'}`}
         >
@@ -3122,7 +3132,7 @@ function TaskProgress({ change }) {
             />
           </svg>
           <div className="absolute inset-0 flex flex-col items-center justify-center">
-            <span className="text-[26px] font-bold leading-none tabular-nums">
+            <span className="text-[26px] font-semibold leading-none tabular-nums">
               {Math.round(animatedPercent)}%
             </span>
             <span className="mt-0.5 text-[13px] text-muted">{t('完成度')}</span>
@@ -3133,21 +3143,21 @@ function TaskProgress({ change }) {
       {/* Stats row */}
       <div className="mt-4 flex items-center justify-center gap-6 text-center">
         <div>
-          <div className="text-[18px] font-bold leading-none tabular-nums">
+          <div className="text-[18px] font-semibold leading-none tabular-nums">
             {Math.round(animatedCompleted)}
           </div>
           <div className="mt-1 text-[13px] text-muted">{t('已完成')}</div>
         </div>
         <div className="h-6 w-px bg-border-soft" />
         <div>
-          <div className="text-[18px] font-bold leading-none tabular-nums">
+          <div className="text-[18px] font-semibold leading-none tabular-nums">
             {animatedRemainingValue}
           </div>
           <div className="mt-1 text-[13px] text-muted">{t('剩余')}</div>
         </div>
         <div className="h-6 w-px bg-border-soft" />
         <div>
-          <div className="text-[18px] font-bold leading-none tabular-nums">
+          <div className="text-[18px] font-semibold leading-none tabular-nums">
             {Math.round(animatedDoneSections)}/{totalSections}
           </div>
           <div className="mt-1 text-[13px] text-muted">{t('分组')}</div>
@@ -3314,7 +3324,7 @@ function Card({ title, tag, children }) {
   return (
     <article className="rounded-lg bg-bg p-5 shadow-card">
       <div className="mb-4 flex items-center gap-2">
-        <h4 className="text-lg font-semibold">{title}</h4>
+        <h4 className="dashboard-section-title">{title}</h4>
         {tag && (
           <span className="ml-auto rounded-full bg-surface px-3 py-1 text-xs text-fg-2">{tag}</span>
         )}
@@ -3515,7 +3525,7 @@ function ArtifactDrawer({ artifact, embedded = false, onClose }) {
         <header className="flex items-start gap-3 border-b border-border-soft p-5">
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-center gap-2">
-              <h2 className="min-w-0 truncate text-xl font-bold">{t(artifact.name)}</h2>
+              <h2 className="min-w-0 truncate dashboard-panel-title">{t(artifact.name)}</h2>
             </div>
             <div className="mt-1 flex items-center gap-1.5">
               {preview?.path && (
@@ -4243,7 +4253,7 @@ function ClassicWorkspaceEmptyDetail({ snapshot, tab, onTab }) {
   return (
     <AntCard
       className="change-detail classic-change-detail-empty min-w-0"
-      title={<h3 className="m-0 text-lg font-semibold">{title}</h3>}
+      title={<h3 className="dashboard-section-title">{title}</h3>}
     >
       <div className="dashboard-workspace-empty-detail text-center">
         <WorkflowEmptyIllustration />
@@ -4943,18 +4953,22 @@ function AntSidebar({
   const navigation = (
     <>
       {chatVisible && (
-        <Menu
-          className="dashboard-sidebar-menu"
-          mode="inline"
-          inlineCollapsed={collapsed}
-          inlineIndent={12}
-          selectedKeys={chatSelected ? ['chat'] : []}
-          items={[{ key: 'chat', icon: <MessageOutlined aria-hidden="true" />, label: t('聊天') }]}
-          onClick={() => {
-            onChat();
-            onClose();
-          }}
-        />
+        <div className="dashboard-sidebar-group">
+          <Menu
+            className="dashboard-sidebar-menu"
+            mode="inline"
+            inlineCollapsed={collapsed}
+            inlineIndent={12}
+            selectedKeys={chatSelected ? ['chat'] : []}
+            items={[
+              { key: 'chat', icon: <MessageOutlined aria-hidden="true" />, label: t('聊天') },
+            ]}
+            onClick={() => {
+              onChat();
+              onClose();
+            }}
+          />
+        </div>
       )}
       <div className="dashboard-sidebar-group">
         <div
@@ -5041,6 +5055,9 @@ function AntSidebar({
           }
           items={[
             ...pluginPages.map((page) => {
+              const builtIn = DASHBOARD_PLUGIN_NAV_PLACEHOLDERS.find(
+                (item) => item.pluginId === page.pluginId,
+              );
               const statusLabel = page.globallyDisabled
                 ? t('停用')
                 : page.projectPaused
@@ -5063,7 +5080,7 @@ function AntSidebar({
                   <span
                     className={`dashboard-plugin-menu-item${page.pending ? ' is-loading' : ''}`}
                   >
-                    <span>{t(page.label)}</span>
+                    <span>{builtIn?.label ?? t(page.label)}</span>
                     {statusLabel ? <Badge status="default" text={statusLabel} /> : null}
                   </span>
                 ),
@@ -5116,7 +5133,7 @@ function AntSidebar({
                   : (globalThis.__COMET_DASHBOARD_LOGO__ ?? '/favicon.png')
               }
               alt="Comet"
-              className="size-7 rounded-[7px]"
+              className="size-8 rounded-[7px]"
             />
             <div className="dashboard-sidebar-brand-copy" aria-hidden={collapsed}>
               <strong>Comet Dashboard</strong>
@@ -9572,7 +9589,7 @@ function PersonalMemoryCenter({ data, readOnly = false, demo = false, onInvoke, 
           <div
             ref={filterMotion}
             data-dashboard-motion="tab"
-            className={`dashboard-memory-table-body${visibleMemoryRecords.length >= 4 ? ' is-filled-page' : ''}`}
+            className="dashboard-memory-table-body"
             data-dashboard-scroll="personal-memory-list"
           >
             {memoryLoading && (
@@ -9617,11 +9634,7 @@ function PersonalMemoryCenter({ data, readOnly = false, demo = false, onInvoke, 
               <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={memoryEmptyDescription} />
             ) : (
               memoryGroups.map((group) => (
-                <section
-                  key={group.key}
-                  className="dashboard-memory-group"
-                  style={{ '--memory-group-records': group.records.length }}
-                >
+                <section key={group.key} className="dashboard-memory-group">
                   <div className="dashboard-memory-group-title">
                     <strong>{group.title}</strong>
                     <span>{group.records.length}</span>
@@ -10041,6 +10054,7 @@ function AntSummaryCards({ snapshot, summaryData, selectedKey, onAction }) {
       t('当前 Classic workflow'),
       t('进行中'),
       FlagOutlined,
+      'info',
     ],
     [
       t('已归档变更'),
@@ -10052,6 +10066,7 @@ function AntSummaryCards({ snapshot, summaryData, selectedKey, onAction }) {
           ? t('正在读取记录')
           : t('已完成'),
       CheckCircleOutlined,
+      snapshot.classicArchiveCountError ? 'danger' : 'neutral',
     ],
     [
       t('Verify 失败'),
@@ -10061,6 +10076,7 @@ function AntSummaryCards({ snapshot, summaryData, selectedKey, onAction }) {
       t('验证结果'),
       snapshot.summary.verifyFailed ? t('阻塞') : t('健康'),
       SafetyCertificateOutlined,
+      snapshot.summary.verifyFailed ? 'danger' : 'success',
     ],
     [
       t('未完成任务'),
@@ -10073,6 +10089,7 @@ function AntSummaryCards({ snapshot, summaryData, selectedKey, onAction }) {
       t('任务推进情况'),
       snapshot.summary.tasksIncomplete ? t('待办') : t('清零'),
       CheckOutlined,
+      snapshot.summary.tasksIncomplete ? 'warning' : 'success',
     ],
     [
       t('Git 未提交'),
@@ -10084,6 +10101,7 @@ function AntSummaryCards({ snapshot, summaryData, selectedKey, onAction }) {
           ? t('未提交')
           : t('干净'),
       BranchesOutlined,
+      snapshot.summary.dirtyFiles ? 'warning' : 'success',
     ],
   ];
   return (
@@ -10091,48 +10109,20 @@ function AntSummaryCards({ snapshot, summaryData, selectedKey, onAction }) {
       className="dashboard-summary-strip dashboard-overview-summary-strip"
       aria-label={t('项目概览')}
     >
-      {cards.map(([title, value, note, status, Icon], index) => (
-        <AntSummaryCard
+      {cards.map(([title, value, note, status, Icon, tone], index) => (
+        <WorkflowSummaryCard
           key={title}
           title={title}
           value={value}
           note={note}
           status={status}
           icon={Icon}
-          tone={`dashboard-summary-tone-${index + 1}`}
+          tone={tone}
           selected={selectedKey === ['active', 'archived', 'failed', 'tasks', 'git'][index]}
           onClick={() => onAction(['active', 'archived', 'failed', 'tasks', 'git'][index])}
         />
       ))}
     </section>
-  );
-}
-
-function AntSummaryCard({ title, value, note, status, icon: Icon, tone, selected, onClick }) {
-  useDashboardLanguage();
-  // 进入页面或数值变化时，从 0 滚动到目标值；数值不变则保持，避免每次自动刷新都重滚。
-  const animatedValue = useAnimatedNumber(value ?? 0, 850, value ?? 0);
-  return (
-    <button
-      type="button"
-      aria-pressed={selected}
-      className={`dashboard-overview-summary-card dashboard-summary-card dashboard-summary-metric-cell ${tone} ${selected ? 'dashboard-summary-primary' : ''}`}
-      onClick={onClick}
-    >
-      <div className="dashboard-summary-card-top">
-        <div className="min-w-0">
-          <div className="text-[13px] font-medium text-muted">{title}</div>
-          <div className="dashboard-summary-metric mt-1 text-[28px] font-semibold leading-none tabular-nums">
-            {value == null ? '—' : Math.round(animatedValue)}
-          </div>
-        </div>
-        <span className="dashboard-summary-icon" aria-hidden="true">
-          <Icon />
-        </span>
-      </div>
-      <span className="dashboard-summary-status">{status}</span>
-      <div className="mt-2 truncate text-[13px] text-meta">{note}</div>
-    </button>
   );
 }
 
@@ -10158,7 +10148,7 @@ function AntChangesExplorer({
       className="classic-changes-explorer min-w-0"
       title={
         <span>
-          {t('变更浏览器')} <Badge count={total} showZero className="ml-2" />
+          {t('变更工作区')} <Badge count={total} showZero />
         </span>
       }
     >
@@ -10268,6 +10258,7 @@ function DashboardChangeList({ visible, selectedId, onSelect, hasMore, pageLoadi
                 className={`dashboard-change-row ${dashboardChangeKey(change) === selectedId ? 'dashboard-change-row-selected' : ''}`}
                 type="text"
                 block
+                aria-pressed={dashboardChangeKey(change) === selectedId}
                 onClick={() => onSelect(dashboardChangeKey(change))}
               >
                 <div className="flex w-full items-center gap-2.5 text-left">

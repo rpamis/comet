@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Button, Descriptions, Select, Space, Switch } from 'antd';
+import { Alert, Button, Descriptions, Select, Space, Switch, Tooltip } from 'antd';
+import { ExclamationCircleOutlined } from '@ant-design/icons';
+import { AgentPlatformLabel, connectionOptions } from './agent-platform-label.jsx';
 import { agentRequest } from './dashboard-agent-data.js';
 import { t } from './dashboard-i18n.js';
 
@@ -26,7 +28,7 @@ const support = { supported: '支持', unsupported: '不支持', unknown: '待�
 const installation = { found: '已找到', 'not-found': '未找到', unknown: '待验证' };
 const authentication = { configured: '已配置', required: '需要登录', unknown: '待验证' };
 
-function PlatformDetails({ entry, details, directory }) {
+function PlatformDetails({ entry, details }) {
   const rows = [
     { key: 'protocol', label: t('候选协议'), children: entry.candidate.protocol },
     {
@@ -37,7 +39,6 @@ function PlatformDetails({ entry, details, directory }) {
   ];
   if (details) {
     rows.push(
-      { key: 'cwd', label: t('工作目录'), children: directory },
       { key: 'install', label: t('安装状态'), children: t(installation[details.installation]) },
       { key: 'system', label: t('系统'), children: details.system },
       {
@@ -77,8 +78,7 @@ function AgentPlatformCatalog({ projectId, enabled, onChecked }) {
   const url = `/api/dashboard/projects/${encodeURIComponent(projectId)}/agent`;
   const [platformId, setPlatformId] = useState(null);
   const [platforms, setPlatforms] = useState([]);
-  const [workspaces, setWorkspaces] = useState([]);
-  const [workspaceId, setWorkspaceId] = useState(null);
+  const [workspace, setWorkspace] = useState(null);
   const [details, setDetails] = useState(null);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState('');
@@ -88,7 +88,7 @@ function AgentPlatformCatalog({ projectId, enabled, onChecked }) {
       ([catalog, project]) => {
         if (current) {
           setPlatforms(catalog.platforms);
-          setWorkspaces(project.workspaces);
+          setWorkspace(project.workspaces.find(({ current }) => current));
         }
       },
       (failure) => {
@@ -100,10 +100,6 @@ function AgentPlatformCatalog({ projectId, enabled, onChecked }) {
     };
   }, [url]);
   const selected = platforms.find((entry) => entry.platformId === platformId);
-  const workspace =
-    workspaces.find(({ id }) => id === workspaceId) ??
-    workspaces.find(({ current }) => current) ??
-    workspaces[0];
 
   async function inspect() {
     setChecking(true);
@@ -125,18 +121,39 @@ function AgentPlatformCatalog({ projectId, enabled, onChecked }) {
 
   return (
     <div className="dashboard-agent-platforms">
-      <div className="dashboard-agent-setting">
-        <strong>{t('平台目录')}</strong>
-        <Space wrap>
+      <div className="dashboard-agent-platform-fields">
+        <div className="dashboard-agent-platform-heading">
+          <strong>{t('平台目录')}</strong>
+          <Tooltip
+            trigger={['hover', 'focus']}
+            title={
+              <>
+                {t('检查连接时使用顶部选中的项目。')}
+                {workspace && <div style={{ overflowWrap: 'anywhere' }}>{workspace.cwd}</div>}
+              </>
+            }
+          >
+            <Button
+              type="text"
+              size="small"
+              aria-label={t('工作目录')}
+              icon={<ExclamationCircleOutlined aria-hidden="true" />}
+            />
+          </Tooltip>
+        </div>
+        <div className="dashboard-agent-platform-actions">
           <Select
             aria-label={t('平台目录')}
+            virtual={false}
+            classNames={{ popup: { root: 'dashboard-agent-platform-menu' } }}
             placeholder={t('搜索平台')}
             showSearch={{
               filterOption: (query, option) => option.search.includes(query.toLowerCase().trim()),
             }}
             options={platforms.map(({ platformId, name, candidate }) => ({
               value: platformId,
-              label: name,
+              title: name,
+              label: <AgentPlatformLabel platformId={platformId} label={name} />,
               search: `${platformId} ${name} ${candidate.protocol}`.toLowerCase(),
             }))}
             value={platformId}
@@ -147,32 +164,16 @@ function AgentPlatformCatalog({ projectId, enabled, onChecked }) {
             }}
             disabled={checking}
           />
-          {workspaces.length > 1 && (
-            <Select
-              aria-label={t('工作目录')}
-              value={workspace?.id}
-              options={workspaces.map(({ id, cwd }) => ({ value: id, label: cwd }))}
-              onChange={(id) => {
-                setWorkspaceId(id);
-                setDetails(null);
-                setError('');
-              }}
-              disabled={checking}
-            />
-          )}
           <Button
             onClick={inspect}
             loading={checking}
             disabled={!enabled || !selected || !workspace}
-            title={workspace?.cwd}
           >
             {t('检查连接')}
           </Button>
-        </Space>
+        </div>
       </div>
-      {selected && (
-        <PlatformDetails entry={selected} details={details} directory={workspace?.cwd} />
-      )}
+      {selected && <PlatformDetails entry={selected} details={details} />}
       {error && <Alert type="error" description={error} />}
     </div>
   );
@@ -214,30 +215,38 @@ export function DashboardAgentSettings({ agent, projectId }) {
         <div className="dashboard-agent-setting">
           <div>
             <strong>{t('默认连接')}</strong>
-            <div>{t('仅用于新会话。')}</div>
+            <div>
+              {t(
+                enabled && !connections.length && config.defaultConnection
+                  ? '暂无可用连接'
+                  : '仅用于新会话。',
+              )}
+            </div>
           </div>
           <Select
             aria-label={t('默认连接')}
             allowClear
             disabled={!enabled || busy || closing || !connections.length}
-            placeholder={t('选择连接')}
-            options={connections.map(({ id, label }) => ({ value: id, label }))}
+            placeholder={t(enabled && !connections.length ? '暂无可用连接' : '选择连接')}
+            options={connectionOptions(connections)}
             value={
               config?.defaultConnection &&
               (connections.some(({ id }) => id === config.defaultConnection.id)
                 ? config.defaultConnection.id
                 : {
                     value: config.defaultConnection.id,
-                    label: config.defaultConnection.platformId,
+                    label: (
+                      <AgentPlatformLabel
+                        platformId={config.defaultConnection.platformId}
+                        label={config.defaultConnection.platformId}
+                      />
+                    ),
                   })
             }
             labelInValue
             onChange={(option) => agent.update({ defaultConnectionId: option?.value ?? null })}
           />
         </div>
-        {enabled && !connections.length && (
-          <div className="dashboard-agent-settings-note">{t('暂无可用连接')}</div>
-        )}
         {projectId && (
           <AgentPlatformCatalog
             key={projectId}

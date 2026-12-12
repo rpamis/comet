@@ -1,4 +1,4 @@
-import { SummaryFilterBar } from './workflow-summary.jsx';
+import { SummaryFilterBar, WorkflowSummaryCard } from './workflow-summary.jsx';
 import { t, localized, getDashboardLocale } from './dashboard-i18n.js';
 import { useDashboardLanguage } from './dashboard-language.jsx';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -20,7 +20,6 @@ import {
   nativeChangeBlockers,
   nativeChangeStatusPresentation,
 } from './native-status-presentation.js';
-import { useAnimatedNumber } from './use-animated-number.js';
 import { WorkflowPhaseTrack } from './phase-progress-indicator.jsx';
 import { DashboardWorkspaceRegion, WorkflowEmptyIllustration } from './workspace-layout.jsx';
 
@@ -588,6 +587,7 @@ function NativeSummaryCards({ native, loadedChanges = [], unavailable, selectedK
       t('当前 Native workflow'),
       active ? t('进行中') : t('清零'),
       FlagOutlined,
+      'info',
     ],
     [
       t('已归档变更'),
@@ -595,6 +595,7 @@ function NativeSummaryCards({ native, loadedChanges = [], unavailable, selectedK
       t('历史变更已归档'),
       archived ? t('已完成') : t('暂无'),
       CheckCircleOutlined,
+      'neutral',
     ],
     [
       t('正在执行'),
@@ -602,6 +603,7 @@ function NativeSummaryCards({ native, loadedChanges = [], unavailable, selectedK
       t('匹配当前 YAML 的本机任务'),
       running ? t('运行中') : t('空闲'),
       UserOutlined,
+      running ? 'success' : 'neutral',
     ],
     [
       t('失败或阻塞'),
@@ -609,6 +611,7 @@ function NativeSummaryCards({ native, loadedChanges = [], unavailable, selectedK
       t('全部活跃变更'),
       attention ? t('需处理') : t('健康'),
       SafetyCertificateOutlined,
+      attention ? 'danger' : 'success',
     ],
     [
       t('待验收项'),
@@ -616,6 +619,7 @@ function NativeSummaryCards({ native, loadedChanges = [], unavailable, selectedK
       t('全部活跃变更的验收条目'),
       pending ? t('待验证') : t('已处理'),
       ApartmentOutlined,
+      pending ? 'warning' : 'success',
     ],
   ];
   return (
@@ -623,15 +627,15 @@ function NativeSummaryCards({ native, loadedChanges = [], unavailable, selectedK
       className="dashboard-summary-strip dashboard-overview-summary-strip native-summary-strip"
       aria-label={t('项目概览')}
     >
-      {cards.map(([label, value, note, tag, Icon], index) => (
-        <NativeSummaryCard
+      {cards.map(([label, value, note, tag, Icon, tone], index) => (
+        <WorkflowSummaryCard
           key={label}
-          label={label}
+          title={label}
           value={index > 1 && unavailable ? null : value}
           note={note}
-          tag={tag}
+          status={tag}
           icon={Icon}
-          tone={`dashboard-summary-tone-${Math.min(index + 1, 5)}`}
+          tone={tone}
           selected={
             selectedKey === ['active', 'archived', 'running', 'attention', 'pending'][index]
           }
@@ -639,33 +643,6 @@ function NativeSummaryCards({ native, loadedChanges = [], unavailable, selectedK
         />
       ))}
     </section>
-  );
-}
-
-function NativeSummaryCard({ label, value, note, tag, icon: Icon, tone, selected, onClick }) {
-  useDashboardLanguage();
-  const animatedValue = useAnimatedNumber(value ?? 0, 850, value ?? 0);
-  return (
-    <button
-      type="button"
-      aria-pressed={selected}
-      className={`dashboard-overview-summary-card dashboard-summary-card dashboard-summary-metric-cell ${tone} ${selected ? 'dashboard-summary-primary' : ''}`}
-      onClick={onClick}
-    >
-      <div className="dashboard-summary-card-top">
-        <div className="min-w-0">
-          <div className="text-[13px] font-medium text-muted">{label}</div>
-          <div className="dashboard-summary-metric mt-1 text-[28px] font-semibold leading-none tabular-nums">
-            {value == null ? '—' : Math.round(animatedValue)}
-          </div>
-        </div>
-        <span className="dashboard-summary-icon" aria-hidden="true">
-          <Icon />
-        </span>
-      </div>
-      <span className="dashboard-summary-status">{tag}</span>
-      <div className="mt-2 truncate text-[13px] text-meta">{note}</div>
-    </button>
   );
 }
 
@@ -752,8 +729,8 @@ function NativeChangesExplorer({
     <aside className="native-changes-explorer flex min-h-0 flex-col rounded-lg border border-border bg-bg shadow-raised">
       <div className="native-changes-explorer-header flex flex-none items-center border-b border-border-soft">
         <h3 className="font-semibold">
-          {t('变更浏览器')}{' '}
-          <Badge count={String(badgeTotal)} showZero className="native-changes-count ml-2" />
+          {t('变更工作区')}{' '}
+          <Badge count={String(badgeTotal)} showZero className="native-changes-count" />
         </h3>
       </div>
       <div className="native-changes-explorer-body flex min-h-0 flex-1 flex-col">
@@ -954,7 +931,7 @@ const NativeChangeDetail = React.memo(function NativeChangeDetail({
       <div className="flex items-start gap-4 border-b border-border-soft px-5 py-4">
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-center gap-2">
-            <h3 className="truncate text-xl font-semibold">{change.name}</h3>
+            <h3 className="truncate dashboard-panel-title">{change.name}</h3>
             <Tooltip title={t('复制 Change 名称')}>
               <Button
                 type="text"
@@ -1039,7 +1016,7 @@ function NativeLoopRecoveryCard({ change }) {
   return (
     <article className="rounded-xl border border-border-soft bg-bg px-5 py-4">
       <div className="mb-4 flex items-center justify-between gap-3">
-        <h4 className="text-lg font-semibold tracking-tight">{t('循环与恢复')}</h4>
+        <h4 className="dashboard-section-title">{t('循环与恢复')}</h4>
         <Pill
           tone={
             local?.status === 'running'
@@ -1105,7 +1082,7 @@ function NativeScopeCard({ change }) {
   return (
     <article className="rounded-xl border border-border-soft bg-bg px-5 py-4">
       <div className="mb-4 flex items-center justify-between gap-3">
-        <h4 className="text-lg font-semibold tracking-tight">{t('变更范围')}</h4>
+        <h4 className="dashboard-section-title">{t('变更范围')}</h4>
         <span className="rounded-lg bg-surface px-3 py-1 font-mono text-xs text-fg-2">
           {specs?.total ?? 0}
           {t(' 个 capability')}
@@ -1148,7 +1125,7 @@ function ScopeMetric({ label, value, tone }) {
   }[tone];
   return (
     <div className="rounded-lg bg-surface-warm px-2 py-3">
-      <div className={`text-lg font-bold tabular-nums ${value ? toneClass : 'text-fg-2'}`}>
+      <div className={`text-lg font-semibold tabular-nums ${value ? toneClass : 'text-fg-2'}`}>
         {value}
       </div>
       <div className="mt-1 text-[13px] text-meta">{label}</div>
@@ -1192,7 +1169,7 @@ function NativeAcceptanceCard({ change }) {
       className="rounded-xl border border-border-soft bg-bg px-5 py-4"
     >
       <div className="flex flex-wrap items-center gap-3">
-        <h4 className="text-lg font-semibold tracking-tight">{t('验收状态')}</h4>
+        <h4 className="dashboard-section-title">{t('验收状态')}</h4>
         <Pill tone={acceptanceTone(acceptance)}>
           {progress ? t('{0}% 已处理', [progress.percent]) : t('无可移植验收数据')}
         </Pill>
@@ -1272,7 +1249,7 @@ function AcceptanceMetric({ label, value }) {
   useDashboardLanguage();
   return (
     <div>
-      <div className="text-xl font-bold tabular-nums">{value}</div>
+      <div className="text-xl font-semibold tabular-nums">{value}</div>
       <div className="mt-1 text-[13px] text-meta">{label}</div>
     </div>
   );
@@ -1286,7 +1263,7 @@ function NativeVerificationCard({ change }) {
   return (
     <article className="rounded-xl border border-border-soft bg-bg px-5 py-4">
       <div className="flex items-center justify-between gap-3">
-        <h4 className="text-lg font-semibold tracking-tight">{t('检查结果')}</h4>
+        <h4 className="dashboard-section-title">{t('检查结果')}</h4>
         <div className="flex flex-wrap items-center justify-end gap-2">
           {assurance && (
             <Tooltip title={assurance.description}>
@@ -1347,7 +1324,7 @@ function NativeBlockersCard({ blockers }) {
   return (
     <article className="rounded-xl border border-border-soft bg-bg px-5 py-4">
       <div className="flex items-center justify-between gap-3">
-        <h4 className="text-lg font-semibold tracking-tight">{t('阻塞项')}</h4>
+        <h4 className="dashboard-section-title">{t('阻塞项')}</h4>
         <Pill tone={blockers.length ? 'danger' : 'ok'}>
           {blockers.length ? t('{0} 项', [blockers.length]) : t('无阻塞')}
         </Pill>
@@ -1385,7 +1362,7 @@ function NativeHistoryCard({ history, overflow }) {
   return (
     <article className="rounded-xl border border-border-soft bg-bg px-5 py-4">
       <div className="flex items-center justify-between gap-3">
-        <h4 className="text-lg font-semibold tracking-tight">{t('执行历史')}</h4>
+        <h4 className="dashboard-section-title">{t('执行历史')}</h4>
         <span className="font-mono text-xs text-meta">
           {t('保留 ')}
           {history.length}
@@ -1436,7 +1413,7 @@ function NativeArtifactList({ artifacts, onPreview }) {
   return (
     <article className="rounded-xl border border-border-soft bg-bg px-5 py-4">
       <div className="mb-4 flex items-baseline justify-between">
-        <h4 className="text-lg font-semibold tracking-tight">{t('关键产物')}</h4>
+        <h4 className="dashboard-section-title">{t('关键产物')}</h4>
         <span className="font-mono text-[13px] text-meta">
           {ready}/{source.length}
         </span>
@@ -1488,7 +1465,7 @@ function NativePhaseStepper({ change }) {
   return (
     <article>
       <div className="mb-4 flex items-center gap-2">
-        <h4 className="text-lg font-semibold">{t('生命周期阶段')}</h4>
+        <h4 className="dashboard-section-title">{t('生命周期阶段')}</h4>
         <span className="ml-auto rounded-full bg-surface px-3 py-1 font-mono text-xs text-fg-2">
           {archived ? t('已归档') : t('当前 {0}', [PHASE_LABELS[change.phase] ?? t('状态异常')])}
         </span>
@@ -1521,7 +1498,7 @@ function NativeSidePanel({ change, git }) {
     <aside className="space-y-5">
       <section className="rounded-lg bg-bg p-5 shadow-raised">
         <div className="flex items-center justify-between gap-3">
-          <h3 className="text-lg font-semibold">{t('任务状态')}</h3>
+          <h3 className="dashboard-section-title">{t('任务状态')}</h3>
           <Pill tone={local?.status === 'running' ? 'info' : 'neutral'}>
             {local?.status === 'running' ? t('已领取任务') : t('业务检查点')}
           </Pill>
@@ -1540,7 +1517,7 @@ function NativeSidePanel({ change, git }) {
       </section>
       <section className="rounded-lg bg-bg p-5 shadow-raised">
         <div className="flex items-center justify-between gap-3">
-          <h3 className="text-lg font-semibold">{t('当前阻塞')}</h3>
+          <h3 className="dashboard-section-title">{t('当前阻塞')}</h3>
           <Pill tone={blockers.length ? 'danger' : 'ok'}>
             {blockers.length ? t('{0} 项', [blockers.length]) : t('无')}
           </Pill>
@@ -1551,7 +1528,7 @@ function NativeSidePanel({ change, git }) {
       </section>
       {git && (
         <section className="rounded-lg bg-bg p-5 shadow-raised">
-          <h3 className="text-lg font-semibold">{t('Git 摘要')}</h3>
+          <h3 className="dashboard-section-title">{t('Git 摘要')}</h3>
           <dl className="mt-4 space-y-3 text-sm">
             <SideFact label={t('分支')} value={git.branch ?? '—'} />
             <SideFact label="HEAD" value={git.head ?? '—'} />

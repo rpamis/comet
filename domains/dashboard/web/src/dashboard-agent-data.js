@@ -2,6 +2,33 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 const settingsPath = '/api/dashboard/agent';
 
+function modelKey(projectUrl, connectionId) {
+  return 'comet-agent-model:' + JSON.stringify([projectUrl, connectionId]);
+}
+
+export function readAgentModel(projectUrl, connectionId, storage) {
+  if (!connectionId) return;
+  try {
+    const saved = JSON.parse(
+      (storage ?? globalThis.localStorage).getItem(modelKey(projectUrl, connectionId)),
+    );
+    if (typeof saved?.id === 'string' && typeof saved.label === 'string') return saved;
+  } catch {
+    // The composer still works when the browser blocks local storage.
+  }
+}
+
+export function saveAgentModel(projectUrl, connectionId, model, storage) {
+  try {
+    (storage ?? globalThis.localStorage).setItem(
+      modelKey(projectUrl, connectionId),
+      JSON.stringify(model),
+    );
+  } catch {
+    // The current selection stays in React state.
+  }
+}
+
 export async function agentRequest(url, body) {
   const response = await fetch(
     url,
@@ -124,6 +151,7 @@ export function useDashboardAgent(available, chatOpen, settingsOpen) {
 export function projectAgentEvents(events) {
   const rows = [];
   const byId = new Map();
+  const activity = new Map();
   function upsert(key, initial, update) {
     const row = byId.get(key);
     if (row) Object.assign(row, update(row));
@@ -137,11 +165,20 @@ export function projectAgentEvents(events) {
       const key = JSON.stringify([turnId, 'message', data.messageId]);
       upsert(key, { ...data, cursor, turnId }, (row) => ({ text: row.text + data.text }));
     } else if (data.type === 'tool') {
+      let group = activity.get(turnId);
+      if (!group) {
+        group = { type: 'tool', cursor, turnId, tools: [] };
+        activity.set(turnId, group);
+        rows.push(group);
+      }
       const key = JSON.stringify([turnId, 'tool', data.toolId]);
-      upsert(key, { ...data, initialDetail: data.detail, cursor, turnId }, (row) => ({
-        ...data,
-        initialDetail: row.initialDetail ?? (data.status === 'running' ? data.detail : undefined),
-      }));
+      const tool = byId.get(key);
+      if (tool) Object.assign(tool, data);
+      else {
+        const item = { ...data, initialDetail: data.detail };
+        byId.set(key, item);
+        group.tools.push(item);
+      }
     } else if (data.type === 'interaction') {
       const key = JSON.stringify([turnId, 'interaction', data.request.id]);
       upsert(key, { ...data, cursor, turnId }, () => data);

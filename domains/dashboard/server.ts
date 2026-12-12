@@ -146,6 +146,7 @@ const MIME: Record<string, string> = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
 };
 
 /**
@@ -477,8 +478,9 @@ async function handleRequest(
       return;
     }
     if (isAgentProject && project.availability === 'available') {
-      const match = /^\/agent\/sessions\/([^/]+)\/(events|reply|stop|reconcile)$/u.exec(subpath);
-      const workflow = /^\/agent\/sessions\/([^/]+)\/(workflow|decision)$/u.exec(subpath);
+      const match = /^\/agent\/sessions\/([^/]+)\/(events|reply|stop|reconcile|changes)$/u.exec(
+        subpath,
+      );
       if (subpath === '/agent/platforms' && req.method === 'GET') {
         respondJson(res, req.method, 200, agent.platforms(url.searchParams.get('q') ?? undefined));
       } else if (subpath === '/agent/platforms/inspect' && req.method === 'POST') {
@@ -491,23 +493,17 @@ async function handleRequest(
             asObject(await readJsonBody(req), 'Agent platform'),
           ),
         );
-      } else if (workflow?.[2] === 'workflow' && (req.method === 'GET' || req.method === 'POST')) {
-        const input =
-          req.method === 'POST' ? asObject(await readJsonBody(req), 'Agent workflow') : undefined;
-        respondJson(res, req.method, 200, await agent.workflow(project.path, workflow[1], input));
-      } else if (workflow?.[2] === 'decision' && req.method === 'POST') {
+      } else if (match?.[2] === 'changes' && req.method === 'GET') {
+        respondJson(res, req.method, 200, await agent.changes(project.path, match[1]));
+      } else if (subpath === '/agent' && req.method === 'GET') {
+        respondJson(res, req.method, 200, agent.listProject(project.path));
+      } else if (subpath === '/agent/models' && req.method === 'POST') {
         respondJson(
           res,
           req.method,
           200,
-          await agent.decide(
-            project.path,
-            workflow[1],
-            asObject(await readJsonBody(req), 'Comet Run decision'),
-          ),
+          await agent.models(project.path, asObject(await readJsonBody(req), 'Agent models')),
         );
-      } else if (subpath === '/agent' && req.method === 'GET') {
-        respondJson(res, req.method, 200, agent.listProject(project.path));
       } else if (subpath === '/agent/send' && req.method === 'POST') {
         const result = await agent.send(
           project.path,
@@ -516,7 +512,12 @@ async function handleRequest(
         respondJson(res, req.method, 202, result);
       } else if (match && match[2] === 'events' && req.method === 'GET') {
         agent.subscribe(project.path, match[1], req, res);
-      } else if (match && match[2] !== 'events' && req.method === 'POST') {
+      } else if (
+        match &&
+        match[2] !== 'events' &&
+        match[2] !== 'changes' &&
+        req.method === 'POST'
+      ) {
         const result = await agent.interact(
           project.path,
           match[1],

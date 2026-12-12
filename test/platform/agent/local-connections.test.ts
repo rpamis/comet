@@ -93,6 +93,88 @@ it('does not offer a transport to a stopped service or a CLI that requires login
   });
 });
 
+it('publishes redacted Codex command details and failure diagnostics for the original turn', async () => {
+  const { catalog, cwd } = await setup(
+    'codex',
+    `
+    if (method === 'initialize') reply({});
+    if (method === 'account/read') reply({ account: { type: 'chatgpt' } });
+    if (method === 'config/read') reply({ config: {} });
+    if (method === 'thread/start') reply({ thread: { id: 'thread' } });
+    if (method === 'turn/start') {
+      if (params.input[0].text !== 'check' || !params.input[1].text.includes('dashboard-native-review')) process.exit(2);
+      reply({turn: { id: 'turn', status: 'inProgress' }});
+      const item = {id:'cmd',type:'commandExecution', command:'git status --short # token=not-public', status:'inProgress'};
+      const notification = {threadId:'thread', turnId:'turn', item};
+      event('item/started', notification);
+      event('item/completed', {...notification, item:{...item, status:'failed',exitCode:1,aggregatedOutput:'sandbox unavailable; password=not-public'}});
+      event('turn/completed', {threadId:'thread',turn:{id:'turn',status:'completed'}});
+    }
+  `,
+  );
+  const { connection } = await catalog.inspect('codex', { cwd });
+  const events: AgentTransportEvent[] = [];
+  await catalog
+    .resolveTransport(connection!)!
+    .send(
+      { ...context(cwd, connection!), projectContext: 'dashboard-native-review' },
+      'check',
+      (event) => events.push(event),
+    );
+  expect(events.filter((event) => event.type === 'tool')).toMatchObject([
+    { toolId: 'cmd', status: 'running', command: expect.stringContaining('git status') },
+    {
+      toolId: 'cmd',
+      status: 'failed',
+      exitCode: 1,
+      detail: expect.stringContaining('sandbox unavailable'),
+    },
+  ]);
+  expect(JSON.stringify(events)).not.toContain('not-public');
+});
+
+it('applies workspace write only to the selected Codex thread and turn', async () => {
+  const { catalog, cwd } = await setup(
+    'codex',
+    `
+    if (method === 'initialize') reply({});
+    if (method === 'account/read') reply({ account: { type: 'chatgpt' } });
+    if (method === 'config/read') reply({ config: { mcp_servers: { tool: {} } } });
+    if (method === 'thread/start' || method === 'thread/resume') {
+      if (params.sandbox !== 'workspace-write' || params.cwd !== process.cwd() ||
+          params.approvalPolicy !== 'never' || params.config.mcp_servers.tool.enabled !== false) process.exit(2);
+      reply({ thread: { id: params.threadId || 'thread' }, sandbox: {
+        type: params.threadId === 'blocked' ? 'readOnly' : 'workspaceWrite'
+      } });
+    }
+    if (method === 'turn/start') {
+      const p = params.sandboxPolicy;
+      if (params.threadId === 'blocked' || p.type !== 'workspaceWrite' || p.networkAccess !== false ||
+          !p.excludeSlashTmp || !p.excludeTmpdirEnvVar || p.writableRoots.length ||
+          params.cwd !== process.cwd() || params.approvalPolicy !== 'never') process.exit(3);
+      reply({ turn: { id: 'turn', status: 'completed' } });
+    }
+  `,
+  );
+  const details = await catalog.inspect('codex', { cwd });
+  expect(details.executionScopes).toEqual(['read-only', 'workspace-write']);
+  const transport = catalog.resolveTransport(details.connection!)!;
+  for (const prior of [undefined, 'thread', 'blocked']) {
+    const request = context(cwd, details.connection!, prior);
+    const events: AgentTransportEvent[] = [];
+    await transport.send(
+      { ...request, binding: { ...request.binding, executionScope: 'workspace-write' } },
+      'edit',
+      (event) => events.push(event),
+    );
+    expect(events.at(-1)).toMatchObject({
+      type: 'terminal',
+      status: prior === 'blocked' ? 'failed' : 'completed',
+    });
+    if (prior === 'blocked') expect(events).toHaveLength(1);
+  }
+});
+
 it('separates Codex handshake from a completed stream and resumes the exact thread', async () => {
   const { catalog, cwd } = await setup(
     'codex',
@@ -100,9 +182,15 @@ it('separates Codex handshake from a completed stream and resumes the exact thre
     if (method === 'initialize') reply({ userAgent: 'codex/1.19.3' });
     if (method === 'account/read') reply({ account: { type: 'chatgpt', email: 'private@example.org' }, requiresOpenaiAuth: true });
     if (method === 'config/read') reply({ config: { model: 'example-model', mcp_servers: { writeTool: { enabled: true } } } });
+    if (method === 'model/list') {
+      if (params.includeHidden !== false) process.exit(10);
+      reply(params.cursor === 'second' ? {data: [{id:'other',model:'pro',displayName:'Pro'}]} :
+        {data:[{id:'fast'}, {model:'private',hidden:true}], nextCursor:'second'});
+    }
     if (method === 'thread/start' || method === 'thread/resume') {
       if (params.cwd !== process.cwd() || params.sandbox !== 'read-only' || params.config.mcp_servers.writeTool.enabled !== false) process.exit(2);
       if (method === 'thread/resume' && params.threadId !== 'platform-thread') process.exit(3);
+      if (params.model !== (method === 'thread/resume' ? 'pro' : undefined)) process.exit(7);
       reply({ thread: { id: 'platform-thread' } });
     }
     if (method === 'thread/read') {
@@ -111,6 +199,7 @@ it('separates Codex handshake from a completed stream and resumes the exact thre
     }
     if (method === 'turn/start') {
       if (params.sandboxPolicy.type !== 'readOnly' || params.cwd !== process.cwd()) process.exit(5);
+      if (params.model !== (params.input[0].text === 'second' ? 'pro' : undefined)) process.exit(8);
       reply({ turn: { id: 'platform-turn', status: 'inProgress' } });
       const scope = { threadId: params.threadId, turnId: 'platform-turn' };
       event('item/agentMessage/delta', { ...scope, itemId: 'message-1', delta: params.input[0].text });
@@ -128,13 +217,21 @@ it('separates Codex handshake from a completed stream and resumes the exact thre
   });
   expect(JSON.stringify(details)).not.toContain('private@example.org');
   const transport = catalog.resolveTransport(details.connection!)!;
+  expect(await transport.listModels!(cwd)).toEqual([
+    { id: 'fast', label: 'fast' },
+    { id: 'pro', label: 'Pro' },
+  ]);
   expect(catalog.resolveTransport({ ...details.connection!, adapterId: 'other' })).toBeUndefined();
   for (const [prior, text] of [
     [undefined, 'first'],
     ['platform-thread', 'second'],
   ] as const) {
     const events: AgentTransportEvent[] = [];
-    await transport.send(context(cwd, details.connection!, prior), text, (e) => events.push(e));
+    await transport.send(
+      { ...context(cwd, details.connection!, prior), model: prior ? 'pro' : undefined },
+      text,
+      (e) => events.push(e),
+    );
     expect(events).toContainEqual({ type: 'references', platformSessionId: 'platform-thread' });
     expect(events).toContainEqual({ type: 'references', platformTurnId: 'platform-turn' });
     expect(events.filter((e) => e.type === 'message')).toEqual([

@@ -3,7 +3,10 @@
 import { act, createElement, type Ref, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApplicationObservationDrawer } from '../../../domains/dashboard/web/src/application-record-inspector.jsx';
+import {
+  ApplicationObservationDrawer,
+  ApplicationRecordInspector,
+} from '../../../domains/dashboard/web/src/application-record-inspector.jsx';
 
 let drawerProps: {
   afterOpenChange: (visible: boolean) => void;
@@ -57,6 +60,56 @@ afterEach(() => {
   trigger.remove();
   nextControl.remove();
   vi.unstubAllGlobals();
+});
+
+it('groups step status with the title and shows the shared evidence version once', () => {
+  const onEvidence = vi.fn();
+  const evidence = [
+    { kind: 'local', status: 'passed', version: '2.1.0', summary: 'Local checks' },
+    {
+      kind: 'model',
+      status: 'stale',
+      version: '2.0.0',
+      sourceRunId: 'review-one',
+      summary: 'Previous validation',
+    },
+    { kind: 'host', status: 'not-recorded', version: '2.1.0', summary: 'No report' },
+  ];
+  act(() =>
+    root.render(
+      createElement(ApplicationRecordInspector, {
+        detail: { application: { version: '2.1.0' }, evidence, artifacts: [] },
+        record: {
+          id: 'approval',
+          stepId: 'approve',
+          title: 'Publish',
+          type: 'ask_user',
+          sequence: 3,
+          status: 'waiting',
+          kind: 'decision',
+          attempt: null,
+        },
+        definitionStep: null,
+        onChild: vi.fn(),
+        onArtifact: vi.fn(),
+        onEvidence,
+        onEvidenceTab: vi.fn(),
+        onAttempt: vi.fn(),
+        children: createElement('div', { className: 'any-step-extra' }, 'History'),
+      }),
+    ),
+  );
+  expect(container.querySelector('.any-step-title h3')?.textContent).toBe('Publish');
+  expect(container.querySelector('.any-step-title .ant-tag')).not.toBeNull();
+  expect(container.querySelector('.any-step-meta')?.textContent).toContain('#3');
+  expect(container.querySelectorAll('.any-step-meta > span')).toHaveLength(2);
+  expect(container.querySelector('.any-step-extra + .any-step-evidence')).not.toBeNull();
+  expect(container.textContent?.match(/v2\.1\.0/gu)).toHaveLength(1);
+  expect(container.textContent).toContain('v2.0.0 · review-one');
+  const rows = container.querySelectorAll<HTMLButtonElement>('.any-evidence-card');
+  expect(rows).toHaveLength(3);
+  rows[1].click();
+  expect(onEvidence).toHaveBeenCalledWith(evidence[1]);
 });
 
 describe('Application observation drawer focus', () => {

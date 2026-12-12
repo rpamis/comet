@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -22,6 +22,7 @@ describe('Dashboard Agent interactions', () => {
   let base: string;
   let agent: string;
   let sends: string[];
+  let contexts: (string | undefined)[];
   let platformReplies: string[];
 
   async function request(url: string, input?: unknown) {
@@ -53,6 +54,7 @@ describe('Dashboard Agent interactions', () => {
     vi.spyOn(os, 'homedir').mockReturnValue(path.join(root, 'home'));
     await writeProjectConfig(project, defaultProjectConfig('docs'));
     sends = [];
+    contexts = [];
     platformReplies = [];
   });
 
@@ -67,6 +69,7 @@ describe('Dashboard Agent interactions', () => {
     const transport: AgentTransport = {
       executionScopes: ['read-only'],
       async send(context, message, emit) {
+        contexts.push(context.projectContext);
         sends.push(message);
         emit({
           type: 'references',
@@ -108,14 +111,14 @@ describe('Dashboard Agent interactions', () => {
     agent = '/api/dashboard/projects/' + encodeURIComponent(body.currentProjectId) + '/agent';
   }
 
-  async function chat(submissionId?: string) {
+  async function chat(submissionId?: string, text = 'ordinary chat') {
     await request('/api/dashboard/agent', { enabled: true });
     const { body } = await request(agent);
     const input = {
       workspaceId: body.workspaces[0].id,
       connectionId: 'fixture',
       executionScope: 'read-only',
-      text: 'ordinary chat',
+      text,
       submissionId,
     };
     const sent = await request(agent + '/send', input);
@@ -181,6 +184,29 @@ describe('Dashboard Agent interactions', () => {
     ).toMatchObject({ adapterId: 'codex-app-server' });
   });
 
+  it('keeps model discovery scoped to enabled connections and rejects unsupported overrides', async () => {
+    await start();
+    expect((await request(agent + '/models', { connectionId: 'fixture' })).status).toBe(409);
+    await request('/api/dashboard/agent', { enabled: true });
+    const { body } = await request(agent);
+    const target = { connectionId: 'fixture', workspaceId: body.workspaces[0].id };
+    expect(await request(agent + '/models', target)).toEqual({ status: 200, body: { models: [] } });
+    expect((await request(agent + '/models', { ...target, workspaceId: 'other' })).status).toBe(
+      409,
+    );
+    expect(
+      (
+        await request(agent + '/send', {
+          ...target,
+          executionScope: 'read-only',
+          text: 'hello',
+          model: 'unknown',
+        })
+      ).status,
+    ).toBe(409);
+    expect(sends).toEqual([]);
+  });
+
   it('returns a previous send receipt after restart without relaunching the platform', async () => {
     await start();
     const { input, sessionId, turnId } = await chat('original-send');
@@ -194,125 +220,96 @@ describe('Dashboard Agent interactions', () => {
     expect((await request(agent + '/send', { ...input, text: 'changed' })).status).toBe(409);
   });
 
-  it('routes an explicit decision only to the linked original Runtime Wait and reads its receipt on duplicate', async () => {
-    const { runtime, definition } = await workflow();
+  it('supplies the session workspace change index without a shell or a workflow decision', async () => {
+    const { runId, run } = await prepareDashboardAgentNativeWait(project);
+    for (const name of ['update-theme', 'archive/old-theme']) {
+      const dir = path.join(project, 'docs', 'openspec', 'changes', name);
+      await mkdir(dir, { recursive: true });
+      await writeFile(path.join(dir, '.comet.yaml'), 'phase: verify\n');
+    }
     await start();
-    const { sessionId, turnId } = await chat();
+    const question = '我当前项目有哪些comet change';
+    const { sessionId } = await chat(undefined, question);
     const target = agent + '/sessions/' + sessionId;
-    expect((await request(target + '/workflow')).body.workflow).toBeNull();
-    const run = await completeFixtureAction(
+    const result = await request(target + '/changes');
+    expect(result.status).toBe(200);
+    expect(result.body.native.active).toContain(runId);
+    expect(result.body.classic).toEqual({ active: ['update-theme'], archived: ['old-theme'] });
+    await vi.waitFor(() => expect(contexts[0]).toContain('update-theme'));
+    expect(sends).toEqual([question]);
+    expect(contexts[0]).toContain(runId);
+    expect(contexts[0]).not.toContain(project);
+    expect(contexts[0]).not.toContain('Approve a test workflow');
+    expect((await request(target + '/workflow')).status).toBe(404);
+    expect((await inspectNativeSdkRun(project, runId, { readOnly: true })).run).toEqual(run);
+    await chat();
+    expect(contexts[1]).toBeUndefined();
+  });
+
+  it('rejects workflow discovery and linking for Native, Classic and application runs in chat', async () => {
+    const { runtime, definition } = await workflow();
+    const draft = await runtime.start({ runId: 'second-draft', workflow: definition, input: {} });
+    const { runId, run } = await prepareDashboardAgentNativeWait(project);
+    await start();
+    const { sessionId } = await chat();
+    const target = agent + '/sessions/' + sessionId;
+    expect((await request(target + '/workflows')).status).toBe(404);
+    expect((await request(target + '/workflow')).status).toBe(404);
+    for (const link of [
+      { workflow: 'native', runId },
+      { workflow: 'classic', runId: 'update-theme' },
+      { workflow: 'application', applicationId: 'review-app', runId: draft.runId },
+    ]) {
+      expect((await request(target + '/workflow', link)).status).toBe(404);
+    }
+    expect((await request(agent)).body.sessions[0]).not.toHaveProperty('workflowLink');
+    expect((await inspectNativeSdkRun(project, runId, { readOnly: true })).run).toEqual(run);
+    expect(await runtime.inspect(draft.runId)).toEqual(draft);
+    expect(sends).toEqual(['ordinary chat']);
+  });
+
+  it('rejects switching, unlinking and decisions without changing the current change or pending proposals', async () => {
+    const { runtime, definition } = await workflow();
+    const draft = await completeFixtureAction(
       runtime,
       await runtime.start({ runId: 'review-original', workflow: definition, input: {} }),
       'draft',
-      { summary: 'Approve this exact draft', token: 'hidden' },
+      { summary: 'Approve this exact draft' },
     );
-    const other = await completeFixtureAction(
-      runtime,
-      await runtime.start({ runId: 'review-other', workflow: definition, input: {} }),
-      'draft',
-      { summary: 'A separate draft' },
+    const { runId, run, wait } = await prepareDashboardAgentNativeWait(project);
+    const current = path.join(project, '.comet', 'current-change.json');
+    const marker = await readFile(current, 'utf8');
+    await start();
+    const { sessionId } = await chat();
+    const target = agent + '/sessions/' + sessionId;
+    const native = { workflow: 'native', runId };
+    const app = { workflow: 'application', applicationId: 'review-app', runId: draft.runId };
+    expect((await request(target + '/workflow', { ...app, previous: native })).status).toBe(404);
+    expect((await request(target + '/workflow', { workflow: null, previous: app })).status).toBe(
+      404,
     );
-    const link = await request(target + '/workflow', {
-      workflow: 'application',
-      applicationId: 'review-app',
-      runId: run.runId,
-    });
-    expect(link.status).toBe(200);
-    const wait = run.waits[0]!;
-    const decision = {
-      waitId: wait.id,
-      proposalHash: wait.proposalHash,
-      revision: run.revision,
-      choice: 'approved',
-    };
-    expect(link.body.waits[0]).toMatchObject({
-      id: wait.id,
-      proposal: { outputs: { draft: { summary: 'Approve this exact draft' } } },
-      choices: ['approved', 'rejected'],
-    });
-    expect(JSON.stringify(link.body)).not.toContain('hidden');
-    expect(
-      (await request(target + '/reply', { turnId, requestId: wait.id, answer: 'approved' })).status,
-    ).toBe(400);
-    expect(
-      (await request(target + '/decision', { ...decision, waitId: other.waits[0]!.id })).status,
-    ).toBe(409);
-    expect(
-      (await request(target + '/decision', { ...decision, revision: run.revision - 1 })).status,
-    ).toBe(409);
-    expect((await request(target + '/decision', decision)).status).toBe(200);
-    const accepted = await runtime.inspect(run.runId);
-    expect(accepted.waits[0]!.decision?.choice).toBe('approved');
-    expect((await runtime.inspect(other.runId)).waits[0]!.status).toBe('pending');
-    expect(platformReplies).toEqual([]);
+    for (const [link, proposal, revision] of [
+      [native, wait, run.revision],
+      [app, draft.waits[0]!, draft.revision],
+    ] as const) {
+      expect(proposal.status).toBe('pending');
+      const decision = {
+        ...link,
+        waitId: proposal.id,
+        proposalHash: proposal.proposalHash,
+        revision,
+        choice: 'approved',
+      };
+      expect((await request(target + '/decision', decision)).status).toBe(404);
+    }
     await server.close();
     await start();
-    const restored = await request(agent + '/sessions/' + sessionId + '/decision', decision);
-    expect(restored.status).toBe(200);
-    expect(restored.body.waits[0].decision).toEqual({ choice: 'approved' });
-    expect(await runtime.inspect(run.runId)).toEqual(accepted);
-  });
-
-  it('records the original built-in Native Shape decision without claiming Build', async () => {
-    const { runId: name, run: before, wait } = await prepareDashboardAgentNativeWait(project);
-    expect(wait.status).toBe('pending');
-
-    await start();
-    const { sessionId } = await chat();
-    const target = agent + '/sessions/' + sessionId;
-    expect((await request(target + '/workflow', { workflow: 'native', runId: name })).status).toBe(
-      200,
-    );
-    const result = await request(target + '/decision', {
-      waitId: wait.id,
-      proposalHash: wait.proposalHash,
-      revision: before.revision,
-      choice: 'approved',
-    });
-    expect(result.status, JSON.stringify(result.body)).toBe(200);
-    const after = (await inspectNativeSdkRun(project, name, { readOnly: true })).run;
-    expect(after.waits.find(({ id }) => id === wait.id)?.decision?.choice).toBe('approved');
-    expect(
-      after.actions.filter(({ status }) => status === 'running' || status === 'unknown'),
-    ).toEqual([]);
+    expect((await request(target + '/workflow')).status).toBe(404);
+    expect((await request(agent)).body.sessions[0].id).toBe(sessionId);
+    expect((await inspectNativeSdkRun(project, runId, { readOnly: true })).run).toEqual(run);
+    expect(await runtime.inspect(draft.runId)).toEqual(draft);
+    expect(await readFile(current, 'utf8')).toEqual(marker);
+    expect(sends).toEqual(['ordinary chat']);
     expect(platformReplies).toEqual([]);
-  });
-
-  it('lets a linked Run be observed while its original Action is claimed elsewhere', async () => {
-    const { runtime, definition } = await workflow();
-    await start();
-    const { sessionId } = await chat();
-    const target = agent + '/sessions/' + sessionId;
-    let run = await completeFixtureAction(
-      runtime,
-      await runtime.start({ runId: 'busy-run', workflow: definition, input: {} }),
-      'draft',
-      'review me',
-    );
-    const action = run.actions.find(({ stepId }) => stepId === 'observe')!;
-    run = await runtime.claim({
-      runId: run.runId,
-      actionId: action.id,
-      attempt: action.attempt,
-      inputHash: action.inputHash,
-      executorId: 'external-worker',
-    });
-    const linked = await request(target + '/workflow', {
-      workflow: 'application',
-      applicationId: 'review-app',
-      runId: run.runId,
-    });
-    expect(linked.body.observeOnly).toBe(true);
-    expect(
-      (
-        await request(target + '/decision', {
-          waitId: run.waits[0]!.id,
-          proposalHash: run.waits[0]!.proposalHash,
-          revision: run.revision,
-          choice: 'approved',
-        })
-      ).status,
-    ).toBe(409);
-    expect(await runtime.inspect(run.runId)).toEqual(run);
   });
 });

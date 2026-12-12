@@ -86,7 +86,7 @@
 .change-trace-panel h4 {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 16px;
+  font-size: var(--dashboard-section-title-size);
   line-height: 1.5;
   font-weight: 600;
 }
@@ -223,7 +223,7 @@
 .change-trace-inspector h3 {
   margin: 5px 0 0;
   font-family: var(--font-display);
-  font-size: 20px;
+  font-size: var(--dashboard-panel-title-size);
   font-weight: 600;
   line-height: 1.4;
   overflow-wrap: anywhere;
@@ -253,6 +253,7 @@
   line-height: 1.5;
 }
 .change-trace-metrics dd {
+  font-family: var(--font-display);
   margin: 8px 0 0;
   color: var(--color-fg);
   font-size: 28px;
@@ -263,8 +264,7 @@
   overflow-wrap: anywhere;
 }
 .change-trace-metrics > div:first-child dd {
-  font-size: 36px;
-  letter-spacing: -0.04em;
+  font-size: var(--dashboard-metric-size);
 }
 .change-trace-metrics > div {
   display: flex;

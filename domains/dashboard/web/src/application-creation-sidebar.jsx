@@ -106,7 +106,7 @@ export function ApplicationCreationSidebar({ detail, hasRuns, onEvidence, onRuns
     <div className="any-creation-sidebar">
       <h3>{t('当前候选的验证证据')}</h3>
       {detail ? (
-        <ApplicationEvidenceCards detail={detail} onEvidence={onEvidence} />
+        <ApplicationEvidenceCards detail={detail} onEvidence={onEvidence} compact />
       ) : (
         <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('正在读取记录')} />
       )}

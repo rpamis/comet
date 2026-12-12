@@ -3,12 +3,12 @@
 }
 
 .dashboard-preferences-modal .ant-modal-header {
-  padding: 22px 26px 20px;
+  padding: 18px 24px 16px;
 }
 
 .dashboard-preferences-modal .dashboard-settings-modal-title-row > strong {
   font-family: var(--font-display);
-  font-size: 20px;
+  font-size: var(--dashboard-dialog-title-size);
   font-weight: 600;
   line-height: 1.4;
   letter-spacing: -0.015em;
@@ -71,7 +71,7 @@
 }
 
 .dashboard-preferences-modal .dashboard-settings-stack {
-  gap: 18px;
+  gap: 16px;
 }
 
 .dashboard-preferences-modal .dashboard-settings-section-head {
@@ -92,7 +92,7 @@
   margin: 0;
   color: var(--color-fg);
   font-family: var(--font-display);
-  font-size: 20px;
+  font-size: var(--dashboard-panel-title-size);
   font-weight: 600;
   line-height: 1.4;
   letter-spacing: -0.015em;
@@ -107,7 +107,7 @@
 }
 
 .dashboard-preferences-modal .dashboard-settings-panel {
-  padding: 18px 20px;
+  padding: 16px 20px;
   border: 1px solid var(--color-border);
   border-radius: 12px;
   background: var(--color-bg);
@@ -127,7 +127,7 @@
 .dashboard-preferences-modal .dashboard-appearance-field-copy h4 {
   color: var(--color-fg);
   font-family: var(--font-display);
-  font-size: 16px;
+  font-size: var(--dashboard-section-title-size);
   font-weight: 600;
   line-height: 1.5;
 }
@@ -141,9 +141,132 @@
   line-height: 1.6;
 }
 
+.dashboard-agent-settings {
+  container: agent-settings / inline-size;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.dashboard-agent-setting {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px 24px;
+  padding-block: 3px 18px;
+}
+.dashboard-agent-setting + .dashboard-agent-setting,
+.dashboard-agent-platforms {
+  border-top: 1px solid var(--color-border-soft);
+  padding-top: 18px;
+}
+.dashboard-agent-settings strong {
+  display: block;
+  color: var(--color-fg);
+  font-size: 14px;
+  font-weight: 500;
+}
+.dashboard-agent-setting strong + div {
+  margin-top: 4px;
+  color: var(--color-muted);
+  font-size: 13px;
+}
+.dashboard-agent-setting .ant-select {
+  width: 280px;
+}
+.dashboard-agent-platforms {
+  display: grid;
+  gap: 16px;
+  padding-bottom: 4px;
+}
+.dashboard-agent-platform-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: 10px 24px;
+  align-items: center;
+}
+.dashboard-agent-platform-heading {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.dashboard-agent-platform-heading .ant-btn {
+  color: var(--color-muted);
+}
+.dashboard-agent-platform-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+.dashboard-agent-settings .ant-select,
+.dashboard-agent-platform-actions > .ant-btn {
+  height: 36px;
+  border-radius: 8px;
+}
+.dashboard-agent-platform-details {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px 16px;
+  border-radius: 9px;
+  background: var(--color-surface-warm);
+  color: var(--color-fg-2);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.dashboard-agent-platform-details a {
+  justify-self: start;
+}
+.dashboard-agent-platform-details .ant-descriptions-item-content {
+  overflow-wrap: anywhere;
+}
+.dashboard-agent-platform-label {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+.dashboard-agent-platform-label img {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+}
+:is([data-theme='dark'], :host([data-theme='dark'])) .dashboard-agent-platform-label img {
+  background: white;
+  box-shadow: 0 0 0 2px white;
+  border-radius: 4px;
+  margin-inline: 2px;
+}
+.dashboard-agent-platform-label > span:last-child {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.dashboard-agent-platform-menu .ant-select-item-option {
+  min-height: 38px;
+  align-items: center;
+}
+.dashboard-agent-platform-menu .dashboard-agent-platform-label > span:last-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@container agent-settings (width < 27em) {
+  .dashboard-agent-setting:has(.ant-select),
+  .dashboard-agent-platform-fields,
+  .dashboard-agent-platform-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dashboard-agent-setting .ant-select,
+  .dashboard-agent-platform-actions > .ant-btn {
+    width: 100%;
+  }
+}
+
 .dashboard-preferences-modal .dashboard-memory-setting {
-  min-height: 64px;
-  padding-block: 15px;
+  min-height: 60px;
+  padding-block: 12px;
   gap: 24px;
 }
 
@@ -268,7 +391,7 @@
 .dashboard-type-preview strong {
   color: var(--color-fg);
   font-family: var(--font-display);
-  font-size: 20px;
+  font-size: var(--dashboard-panel-title-size);
   font-weight: 600;
   line-height: 1.4;
 }

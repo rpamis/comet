@@ -66,6 +66,126 @@ async function readWorkspaceLayoutSource(): Promise<string> {
 }
 
 describe('dashboard web source contracts', () => {
+  it('uses the current Dashboard workspace without directory controls in either chat composer', async () => {
+    const chat = await fs.readFile('domains/dashboard/web/src/dashboard-agent-chat.jsx', 'utf8');
+    expect(chat).not.toContain("t('工作目录')");
+    expect(chat).not.toContain('onWorkspace');
+    expect(chat).toContain('const workspace = workspaces.find(({ current }) => current);');
+    expect(chat).toContain('workspaceId: workspace.id');
+    expect(chat).toContain('binding?.cwd');
+  });
+
+  it('checks Agent connections in the current project with a directory hint instead of a picker', async () => {
+    const settings = await fs.readFile(
+      'domains/dashboard/web/src/dashboard-agent-settings.jsx',
+      'utf8',
+    );
+    expect(settings).toContain('project.workspaces.find(({ current }) => current)');
+    expect(settings).toContain('workspaceId: workspace.id');
+    expect(settings).not.toContain('setWorkspaceId');
+    expect(settings).not.toContain('workspaces[0]');
+    expect(settings).toContain('ExclamationCircleOutlined');
+    expect(settings).toContain('workspace.cwd');
+  });
+
+  it('keeps both halves of the Agent composer toolbar on one line', async () => {
+    const styles = postcss.parse(
+      await fs.readFile('domains/dashboard/web/src/dashboard-agent.css', 'utf8'),
+    );
+    const groups = [
+      '.dashboard-agent-compose-actions',
+      '.dashboard-agent-connection',
+      '.dashboard-agent-composer-actions',
+    ];
+    const rows = new Set<string>();
+    styles.walkRules((rule) => {
+      for (const selector of rule.selectors.filter((item) => groups.includes(item))) {
+        rule.walkDecls((decl) => {
+          if (decl.prop === 'align-items' && decl.value === 'center') rows.add(selector);
+          if (decl.prop === 'flex-wrap') expect(decl.value).toBe('nowrap');
+          if (decl.prop === 'flex-basis') expect(decl.value).not.toBe('100%');
+        });
+      }
+    });
+    expect(rows).toEqual(new Set(groups));
+  });
+
+  it('keeps Agent composer focus on a single neutral border', async () => {
+    const styles = postcss.parse(
+      await fs.readFile('domains/dashboard/web/src/dashboard-agent.css', 'utf8'),
+    );
+    const focus = new Map<string, string>();
+    styles.walkDecls((decl) => {
+      if (
+        decl.parent?.type === 'rule' &&
+        decl.parent.selector.startsWith('.dashboard-agent-composer') &&
+        decl.parent.selector.includes(':focus')
+      ) {
+        focus.set(decl.parent.selector + ' ' + decl.prop, decl.value);
+      }
+    });
+    expect(focus.get('.dashboard-agent-composer:focus-within border-color')).toContain(
+      'var(--color-muted)',
+    );
+    expect(focus.has('.dashboard-agent-composer:focus-within box-shadow')).toBe(false);
+    for (const property of ['outline', 'box-shadow', 'border']) {
+      expect(
+        focus.get('.dashboard-agent-composer textarea:is(:focus, :focus-visible) ' + property),
+      ).toBe('none');
+    }
+  });
+
+  it('separates Chat from the next sidebar group', async () => {
+    const source = await readDashboardSource();
+    const chat = source.slice(
+      source.indexOf('{chatVisible && ('),
+      source.indexOf('aria-label={workflowSource'),
+    );
+    expect(chat).toMatch(
+      /<div className="dashboard-sidebar-group">\s*<Menu[\s\S]*key: 'chat'[\s\S]*<\/div>\s*\)\}\s*<div className="dashboard-sidebar-group">/u,
+    );
+    const styles = postcss.parse(await readDashboardStyles());
+    let spacing;
+    styles.walkDecls('margin-top', (decl) => {
+      if (
+        decl.parent?.type === 'rule' &&
+        decl.parent.selectors.includes('.dashboard-sidebar-group + .dashboard-sidebar-group')
+      )
+        spacing = decl.value;
+    });
+    expect(spacing).toBe('20px');
+  });
+
+  it('loads Agent settings layout before opening chat', async () => {
+    const source = await readDashboardSource();
+    expect(source).toContain("import './dashboard-settings.css'");
+    const styles = postcss.parse(
+      await fs.readFile('domains/dashboard/web/src/dashboard-settings.css', 'utf8'),
+    );
+    const displays = new Map<string, string>();
+    styles.walkDecls('display', (decl) => {
+      if (decl.parent?.type === 'rule') displays.set(decl.parent.selector, decl.value);
+    });
+    expect(displays.get('.dashboard-agent-setting')).toBe('grid');
+    expect(displays.get('.dashboard-agent-platform-fields')).toBe('grid');
+  });
+
+  it('maps every Agent catalog platform to its bundled brand mark', async () => {
+    const { agentPlatforms } = await import('../../../platform/agent/platform-candidates.js');
+    const { platformLogo } =
+      await import('../../../domains/dashboard/web/src/agent-platform-logos.js');
+    const icons = new Set<string>();
+    for (const { platformId } of agentPlatforms) {
+      const src = platformLogo(platformId);
+      expect(src, platformId).toMatch(/^\/(?!\/)|^data:image\//);
+      icons.add(src);
+    }
+    expect(icons.size).toBe(agentPlatforms.length - 2);
+    expect(platformLogo('antigravity2')).toBe(platformLogo('antigravity'));
+    expect(platformLogo('trae-cn')).toBe(platformLogo('trae'));
+    expect(platformLogo('unknown')).toBeUndefined();
+  });
+
   it.runIf(websiteCheckoutAvailable)(
     'passes the homepage language through to the embedded Dashboard',
     async () => {
@@ -117,7 +237,9 @@ describe('dashboard web source contracts', () => {
     const source = await readDashboardSource();
 
     expect(source).toContain("useState(() => (useDemo ? 'classic' : null))");
-    expect(source).toContain('pluginSelection || !workflow ? [] : [workflow]');
+    expect(source.replace(/\s+/gu, ' ')).toContain(
+      'chatSelected || evalSelected || contextUsageSelected || pluginSelection || !workflow ? [] : [workflow]',
+    );
     expect(source).toContain("workflow === 'classic' ? (");
     expect(source).toContain(
       'setWorkflow(readDashboardNavigation().workflow ?? initialWorkflow.workflow)',
@@ -230,6 +352,22 @@ describe('dashboard web source contracts', () => {
     expect(styles).toMatch(
       /\.dashboard-memory-table-row\.is-selected,[\s\S]*?background: color-mix\([\s\S]*?box-shadow: inset 2px 0 var\(--color-fg-2\);/,
     );
+  });
+
+  it('lets the personal memory pane grow without distributing spare height to records', async () => {
+    const styles = postcss.parse(await readDashboardStyles());
+    const growing: string[] = [];
+    styles.walkDecls(/^flex(-grow)?$/, (decl) => {
+      if (decl.parent?.type !== 'rule' || /^(0|none|initial)(\s|$)/.test(decl.value)) return;
+      for (const selector of decl.parent.selectors) {
+        if (/\.dashboard-memory-(table-body|group|table-row)$/.test(selector))
+          growing.push(selector);
+      }
+    });
+    expect(growing).toContain('.dashboard-memory-workspace .dashboard-memory-table-body');
+    expect(
+      growing.filter((selector) => !selector.endsWith('.dashboard-memory-table-body')),
+    ).toEqual([]);
   });
 
   it('uses server-side memory search and bounded pagination with stale-response protection', async () => {

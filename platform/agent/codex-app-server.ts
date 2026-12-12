@@ -1,4 +1,5 @@
 import { getCurrentVersion } from '../version/version.js';
+import { redactCommandOutput } from '../process/redact-command-output.js';
 import {
   AgentRpc,
   deferred,
@@ -9,10 +10,9 @@ import {
   type RpcMessage,
 } from './agent-rpc.js';
 import type { AgentExecutable, LocalAgentAdapter } from './adapter.js';
-import type { AgentTerminalStatus, AgentTransportEvent } from './transport.js';
+import type { AgentOption, AgentTerminalStatus, AgentTransportEvent } from './transport.js';
 
 const approvalPolicy = 'never';
-const startOptions = { approvalPolicy, sandbox: 'read-only' };
 const launchArgs = [
   'app-server',
   '--disable',
@@ -53,6 +53,16 @@ const toolTitles: ReadonlyMap<string, string> = new Map([
   ['webSearch', 'Web search'],
   ['imageView', 'Image view'],
 ]);
+
+function commandText(value: unknown) {
+  const text = asString(value)?.trim();
+  if (!text) return;
+  const redacted = redactCommandOutput(text).replace(
+    /(\b(?:token|password|secret|api[-_]?key)\s*(?:[=:]\s*|\s+)["']?)[^\s"',}]+/giu,
+    '$1[redacted]',
+  );
+  return redacted.length > 4096 ? redacted.slice(0, 4096) + '…' : redacted;
+}
 
 function observeTurn(
   rpc: AgentRpc,
@@ -107,17 +117,31 @@ function observeTurn(
       const status =
         message.method === 'item/started'
           ? 'running'
-          : item.status === 'failed' || item.status === 'declined'
+          : item.status === 'failed' ||
+              item.status === 'declined' ||
+              (typeof item.exitCode === 'number' && item.exitCode !== 0)
             ? 'failed'
             : 'completed';
-      emit({ type: 'tool', toolId: itemId, title, status });
+      if (itemType === 'commandExecution') {
+        const command = commandText(item.command);
+        const detail = status === 'failed' ? commandText(item.aggregatedOutput) : undefined;
+        emit({
+          type: 'tool',
+          toolId: itemId,
+          title,
+          status,
+          ...(command && { command }),
+          ...(typeof item.exitCode === 'number' && { exitCode: item.exitCode }),
+          ...(detail && { detail }),
+        });
+      } else emit({ type: 'tool', toolId: itemId, title, status });
     }
   };
 }
 
 export const codexAppServer: LocalAgentAdapter = {
   protocol: 'codex-app-server',
-  executionScopes: ['read-only'],
+  executionScopes: ['read-only', 'workspace-write'],
   async inspect(executable, cwd) {
     const rpc = new AgentRpc(executable, launchArgs, { cwd, signal: AbortSignal.timeout(15_000) });
     try {
@@ -155,14 +179,36 @@ export const codexAppServer: LocalAgentAdapter = {
     return {
       executionScopes: codexAppServer.executionScopes,
       supportsFollowUp: true,
+      async listModels(cwd) {
+        const rpc = new AgentRpc(executable, launchArgs, {
+          cwd,
+          signal: AbortSignal.timeout(15_000),
+        });
+        try {
+          await initialize(rpc);
+          const models: AgentOption[] = [];
+          let cursor: string | undefined;
+          do {
+            const page = record(await rpc.request('model/list', { cursor, includeHidden: false }));
+            for (const entry of fields(page.data)) {
+              const id = asString(entry.model) ?? asString(entry.id);
+              if (id && entry.hidden !== true)
+                models.push({ id, label: asString(entry.displayName) ?? id });
+            }
+            cursor = asString(page.nextCursor);
+          } while (cursor);
+          return models;
+        } finally {
+          await rpc.dispose();
+        }
+      },
       async send(context, text, emit) {
         const {
           binding: { cwd, executionScope },
           signal,
           platformSessionId,
         } = context;
-        if (executionScope !== 'read-only')
-          throw new Error('Codex requires a read-only Comet session.');
+        const write = executionScope === 'workspace-write';
         const rpc = new AgentRpc(executable, launchArgs, { cwd, signal });
         const reference = deferred<TurnReference | undefined>();
         active.set(context.turnId, { rpc, turn: reference.promise });
@@ -172,9 +218,31 @@ export const codexAppServer: LocalAgentAdapter = {
             if (id !== undefined) void rpc.refuse(id).catch(rpc.close);
           };
           const effective = record(await rpc.request('config/read', { cwd, includeLayers: false }));
-          const servers = Object.keys(record(record(effective.config).mcp_servers));
+          const config = record(effective.config);
+          const servers = Object.keys(record(config.mcp_servers));
           const mcpServers = Object.fromEntries(servers.map((name) => [name, { enabled: false }]));
-          const threadParams = { ...startOptions, cwd, config: { mcp_servers: mcpServers } };
+          const threadParams = {
+            approvalPolicy,
+            sandbox: executionScope,
+            cwd,
+            model: context.model,
+            config: {
+              mcp_servers: mcpServers,
+              ...(write && {
+                sandbox_workspace_write: {
+                  writable_roots: [],
+                  network_access: false,
+                  exclude_tmpdir_env_var: true,
+                  exclude_slash_tmp: true,
+                },
+              }),
+              ...(write &&
+                process.platform === 'win32' &&
+                !record(config.windows).sandbox && {
+                  windows: { sandbox: 'elevated' },
+                }),
+            },
+          };
           const threadResult = platformSessionId
             ? await rpc.request('thread/resume', {
                 ...threadParams,
@@ -182,6 +250,18 @@ export const codexAppServer: LocalAgentAdapter = {
                 excludeTurns: true,
               })
             : await rpc.request('thread/start', threadParams);
+          const sandbox = record(record(threadResult).sandbox);
+          if (
+            write ? sandbox.type !== 'workspaceWrite' : sandbox.type && sandbox.type !== 'readOnly'
+          ) {
+            emit({
+              type: 'terminal',
+              status: 'failed',
+              message:
+                'Codex did not grant the selected sandbox mode. Check the local Codex sandbox configuration.',
+            });
+            return;
+          }
           const threadId = asString(record(record(threadResult).thread).id);
           if (!threadId || (platformSessionId && platformSessionId !== threadId)) {
             throw new Error('Codex returned an unexpected thread.');
@@ -194,10 +274,24 @@ export const codexAppServer: LocalAgentAdapter = {
           rpc.onMessage = (message) => queued.push(message);
           const turnResult = await rpc.request('turn/start', {
             threadId,
+            model: context.model,
             cwd,
             approvalPolicy,
-            sandboxPolicy: { type: 'readOnly' },
-            input: [{ type: 'text', text, text_elements: [] }],
+            sandboxPolicy: write
+              ? {
+                  type: 'workspaceWrite',
+                  writableRoots: [],
+                  networkAccess: false,
+                  excludeTmpdirEnvVar: true,
+                  excludeSlashTmp: true,
+                }
+              : { type: 'readOnly' },
+            input: [
+              { type: 'text', text, text_elements: [] },
+              ...(context.projectContext
+                ? [{ type: 'text', text: '\n\n' + context.projectContext, text_elements: [] }]
+                : []),
+            ],
           });
           const turn = record(record(turnResult).turn);
           const turnId = asString(turn.id);

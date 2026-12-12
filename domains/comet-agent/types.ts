@@ -14,7 +14,7 @@ export interface AgentSettings {
   readonly defaultConnection: AgentConnection | null;
 }
 
-export type AgentOperation = 'read' | 'send' | 'reply' | 'stop' | 'reconcile' | 'link-workflow';
+export type AgentOperation = 'read' | 'send' | 'reply' | 'stop' | 'reconcile';
 
 export interface AgentPluginOptions {
   readonly dataDir: string;
@@ -33,12 +33,12 @@ export interface AgentWorkspace {
 
 export type AgentSendInput = {
   readonly text: string;
+  readonly model?: string;
   readonly submissionId?: string;
-} & ((AgentWorkspace & { readonly connection?: AgentConnection }) | { readonly sessionId: string });
-
-export type AgentWorkflowLink =
-  | { readonly workflow: 'native' | 'classic'; readonly runId: string }
-  | { readonly workflow: 'application'; readonly applicationId: string; readonly runId: string };
+} & (
+  | (AgentWorkspace & { readonly connection?: AgentConnection })
+  | { readonly sessionId: string; readonly executionScope?: AgentExecutionScope }
+);
 
 export interface AgentSendReceipt {
   readonly sessionId: string;
@@ -55,6 +55,8 @@ export interface AgentInteractionState {
 
 export interface AgentTurn {
   readonly id: string;
+  readonly executionScope?: AgentExecutionScope;
+  readonly model?: string;
   readonly sessionId: string;
   readonly status: AgentTurnStatus;
   readonly platformTurnId?: string;
@@ -68,7 +70,6 @@ export interface AgentSession {
   readonly createdAt: string;
   readonly title: string;
   readonly latestTurnId: string;
-  readonly workflowLink?: AgentWorkflowLink;
   readonly platformSessionId?: string;
 }
 
@@ -105,7 +106,6 @@ export type AgentErrorCode =
   | 'forbidden'
   | 'unsupported'
   | 'submission-conflict'
-  | 'workflow-conflict'
   | 'invalid-message'
   | 'unknown-session'
   | 'active-turn'

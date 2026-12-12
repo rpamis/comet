@@ -104,7 +104,7 @@ export type AgentConnectionModel = {
 export type AgentConnectionStatus = 'upstream-unavailable' | 'not-found' | 'pending-adapter' | 'scope-unavailable' | 'check-failed' | 'needs-login' | 'protocol-ready' | 'verified';
 
 // @public (undocumented)
-export type AgentErrorCode = 'disabled' | 'closed' | 'connection-required' | 'connection-unavailable' | 'invalid-workspace' | 'forbidden' | 'unsupported' | 'submission-conflict' | 'workflow-conflict' | 'invalid-message' | 'unknown-session' | 'active-turn' | 'inactive-turn' | 'invalid-answer' | 'answer-conflict' | 'outcome-unknown';
+export type AgentErrorCode = 'disabled' | 'closed' | 'connection-required' | 'connection-unavailable' | 'invalid-workspace' | 'forbidden' | 'unsupported' | 'submission-conflict' | 'invalid-message' | 'unknown-session' | 'active-turn' | 'inactive-turn' | 'invalid-answer' | 'answer-conflict' | 'outcome-unknown';
 
 // @public (undocumented)
 export interface AgentEvent {
@@ -164,7 +164,7 @@ export interface AgentInteractionState {
 }
 
 // @public (undocumented)
-export type AgentOperation = 'read' | 'send' | 'reply' | 'stop' | 'reconcile' | 'link-workflow';
+export type AgentOperation = 'read' | 'send' | 'reply' | 'stop' | 'reconcile';
 
 // @public (undocumented)
 export interface AgentOption {
@@ -190,6 +190,8 @@ export type AgentPublicEvent = {
 } | {
     readonly type: 'tool';
     readonly toolId: string;
+    readonly command?: string;
+    readonly exitCode?: number;
     readonly status: 'running' | 'completed' | 'failed';
     readonly title?: string;
     readonly detail?: string;
@@ -205,11 +207,13 @@ export type AgentPublicEvent = {
 // @public (undocumented)
 export type AgentSendInput = {
     readonly text: string;
+    readonly model?: string;
     readonly submissionId?: string;
 } & ((AgentWorkspace & {
     readonly connection?: AgentConnection;
 }) | {
     readonly sessionId: string;
+    readonly executionScope?: AgentExecutionScope;
 });
 
 // @public (undocumented)
@@ -234,8 +238,6 @@ export interface AgentSession {
     readonly platformSessionId?: string;
     // (undocumented)
     readonly title: string;
-    // (undocumented)
-    readonly workflowLink?: AgentWorkflowLink;
 }
 
 // @public (undocumented)
@@ -269,8 +271,6 @@ export interface AgentSessionService {
     getSession(sessionId: string): AgentSessionSnapshot;
     // (undocumented)
     getSettings(): AgentSettings;
-    // (undocumented)
-    linkWorkflow(sessionId: string, link: AgentWorkflowLink): void;
     // (undocumented)
     listSessions(filter?: {
         projectRoot?: string;
@@ -321,6 +321,7 @@ export type AgentTerminalStatus = 'completed' | 'failed' | 'stopped';
 export interface AgentTransport {
     // (undocumented)
     readonly executionScopes: readonly AgentExecutionScope[];
+    listModels?(cwd: string): Promise<readonly AgentOption[]>;
     reconcile?(context: AgentTransportContext, emit: Emit): Promise<'active' | 'unknown'>;
     reply?(context: AgentTransportContext, requestId: string, answer: AgentAnswer): Promise<void>;
     send(context: AgentTransportContext, text: string, emit: Emit): Promise<void>;
@@ -332,10 +333,12 @@ export interface AgentTransport {
 export interface AgentTransportContext {
     // (undocumented)
     readonly binding: AgentSessionBinding;
+    readonly model?: string;
     // (undocumented)
     readonly platformSessionId?: string;
     // (undocumented)
     readonly platformTurnId?: string;
+    readonly projectContext?: string;
     // (undocumented)
     readonly sessionId: string;
     readonly signal: AbortSignal;
@@ -357,9 +360,13 @@ export type AgentTransportEvent = AgentPublicEvent | {
 // @public (undocumented)
 export interface AgentTurn {
     // (undocumented)
+    readonly executionScope?: AgentExecutionScope;
+    // (undocumented)
     readonly id: string;
     // (undocumented)
     readonly interactions: readonly AgentInteractionState[];
+    // (undocumented)
+    readonly model?: string;
     // (undocumented)
     readonly platformTurnId?: string;
     // (undocumented)
@@ -372,16 +379,6 @@ export interface AgentTurn {
 
 // @public (undocumented)
 export type AgentTurnStatus = 'running' | 'stopping' | 'unknown' | AgentTerminalStatus;
-
-// @public (undocumented)
-export type AgentWorkflowLink = {
-    readonly workflow: 'native' | 'classic';
-    readonly runId: string;
-} | {
-    readonly workflow: 'application';
-    readonly applicationId: string;
-    readonly runId: string;
-};
 
 // @public (undocumented)
 export interface AgentWorkspace {

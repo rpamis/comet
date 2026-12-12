@@ -200,6 +200,10 @@ for (const width of [1600, 1280, 390]) {
     });
     await apps.filter({ hasText: 'docs-publisher' }).click();
     await expect(page.locator('.any-run-identity')).toContainText('docs-042');
+    if (width === 390) {
+      await expect(workspace.locator('.any-run-panel')).toBeFocused();
+      await expect(workspace.locator('.any-context-selector')).toBeInViewport({ ratio: 1 });
+    }
     await expect((await historyChoices(page)).getByRole('option')).toHaveCount(2);
     await page.keyboard.press('Escape');
     await expect(page.locator('.any-context-selector')).not.toContainText('run-128');
@@ -256,6 +260,40 @@ for (const width of [1600, 1280, 390]) {
   });
 }
 
+test('expands a workflow without losing the current run, selection or filters', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await page.goto('/?demo');
+  for (const name of ['自定义工作流', 'Comet Any']) {
+    await page.getByRole('menuitem', { name }).click();
+    const center = page.locator('.any-run-panel');
+    const identity = center.locator('.any-run-identity');
+    await expect(identity).toBeVisible();
+    const selected = await identity.innerText();
+    const version = center.getByRole('combobox', { name: '应用版本' });
+    const expand = center.getByRole('button', { name: /^展开 · /u });
+    const initial = await center.boundingBox();
+    await expand.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.any-explorer')).toBeHidden();
+    await expect(page.locator('.any-inspector')).toBeHidden();
+    await expect
+      .poll(async () => (await center.boundingBox())!.width)
+      .toBeGreaterThan(initial!.width);
+    await expect(identity).toHaveText(selected);
+    await expect(version).toBeVisible();
+    await center.getByRole('button', { name: /^收起 · /u }).click();
+    await expect(page.locator('.any-explorer')).toBeVisible();
+    await expect(identity).toHaveText(selected);
+    if (name === '自定义工作流') {
+      const current = center.locator('.any-current');
+      await current.locator('summary').click();
+      await expect(current.locator('.any-active-list button').first()).toBeVisible();
+    }
+  }
+});
+
 test('Any retains full creation stages and delivered versions separately from custom workflow runs', async ({
   page,
 }, testInfo) => {
@@ -303,6 +341,25 @@ for (const width of [1600, 1280, 390]) {
     ).toHaveCount(6);
     await page.getByRole('button', { name: 'Expand all stages', exact: true }).click();
     await expect(page.locator('.any-flow-node')).toHaveCount(11);
+    if (width === 390) {
+      const tabs = page.locator('.any-tabs').getByRole('tab');
+      await expect(tabs).toHaveCount(4);
+      const positions = await tabs.evaluateAll((items) =>
+        items.map((item) => {
+          const { x, y, width, height } = item.getBoundingClientRect();
+          return { center: y + height / 2, right: x + width };
+        }),
+      );
+      expect(positions[0].center).toBeCloseTo(positions[1].center, 0);
+      expect(positions[2].center).toBeGreaterThan(positions[0].center);
+      expect(positions[2].center).toBeCloseTo(positions[3].center, 0);
+      for (const tab of positions) expect(tab.right).toBeLessThanOrEqual(width);
+    }
+    const navigation = page.locator('.any-flow-phases');
+    expect(await navigation.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    for (const phase of await navigation.getByRole('button').all()) {
+      expect(await phase.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    }
     expect(
       await page.getByRole('region', { name: 'Comet Any workspace', exact: true }).innerText(),
     ).not.toMatch(/\p{Script=Han}/u);
@@ -443,6 +500,72 @@ for (const width of [1600, 390]) {
       path: testInfo.outputPath(`independent-runs-${width}.png`),
       animations: 'disabled',
     });
+  });
+}
+
+for (const width of [1600, 1280, 390]) {
+  test(`expanded workflow step drawer keeps the decision and verification readable at ${width}px`, async ({
+    page,
+  }, testInfo) => {
+    const english = width === 1280;
+    await page.setViewportSize({ width, height: 1000 });
+    if (english)
+      await page.addInitScript(() => {
+        localStorage.setItem('comet-dashboard-language', 'en');
+        localStorage.setItem('comet-theme', 'dark');
+        localStorage.setItem('comet-dashboard-font-scale', '125');
+      });
+    await page.goto('/?demo');
+    if (width === 390) await page.getByRole('button', { name: '打开导航' }).click();
+    await page
+      .getByRole('menuitem', { name: english ? 'Custom workflows' : '自定义工作流' })
+      .click();
+    await page.locator('.any-app-row').filter({ hasText: 'docs-publisher' }).click();
+    await expect(page.locator('.any-run-identity')).toContainText('docs-042');
+    await page.locator('.any-context-actions [aria-pressed=false]').click();
+    await page.locator('[data-step-id="approve-docs"]>.any-step-row').click();
+    const drawer = page.getByRole('dialog', {
+      name: english ? 'Step and verification details' : '步骤与验证详情',
+      exact: true,
+    });
+    await expect(drawer.locator('h3')).toContainText(
+      english ? 'Approve publication content' : '确认发布内容',
+    );
+    await expect(drawer.locator('.any-evidence-card')).toHaveCount(3);
+    await page.screenshot({
+      path: testInfo.outputPath(`step-drawer-${width}.png`),
+      animations: 'disabled',
+    });
+    const metrics = await drawer.evaluate((el) => {
+      const root = el.querySelector('.ant-drawer-body');
+      const body = root ?? el;
+      const title = el.querySelector('h3')!.getBoundingClientRect();
+      const status = el.querySelector('.ant-tag')!.getBoundingClientRect();
+      const note = el.querySelector('.any-note')!.getBoundingClientRect();
+      const proposal = el.querySelector('.any-proposal-disclosure')!.getBoundingClientRect();
+      return {
+        width: el.clientWidth,
+        overflow: body.scrollWidth - body.clientWidth,
+        titleGap: status.top - title.bottom,
+        noteGap: note.top - proposal.bottom,
+        historyBottom: el.querySelector('.any-round-row')!.getBoundingClientRect().bottom,
+      };
+    });
+    expect.soft(metrics.width).toBeGreaterThanOrEqual(Math.min(480, width) - 2);
+    expect.soft(metrics.overflow).toBeLessThanOrEqual(1);
+    expect.soft(metrics.noteGap).toBeGreaterThanOrEqual(10);
+    if (width > 390) expect.soft(metrics.titleGap).toBeLessThan(0);
+    if (width === 1600) expect.soft(metrics.historyBottom).toBeLessThanOrEqual(1000);
+    await expect.soft(drawer.locator('.any-panel-heading')).toHaveCount(0);
+    await expect.soft(drawer.locator('.any-evidence-cards')).not.toContainText('v2.1.0');
+    await expect(drawer).toContainText('v2.1.0');
+    await drawer.locator('.any-proposal-disclosure summary').click();
+    await expect(drawer.locator('.any-proposal-body pre')).toBeVisible();
+    await drawer.locator('.any-proposal-disclosure summary').click();
+    await drawer.locator('.any-flow-connections button').first().click();
+    await expect(drawer.locator('h3')).not.toContainText(
+      english ? 'Approve publication content' : '确认发布内容',
+    );
   });
 }
 

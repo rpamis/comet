@@ -2,6 +2,574 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "dashboard-agent-settings-current-project",
+      "behavior": "Agent 设置中的连接检查跟随顶部所选项目，工作目录只在提示中显示。",
+      "sources": ["report:2026-12-12-dashboard-agent-settings-current-project"],
+      "coverageLevel": "unit",
+      "reproduction": "060 分支中打开包含多个工作树的项目，Agent 设置额外显示工作目录选择器，可将检查切到其他目录。",
+      "expected": "只选择平台。悬停或聚焦感叹号查看当前工作目录，连接检查使用标为 current 的工作树。",
+      "forbidden": "显示第二个目录选择器、选择其他工作树或默认使用列表首项。",
+      "rootCause": "设置页为工作目录保存独立选择，优先于顶部所选项目的当前工作树。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/web-source.test.ts",
+          "namePattern": "^dashboard web source contracts checks Agent connections in the current project with a directory hint instead of a picker$",
+          "requiredNames": [
+            "dashboard web source contracts checks Agent connections in the current project with a directory hint instead of a picker"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-settings-browser.spec.ts checks a single picker, hover or focus hint, and the current worktree ID in the inspection request at 1280px and 390px."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-agent-command-details",
+      "behavior": "展开命令后显示可用的执行详情。",
+      "sources": ["report:2026-12-12-dashboard-agent-commands"],
+      "coverageLevel": "runtime",
+      "reproduction": "060 分支中 Codex 发回失败命令，展开后只有空白。",
+      "expected": "显示脱敏的命令、退出码和失败摘要，旧记录缺少详情时明确提示。",
+      "forbidden": "显示空白面板或回显测试凭据。",
+      "rootCause": "Codex 适配器只保留标题和状态，界面依赖未提供的详情。",
+      "tests": [
+        {
+          "file": "test/platform/agent/local-connections.test.ts",
+          "namePattern": "^publishes redacted Codex command details and failure diagnostics for the original turn$",
+          "requiredNames": [
+            "publishes redacted Codex command details and failure diagnostics for the original turn"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-agent-browser.spec.ts opens a failed command and checks diagnostics, exit code and the fallback for old events."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-agent-tool-groups",
+      "behavior": "同一轮工具活动默认合并折叠。",
+      "sources": ["report:2026-12-12-dashboard-agent-commands"],
+      "coverageLevel": "unit",
+      "reproduction": "060 分支中连续执行三次命令，聊天出现三张独立卡片。",
+      "expected": "同轮保留一个折叠入口，展开后按调用顺序分别展示结果，消息正常显示。",
+      "forbidden": "重复展示命令卡、折叠中间消息或跨轮混合命令。",
+      "rootCause": "原投影只按工具 ID 建行，未按轮次汇总。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/agent-tool-activity.test.ts",
+          "namePattern": "^folds tool activity once per turn without swallowing messages or mixing tool results$",
+          "requiredNames": [
+            "folds tool activity once per turn without swallowing messages or mixing tool results"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-agent-browser.spec.ts checks a single collapsed summary for three failures, separate messages and a second turn after reload."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-agent-change-context",
+      "behavior": "命令服务不可用时仍能查询会话项目的 Comet 变更。",
+      "sources": ["report:2026-12-12-dashboard-agent-commands"],
+      "coverageLevel": "runtime",
+      "reproduction": "060 分支询问当前项目有哪些 Comet change，Windows 沙箱无法启动命令，聊天拿不到 Dashboard 已有的索引。",
+      "expected": "为相关 Codex 消息提供当轮活跃及归档变更名称，失败命令可直接打开只读列表。",
+      "forbidden": "将命令失败等同于没有变更，读取其他工作树或推进工作流。",
+      "rootCause": "会话只发送原文，没有使用 Dashboard 的只读变更索引。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/agent-interactions.test.ts",
+          "namePattern": "^Dashboard Agent interactions supplies the session workspace change index without a shell or a workflow decision$",
+          "requiredNames": [
+            "Dashboard Agent interactions supplies the session workspace change index without a shell or a workflow decision"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-agent-browser.spec.ts opens project changes in a temporary project after simulated shell failures and verifies the Native change name."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-agent-model-preference",
+      "behavior": "按项目和连接记住聊天模型，未发送消息也能在刷新后恢复。",
+      "sources": ["report:2026-12-12-dashboard-agent-model-preference"],
+      "coverageLevel": "unit",
+      "reproduction": "在 060 分支聊天页选择 Fast，不发送消息直接刷新。原输入框从 Fast 回到模型占位符。",
+      "expected": "恢复同一项目和连接的模型名称及 ID，新会话沿用选择，切回 CLI 默认配置后刷新仍使用默认配置。",
+      "forbidden": "套用其他项目或连接的模型、恢复时发送消息或自动启动模型查询。",
+      "rootCause": "输入框仅用组件状态保存选择，刷新时只能读取已发送轮次的模型。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/agent-model-preference.test.ts",
+          "namePattern": "^remembers the last model or CLI default separately for each project and connection$",
+          "requiredNames": [
+            "remembers the last model or CLI default separately for each project and connection"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-agent-browser.spec.ts selects models in two projects, reloads before sending, checks the submitted ID and restores the CLI default after a follow-up."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-agent-composer-alignment",
+      "behavior": "窄屏聊天输入框内平台、权限、模型和发送或停止按钮保持单行居中。",
+      "sources": ["report:2026-12-12-dashboard-agent-composer-alignment"],
+      "coverageLevel": "unit",
+      "reproduction": "在 390 × 844 视口打开聊天。旧布局将 Codex 和权限放在首行、模型与发送按钮放在下一行。移除强制占宽后，工作区写入与较长模型组合仍会换行。",
+      "expected": "新建和续聊时四个控件的垂直中心相差不超过 1px，输入框不横向溢出。",
+      "forbidden": "平台与权限占满一行，把模型和发送按钮挤到下一行。",
+      "rootCause": "窄屏下连接区域的宽度被强制设为整行，外层与内层还允许换行。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/web-source.test.ts",
+          "namePattern": "^dashboard web source contracts keeps both halves of the Agent composer toolbar on one line$",
+          "requiredNames": [
+            "dashboard web source contracts keeps both halves of the Agent composer toolbar on one line"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-agent-browser.spec.ts measures all four controls at 390px with read-only, workspace write and an active turn."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-agent-project-directory",
+      "behavior": "新会话与续聊的输入框不重复提供工作目录控件。",
+      "sources": ["report:2026-12-12-dashboard-agent-project-directory"],
+      "coverageLevel": "unit",
+      "reproduction": "在 060 分支的聊天页新建会话，输入框重复显示目录下拉。发送后原位置变成可展开的路径。",
+      "expected": "新会话按顶部所选项目的当前工作树查询模型并发送。续聊保留原目录。",
+      "forbidden": "在聊天输入框切换工作树、展开目录，或发送到上一个项目。",
+      "rootCause": "输入框维护独立工作树选择和路径详情，与顶部项目选择重复。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/web-source.test.ts",
+          "namePattern": "^dashboard web source contracts uses the current Dashboard workspace without directory controls in either chat composer$",
+          "requiredNames": [
+            "dashboard web source contracts uses the current Dashboard workspace without directory controls in either chat composer"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-agent-browser.spec.ts switches between two temporary projects, verifies model and send directories, and checks both composers without a directory control."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-agent-codex-permissions",
+      "behavior": "Codex 聊天可在只读和工作区写入之间明确选择本轮权限。",
+      "sources": ["report:2026-12-12-dashboard-agent-codex-permissions"],
+      "coverageLevel": "runtime",
+      "reproduction": "060 分支的 Codex 适配器只声明只读，权限选择被禁用。已有会话不显示选择器，服务忽略续聊传入的执行范围。",
+      "expected": "新会话默认只读，续聊变更权限时重新授权。Codex 启动或恢复线程和开始轮次均使用所选权限。",
+      "forbidden": "扩大其他会话权限、绕过调用方授权、按错误权限重新发送消息或在线程未确认写入模式时继续写入请求。",
+      "rootCause": "适配器固定只读，续聊接口没有传入本轮执行范围。",
+      "tests": [
+        {
+          "file": "test/platform/agent/local-connections.test.ts",
+          "namePattern": "^applies workspace write only to the selected Codex thread and turn$",
+          "requiredNames": ["applies workspace write only to the selected Codex thread and turn"]
+        },
+        {
+          "file": "test/domains/comet-agent/agent-sessions.test.ts",
+          "namePattern": "^bundled Agent session service authorizes scope changes per turn and keeps retries bound to their original permissions$",
+          "requiredNames": [
+            "bundled Agent session service authorizes scope changes per turn and keeps retries bound to their original permissions"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-agent-browser.spec.ts selects workspace write at 390px, checks the running turn, reloads and switches back to read-only on follow-up with a simulated transport."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-agent-switch-workflow",
+      "behavior": "用户可切换或解除聊天中的工作流关联，不改变变更状态。",
+      "sources": ["report:2026-12-12-dashboard-agent-switch-workflow"],
+      "coverageLevel": "runtime",
+      "reproduction": "在 060 分支的临时工作区，将会话关联至等待确认的 Native 变更，再明确切换至同一工作区的自定义工作流。旧页面没有切换入口，服务返回 409。",
+      "expected": "核对原关联后只替换或清除当前会话的引用。切换失败保留原关联，解除后重启仍未关联。",
+      "forbidden": "切换或解除改变当前变更、推进任一工作流、重新发送消息，或接受针对旧关联的决定。",
+      "rootCause": "会话服务拒绝所有与首次关联不同的目标，页面在关联后移除了选择器。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/agent-interactions.test.ts",
+          "namePattern": "^Dashboard Agent interactions switches and unlinks the chat reference without changing either workflow or the current change$",
+          "requiredNames": [
+            "Dashboard Agent interactions switches and unlinks the chat reference without changing either workflow or the current change"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-agent-browser.spec.ts exercises cancellation, switching from Native to an application at 390px, unlinking, relinking and explicitly deciding the original Native proposal."
+          ]
+        }
+      ],
+      "testMigration": {
+        "kind": "feature-removed",
+        "authorization": "report:2026-12-12-remove-agent-workflow-link",
+        "record": "docs/research/2026-12-12-agent-workflow-removal/README.zh.md",
+        "tests": [
+          {
+            "file": "test/domains/dashboard/agent-interactions.test.ts",
+            "namePattern": "^Dashboard Agent interactions rejects switching, unlinking and decisions without changing the current change or pending proposals$",
+            "requiredNames": [
+              "Dashboard Agent interactions rejects switching, unlinking and decisions without changing the current change or pending proposals"
+            ]
+          }
+        ],
+        "reason": "用户撤下聊天中的工作流关联功能。保留切换和解除的测试记录，改为验证旧请求无法写入工作流、提交决定或改变当前变更。",
+        "evidence": {
+          "registry": {
+            "file": "docs/research/2026-12-12-agent-workflow-removal/registry.json",
+            "sha256": "4027806362961c9eff29b2e6e08adc86e528cc9ff2158c3cd989b3ef3e8e2b9d"
+          },
+          "tests": {
+            "file": "docs/research/2026-12-12-agent-workflow-removal/tests.json",
+            "sha256": "c689fbd2d56cc357f36b112424ed87ab6bb97c36e33bb2edca4ad1646f1736eb"
+          },
+          "mapping": {
+            "file": "docs/research/2026-12-12-agent-workflow-removal/mapping.json",
+            "sha256": "014a24612ec6903c0f04b81a919a7518b7e8b9de967945c80a2d89b75fab2285"
+          },
+          "patch": {
+            "file": "docs/research/2026-12-12-agent-workflow-removal/tests.patch",
+            "sha256": "a9cddefe3a42142979befc4161a8f707f18dabcbd7fde6af6656b462ffd104a9"
+          }
+        }
+      }
+    },
+    {
+      "id": "dashboard-personal-memory-row-spacing",
+      "behavior": "个人记忆各分类及搜索结果沿用历史记录的行距，内容换行时按需增高。",
+      "sources": ["report:2026-12-12-dashboard-personal-memory-row-spacing"],
+      "coverageLevel": "unit",
+      "reproduction": "在 2450 × 1440 演示页面从历史记录切换到协作约定。修复前四条记录每条比正文高约 169px，历史记录仅高 21px。",
+      "expected": "各分类按内容从上往下排列，空余空间留在最后一条下方，分页位置稳定。",
+      "forbidden": "因可见记录达到四条而拉伸分组和记录，或为压缩行距而裁切正文。",
+      "rootCause": "桌面布局在四条及以上时使用弹性布局将列表的剩余高度按记录数分配给分组和行。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/web-source.test.ts",
+          "namePattern": "^dashboard web source contracts lets the personal memory pane grow without distributing spare height to records$",
+          "requiredNames": [
+            "dashboard web source contracts lets the personal memory pane grow without distributing spare height to records"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-browser.spec.ts — keeps personal memory row density consistent across categories on tall screens compares all six filters against the history row at 2450 × 1440 and checks the pagination position."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-workflow-step-drawer-layout",
+      "behavior": "展开自定义工作流后，右侧详情优先展示步骤、后续路径与执行历史，验证证据按版本集中展示。",
+      "sources": ["report:2026-12-12-dashboard-workflow-step-drawer"],
+      "coverageLevel": "unit",
+      "reproduction": "060 分支演示中打开自定义工作流 docs-publisher，展开 docs-042 并点击确认发布内容。1600px 宽时抽屉固定为 420px，提案与提示相距 0px，执行历史首行底部约在 1178px。",
+      "expected": "抽屉按视口和字号调整宽度，提案与提示分开，先显示执行历史，验证区保留每项详情及不同版本的来源。",
+      "forbidden": "重复标题、紧贴的提示和相同版本号挤占正文，或窄屏内容水平溢出。",
+      "rootCause": "固定宽度抽屉内再次嵌套侧栏标题与内边距，验证卡片逐项重复版本，执行历史排在验证区与页脚之后。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/observation-drawer-focus.test.ts",
+          "namePattern": "^groups step status with the title and shows the shared evidence version once$",
+          "requiredNames": [
+            "groups step status with the title and shows the shared evidence version once"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-any-browser.spec.ts exercises the expanded workflow step drawer at 1600px, 1280px (English, dark, 125%) and 390px, measuring spacing, overflow, and history placement."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-agent-workflow-picker",
+      "behavior": "聊天用户按名称选择本工作区的工作流，无需输入运行或应用编号。",
+      "sources": ["report:2026-12-12-dashboard-agent-workflow-picker"],
+      "coverageLevel": "runtime",
+      "reproduction": "在 060 分支聊天页展开关联工作流，Native 和 Classic 要求输入 Run ID，自定义工作流还要输入应用 ID。",
+      "expected": "展开后列出会话原工作区已核对的 Native、Classic 与应用记录，支持名称搜索。明确关联后才保存，刷新后显示名称。",
+      "forbidden": "要求手填内部标识，自动绑定第一条记录，浏览时推进决定或覆盖已有绑定。",
+      "rootCause": "聊天只提供按编号提交的接口和表单，未从会话绑定目录读取可选记录。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/agent-interactions.test.ts",
+          "namePattern": "^Dashboard Agent interactions discovers workflow choices in the session workspace without linking or deciding$",
+          "requiredNames": [
+            "Dashboard Agent interactions discovers workflow choices in the session workspace without linking or deciding"
+          ]
+        },
+        {
+          "file": "test/domains/dashboard/agent-interactions.test.ts",
+          "namePattern": "^Dashboard Agent interactions finds a Classic workflow by name before linking it from chat$",
+          "requiredNames": [
+            "Dashboard Agent interactions finds a Classic workflow by name before linking it from chat"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-agent-browser.spec.ts searches by name, checks the explicit link action at 390px, and verifies the linked title and original decision after reload."
+          ]
+        }
+      ],
+      "testMigration": {
+        "kind": "feature-removed",
+        "authorization": "report:2026-12-12-remove-agent-workflow-link",
+        "record": "docs/research/2026-12-12-agent-workflow-removal/README.zh.md",
+        "tests": [
+          {
+            "file": "test/domains/dashboard/agent-interactions.test.ts",
+            "namePattern": "^Dashboard Agent interactions rejects workflow discovery and linking for Native, Classic and application runs in chat$",
+            "requiredNames": [
+              "Dashboard Agent interactions rejects workflow discovery and linking for Native, Classic and application runs in chat"
+            ]
+          }
+        ],
+        "reason": "用户撤下聊天中的工作流关联功能。保留旧选择器的测试记录，改为验证聊天不能列出或关联工作流，普通消息仍能发送。",
+        "evidence": {
+          "registry": {
+            "file": "docs/research/2026-12-12-agent-workflow-removal/registry.json",
+            "sha256": "4027806362961c9eff29b2e6e08adc86e528cc9ff2158c3cd989b3ef3e8e2b9d"
+          },
+          "tests": {
+            "file": "docs/research/2026-12-12-agent-workflow-removal/tests.json",
+            "sha256": "c689fbd2d56cc357f36b112424ed87ab6bb97c36e33bb2edca4ad1646f1736eb"
+          },
+          "mapping": {
+            "file": "docs/research/2026-12-12-agent-workflow-removal/mapping.json",
+            "sha256": "014a24612ec6903c0f04b81a919a7518b7e8b9de967945c80a2d89b75fab2285"
+          },
+          "patch": {
+            "file": "docs/research/2026-12-12-agent-workflow-removal/tests.patch",
+            "sha256": "a9cddefe3a42142979befc4161a8f707f18dabcbd7fde6af6656b462ffd104a9"
+          }
+        }
+      }
+    },
+    {
+      "id": "dashboard-agent-composer-focus",
+      "behavior": "输入框获得焦点时只保留外层中性边线。",
+      "sources": ["report:2026-12-12-dashboard-chat-composer"],
+      "coverageLevel": "unit",
+      "reproduction": "在 060 分支点击新对话的输入区，内层出现蓝色轮廓，外层也有高亮。",
+      "expected": "输入区、连接和模型控件聚焦时只有轻微的边线或底色变化，键盘焦点可辨认。",
+      "forbidden": "输入区出现内外两层高亮或蓝色光圈。",
+      "rootCause": "输入框沿用全局焦点轮廓，外层又添加了聚焦阴影。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/web-source.test.ts",
+          "namePattern": "^dashboard web source contracts keeps Agent composer focus on a single neutral border$",
+          "requiredNames": [
+            "dashboard web source contracts keeps Agent composer focus on a single neutral border"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-agent-browser.spec.ts checks computed focus styles for the textarea, composer and model picker."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-agent-chat-sidebar-spacing",
+      "behavior": "聊天菜单和工作流标题之间保留分组间距。",
+      "sources": ["report:2026-12-12-dashboard-chat-composer"],
+      "coverageLevel": "unit",
+      "reproduction": "在 060 分支启用聊天后，工作流标题与聊天菜单项相距 2px。",
+      "expected": "聊天与下方标题的距离与其他分组一致。",
+      "forbidden": "聊天选中背景紧挨工作流标题。",
+      "rootCause": "独立菜单生成额外的同级节点，导致相邻分组样式失效。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/web-source.test.ts",
+          "namePattern": "^dashboard web source contracts separates Chat from the next sidebar group$",
+          "requiredNames": [
+            "dashboard web source contracts separates Chat from the next sidebar group"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-agent-browser.spec.ts measures the gap between the Chat menu item and the workflow header."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-agent-composer-model-selection",
+      "behavior": "支持模型列表的连接允许用户在聊天区选择模型。",
+      "sources": ["report:2026-12-12-dashboard-chat-composer"],
+      "coverageLevel": "unit",
+      "reproduction": "在 060 分支选择 Codex 连接后，输入区只有目录、连接和权限。",
+      "expected": "按连接和工作目录查询可见模型，发送时传递所选 ID，刷新后恢复选择。",
+      "forbidden": "写死平台模型列表、在未启用时查询，或在续聊时丢失选择。",
+      "rootCause": "传输接口缺少模型查询，会话轮次与聊天组件均没有模型字段。",
+      "tests": [
+        {
+          "file": "test/platform/agent/local-connections.test.ts",
+          "namePattern": "^separates Codex handshake from a completed stream and resumes the exact thread$",
+          "requiredNames": [
+            "separates Codex handshake from a completed stream and resumes the exact thread"
+          ]
+        },
+        {
+          "file": "test/domains/comet-agent/agent-sessions.test.ts",
+          "namePattern": "^bundled Agent session service persists the selected model per turn and keeps retries bound to that model$",
+          "requiredNames": [
+            "bundled Agent session service persists the selected model per turn and keeps retries bound to that model"
+          ]
+        },
+        {
+          "file": "test/domains/dashboard/agent-interactions.test.ts",
+          "namePattern": "^Dashboard Agent interactions keeps model discovery scoped to enabled connections and rejects unsupported overrides$",
+          "requiredNames": [
+            "Dashboard Agent interactions keeps model discovery scoped to enabled connections and rejects unsupported overrides"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-agent-browser.spec.ts selects a model from the connected adapter, submits it and verifies the restored selection after refresh."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-agent-settings-first-open-layout",
+      "behavior": "首次进入 Agent 设置时，开关、默认连接和平台选择各有独立布局。",
+      "sources": ["report:2026-12-12-dashboard-agent-settings"],
+      "coverageLevel": "unit",
+      "reproduction": "在 060 分支新建浏览器上下文，未打开聊天先进入设置中的 Agent，开关挤在左侧说明下方，平台选择框紧贴标题。",
+      "expected": "设置样式随 Dashboard 首次加载，桌面端字段对齐，窄屏时工作目录和操作按钮换行。",
+      "forbidden": "依赖用户先访问聊天页才能加载设置样式。",
+      "rootCause": "设置面板使用的样式只由延迟加载的聊天组件引入。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/web-source.test.ts",
+          "namePattern": "^dashboard web source contracts loads Agent settings layout before opening chat$",
+          "requiredNames": [
+            "dashboard web source contracts loads Agent settings layout before opening chat"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-agent-browser.spec.ts checks switch alignment before opening Chat in a new browser context."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-agent-catalog-platform-logos",
+      "behavior": "在平台列表、选中项和连接选择器中显示平台品牌图标。",
+      "sources": ["report:2026-12-12-dashboard-agent-settings"],
+      "coverageLevel": "unit",
+      "reproduction": "在 060 分支打开 Agent 设置并搜索 Codex，列表和选中项都只有名称。",
+      "expected": "每个已登记的平台都有本地图标，同品牌不同版本共享图标，名称仍可读和搜索。",
+      "forbidden": "目录中出现缺图的平台、依赖联网读取图标或用同一个通用图标代替所有品牌。",
+      "rootCause": "选择器只渲染名称，Dashboard 未打包平台图标。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/web-source.test.ts",
+          "namePattern": "^dashboard web source contracts maps every Agent catalog platform to its bundled brand mark$",
+          "requiredNames": [
+            "dashboard web source contracts maps every Agent catalog platform to its bundled brand mark"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-agent-browser.spec.ts loads all 39 images and checks the selected Codex logo in settings and chat."
+          ]
+        }
+      ]
+    },
+    {
       "id": "native-builder-other-session-instruction",
       "behavior": "普通 Builder 已由其他会话领取时，新会话应先核对原任务。",
       "sources": [

@@ -13,21 +13,27 @@ import {
 } from 'antd';
 import {
   ArrowDownOutlined,
-  ArrowUpOutlined,
   BranchesOutlined,
   CheckOutlined,
   DownOutlined,
-  EditOutlined,
-  FileTextOutlined,
   FolderOutlined,
   MessageOutlined,
-  BorderOutlined,
+  SafetyOutlined,
+  QuestionCircleOutlined,
+  PlusOutlined,
   UnorderedListOutlined,
 } from '@ant-design/icons';
+import { ComposerInput, SendButton, ThinkingBubble, CopyMessage } from './agent-conversation.jsx';
+import { SelectionToolbar } from './agent-selection-toolbar.jsx';
 import DOMPurify from 'dompurify';
 import { Marked } from 'marked';
-import { agentRequest, projectAgentEvents } from './dashboard-agent-data.js';
-import { AgentWorkflow } from './dashboard-agent-workflow.jsx';
+import {
+  agentRequest,
+  projectAgentEvents,
+  readAgentModel,
+  saveAgentModel,
+} from './dashboard-agent-data.js';
+import { AgentPlatformLabel, connectionOptions } from './agent-platform-label.jsx';
 import { getDashboardLocale, t } from './dashboard-i18n.js';
 import './dashboard-agent.css';
 
@@ -84,37 +90,142 @@ const AgentMarkdown = memo(function AgentMarkdown({ text }) {
 const toolStatus = { running: '进行中', completed: '已完成', failed: '失败' };
 const terminalStatus = { completed: '已完成', failed: '失败', stopped: '已停止' };
 
-function TranscriptRow({ row, agentLabel, pendingRequest }) {
-  if (row.type === 'user-message')
-    return <div className="dashboard-agent-user-message">{row.text}</div>;
-  if (row.type === 'message')
-    return (
-      <div className="dashboard-agent-reply">
-        <img src="./favicon.png" alt="" width="24" height="24" />
-        <div>
-          <strong>{agentLabel}</strong>
-          <AgentMarkdown text={row.text} />
-        </div>
+function ProjectChanges({ sessionUrl }) {
+  const [open, setOpen] = useState(false);
+  const [changes, setChanges] = useState();
+  async function load() {
+    setOpen(true);
+    setChanges(undefined);
+    try {
+      setChanges(await agentRequest(sessionUrl + '/changes'));
+    } catch {
+      setChanges(null);
+    }
+  }
+  return (
+    <>
+      <Button type="link" size="small" onClick={load}>
+        {t('查看项目变更')}
+      </Button>
+      <Drawer
+        title={t('查看项目变更')}
+        open={open}
+        onClose={() => setOpen(false)}
+        extra={
+          <Button type="text" size="small" disabled={changes === undefined} onClick={load}>
+            {t('刷新')}
+          </Button>
+        }
+      >
+        {changes === undefined ? (
+          <Spin />
+        ) : changes === null ? (
+          t('无法读取')
+        ) : (
+          <div className="dashboard-agent-changes">
+            {['native', 'classic'].map((key) => {
+              const source = changes[key];
+              return (
+                <section key={key}>
+                  <strong>{key === 'native' ? 'Native' : 'Classic'}</strong>
+                  {!source ? (
+                    <p>{t('无法读取')}</p>
+                  ) : (
+                    ['active', 'archived'].map((status) => (
+                      <details key={status} open={status === 'active' && source.active.length > 0}>
+                        <summary>
+                          {t(status === 'active' ? '活跃变更' : '已归档变更')} ·{' '}
+                          {source[status].length}
+                        </summary>
+                        {source[status].length ? (
+                          <ul>
+                            {source[status].map((name, index) => (
+                              <li key={index}>{name}</li>
+                            ))}
+                          </ul>
+                        ) : (
+                          t('暂无变更')
+                        )}
+                      </details>
+                    ))
+                  )}
+                </section>
+              );
+            })}
+          </div>
+        )}
+      </Drawer>
+    </>
+  );
+}
+
+function ToolActivity({ tools, sessionUrl }) {
+  const title = (tool) => (tool.title === 'Command' ? t('命令') : tool.title || t('工具活动'));
+  const single = tools.length === 1;
+  const status = tools.some((tool) => tool.status === 'running')
+    ? 'running'
+    : tools.some((tool) => tool.status === 'failed')
+      ? 'failed'
+      : 'completed';
+  return (
+    <details className="dashboard-agent-tool">
+      <summary>
+        <DownOutlined />
+        <span>{single ? title(tools[0]) : t('工具活动') + ' · ' + tools.length}</span>
+        <span className="dashboard-agent-tool-result">{t(toolStatus[status])}</span>
+      </summary>
+      <div className="dashboard-agent-tool-content">
+        {tools.some(
+          (tool) => tool.status === 'failed' && (tool.command || tool.title === 'Command'),
+        ) && <ProjectChanges sessionUrl={sessionUrl} />}
+        {tools.map((tool) => (
+          <div key={tool.toolId} className="dashboard-agent-tool-entry">
+            {!single && (
+              <div className="dashboard-agent-tool-caption">
+                <span>{title(tool)}</span>
+                <span>{t(toolStatus[tool.status])}</span>
+              </div>
+            )}
+            {tool.command && <pre>{tool.command}</pre>}
+            {tool.initialDetail && <pre>{tool.initialDetail}</pre>}
+            {tool.detail && tool.detail !== tool.initialDetail && <pre>{tool.detail}</pre>}
+            {tool.exitCode != null && (
+              <span>
+                {t('退出码')} {tool.exitCode}
+              </span>
+            )}
+            {!tool.command && !tool.initialDetail && !tool.detail && tool.exitCode == null && (
+              <span>{tool.status === 'running' ? t('进行中') : t('平台未返回执行详情')}</span>
+            )}
+          </div>
+        ))}
       </div>
-    );
-  if (row.type === 'tool')
+    </details>
+  );
+}
+
+function TranscriptRow({ row, agentLabel, pendingRequest, sessionUrl }) {
+  if (row.type === 'user-message' || row.type === 'message') {
+    const user = row.type === 'user-message';
     return (
-      <details className="dashboard-agent-tool">
-        <summary>
-          <span className={`dashboard-agent-tool-status is-${row.status}`} />
-          <span className="dashboard-agent-tool-name">{row.title || t('工具活动')}</span>
-          {row.initialDetail && (
-            <code title={row.initialDetail}>{row.initialDetail.split('\n')[0]}</code>
+      <article
+        className={user ? 'dashboard-agent-message user' : 'dashboard-agent-message assistant'}
+        aria-label={user ? undefined : agentLabel}
+      >
+        <div className="dashboard-agent-message-body">
+          {user ? (
+            <div className="dashboard-agent-user-message">{row.text}</div>
+          ) : (
+            <AgentMarkdown text={row.text} />
           )}
-          <span className="dashboard-agent-tool-result">{t(toolStatus[row.status])}</span>
-          <DownOutlined />
-        </summary>
-        <div className="dashboard-agent-tool-content">
-          {row.initialDetail && <pre>{row.initialDetail}</pre>}
-          {row.detail && row.detail !== row.initialDetail && <pre>{row.detail}</pre>}
         </div>
-      </details>
+        <div className="dashboard-agent-message-actions">
+          <CopyMessage text={row.text} />
+        </div>
+      </article>
     );
+  }
+  if (row.type === 'tool') return <ToolActivity tools={row.tools} sessionUrl={sessionUrl} />;
   if (row.type === 'interaction') {
     const { request, response } = row;
     if (pendingRequest) return null;
@@ -123,10 +234,10 @@ function TranscriptRow({ row, agentLabel, pendingRequest }) {
       .join(Array.isArray(response?.answer) ? '、' : '');
     return (
       <div className="dashboard-agent-receipt">
-        <FileTextOutlined />
+        {request.kind === 'permission' ? <SafetyOutlined /> : <QuestionCircleOutlined />}
         <div>
           <div>{request.prompt}</div>
-          <span>
+          <span className="dashboard-agent-answer">
             {response?.status === 'answered' ? <CheckOutlined /> : null} {answer}
           </span>
           {(!response || response.status === 'answering') && <div>{t('未收到答复回执')}</div>}
@@ -160,7 +271,7 @@ function PendingRequest({ item, onAnswer, blocked }) {
   const disabled = blocked || sending || Boolean(response);
   return (
     <div className="dashboard-agent-pending" role="group" aria-label={request.prompt}>
-      <FileTextOutlined />
+      {request.kind === 'permission' ? <SafetyOutlined /> : <QuestionCircleOutlined />}
       <div className="dashboard-agent-pending-content">
         <strong>{request.prompt}</strong>
         {response?.status === 'answering' ? (
@@ -233,13 +344,9 @@ function SessionList({ sessions, sessionId, onSelect, onNew, missingSession }) {
     <>
       <div className="dashboard-agent-list-heading">
         <h2>{t('会话')}</h2>
-        <Button
-          type="text"
-          icon={<EditOutlined />}
-          aria-label={t('新建会话')}
-          title={t('新建会话')}
-          onClick={onNew}
-        />
+        <Button type="text" size="small" icon={<PlusOutlined aria-hidden="true" />} onClick={onNew}>
+          {t('新建会话')}
+        </Button>
       </div>
       <div className="dashboard-agent-session-list">
         {sessions.length === 0 && !missingSession && <span>{t('暂无会话')}</span>}
@@ -250,6 +357,7 @@ function SessionList({ sessions, sessionId, onSelect, onNew, missingSession }) {
               <button
                 type="button"
                 key={session.id}
+                title={session.title}
                 aria-current={session.id === sessionId ? 'true' : undefined}
                 onClick={() => onSelect(session.id)}
               >
@@ -264,7 +372,60 @@ function SessionList({ sessions, sessionId, onSelect, onNew, missingSession }) {
   );
 }
 
+function ModelSelect({ projectUrl, target, value, savedLabel, onChange, disabled }) {
+  const [models, setModels] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  async function load(open) {
+    if (!open || loading || models) return;
+    setLoading(true);
+    setFailed(false);
+    try {
+      const result = await agentRequest(`${projectUrl}/models`, target);
+      setModels(result.models);
+    } catch {
+      setFailed(true);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const options = [{ value: '', label: t('沿用 CLI 配置') }];
+  for (const { id, label } of models ?? []) options.push({ value: id, label });
+  if (failed || models?.length === 0) {
+    options.push({
+      value: '__unavailable',
+      disabled: true,
+      label: t(failed ? '连接检查失败' : '不支持'),
+    });
+  }
+  return (
+    <Select
+      className="dashboard-agent-model"
+      aria-label={t('模型')}
+      size="small"
+      variant="borderless"
+      placement="topRight"
+      popupMatchSelectWidth={240}
+      menuItemSelectedIcon={<CheckOutlined />}
+      classNames={{ popup: { root: 'dashboard-agent-model-menu' } }}
+      virtual={false}
+      loading={loading}
+      disabled={disabled}
+      onOpenChange={load}
+      value={value}
+      options={options}
+      labelRender={({ value, label }) =>
+        value ? <span title={value}>{label ?? savedLabel ?? value}</span> : t('模型')
+      }
+      onChange={(id, option) => onChange({ id, label: id ? option.label : '' })}
+    />
+  );
+}
+
 function Conversation({
+  projectUrl,
   snapshot,
   rows,
   disconnected,
@@ -273,10 +434,7 @@ function Conversation({
   workspaces,
   connection,
   connections,
-  executionScope,
-  onWorkspace,
   onConnection,
-  onScope,
   busy,
   error,
   closing,
@@ -291,13 +449,27 @@ function Conversation({
   missingSession,
   sessionUrl,
 }) {
-  const { turn, binding, capabilities, workflowLink } = snapshot ?? {};
+  const { turn, binding, capabilities } = snapshot ?? {};
   const transcript = useRef(null);
+  const textField = useRef(null);
   const follow = useRef(true);
   const [showJump, setShowJump] = useState(false);
   const [draft, setDraft] = useState('');
+  const [selectedModel, setSelectedModel] = useState();
+  const [scope, setScope] = useState(null);
+  const scopes = capabilities?.executionScopes ?? connection?.executionScopes ?? [];
+  const executionScope =
+    scope ?? binding?.executionScope ?? (scopes.includes('read-only') ? 'read-only' : scopes[0]);
   const active = turn?.status === 'running' || turn?.status === 'stopping';
   const unknown = turn?.status === 'unknown';
+  const connectionId = binding?.connection.id ?? connection?.id;
+  const savedModel = useMemo(
+    () => readAgentModel(projectUrl, connectionId),
+    [projectUrl, connectionId],
+  );
+  const preference =
+    selectedModel?.connectionId === connectionId ? selectedModel?.choice : savedModel;
+  const model = active || unknown ? (turn.model ?? '') : (preference?.id ?? turn?.model ?? '');
   const agentLabel = connection?.label ?? binding?.connection.platformId;
   const directory = binding?.cwd ?? workspace?.cwd;
   const branch = binding
@@ -331,14 +503,26 @@ function Conversation({
     if (follow.current) scrollToLatest();
   }, [rows, pending.length, loading, active, error]);
 
+  function quoteSelection(text, revise) {
+    const quote = text
+      .split('\n')
+      .map((line) => '> ' + line)
+      .join('\n');
+    const addition = quote + '\n\n' + (revise ? t('请修改以上内容。') : '');
+    setDraft((current) => (current ? current + '\n\n' + addition : addition));
+    requestAnimationFrame(() => textField.current?.focus({ preventScroll: true }));
+  }
+
   async function submit(event) {
     event?.preventDefault();
     if (!canSend || !draft.trim()) return;
-    if (await onSend(draft)) setDraft((value) => (value === draft ? '' : value));
+    if (await onSend(draft, model || undefined, executionScope))
+      setDraft((value) => (value === draft ? '' : value));
   }
 
   return (
     <section className="dashboard-agent-conversation" aria-label={t('聊天')}>
+      {snapshot && <SelectionToolbar containerRef={transcript} onQuote={quoteSelection} />}
       <header className="dashboard-agent-chat-heading">
         <Button
           className="dashboard-agent-history-trigger"
@@ -347,7 +531,7 @@ function Conversation({
           onClick={onHistory}
         />
         <div>
-          <h1>{snapshot?.title ?? t('新建会话')}</h1>
+          {snapshot && <h1 title={snapshot.title}>{snapshot.title}</h1>}
           <div className="dashboard-agent-chat-meta">
             <span title={directory}>
               <FolderOutlined /> {projectName}
@@ -357,7 +541,6 @@ function Conversation({
                 <BranchesOutlined /> {branch}
               </span>
             )}
-            {snapshot && agentLabel && <span>{agentLabel}</span>}
           </div>
         </div>
       </header>
@@ -368,7 +551,7 @@ function Conversation({
         aria-label={t('会话记录')}
         onScroll={() => {
           const el = transcript.current;
-          const atBottom = el.scrollHeight - el.clientHeight - el.scrollTop < 32;
+          const atBottom = el.scrollHeight - el.clientHeight - el.scrollTop < 90;
           follow.current = atBottom;
           setShowJump(!atBottom);
         }}
@@ -380,13 +563,14 @@ function Conversation({
             <Alert type="warning" message={t('找不到此会话')} />
           ) : !snapshot ? (
             <div className="dashboard-agent-start">
-              <img src="./favicon.png" alt="" width="32" height="32" />
-              <strong>{t('新对话')}</strong>
+              <img src="./favicon.png" alt="" width="40" height="40" />
+              <h1>{t('新对话')}</h1>
             </div>
           ) : (
             rows.map((row) => (
               <TranscriptRow
                 key={row.cursor}
+                sessionUrl={sessionUrl}
                 row={
                   row.type === 'interaction' && row.turnId === turn?.id
                     ? {
@@ -407,8 +591,8 @@ function Conversation({
             ))
           )}
           {active && !pending.length && (
-            <div className="dashboard-agent-status" role="status">
-              {t(
+            <ThinkingBubble
+              label={t(
                 turn.status === 'stopping'
                   ? '正在停止'
                   : !rows.some(
@@ -418,21 +602,28 @@ function Conversation({
                     ? '等待平台返回'
                     : '平台正在处理',
               )}
-            </div>
+            />
           )}
         </div>
-      </div>
-      <div className="dashboard-agent-dock">
         {showJump && (
           <Button
             className="dashboard-agent-latest"
-            size="small"
+            aria-label={t('回到最新消息')}
+            title={t('回到最新消息')}
             icon={<ArrowDownOutlined />}
-            onClick={scrollToLatest}
-          >
-            {t('回到最新消息')}
-          </Button>
+            onClick={() => {
+              const node = transcript.current;
+              node?.scrollTo({
+                top: node.scrollHeight,
+                behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+                  ? 'instant'
+                  : 'smooth',
+              });
+            }}
+          />
         )}
+      </div>
+      <div className="dashboard-agent-dock">
         {error && <Alert type="error" description={error} />}
         {disconnected && <Alert type="warning" message={t('事件流已断开，正在重连')} />}
         {unknown && (
@@ -448,13 +639,6 @@ function Conversation({
             }
           />
         )}
-        {snapshot && sessionUrl && (
-          <AgentWorkflow
-            sessionUrl={sessionUrl}
-            linked={workflowLink}
-            disabled={disconnected || closing}
-          />
-        )}
         {active &&
           pending.map((item) => (
             <PendingRequest
@@ -465,97 +649,93 @@ function Conversation({
             />
           ))}
         <form className="dashboard-agent-composer" onSubmit={submit}>
-          {snapshot ? (
-            <div className="dashboard-agent-bound-directory" title={directory}>
-              <FolderOutlined /> {directory}
-            </div>
-          ) : (
-            <div className="dashboard-agent-workspace">
-              <span>
-                <FolderOutlined /> {t('工作目录')}
-              </span>
-              <Select
-                aria-label={t('工作目录')}
-                size="small"
-                value={workspace?.id}
-                onChange={onWorkspace}
-                disabled={busy || loading}
-                popupMatchSelectWidth={false}
-                options={workspaces.map(({ id, cwd, branch }) => ({
-                  value: id,
-                  label: branch ? `${cwd} · ${branch}` : cwd,
-                }))}
-              />
-            </div>
-          )}
-          <Input.TextArea
-            aria-label={t('给 Agent 发消息')}
-            placeholder={t('给 Agent 发消息…')}
-            autoSize={{ minRows: 1, maxRows: 4 }}
-            variant="borderless"
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            onPressEnter={(event) => {
-              if (event.shiftKey || event.nativeEvent.isComposing) return;
-              event.preventDefault();
-              void submit();
-            }}
-          />
-          <div className="dashboard-agent-compose-actions">
-            <div className="dashboard-agent-connection">
-              {snapshot ? (
-                <span>{agentLabel}</span>
-              ) : (
-                <>
+          <div className="dashboard-agent-composer-body">
+            <ComposerInput
+              textField={textField}
+              text={draft}
+              onChange={setDraft}
+              onSubmit={submit}
+            />
+            <div className="dashboard-agent-compose-actions">
+              <div className="dashboard-agent-connection">
+                {snapshot ? (
+                  <AgentPlatformLabel
+                    platformId={binding.connection.platformId}
+                    label={agentLabel}
+                  />
+                ) : (
                   <Select
+                    variant="borderless"
                     size="small"
                     aria-label={t('连接')}
                     placeholder={t('选择连接')}
                     value={connection?.id}
-                    onChange={onConnection}
+                    onChange={(id) => {
+                      setSelectedModel(undefined);
+                      setScope(null);
+                      onConnection(id);
+                    }}
                     disabled={busy || !connections.length}
-                    options={connections.map(({ id, label }) => ({ value: id, label }))}
+                    options={connectionOptions(connections)}
                   />
-                  {connection && (
-                    <Select
-                      size="small"
-                      aria-label={t('执行范围')}
-                      value={executionScope}
-                      onChange={onScope}
-                      disabled={busy || connection.executionScopes.length < 2}
-                      options={connection.executionScopes.map((scope) => ({
-                        value: scope,
-                        label: t(scope === 'read-only' ? '只读' : '工作区写入'),
-                      }))}
-                    />
-                  )}
-                </>
-              )}
+                )}
+                {executionScope && (
+                  <Select
+                    prefix={<SafetyOutlined />}
+                    variant="borderless"
+                    size="small"
+                    aria-label={t('执行范围')}
+                    value={executionScope}
+                    onChange={setScope}
+                    disabled={!canSend || scopes.length < 2}
+                    popupMatchSelectWidth={200}
+                    menuItemSelectedIcon={<CheckOutlined />}
+                    classNames={{ popup: { root: 'dashboard-agent-model-menu' } }}
+                    virtual={false}
+                    placement="topRight"
+                    options={(scopes.length ? scopes : [executionScope]).map((value) => ({
+                      value,
+                      label: t(value === 'read-only' ? '只读' : '工作区写入'),
+                    }))}
+                  />
+                )}
+              </div>
+              <div className="dashboard-agent-composer-actions">
+                {!singleTurn && !missingSession && (snapshot || (connection && workspace)) && (
+                  <ModelSelect
+                    key={snapshot?.id ?? JSON.stringify([connection.id, workspace.id])}
+                    projectUrl={projectUrl}
+                    target={
+                      snapshot
+                        ? { sessionId: snapshot.id }
+                        : { connectionId: connection.id, workspaceId: workspace.id }
+                    }
+                    value={model}
+                    savedLabel={preference?.id === model ? preference.label : undefined}
+                    onChange={(choice) => {
+                      setSelectedModel({ connectionId, choice });
+                      saveAgentModel(projectUrl, connectionId, choice);
+                    }}
+                    disabled={!canSend}
+                  />
+                )}
+                {singleTurn || missingSession ? (
+                  <Button onClick={onNew}>{t('新建会话')}</Button>
+                ) : needsConnection ? (
+                  <Button onClick={onSettings}>{t('设置连接')}</Button>
+                ) : (
+                  <SendButton
+                    primaryStops={active && capabilities?.canStop}
+                    onStop={onStop}
+                    disabled={
+                      active && capabilities?.canStop
+                        ? busy || turn.status === 'stopping' || disconnected
+                        : !canSend || !draft.trim()
+                    }
+                  />
+                )}
+              </div>
             </div>
-            {active && capabilities?.canStop ? (
-              <Button
-                type="primary"
-                icon={<BorderOutlined />}
-                aria-label={t('停止')}
-                disabled={turn.status === 'stopping' || disconnected}
-                loading={busy}
-                onClick={onStop}
-              />
-            ) : singleTurn || missingSession ? (
-              <Button onClick={onNew}>{t('新建会话')}</Button>
-            ) : needsConnection ? (
-              <Button onClick={onSettings}>{t('设置连接')}</Button>
-            ) : (
-              <Button
-                type="primary"
-                htmlType="submit"
-                icon={<ArrowUpOutlined />}
-                aria-label={t('发送')}
-                title={t('发送')}
-                loading={busy}
-                disabled={!canSend || !draft.trim()}
-              />
-            )}
           </div>
         </form>
       </div>
@@ -571,9 +751,7 @@ function AgentChatProject({ projectId, ...props }) {
   const [live, setLive] = useState(null);
   const [events, setEvents] = useState([]);
   const [disconnectId, setDisconnectId] = useState(null);
-  const [workspaceId, setWorkspaceId] = useState(null);
   const [connectionId, setConnectionId] = useState(null);
-  const [scope, setScope] = useState(null);
   const [history, setHistory] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -655,15 +833,8 @@ function AgentChatProject({ projectId, ...props }) {
     : (connections.find(({ id }) => id === connectionId) ??
       connections.find(({ id }) => id === config?.defaultConnection?.id) ??
       connections[0]);
-  const executionScope = connection?.executionScopes.includes(scope)
-    ? scope
-    : (connection?.executionScopes.find((scope) => scope === 'read-only') ??
-      connection?.executionScopes[0]);
   const workspaces = project?.workspaces ?? [];
-  const workspace =
-    workspaces.find(({ id }) => id === workspaceId) ??
-    workspaces.find(({ current }) => current) ??
-    workspaces[0];
+  const workspace = workspaces.find(({ current }) => current);
 
   function select(id, options) {
     setError('');
@@ -719,6 +890,7 @@ function AgentChatProject({ projectId, ...props }) {
         </Drawer>
         <Conversation
           key={sessionId ?? 'new'}
+          projectUrl={projectUrl}
           snapshot={snapshot}
           sessionUrl={sessionUrl}
           projectName={projectName}
@@ -737,25 +909,20 @@ function AgentChatProject({ projectId, ...props }) {
           workspaces={workspaces}
           connection={connection}
           connections={connections}
-          executionScope={executionScope}
-          onWorkspace={setWorkspaceId}
-          onConnection={(id) => {
-            setConnectionId(id);
-            setScope(null);
-          }}
-          onScope={setScope}
+          onConnection={setConnectionId}
           busy={busy}
           error={error}
           closing={closing}
           onHistory={() => setHistory(true)}
           onSettings={onSettings}
           onNew={() => select(null)}
-          onSend={(text) =>
+          onSend={(text, model, executionScope) =>
             perform(async () => {
               const input = sessionId
-                ? { sessionId, text }
+                ? { sessionId, text, model, executionScope }
                 : {
                     text,
+                    model,
                     workspaceId: workspace?.id,
                     connectionId: connection?.id,
                     executionScope,

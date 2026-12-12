@@ -1,3 +1,4 @@
+import { useAnimatedNumber } from './use-animated-number.js';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Collapse, Empty, Skeleton, Tag } from 'antd';
 import { ArrowRightOutlined, FileOutlined } from '@ant-design/icons';
@@ -109,6 +110,41 @@ export function useWorkflowSummary({ projectId, workflow, snapshot, demo, enable
     ...(state.scope === scope ? state : { rows: [], loading: true, ready: false, error: null }),
     retry: () => setRetry((value) => value + 1),
   };
+}
+
+export function WorkflowSummaryCard({
+  title,
+  value,
+  note,
+  status,
+  icon: Icon,
+  tone,
+  selected,
+  onClick,
+}) {
+  const animatedValue = useAnimatedNumber(value ?? 0, 480);
+  return (
+    <button
+      type="button"
+      aria-pressed={selected}
+      className={`dashboard-overview-summary-card dashboard-summary-card dashboard-summary-metric-cell dashboard-summary-tone-${value == null ? 'neutral' : tone} ${selected ? 'dashboard-summary-primary' : ''}`}
+      onClick={onClick}
+    >
+      <span className="dashboard-summary-card-top">
+        <span className="text-muted">{title}</span>
+        <span className="dashboard-summary-icon" aria-hidden="true">
+          <Icon />
+        </span>
+      </span>
+      <span className="dashboard-summary-reading">
+        <span className="dashboard-summary-metric">
+          {value == null ? '—' : Math.round(animatedValue)}
+        </span>
+        <span className="dashboard-summary-status">{status}</span>
+      </span>
+      <span className="text-meta">{note}</span>
+    </button>
+  );
 }
 
 export function SummaryFilterBar({ filter, onClear, summary }) {

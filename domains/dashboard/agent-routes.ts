@@ -13,14 +13,24 @@ import {
   createDashboardAgentConnections,
   type DashboardAgentConnectionSource,
 } from './agent-connections.js';
-import {
-  DashboardAgentRequestError,
-  decideAgentWorkflow,
-  readAgentWorkflow,
-  readAgentWorkflowLink,
-  requiredAgentString as requiredString,
-} from './agent-workflow.js';
+import { listAgentChanges } from './agent-workflow.js';
 import { collectDashboardWorkspaceSources, sameDashboardPath } from './workspace.js';
+
+class DashboardAgentRequestError extends Error {
+  constructor(
+    readonly statusCode: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+function requiredString(input: Record<string, unknown>, field: string): string {
+  const value = input[field];
+  if (typeof value !== 'string' || !value.trim())
+    throw new DashboardAgentRequestError(400, `Invalid Agent ${field}`);
+  return value;
+}
 
 export interface DashboardAgentOptions {
   readonly dataDir?: string;
@@ -48,7 +58,6 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
     binding,
     turn,
     canReply,
-    workflowLink,
     platformSessionId,
   }: AgentSessionSnapshot) {
     const transport = connectionSource.resolveTransport(binding.connection);
@@ -58,8 +67,8 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
       title,
       createdAt,
       binding,
-      workflowLink,
       capabilities: {
+        executionScopes: transport?.executionScopes ?? [],
         canReply,
         canStop: supportsScope && Boolean(transport?.stop),
         canReconcile:
@@ -67,7 +76,12 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
           Boolean(transport?.reconcile && (platformSessionId || turn.platformTurnId)),
         canFollowUp: supportsScope && Boolean(transport?.supportsFollowUp && platformSessionId),
       },
-      turn: { id: turn.id, status: turn.status, interactions: turn.interactions },
+      turn: {
+        id: turn.id,
+        model: turn.model,
+        status: turn.status,
+        interactions: turn.interactions,
+      },
     };
   }
   const streams = new Set<ServerResponse>();
@@ -161,16 +175,40 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
     };
   }
 
+  async function models(projectRoot: string, body: Record<string, unknown>) {
+    if (!settings().enabled)
+      throw new AgentSessionError('disabled', 'Enable Agent to list models.');
+    const binding =
+      body.sessionId !== undefined
+        ? projectSession(projectRoot, requiredString(body, 'sessionId')).binding
+        : null;
+    const connection =
+      binding?.connection ?? (await connections()).find(({ id }) => id === body.connectionId);
+    if (!connection) throw new DashboardAgentRequestError(409, 'Agent connection is unavailable.');
+    const cwd = binding?.cwd ?? workspaceFor(projectRoot, body.workspaceId).projectRoot;
+    const transport = connectionSource.resolveTransport(connection);
+    if (!transport) throw new DashboardAgentRequestError(409, 'Agent connection is unavailable.');
+    return { models: (await transport.listModels?.(cwd)) ?? [] };
+  }
+
   async function send(projectRoot: string, body: Record<string, unknown>) {
     const text = requiredString(body, 'text');
+    const model = body.model === undefined ? undefined : requiredString(body, 'model');
     const submissionId =
       body.submissionId === undefined ? undefined : requiredString(body, 'submissionId');
     if (submissionId && submissionId.length > 128)
       throw new DashboardAgentRequestError(400, 'Invalid Agent message submission ID');
+    const executionScope = body.executionScope;
+    if (
+      executionScope !== undefined &&
+      executionScope !== 'read-only' &&
+      executionScope !== 'workspace-write'
+    )
+      throw new DashboardAgentRequestError(400, 'Agent execution scope is unavailable.');
     if (body.sessionId !== undefined) {
       const id = requiredString(body, 'sessionId');
       projectSession(projectRoot, id);
-      return service().send({ sessionId: id, text, submissionId });
+      return service().send({ sessionId: id, text, model, submissionId, executionScope });
     }
     if (!settings().enabled)
       throw new AgentSessionError('disabled', 'Enable Agent to start or continue a turn.');
@@ -179,11 +217,7 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
     const connection =
       selected && (await connectionSource.inspectForSend(selected, workspace.projectRoot));
     if (!connection) throw new DashboardAgentRequestError(409, 'Agent connection is unavailable.');
-    const executionScope = body.executionScope;
-    if (
-      (executionScope !== 'read-only' && executionScope !== 'workspace-write') ||
-      !connection.executionScopes.includes(executionScope)
-    )
+    if (!executionScope || !connection.executionScopes.includes(executionScope))
       throw new DashboardAgentRequestError(400, 'Agent execution scope is unavailable.');
     return service().send({
       projectRoot,
@@ -191,6 +225,7 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
       cwd: workspace.projectRoot,
       connection,
       executionScope,
+      model,
       text,
       submissionId,
     });
@@ -246,26 +281,11 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
     return service().reply(id, turnId, requestId, answer);
   }
 
-  async function workflow(projectRoot: string, id: string, input?: Record<string, unknown>) {
-    const session = projectSession(projectRoot, id);
-    const link = input ? readAgentWorkflowLink(input) : session.workflowLink;
-    if (!link) return { workflow: null };
-    const view = await readAgentWorkflow(session.binding.worktreeRoot, link);
-    if (input) service().linkWorkflow(id, link);
-    return view;
-  }
-
-  async function decide(projectRoot: string, id: string, input: Record<string, unknown>) {
-    const session = projectSession(projectRoot, id);
-    if (!settings().enabled || !session.workflowLink)
-      throw new DashboardAgentRequestError(409, 'Enable Agent and link the original Comet Run.');
-    return decideAgentWorkflow(session.binding.worktreeRoot, session.workflowLink, input);
-  }
-
   return {
     getSettings,
-    workflow,
-    decide,
+    changes(projectRoot: string, id: string) {
+      return listAgentChanges(projectSession(projectRoot, id).binding.worktreeRoot);
+    },
     platforms: (query?: string) => ({ platforms: connectionSource.catalog(query) }),
     async inspectPlatform(projectRoot: string, input: Record<string, unknown>) {
       if (!settings().enabled)
@@ -277,6 +297,7 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
       return connectionSource.inspect(platformId, workspace.projectRoot);
     },
     updateSettings,
+    models,
     listProject,
     send,
     subscribe,

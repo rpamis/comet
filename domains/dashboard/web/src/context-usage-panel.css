@@ -84,17 +84,18 @@
   color: var(--color-meta);
 }
 .usage-summary-stat dd {
-  margin: 14px 0 8px;
+  margin: 10px 0 6px;
   color: var(--color-fg);
-  font-size: 38px;
+  font-family: var(--font-display);
+  font-size: var(--dashboard-metric-size);
   font-weight: 600;
   line-height: 1.1;
-  letter-spacing: -0.04em;
+  letter-spacing: -0.025em;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .usage-summary-stat-0 dd {
-  font-size: 44px;
+  font-size: 34px;
 }
 .dashboard-context-usage-unit {
   margin-left: 3px;
@@ -247,7 +248,7 @@
 .usage-card > header h4 {
   margin: 0;
   color: var(--color-fg);
-  font-size: 16px;
+  font-size: var(--dashboard-section-title-size);
   font-weight: 600;
 }
 .usage-card > header > span {
@@ -512,7 +513,7 @@
 .dashboard-context-usage-recent-heading h4 {
   margin: 0;
   color: var(--color-fg);
-  font-size: 16px;
+  font-size: var(--dashboard-section-title-size);
   font-weight: 600;
 }
 .dashboard-context-usage-recent-heading .ant-btn {
@@ -689,11 +690,8 @@
   .usage-overview-grid > .usage-summary-stat-4 dd {
     max-width: none;
   }
-  .usage-summary-stat dd {
-    font-size: 32px;
-  }
   .usage-summary-stat-0 dd {
-    font-size: 42px;
+    font-size: var(--dashboard-metric-size);
   }
   .usage-delivery-chart,
   .usage-mini-latency {

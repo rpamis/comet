@@ -46,6 +46,8 @@ export type AgentPublicEvent =
   | {
       readonly type: 'tool';
       readonly toolId: string;
+      readonly command?: string;
+      readonly exitCode?: number;
       readonly status: 'running' | 'completed' | 'failed';
       readonly title?: string;
       readonly detail?: string;
@@ -67,8 +69,12 @@ export type AgentTransportEvent =
     };
 
 export interface AgentTransportContext {
+  /** Optional read-only project facts supplied separately from the user's message. */
+  readonly projectContext?: string;
   readonly sessionId: string;
   readonly turnId: string;
+  /** Explicit model for this turn. Omit to keep the CLI default. */
+  readonly model?: string;
   readonly binding: AgentSessionBinding;
   readonly platformSessionId?: string;
   readonly platformTurnId?: string;
@@ -81,6 +87,8 @@ type Emit = (event: AgentTransportEvent) => void;
 /** Trusted platform port. Implementations enforce the selected cwd and execution scope. */
 export interface AgentTransport {
   readonly executionScopes: readonly AgentExecutionScope[];
+  /** Return selectable models for the current account and workspace, without starting a turn. */
+  listModels?(cwd: string): Promise<readonly AgentOption[]>;
   /** Omit when the platform only supports independent single turns. */
   readonly supportsFollowUp?: boolean;
   /** Send once, then emit public platform events until the turn ends or the stream is lost. */

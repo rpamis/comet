@@ -19,7 +19,11 @@ import {
   AimOutlined,
   AppstoreOutlined,
   ArrowLeftOutlined,
+  ArrowRightOutlined,
+  ClockCircleOutlined,
+  CompressOutlined,
   CopyOutlined,
+  ExpandOutlined,
   FileTextOutlined,
   InfoCircleOutlined,
   LoadingOutlined,
@@ -90,6 +94,7 @@ export function AnyWorkflowPanel({
 }) {
   useDashboardLanguage();
   const applicationWorkspace = workspace === 'application';
+  const [expandedRun, setExpandedRun] = useState(false);
   const runKind = applicationWorkspace ? 'application' : 'creator';
   const listKind = applicationWorkspace ? 'application' : 'all';
   const pageMotion = useDashboardMotion('any', 'page');
@@ -626,7 +631,16 @@ export function AnyWorkflowPanel({
     const chosen =
       preferred(group.records.filter((r) => r.kind === runKind)) ??
       (!applicationWorkspace ? preferred(group.records) : null);
-    if (chosen) chooseRun(chosen.locator);
+    if (!chosen) return;
+    chooseRun(chosen.locator);
+    if (matchMedia('(max-width: 760px)').matches) {
+      const panel = workspaceElement.current.querySelector('.any-run-panel');
+      panel.focus({ preventScroll: true });
+      panel.scrollIntoView({
+        block: 'start',
+        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+      });
+    }
   };
   const openChild = (record) => {
     parentStack.current.push({
@@ -891,13 +905,44 @@ export function AnyWorkflowPanel({
       ))}
     </div>
   );
+  const node =
+    selectedDefinition ?? flow?.nodes.find((item) => item.stepId === selectedRecord?.stepId);
+  const navigation = flow && node && (
+    <div className="any-step-extra">
+      <TransitionPaths
+        node={node}
+        byId={new Map(flow.nodes.map((n) => [n.stepId, n]))}
+        selectStep={selectFlowStep}
+      />
+      {(node.records.length > 0 || detail.recordPage?.nextCursor) && <h4>{t('执行历史')}</h4>}
+      {detail.recordPage?.nextCursor && (
+        <Button loading={recordsLoading} onClick={loadMoreRecords}>
+          {t('加载更多执行记录')}
+        </Button>
+      )}
+      {node.records.map((record) => (
+        <button
+          key={record.id}
+          className="any-round-row"
+          aria-current={record.id === selectedRecord?.id ? 'step' : undefined}
+          data-record-id={record.id}
+          onClick={() => selectFlowRecord(node, record.id)}
+        >
+          <span>#{record.sequence ?? '—'}</span>
+          <ApplicationStatus value={record.status} />
+        </button>
+      ))}
+    </div>
+  );
   const inspector = selectedDefinition ? (
-    <ApplicationDefinitionInspector step={selectedDefinition} />
+    <ApplicationDefinitionInspector step={selectedDefinition}>
+      {navigation}
+    </ApplicationDefinitionInspector>
   ) : (
     <ApplicationRecordInspector
       detail={detail}
       record={selectedRecord}
-      definitionStep={flow?.nodes.find((node) => node.stepId === selectedRecord?.stepId)}
+      definitionStep={node}
       onChild={openChild}
       onArtifact={openArtifact}
       onEvidence={openEvidence}
@@ -907,7 +952,9 @@ export function AnyWorkflowPanel({
         remember(locator, recordId, 'evidence');
       }}
       onAttempt={openAttempt}
-    />
+    >
+      {navigation}
+    </ApplicationRecordInspector>
   );
   const time = detail?.readAt ?? page?.readAt;
   const error = detailError ?? pageError;
@@ -918,6 +965,9 @@ export function AnyWorkflowPanel({
   const workspaceSwitch = (
     <Button
       className="any-workspace-switch"
+      type="text"
+      icon={<ArrowRightOutlined aria-hidden="true" />}
+      iconPlacement="end"
       disabled={!applicationWorkspace && Boolean(applicationId) && !selectedGroup?.runs.length}
       onClick={() =>
         onNavigateWorkspace?.(
@@ -932,12 +982,15 @@ export function AnyWorkflowPanel({
     </Button>
   );
 
+  const workspaceLabel = t(applicationWorkspace ? '自定义工作流工作区' : 'Comet Any 工作区');
+  const expandLabel = `${t(expandedRun ? '收起' : '展开')} · ${workspaceLabel}`;
   return (
     <section
       ref={bindWorkspace}
       className={`any-workspace ${applicationWorkspace ? 'is-application' : 'is-creator'}`}
+      data-expanded={expandedRun && Boolean(selectedSummary)}
       data-dashboard-motion="page"
-      aria-label={t(applicationWorkspace ? '自定义工作流工作区' : 'Comet Any 工作区')}
+      aria-label={workspaceLabel}
     >
       <div className="any-columns">
         <aside className="any-panel any-explorer" data-dashboard-scroll="any-explorer">
@@ -1040,10 +1093,12 @@ export function AnyWorkflowPanel({
                 return (
                   list.length > 0 && (
                     <section key={section}>
-                      <div className="any-list-label">
-                        {t(label)}
-                        <span>{list.length}</span>
-                      </div>
+                      {!applicationWorkspace && (
+                        <div className="any-list-label">
+                          {t(label)}
+                          <span>{list.length}</span>
+                        </div>
+                      )}
                       {list.map((entry) => {
                         const group = selectedGroup?.key === entry.key ? selectedGroup : entry;
                         return (
@@ -1065,18 +1120,15 @@ export function AnyWorkflowPanel({
                                 <span className="any-app-counts">
                                   {applicationWorkspace
                                     ? t('已加载 {0} 次独立运行', [group.runs.length])
-                                    : t('{0} 条创作记录', [group.creators.length])}
+                                    : group.creators.length
+                                      ? t('{0} 条创作记录', [group.creators.length])
+                                      : t('无创作记录')}
                                 </span>
-                                <span className="any-app-state" hidden={applicationWorkspace}>
-                                  {group.creators.length ? (
-                                    <>
-                                      <span>{t('创作')}</span>
-                                      <ApplicationStatus value={preferred(group.creators).status} />
-                                    </>
-                                  ) : (
-                                    <span>{t('无创作记录')}</span>
-                                  )}
-                                </span>
+                                {!applicationWorkspace && group.creators.length > 0 && (
+                                  <span className="any-app-state">
+                                    <ApplicationStatus value={preferred(group.creators).status} />
+                                  </span>
+                                )}
                               </span>
                             </button>
                           </div>
@@ -1131,7 +1183,11 @@ export function AnyWorkflowPanel({
             {!applicationWorkspace && <small>{t('未关联应用的创作按目标显示。')}</small>}
           </div>
         </aside>
-        <section className="any-panel any-run-panel" data-dashboard-scroll="any-workspace">
+        <section
+          className="any-panel any-run-panel"
+          data-dashboard-scroll="any-workspace"
+          tabIndex={-1}
+        >
           {selectedSummary && (
             <ApplicationHistorySelector
               viewScope={viewScope}
@@ -1145,7 +1201,20 @@ export function AnyWorkflowPanel({
               onMore={loadRoster}
               onRetry={() => setTick((value) => value + 1)}
               versionHistory={applicationWorkspace ? null : versionHistory}
-              workspaceSwitch={workspaceSwitch}
+              workspaceSwitch={
+                <div className="any-context-actions">
+                  {workspaceSwitch}
+                  <Tooltip title={expandLabel}>
+                    <Button
+                      type="text"
+                      aria-label={expandLabel}
+                      aria-pressed={expandedRun}
+                      icon={expandedRun ? <CompressOutlined /> : <ExpandOutlined />}
+                      onClick={() => setExpandedRun(!expandedRun)}
+                    />
+                  </Tooltip>
+                </div>
+              }
             />
           )}
           {(parentStack.current.length > 0 || detail?.parentLocator) && (
@@ -1314,38 +1383,20 @@ export function AnyWorkflowPanel({
                         )}
                       />
                     ) : null}
-                    <details className="any-current-disclosure" open={!applicationWorkspace}>
+                    <details className="any-current" key={locator} open={!applicationWorkspace}>
                       <summary>
-                        <span>{t('当前工作')}</span>
-                        {counts.map((c) => (
-                          <span key={c.value}>
-                            {c.count} {t(c.label)}
-                          </span>
-                        ))}
-                      </summary>
-                      <div className="any-current">
-                        <div className="any-current-heading">
-                          <b>{t(current.length ? '当前工作' : '本次记录没有活动项')}</b>
-                          <span>{t(manual ? '正在查看所选记录' : '已定位需处理项')}</span>
-                        </div>
-                        <div className="any-current-counts">
+                        <RightOutlined aria-hidden="true" />
+                        <strong>{t(current.length ? '当前工作' : '本次记录没有活动项')}</strong>
+                        <span className="any-current-counts">
                           {counts.map((c) => (
                             <span key={c.value}>
                               <b>{c.count}</b> {t(c.label)}
                             </span>
                           ))}
-                        </div>
-                        {applicationWorkspace ? (
-                          <Collapse
-                            ghost
-                            size="small"
-                            items={[
-                              { key: 'active', label: t('查看当前工作'), children: currentWork },
-                            ]}
-                          />
-                        ) : (
-                          currentWork
-                        )}
+                        </span>
+                      </summary>
+                      <div className="any-current-content">
+                        {currentWork}
                         {!current.length && (
                           <p>{t('已有步骤、决定与产物继续保留，可展开查看历史。')}</p>
                         )}
@@ -1381,6 +1432,7 @@ export function AnyWorkflowPanel({
                       </div>
                       <div className={'any-sync-line ' + (error ? 'has-error' : '')} role="status">
                         <span>
+                          <ClockCircleOutlined aria-hidden="true" />{' '}
                           {error ? t('刷新失败，正在显示上次成功读取') : t('上次成功读取')}{' '}
                           {time
                             ? new Date(time).toLocaleString(getDashboardLocale())
@@ -1581,40 +1633,10 @@ export function AnyWorkflowPanel({
         rootClassName="any-detail-drawer"
         open={inspectorOpen}
         onClose={() => setInspectorOpen(false)}
-        size={420}
+        size="min(100vw, clamp(500px, max(38vw, 448px * var(--dashboard-font-scale, 1)), 560px))"
+        closable={{ placement: 'end' }}
       >
         {inspector}
-        {flow &&
-          (() => {
-            const node =
-              selectedDefinition ?? flow.nodes.find((n) => n.stepId === selectedRecord?.stepId);
-            return node ? (
-              <div className="any-step-extra">
-                <TransitionPaths
-                  node={node}
-                  byId={new Map(flow.nodes.map((n) => [n.stepId, n]))}
-                  selectStep={selectFlowStep}
-                />
-                <h4>{t('执行历史')}</h4>
-                {detail.recordPage?.nextCursor && (
-                  <Button loading={recordsLoading} onClick={loadMoreRecords}>
-                    {t('加载更多执行记录')}
-                  </Button>
-                )}
-                {node.records.map((record) => (
-                  <button
-                    key={record.id}
-                    className="any-round-row"
-                    data-record-id={record.id}
-                    onClick={() => selectFlowRecord(node, record.id)}
-                  >
-                    <span>#{record.sequence ?? '—'}</span>
-                    <ApplicationStatus value={record.status} />
-                  </button>
-                ))}
-              </div>
-            ) : null;
-          })()}
       </Drawer>
       <ApplicationObservationDrawer
         data={drawer}

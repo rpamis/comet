@@ -936,6 +936,15 @@ async function buildNativeDashboardIndex(
   }
   return refreshNativeDashboardIndex(root);
 }
+/** A chat session can only see the worktree it was started in. */
+export async function collectNativeChangeNames(projectRoot: string) {
+  const index = await buildNativeDashboardIndex(projectRoot, { refreshIfChanged: true });
+  if (index?.unavailable) return null;
+  const current = (entries: NativeDashboardRootCandidate[]) =>
+    entries.filter(({ source }) => source.workspace.current).map(({ entry }) => entry.name);
+  return { active: current(index?.active ?? []), archived: current(index?.archived ?? []) };
+}
+
 function listNativeDashboardEntries(
   index: NativeDashboardIndex,
   status: DashboardChangeTab,

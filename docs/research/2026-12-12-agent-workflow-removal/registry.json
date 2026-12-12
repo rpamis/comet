@@ -1,0 +1,68 @@
+{
+  "schema": "comet.release.bad-cases.v1",
+  "cases": [
+    {
+      "id": "dashboard-agent-switch-workflow",
+      "behavior": "用户可切换或解除聊天中的工作流关联，不改变变更状态。",
+      "sources": ["report:2026-12-12-dashboard-agent-switch-workflow"],
+      "coverageLevel": "runtime",
+      "reproduction": "在 060 分支的临时工作区，将会话关联至等待确认的 Native 变更，再明确切换至同一工作区的自定义工作流。旧页面没有切换入口，服务返回 409。",
+      "expected": "核对原关联后只替换或清除当前会话的引用。切换失败保留原关联，解除后重启仍未关联。",
+      "forbidden": "切换或解除改变当前变更、推进任一工作流、重新发送消息，或接受针对旧关联的决定。",
+      "rootCause": "会话服务拒绝所有与首次关联不同的目标，页面在关联后移除了选择器。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/agent-interactions.test.ts",
+          "namePattern": "^Dashboard Agent interactions switches and unlinks the chat reference without changing either workflow or the current change$",
+          "requiredNames": [
+            "Dashboard Agent interactions switches and unlinks the chat reference without changing either workflow or the current change"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-agent-browser.spec.ts exercises cancellation, switching from Native to an application at 390px, unlinking, relinking and explicitly deciding the original Native proposal."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-agent-workflow-picker",
+      "behavior": "聊天用户按名称选择本工作区的工作流，无需输入运行或应用编号。",
+      "sources": ["report:2026-12-12-dashboard-agent-workflow-picker"],
+      "coverageLevel": "runtime",
+      "reproduction": "在 060 分支聊天页展开关联工作流，Native 和 Classic 要求输入 Run ID，自定义工作流还要输入应用 ID。",
+      "expected": "展开后列出会话原工作区已核对的 Native、Classic 与应用记录，支持名称搜索。明确关联后才保存，刷新后显示名称。",
+      "forbidden": "要求手填内部标识，自动绑定第一条记录，浏览时推进决定或覆盖已有绑定。",
+      "rootCause": "聊天只提供按编号提交的接口和表单，未从会话绑定目录读取可选记录。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/agent-interactions.test.ts",
+          "namePattern": "^Dashboard Agent interactions discovers workflow choices in the session workspace without linking or deciding$",
+          "requiredNames": [
+            "Dashboard Agent interactions discovers workflow choices in the session workspace without linking or deciding"
+          ]
+        },
+        {
+          "file": "test/domains/dashboard/agent-interactions.test.ts",
+          "namePattern": "^Dashboard Agent interactions finds a Classic workflow by name before linking it from chat$",
+          "requiredNames": [
+            "Dashboard Agent interactions finds a Classic workflow by name before linking it from chat"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-agent-browser.spec.ts searches by name, checks the explicit link action at 390px, and verifies the linked title and original decision after reload."
+          ]
+        }
+      ]
+    }
+  ]
+}

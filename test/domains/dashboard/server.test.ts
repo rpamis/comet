@@ -848,6 +848,11 @@ describe('startDashboardServer', () => {
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toContain('application/javascript');
     expect(res.body).toContain('console.log');
+
+    await fs.writeFile(path.join(webDir, 'ui.woff2'), 'wOF2');
+    const font = await request(handle.port, '/ui.woff2');
+    expect(font.status).toBe(200);
+    expect(font.headers['content-type']).toBe('font/woff2');
   });
 
   it('rejects static paths that escape its web root', () => {

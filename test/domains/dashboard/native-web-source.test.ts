@@ -103,10 +103,14 @@ describe('Native dashboard web source contracts', () => {
       fs.readFile(path.resolve('domains', 'dashboard', 'web', 'src', 'main.jsx'), 'utf8'),
     ]);
 
+    for (const panel of [source, classicSource]) {
+      expect(panel).toContain("t('变更工作区')");
+      expect(panel).not.toContain("t('变更浏览器')");
+    }
     expect(source).toContain(
-      '<Badge count={String(badgeTotal)} showZero className="native-changes-count ml-2" />',
+      '<Badge count={String(badgeTotal)} showZero className="native-changes-count" />',
     );
-    expect(classicSource).toContain('<Badge count={total} showZero className="ml-2" />');
+    expect(classicSource).toContain('<Badge count={total} showZero />');
     expect(source).not.toContain('const animatedTotal = useAnimatedNumber(total, 850, total)');
   });
 

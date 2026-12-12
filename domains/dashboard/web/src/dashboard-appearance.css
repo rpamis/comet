@@ -34,16 +34,15 @@
     background-color 180ms ease,
     box-shadow 180ms ease;
 }
-.dashboard-theme-card.ant-radio-wrapper:hover {
-  border-color: var(--color-accent);
-  box-shadow: 0 0 0 1px var(--color-accent);
+.dashboard-theme-card.ant-radio-wrapper:not(.ant-radio-wrapper-disabled):hover {
+  border-color: var(--color-meta);
 }
 .dashboard-theme-card.ant-radio-wrapper-checked {
   border-color: var(--color-accent);
   background: var(--color-accent-softer);
   box-shadow: 0 0 0 1px var(--color-accent);
 }
-.dashboard-theme-card:focus-within {
+.dashboard-theme-card:has(:focus-visible) {
   outline: 2px solid var(--color-accent);
   outline-offset: 3px;
 }

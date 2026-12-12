@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,15 +10,33 @@ import {
 import { startDashboardServer } from '../../../domains/dashboard/server.js';
 import { prepareDashboardAgentNativeWait } from '../../helpers/dashboard-agent-native-wait-fixture.js';
 import { inspectNativeSdkRun } from '../../../domains/comet-native/native-runtime-ownership.js';
+import { applicationObservationFixture } from '../../helpers/dashboard-application-fixture.js';
 import type { AgentTransport } from '../../../domains/comet-agent/index.js';
+import { upsertProjectInstallation } from '../../../platform/install/project-registry.js';
 
 const API = '/api/dashboard/agent';
+async function expectAlignedComposer(composer: Locator) {
+  const controls = composer.locator(
+    '.dashboard-agent-connection > .dashboard-agent-platform-label, .dashboard-agent-compose-actions .ant-select, .dashboard-agent-send',
+  );
+  await expect(controls).toHaveCount(4);
+  const centers = await controls.evaluateAll((elements) =>
+    elements.map((el) => {
+      const rect = el.getBoundingClientRect();
+      return rect.y + rect.height / 2;
+    }),
+  );
+  expect(Math.max(...centers) - Math.min(...centers), JSON.stringify(centers)).toBeLessThanOrEqual(
+    1,
+  );
+  expect(await composer.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+}
 const connection = {
   id: 'browser-fixture',
   platformId: 'codex',
   adapterId: 'fixture',
-  label: 'Codex Fixture',
-  executionScopes: ['read-only'] as const,
+  label: 'Codex',
+  executionScopes: ['read-only', 'workspace-write'] as const,
   supportsFollowUp: true,
   supportsStop: true,
 };
@@ -27,6 +45,7 @@ test('Agent settings, live chat, receipts, refresh and narrow history use the se
   page,
   request,
 }, testInfo) => {
+  test.setTimeout(60_000);
   const root = await mkdtemp(path.join(os.tmpdir(), 'comet-dashboard-chat-'));
   const home = path.join(root, 'home');
   const projectPath = path.join(root, 'Project');
@@ -36,6 +55,11 @@ test('Agent settings, live chat, receipts, refresh and narrow history use the se
   process.env.COMET_DATA_DIR = path.join(root, 'runtime');
   os.homedir = () => home;
   await writeProjectConfig(projectPath, defaultProjectConfig('docs'));
+  const otherProject = path.join(root, 'Other');
+  await mkdir(otherProject);
+  await writeProjectConfig(otherProject, defaultProjectConfig('docs'));
+  await upsertProjectInstallation(otherProject, [], 'init', { homeDir: home });
+  const modelDirectories: string[] = [];
   let connectionAvailable = true;
   let sends = 0;
   const replies: Array<{ requestId: string; answer: unknown }> = [];
@@ -45,10 +69,43 @@ test('Agent settings, live chat, receipts, refresh and narrow history use the se
   let emitLongOutput: (() => void) | undefined;
   let emitBottomUpdate: (() => void) | undefined;
   const fixtureTransport: AgentTransport = {
-    executionScopes: ['read-only'],
+    executionScopes: connection.executionScopes,
     supportsFollowUp: true,
-    async send(_context, _text, emit) {
+    async listModels(cwd) {
+      modelDirectories.push(cwd);
+      return [
+        { id: 'example-fast', label: 'Fast' },
+        { id: 'example-pro', label: 'Pro' },
+      ];
+    },
+    async send(context, _text, emit) {
+      expect(context.model).toBe('example-pro');
+      expect(context.binding.cwd).toBe(projectPath);
       sends++;
+      if (sends === 2) {
+        expect(context.binding.executionScope).toBe('read-only');
+        expect(context.projectContext).toContain('dashboard-native-review');
+        const failed = { type: 'tool', title: 'Command', status: 'failed' } as const;
+        emit({ ...failed, toolId: 'legacy' });
+        emit({ type: 'message', messageId: 'progress', text: '正在核对变更' });
+        emit({
+          ...failed,
+          toolId: 'git',
+          command: 'git status --short',
+          detail: 'sandbox unavailable',
+          exitCode: 1,
+        });
+        emit({
+          ...failed,
+          toolId: 'read',
+          command: 'Get-ChildItem',
+          detail: 'service unavailable',
+        });
+        emit({ type: 'message', messageId: 'review', text: '只读检查完毕' });
+        emit({ type: 'terminal', status: 'completed' });
+        return;
+      }
+      expect(context.binding.executionScope).toBe('workspace-write');
       emit({
         type: 'references',
         platformSessionId: 'browser-thread',
@@ -149,7 +206,8 @@ test('Agent settings, live chat, receipts, refresh and narrow history use the se
     },
   });
   try {
-    const { runId, wait } = await prepareDashboardAgentNativeWait(projectPath);
+    const { runId, run } = await prepareDashboardAgentNativeWait(projectPath);
+    await applicationObservationFixture(projectPath);
     const uncaught: Error[] = [];
     page.on('pageerror', (error) => uncaught.push(error));
     const base = `http://127.0.0.1:${server.port}`;
@@ -161,34 +219,205 @@ test('Agent settings, live chat, receipts, refresh and narrow history use the se
     await page.getByRole('menuitem', { name: 'Agent', exact: true }).click();
     const enabled = page.getByRole('switch', { name: '启用 Agent' });
     await expect(enabled).toHaveAttribute('aria-checked', 'false');
+    const panel = page.locator('.dashboard-agent-settings');
+    await panel.screenshot({ path: testInfo.outputPath('agent-first-open.png') });
+    const panelBox = (await panel.boundingBox())!;
+    expect((await enabled.boundingBox())!.x).toBeGreaterThan(panelBox.x + panelBox.width / 2);
     const platform = page.getByRole('combobox', { name: '平台目录' });
     await platform.click();
+    const logos = page.locator('.ant-select-dropdown:visible img');
+    await expect(logos).toHaveCount(39);
+    await expect
+      .poll(() =>
+        logos.evaluateAll((items) =>
+          items.every((img) => (img as HTMLImageElement).naturalWidth > 0),
+        ),
+      )
+      .toBe(true);
+    await page.screenshot({ path: testInfo.outputPath('agent-platforms.png') });
     await platform.fill('Codex');
     await expect(page.getByRole('option', { name: 'Codex', exact: true })).toBeAttached();
+    await expect(logos).toHaveCount(1);
+    const codexLogo = await logos.getAttribute('src');
     await page.keyboard.press('Enter');
+    await expect(panel.locator('.dashboard-agent-platforms .ant-select img')).toHaveAttribute(
+      'src',
+      codexLogo!,
+    );
     await expect(page.getByText('Codex app-server', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: '检查连接' })).toBeDisabled();
     await enabled.click();
     await expect(enabled).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('button', { name: '检查连接' })).toBeEnabled();
+    await page.getByRole('combobox', { name: '默认连接' }).click();
+    await page.keyboard.press('Enter');
+    await expect(panel.locator('.dashboard-agent-setting .ant-select img')).toHaveAttribute(
+      'src',
+      codexLogo!,
+    );
+    await expect(page.locator('.ant-select-dropdown:visible')).toHaveCount(0);
+    await expect(page.getByRole('combobox', { name: '默认连接' })).toBeEnabled();
+    await panel.screenshot({ path: testInfo.outputPath('agent-selected.png') });
     await expect(
       page.locator('.dashboard-sidebar-navigation').getByRole('menuitem').first(),
     ).toHaveText('聊天');
     await page.getByRole('button', { name: '完成', exact: true }).click();
     await page.getByRole('menuitem', { name: '聊天', exact: true }).click();
-    await expect(page.getByRole('combobox', { name: '工作目录' })).toBeVisible();
+    const nav = page.locator('.dashboard-sidebar-navigation');
+    const chat = await nav.getByRole('menuitem', { name: '聊天' }).boundingBox();
+    const group = await nav.locator('.dashboard-sidebar-label').first().boundingBox();
+    expect.soft(group!.y - chat!.y - chat!.height).toBeGreaterThanOrEqual(16);
+    const composer = page.locator('.dashboard-agent-composer');
+    const modelPicker = page.locator('.dashboard-agent-model');
+    await expect(composer).toBeVisible();
+    await expect(composer.getByRole('combobox', { name: '工作目录' })).toHaveCount(0);
+    for (const cwd of [otherProject, projectPath]) {
+      await page.locator('.comet-project-select').click();
+      await page
+        .locator('.comet-project-select-dropdown')
+        .getByText(path.basename(cwd), { exact: true })
+        .click();
+      await expect(page.locator('.dashboard-agent-chat-meta span[title]')).toHaveAttribute(
+        'title',
+        cwd,
+      );
+      await expect(modelPicker).toHaveText('模型');
+      await modelPicker.click();
+      await expect(page.getByRole('option', { name: 'Pro', exact: true })).toBeVisible();
+      expect(modelDirectories.at(-1)).toBe(cwd);
+      if (cwd === otherProject) {
+        await page.getByRole('option', { name: 'Fast', exact: true }).click();
+        await page.reload();
+        await expect(modelPicker).toContainText('Fast');
+        expect(sends).toBe(0);
+      } else {
+        await page.keyboard.press('Escape');
+      }
+    }
+    await expect(page.locator('.dashboard-agent-connection .ant-select img')).toHaveAttribute(
+      'src',
+      codexLogo!,
+    );
+    await expect(page.getByRole('heading', { name: '新对话' })).toBeVisible();
+    const editor = page.getByRole('textbox', { name: '给 Agent 发消息' });
+    const shadow = await composer.evaluate((el) => getComputedStyle(el).boxShadow);
+    await editor.click();
+    await expect(editor).toHaveCSS('outline-style', 'none');
+    await expect(editor).toHaveCSS('box-shadow', 'none');
+    await expect(composer).toHaveCSS('box-shadow', shadow);
+    await page.screenshot({ path: testInfo.outputPath('empty-chat.png') });
+    await editor.fill('拼音');
+    await editor.dispatchEvent('compositionstart');
+    await editor.press('Enter');
+    await editor.dispatchEvent('compositionend');
+    await editor.press('Shift+Enter');
+    expect(sends).toBe(0);
+    await editor.fill('测试多行输入\n'.repeat(12));
+    await expect(editor).toHaveCSS('height', '175px');
+    await editor.fill('');
+    await expect(editor).toHaveCSS('height', '48px');
+    const model = page.getByRole('combobox', { name: '模型', exact: true });
+    await model.click();
+    await expect(page.getByRole('option', { name: 'Pro', exact: true })).toBeVisible();
+    await expect(page.locator('.dashboard-agent-model')).toHaveCSS('outline-style', 'none');
+    await page.screenshot({
+      path: testInfo.outputPath('model-options.png'),
+      animations: 'disabled',
+    });
+    await page.getByRole('option', { name: 'Pro', exact: true }).click();
+    await expect(page.locator('.dashboard-agent-model-menu:visible')).toHaveCount(0);
+    const queriesBeforeReload = modelDirectories.length;
+    await page.reload();
+    await expect(modelPicker).toContainText('Pro');
+    expect(modelDirectories).toHaveLength(queriesBeforeReload);
+    expect(sends).toBe(0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByRole('combobox', { name: '执行范围' })).toBeInViewport();
+    await expect(page.getByRole('button', { name: '发送', exact: true })).toBeInViewport();
+    await expect(page.locator('.dashboard-agent-model')).toContainText('Pro');
+    expect(
+      await page
+        .locator('.dashboard-agent-model')
+        .evaluate((el) =>
+          Array.from(el.querySelectorAll('*')).every(
+            (child) => child.clientWidth === 0 || child.scrollWidth <= child.clientWidth + 1,
+          ),
+        ),
+    ).toBe(true);
+    await expectAlignedComposer(composer);
+    await page.mouse.move(0, 0);
+    await composer.screenshot({ path: testInfo.outputPath('composer-read.png') });
+    await page.screenshot({ path: testInfo.outputPath('empty-chat-narrow.png') });
+    const scope = page.getByRole('combobox', { name: '执行范围' });
+    await expect(composer.getByTitle('只读', { exact: true })).toBeVisible();
+    await scope.click();
+    await page.getByRole('option', { name: '工作区写入', exact: true }).click();
+    await expect(page.locator('.dashboard-agent-model-menu:visible')).toHaveCount(0);
+    await page.mouse.move(0, 0);
+    await expect(composer.getByTitle('工作区写入', { exact: true })).toBeInViewport();
+    await expectAlignedComposer(composer);
+    await composer.screenshot({ path: testInfo.outputPath('composer-write.png') });
+    await expect(page.getByRole('button', { name: '发送', exact: true })).toBeInViewport();
+    await page.setViewportSize({ width: 1600, height: 950 });
     await page.getByRole('textbox', { name: '给 Agent 发消息' }).fill('查看当前项目配置。');
     await page.getByRole('button', { name: '发送', exact: true }).click();
     await expect(page.getByText('先读取项目', { exact: true })).toBeVisible();
-    await page.getByText('关联工作流 Run', { exact: true }).click();
-    await page.getByRole('textbox', { name: 'Run ID' }).fill(runId);
-    await page.getByRole('button', { name: '关联 Run', exact: true }).click();
-    await page.getByRole('button', { name: 'approved', exact: true }).click();
-    await expect(page.getByText('已记录决定 · approved')).toBeVisible();
-    expect(
-      (await inspectNativeSdkRun(projectPath, runId, { readOnly: true })).run.waits.find(
-        ({ id }) => id === wait.id,
-      )?.decision?.choice,
-    ).toBe('approved');
-    await page.getByText(`Run · ${runId}`, { exact: true }).click();
+    await expect(model).toBeDisabled();
+    await expect(scope).toBeDisabled();
+    await expect(composer.getByText('工作目录', { exact: true })).toHaveCount(0);
+    await expect(composer.locator('.dashboard-agent-bound-directory')).toHaveCount(0);
+    await expect(page.locator('.dashboard-agent-chat-meta span[title]')).toHaveAttribute(
+      'title',
+      projectPath,
+    );
+    await expect(page.locator('.dashboard-agent-user-message')).toHaveCSS('font-size', '16px');
+    await expect(page.locator('.dashboard-agent-markdown')).toHaveCSS('font-size', '16px');
+    const assistant = page.locator('.dashboard-agent-message.assistant');
+    await assistant.hover();
+    const copy = assistant.getByRole('button', { name: '复制消息' });
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: {
+          writeText: async (text: string) => {
+            document.body.dataset.copied = text;
+          },
+        },
+      });
+    });
+    await copy.click();
+    await expect(page.locator('body')).toHaveAttribute('data-copied', /先读取项目/);
+    await expect(assistant.getByRole('status')).toHaveText('消息已复制');
+    const selectReply = () =>
+      assistant.locator('.dashboard-agent-markdown p').evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        window.getSelection()!.removeAllRanges();
+        window.getSelection()!.addRange(range);
+      });
+    await editor.fill('已写的内容');
+    await selectReply();
+    const actions = page.getByRole('toolbar', { name: '划词操作' });
+    await expect(actions).toBeInViewport();
+    await page.screenshot({ path: testInfo.outputPath('selection.png'), animations: 'disabled' });
+    await actions.getByRole('button', { name: '引用追问' }).click();
+    await expect(editor).toBeFocused();
+    await expect(editor).toHaveValue('已写的内容\n\n> 先读取项目\n\n');
+    await editor.fill('');
+    await selectReply();
+    await actions.getByRole('button', { name: '要求修改' }).click();
+    await expect(editor).toHaveValue('> 先读取项目\n\n请修改以上内容。');
+    await editor.fill('');
+    expect(sends).toBe(1);
+    await expect(page.getByRole('textbox', { name: '给 Agent 发消息' })).toHaveCSS(
+      'font-size',
+      '16px',
+    );
+    const workflowControls = page
+      .locator('.dashboard-agent-dock')
+      .getByText(/关联工作流|切换工作流|解除关联|查看原提案|Dashboard native review/);
+    await expect(workflowControls).toHaveCount(0);
+    await expect(page.getByRole('combobox', { name: '选择工作流' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'approved', exact: true })).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath('reading.png') });
     continueOutput?.();
     await expect(page.getByText('先读取项目配置。', { exact: true })).toBeVisible();
@@ -198,6 +427,8 @@ test('Agent settings, live chat, receipts, refresh and narrow history use the se
     await page.screenshot({ path: testInfo.outputPath('tool.png') });
     ask?.();
     const single = page.getByRole('group', { name: '选一个项目' });
+    await expect(single).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('question.png') });
     await single.getByRole('radio', { name: '文档' }).check();
     await single.getByRole('button', { name: '提交答复' }).click();
     await expect(single).toBeHidden();
@@ -217,11 +448,11 @@ test('Agent settings, live chat, receipts, refresh and narrow history use the se
     await expect(page.getByRole('button', { name: '允许本次', exact: true })).toBeVisible();
     await page.reload();
     await expect(page.getByRole('button', { name: '允许本次', exact: true })).toBeVisible();
+    await expect(modelPicker).toContainText('Pro');
+    await expect(modelPicker.getByTitle('example-pro', { exact: true })).toBeVisible();
     expect(sends).toBe(1);
     expect(replies).toHaveLength(3);
-    await page.getByText(`Run · ${runId}`, { exact: true }).click();
-    await expect(page.getByText('已记录决定 · approved')).toBeVisible();
-    await page.getByText(`Run · ${runId}`, { exact: true }).click();
+    await expect(workflowControls).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath('permission.png') });
     await page.getByRole('button', { name: '设置', exact: true }).click();
     await expect(enabled).toHaveAttribute('aria-checked', 'true');
@@ -235,6 +466,10 @@ test('Agent settings, live chat, receipts, refresh and narrow history use the se
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await expect(page.getByRole('button', { name: '允许本次', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: '停止', exact: true })).toBeInViewport();
+    await expectAlignedComposer(composer);
+    await expect(workflowControls).toHaveCount(0);
+    expect((await inspectNativeSdkRun(projectPath, runId, { readOnly: true })).run).toEqual(run);
+    await composer.screenshot({ path: testInfo.outputPath('composer-active.png') });
     await page.screenshot({ path: testInfo.outputPath('permission-narrow.png') });
     const history = page.getByRole('button', { name: '打开会话列表' });
     await history.click();
@@ -302,6 +537,56 @@ test('Agent settings, live chat, receipts, refresh and narrow history use the se
         .locator('.dashboard-agent-chat')
         .evaluate((el) => el.scrollWidth <= el.clientWidth),
     ).toBe(true);
+    await expect(scope).toBeEnabled();
+    await expect(composer.getByTitle('工作区写入', { exact: true })).toBeVisible();
+    await scope.click();
+    await expect(page.getByRole('option', { name: '只读', exact: true })).toBeInViewport();
+    await page.screenshot({
+      path: testInfo.outputPath('chat-permissions.png'),
+      animations: 'disabled',
+    });
+    await page.getByRole('option', { name: '只读', exact: true }).click();
+    await editor.fill('我当前项目有哪些comet change');
+    await page.getByRole('button', { name: '发送', exact: true }).click();
+    await expect(page.getByText('只读检查完毕', { exact: true })).toBeVisible();
+    expect(sends).toBe(2);
+    await expect(page.getByText('正在核对变更', { exact: true })).toBeVisible();
+    const activityGroup = page.locator('.dashboard-agent-tool').filter({ hasText: '工具活动 · 3' });
+    await expect(activityGroup).toHaveCount(1);
+    await expect(page.locator('.dashboard-agent-tool')).toHaveCount(2);
+    await expect(activityGroup.locator('.dashboard-agent-tool-entry')).toHaveCount(3);
+    await expect(activityGroup.getByText('git status --short')).toBeHidden();
+    await activityGroup.screenshot({ path: testInfo.outputPath('activity-closed.png') });
+    await activityGroup.locator('summary').click();
+    await expect(activityGroup.getByText('平台未返回执行详情')).toBeVisible();
+    await expect(activityGroup.getByText('git status --short')).toBeVisible();
+    await expect(activityGroup.getByText('sandbox unavailable')).toBeVisible();
+    await expect(activityGroup.getByText('退出码 1')).toBeVisible();
+    await activityGroup.screenshot({ path: testInfo.outputPath('activity-open.png') });
+    await activityGroup.getByRole('button', { name: '查看项目变更' }).click();
+    const drawer = page.getByRole('dialog', { name: '查看项目变更' });
+    await expect(drawer.getByText('dashboard-native-review', { exact: true })).toBeVisible();
+    await drawer.screenshot({
+      path: testInfo.outputPath('activity-changes.png'),
+      animations: 'disabled',
+    });
+    await page.keyboard.press('Escape');
+    await expect(drawer).toBeHidden();
+    await activityGroup.locator('summary').click();
+    await expect(activityGroup.getByText('git status --short')).toBeHidden();
+    const sessionList = page.getByRole('complementary', { name: '会话列表' });
+    await sessionList.getByRole('button', { name: '新建会话', exact: true }).click();
+    await expect(page.getByRole('heading', { name: '新对话' })).toBeVisible();
+    await expect(modelPicker).toContainText('Pro');
+    await sessionList.getByRole('button', { name: '查看当前项目配置。', exact: true }).click();
+    await expect(page.getByText('只读检查完毕', { exact: true })).toBeVisible();
+    await model.click();
+    await page.getByRole('option', { name: '沿用 CLI 配置', exact: true }).click();
+    await page.reload();
+    await expect(modelPicker).toHaveText('模型');
+    await expect(activityGroup).toHaveCount(1);
+    await expect(activityGroup.getByText('git status --short')).toBeHidden();
+    expect(sends).toBe(2);
     connectionAvailable = false;
     await page.getByRole('button', { name: '立即刷新' }).click();
     await page

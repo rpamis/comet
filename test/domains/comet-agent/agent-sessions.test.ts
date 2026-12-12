@@ -1,4 +1,5 @@
 import { mkdtemp, mkdir, realpath, rename, rm, symlink } from 'node:fs/promises';
+import { openSqliteDatabase } from '../../../platform/fs/sqlite.js';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -101,6 +102,96 @@ describe('bundled Agent session service', () => {
     service.setDefaultConnection(original);
     return service;
   }
+
+  it('resumes a chat with a legacy workflow reference without exposing the link', async () => {
+    const service = enabled();
+    const { sessionId, turnId } = await service.send(first());
+    adapter.emitters.get(turnId)!({ type: 'terminal', status: 'completed' });
+    service.close();
+    const db = openSqliteDatabase(path.join(root, 'caller-data', 'agent.sqlite'));
+    try {
+      db.prepare(
+        "UPDATE sessions SET value = json_set(value, '$.workflowLink', json(?)) WHERE id = ?",
+      ).run(JSON.stringify({ workflow: 'native', runId: 'old-change' }), sessionId);
+    } finally {
+      db.close();
+    }
+    const reopened = open();
+    expect(reopened).not.toHaveProperty('linkWorkflow');
+    expect(reopened.getSession(sessionId)).not.toHaveProperty('workflowLink');
+    expect(reopened.listSessions()[0]).not.toHaveProperty('workflowLink');
+    await reopened.send({ sessionId, text: 'Follow up' });
+    expect(adapter.sends.at(-1)?.context.platformSessionId).toBe('partner-session');
+    expect(adapter.sends.map(({ text }) => text)).toEqual([first().text, 'Follow up']);
+  });
+
+  it('authorizes scope changes per turn and keeps retries bound to their original permissions', async () => {
+    let allowWrite = false;
+    const service = open({
+      authorize: (_, binding) => allowWrite || binding.executionScope === 'read-only',
+      resolveTransport: () => ({
+        ...adapter.transport,
+        executionScopes: ['read-only', 'workspace-write'],
+      }),
+    });
+    service.setEnabled(true);
+    service.setDefaultConnection(original);
+    const initial = { ...first(), submissionId: 'initial' };
+    const receipt = await service.send(initial);
+    const { sessionId } = receipt;
+    const edit = {
+      sessionId,
+      text: 'edit',
+      executionScope: 'workspace-write' as const,
+      submissionId: 'edit',
+    };
+    adapter.emitters.get(receipt.turnId)!({ type: 'terminal', status: 'completed' });
+    await expect(service.send(edit)).rejects.toMatchObject({ code: 'forbidden' });
+    expect(adapter.sends).toHaveLength(1);
+    allowWrite = true;
+    const next = await service.send(edit);
+    expect(adapter.sends.at(-1)?.context.binding).toMatchObject({
+      cwd,
+      executionScope: 'workspace-write',
+    });
+    expect(await service.send(initial)).toEqual(receipt);
+    await expect(service.send({ ...edit, executionScope: 'read-only' })).rejects.toMatchObject({
+      code: 'submission-conflict',
+    });
+    adapter.emitters.get(next.turnId)!({ type: 'terminal', status: 'completed' });
+    await service.send({ sessionId, text: 'review', executionScope: 'read-only' });
+    expect(adapter.sends.at(-1)?.context.binding.executionScope).toBe('read-only');
+    expect(await service.send(edit)).toEqual(next);
+    expect(adapter.sends).toHaveLength(3);
+  });
+
+  it('persists the selected model per turn and keeps retries bound to that model', async () => {
+    adapter.transport.listModels = async () => [
+      { id: 'pro', label: 'Pro' },
+      { id: 'fast', label: 'Fast' },
+    ];
+    const service = enabled();
+    const input = { ...first(), model: 'pro', submissionId: 'first' };
+    const receipt = await service.send(input);
+    expect(adapter.sends[0].context.model).toBe('pro');
+    adapter.emitters.get(receipt.turnId)!({ type: 'terminal', status: 'completed' });
+    service.close();
+    const reopened = open();
+    const { sessionId } = receipt;
+    expect(reopened.getSession(sessionId).turn.model).toBe('pro');
+    expect(await reopened.send(input)).toEqual(receipt);
+    await expect(reopened.send({ ...input, model: 'fast' })).rejects.toMatchObject({
+      code: 'submission-conflict',
+    });
+    const next = await reopened.send({ sessionId, text: 'continue', model: 'fast' });
+    expect(adapter.sends[1].context).toMatchObject({
+      model: 'fast',
+      platformSessionId: 'partner-session',
+    });
+    adapter.emitters.get(next.turnId)!({ type: 'terminal', status: 'completed' });
+    await reopened.send({ sessionId, text: 'use CLI configuration' });
+    expect(adapter.sends[2].context.model).toBeUndefined();
+  });
 
   it('starts disabled, enables without resolving a transport and preserves settings on reopening', async () => {
     const service = open({

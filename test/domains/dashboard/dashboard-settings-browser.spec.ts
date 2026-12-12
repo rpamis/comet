@@ -11,6 +11,110 @@ async function openSettings(page: Page) {
   return dialog;
 }
 
+for (const width of [1280, 390]) {
+  test(`Agent settings fit multiple worktrees before opening Chat at ${width}px`, async ({
+    page,
+  }, testInfo) => {
+    const { agentPlatforms } = await import('../../../platform/agent/platform-candidates.js');
+    const { DEMO_PROJECT_CONFIG } = await import('../../../domains/dashboard/web/demo.js');
+    const narrow = width === 390;
+    await page.setViewportSize({ width, height: 900 });
+    if (narrow)
+      await page.addInitScript(() => {
+        localStorage.setItem('comet-dashboard-language', 'en');
+        localStorage.setItem('comet-theme', 'dark');
+        localStorage.setItem('comet-dashboard-font-scale', '125');
+      });
+    const project = {
+      id: 'fixture',
+      name: 'Comet',
+      path: 'D:/Project/Comet',
+      availability: 'available',
+      isCurrent: true,
+    };
+    const workspaces = [
+      { id: 'branch', cwd: 'D:/Project/' + 'long-directory-name/'.repeat(6) + 'worktree' },
+      { id: 'main', cwd: project.path, current: true },
+    ];
+    const inspected: unknown[] = [];
+    await page.route('**/api/dashboard/**', (route) => {
+      const endpoint = new URL(route.request().url()).pathname;
+      if (endpoint.endsWith('/platforms/inspect')) {
+        inspected.push(route.request().postDataJSON());
+        return route.fulfill({ json: null });
+      }
+      const data: Record<string, unknown> = {
+        '/api/dashboard/projects': { currentProjectId: project.id, projects: [project] },
+        '/api/dashboard/agent': { enabled: true, connections: [], active: [] },
+        '/api/dashboard/projects/fixture/overview': {
+          project,
+          summary: {},
+          initialChanges: { items: [], total: 0 },
+          git: {},
+          native: null,
+        },
+        '/api/dashboard/projects/fixture/agent': { workspaces, sessions: [] },
+        '/api/dashboard/projects/fixture/config': DEMO_PROJECT_CONFIG,
+        '/api/dashboard/plugins': { pages: [] },
+        '/api/dashboard/projects/fixture/agent/platforms': { platforms: agentPlatforms },
+      };
+      return route.fulfill({ json: data[endpoint] ?? { items: [], total: 0 } });
+    });
+    await page.goto('/');
+    const dialog = await openSettings(page);
+    await dialog.getByRole('menuitem', { name: 'Agent', exact: true }).click();
+    const panel = dialog.locator('.dashboard-agent-settings');
+    await expect(
+      panel.getByText(narrow ? 'No connections available' : '暂无可用连接'),
+    ).toBeVisible();
+    const fields = panel.locator('.dashboard-agent-platform-fields');
+    await expect(fields.getByRole('combobox')).toHaveCount(1);
+    const directory = fields.getByRole('button', {
+      name: narrow ? 'Working directory' : '工作目录',
+      exact: true,
+    });
+    const check = fields.getByRole('button', { name: narrow ? 'Check connection' : '检查连接' });
+    const catalog = fields.locator('.ant-select');
+    await expect(directory).toBeVisible();
+    await expect(check).toBeDisabled();
+    const box = (await catalog.boundingBox())!;
+    const action = (await check.boundingBox())!;
+    if (narrow) expect(action.y).toBeGreaterThan(box.y + box.height);
+    else expect(action.y).toBe(box.y);
+    await panel.screenshot({ path: testInfo.outputPath(`agent-multiple-${width}.png`) });
+    if (narrow) await directory.focus();
+    else await directory.hover();
+    const tip = page.getByRole('tooltip');
+    await expect(tip).toContainText(project.path);
+    await expect(tip).toBeInViewport();
+    await expect(page.locator('.ant-tooltip').filter({ has: tip })).toHaveCSS('opacity', '1');
+    await expect(tip).not.toContainText(workspaces[0].cwd);
+    await page.screenshot({
+      path: testInfo.outputPath(`agent-hint-${width}.png`),
+      animations: 'disabled',
+    });
+    await page.mouse.move(0, 0);
+    await directory.blur();
+    await expect(tip).toBeHidden();
+    await fields.getByRole('combobox', { name: narrow ? 'Platform catalog' : '平台目录' }).click();
+    await expect(page.locator('.dashboard-agent-platform-menu img')).toHaveCount(
+      agentPlatforms.length,
+    );
+    await page.screenshot({
+      path: testInfo.outputPath(`agent-menu-${width}.png`),
+      animations: 'disabled',
+    });
+    await page.keyboard.press('Enter');
+    await expect(fields.locator('img')).toBeVisible();
+    await expect(check).toBeEnabled();
+    await check.click();
+    await expect
+      .poll(() => inspected)
+      .toEqual([{ platformId: expect.any(String), workspaceId: 'main' }]);
+    expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  });
+}
+
 for (const language of ['zh', 'en'] as const) {
   test(`saves and reloads the change walkthrough switch in ${language}`, async ({
     page,
@@ -234,7 +338,7 @@ test('scales the type preview once with the font slider and restores its origina
       );
   await expect(preview).toBeVisible();
   const original = await sizes();
-  expect(original).toEqual([20, 14, 13]);
+  expect(original).toEqual([16, 14, 13]);
 
   const slider = dialog.getByRole('slider', { name: '字体大小', exact: true });
   await slider.focus();

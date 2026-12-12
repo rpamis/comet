@@ -39,7 +39,7 @@
   background: var(--color-bg);
 }
 .runtime-performance-metrics dd {
-  font-size: 36px;
+  font-size: var(--dashboard-metric-size);
 }
 .runtime-performance-notice {
   margin-top: 16px;
@@ -88,7 +88,7 @@
   margin: 0 0 18px;
 }
 .runtime-insight-headline > strong {
-  font-size: 38px;
+  font-size: var(--dashboard-metric-size);
   line-height: 1.15;
   letter-spacing: -1px;
   font-variant-numeric: tabular-nums;
@@ -258,9 +258,6 @@
   }
   .runtime-performance-metrics > div {
     padding: 16px 14px;
-  }
-  .runtime-performance-metrics dd {
-    font-size: 30px;
   }
 }
 @media (max-width: 480px) {

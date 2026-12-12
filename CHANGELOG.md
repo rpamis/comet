@@ -7,13 +7,17 @@ All notable changes to @rpamis/comet will be documented in this file.
 ### Added
 
 - **Agent session plugin**: Explicitly enable the bundled headless Agent service to send messages through a trusted adapter. Sessions preserve their original project, worktree, connection, and event history when defaults change.
-- **Agent platform connections**: Browse and check all 39 Comet installation platforms from the Agent plugin. Use the local Codex CLI for read-only chat, streaming, follow-up, and interruption. Connection checks report missing executables, authentication requirements, and pending adapters.
+- **Agent platform connections**: Browse and check all 39 Comet installation platforms from the Agent plugin. Bundled platform logos identify connections in Settings and Chat, even offline. Use the local Codex CLI for streaming, follow-up, and interruption. New chats start read-only. You can switch between read-only and workspace write before sending a message. Connection checks report missing executables, authentication requirements, and pending adapters.
 
-- **Dashboard Agent chat**: Enable Agent in Settings to open Chat from the sidebar. Check local platform connections, start conversations in an existing worktree, and respond to platform questions and tool requests. Link a conversation to an existing Run to review its proposal and submit supported decisions to the original Runtime. Reopen Chat to read past answers and check an interrupted turn ([#629](https://github.com/rpamis/comet/issues/629)).
+- **Dashboard Agent chat**: Enable Agent in Settings to open Chat from the sidebar. Connection checks and new chats follow the project selected in the Dashboard toolbar. The Dashboard remembers your model choice for each project and connection, even before you send a message. Expand a single activity summary per turn to inspect commands and errors. Check active and archived Comet changes even when local commands fail. Copy messages or select a passage to quote in an editable follow-up. Respond to platform questions and tool requests directly in Chat. Reopen Chat to read past answers and check an interrupted turn ([#629](https://github.com/rpamis/comet/issues/629)).
 
 - **Comet Desktop for Windows**: Install the standalone app, open a project folder, and use the bundled Dashboard and opt-in Agent Chat. Close the window while a turn runs and reopen it from the app launcher ([#629](https://github.com/rpamis/comet/issues/629)).
 
 ### Changed
+
+- **Dashboard readability**: Classic and Native share a Change workspace with blue highlights for selected metrics. Compact headings leave more room for content across panels and dialogs. Personal memory rows keep consistent spacing across categories and search results, even on tall screens. Bundled Geist and Geist Mono keep Latin text, numbers, and code consistent offline, and Agent chat uses 16px text by default.
+
+- **Workflow navigation**: Expand a custom workflow or Comet Any run to focus on its steps without losing the selection or filters. Follow parallel branches on the workflow canvas and jump between creation stages on narrow screens. The step drawer shows outgoing paths and execution history before the version’s validation evidence.
 
 - **Workflow questions and approvals**: Native, Classic, and Comet Any use the current platform's single-select, multi-select, or approval cards in both languages. Ambient Resume uses a card when available. Native Batch keeps supported questions in cards and uses text only for questions the available tools cannot present.
 

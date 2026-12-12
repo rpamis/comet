@@ -102,6 +102,7 @@ export function ApplicationHistorySelector({
           <span>{t('应用版本')}</span>
           <Select
             aria-label={t('应用版本')}
+            variant="borderless"
             value={version}
             virtual={false}
             onChange={chooseVersion}
@@ -118,6 +119,7 @@ export function ApplicationHistorySelector({
           <span>{t(applicationWorkspace ? '运行记录' : '创作记录')}</span>
           <Select
             aria-label={t(applicationWorkspace ? '运行记录' : '创作记录')}
+            variant="borderless"
             value={selected?.locator}
             showSearch
             virtual={false}

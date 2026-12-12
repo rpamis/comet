@@ -26,7 +26,6 @@ import {
   type AgentSettings,
   type AgentTurn,
   type AgentWorkspace,
-  type AgentWorkflowLink,
 } from './types.js';
 
 export interface AgentSessionService {
@@ -35,7 +34,6 @@ export interface AgentSessionService {
   setDefaultConnection(connection: AgentConnection | null): AgentSettings;
   listSessions(filter?: { projectRoot?: string; worktreeRoot?: string }): AgentSessionSnapshot[];
   getSession(sessionId: string): AgentSessionSnapshot;
-  linkWorkflow(sessionId: string, link: AgentWorkflowLink): void;
   readEvents(sessionId: string, afterCursor?: number): AgentEvent[];
   subscribe(
     sessionId: string,
@@ -219,7 +217,12 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
       };
     }
     return {
-      ...session,
+      id: session.id,
+      binding: session.binding,
+      createdAt: session.createdAt,
+      title: session.title,
+      latestTurnId: session.latestTurnId,
+      platformSessionId: session.platformSessionId,
       turn,
       cursor: store.cursor(session.id),
       canReply: turn.status === 'running' && Boolean(active.get(turn.id)?.transport.reply),
@@ -269,6 +272,7 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
     return {
       sessionId: session.id,
       turnId: turn.id,
+      model: turn.model,
       binding: structuredClone(session.binding),
       platformSessionId: session.platformSessionId,
       platformTurnId: turn.platformTurnId,
@@ -431,27 +435,6 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
     getSession(sessionId) {
       return snapshot(requireSession(sessionId, 'read'));
     },
-    linkWorkflow(sessionId, link) {
-      assertEnabled();
-      store.transaction(() => {
-        const session = requireSession(sessionId, 'link-workflow');
-        const current = session.workflowLink;
-        if (current) {
-          if (
-            current.workflow === link.workflow &&
-            current.runId === link.runId &&
-            (current.workflow !== 'application' ||
-              (link.workflow === 'application' && current.applicationId === link.applicationId))
-          )
-            return;
-          throw new AgentSessionError(
-            'workflow-conflict',
-            'The conversation is already linked to another Run.',
-          );
-        }
-        store.saveSession({ ...session, workflowLink: structuredClone(link) });
-      });
-    },
     readEvents(sessionId, afterCursor = 0) {
       requireSession(sessionId, 'read');
       return store.readEvents(sessionId, afterCursor);
@@ -502,6 +485,10 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
       let binding: AgentSessionBinding;
       if ('sessionId' in input) {
         binding = existing!.binding;
+        if (input.executionScope !== undefined && input.executionScope !== binding.executionScope) {
+          binding = { ...binding, executionScope: input.executionScope };
+          assertAuthorized('send', binding);
+        }
         await assertBoundWorkspace(binding);
       } else {
         const selected = input.connection ?? store.settings().defaultConnection;
@@ -517,16 +504,19 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
       const submitted = store.transaction(() => {
         const receipt = input.submissionId && store.sendReceipt(input.submissionId);
         if (receipt) {
-          const original = requireSession(receipt.sessionId, 'send').binding;
+          const originalSession = requireSession(receipt.sessionId, 'send');
+          const original = originalSession.binding;
+          const originalTurn = requireTurn(originalSession, receipt.turnId);
           if (
             (existing && existing.id !== receipt.sessionId) ||
             original.projectRoot !== binding.projectRoot ||
             original.worktreeRoot !== binding.worktreeRoot ||
             original.cwd !== binding.cwd ||
-            original.executionScope !== binding.executionScope ||
+            (originalTurn.executionScope ?? original.executionScope) !== binding.executionScope ||
             original.connection.id !== binding.connection.id ||
             original.connection.platformId !== binding.connection.platformId ||
             original.connection.adapterId !== binding.connection.adapterId ||
+            originalTurn.model !== input.model ||
             store.sentText(receipt) !== text
           ) {
             throw new AgentSessionError(
@@ -537,6 +527,11 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
           return { receipt };
         }
         const transport = transportFor(binding);
+        if (input.model !== undefined && !transport.listModels)
+          throw new AgentSessionError(
+            'unsupported',
+            'This connection does not support model selection.',
+          );
         const turnId = randomUUID();
         const current = existing && store.session(existing.id)!;
         if (current && !isTerminal(requireTurn(current, current.latestTurnId).status)) {
@@ -552,7 +547,7 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
           );
         }
         const session: AgentSession = current
-          ? { ...current, latestTurnId: turnId }
+          ? { ...current, binding, latestTurnId: turnId }
           : {
               id: randomUUID(),
               binding,
@@ -562,6 +557,8 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
             };
         const turn: AgentTurn = {
           id: turnId,
+          executionScope: binding.executionScope,
+          model: input.model,
           sessionId: session.id,
           status: 'running',
           interactions: [],
