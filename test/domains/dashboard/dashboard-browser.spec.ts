@@ -3967,6 +3967,7 @@ test('shows Project Knowledge status and project pause transitions', async ({ pa
   ).toHaveText('项目知识暂停');
   const projectSettings = settingsDialog.getByRole('region', { name: '当前项目' });
   await expect(projectSettings).toContainText('当前项目已暂停向 Agent 提供知识');
+  await expect(projectSettings).toContainText('文件权限不变');
   await expect(
     projectSettings.getByRole('switch', { name: '切换当前项目知识检索' }),
   ).not.toBeChecked();
@@ -4509,6 +4510,8 @@ test('adds global or project memory, explains application, and permanently delet
   const settings = page.getByLabel('个人记忆设置');
   await expect(settings).toBeVisible();
   await expect(settings.getByRole('button', { name: /待确认/u })).toHaveCount(0);
+  await expect(page.getByText(/字符上限仅用于查询/u)).toBeVisible();
+  await expect(page.getByRole('switch', { name: '允许 Agent 使用个人记忆' })).toBeVisible();
 });
 
 test('collapses long personal memory records until the user expands them', async ({ page }) => {

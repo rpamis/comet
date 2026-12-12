@@ -30,6 +30,7 @@ export function registerRuntimeCommand(program: Command, quietErrors = false): C
       '--path <path>',
       'Known project-relative target for context on a Native or built-in Classic claim',
     )
+    .option('--with-context', '显式请求在领取时检索任务上下文')
     .option('--json', 'Output as JSON (default)')
     .option(
       '--details',

@@ -2730,5 +2730,14 @@
   "平台提问": "Domande della piattaforma",
   "支持": "Supportato",
   "不支持": "Non supportato",
-  "版本": "Versione"
+  "版本": "Versione",
+  "允许 Agent 使用个人记忆": "Accesso dell’agente alla memoria",
+  "在当前项目使用": "Usa in questo progetto",
+  "关闭后不再提示 Agent 读取，文件权限不变。": "Disattiva le indicazioni di lettura senza modificare i permessi.",
+  "本地按需读文件，远程通过 CLI 查询。": "Leggi i file locali quando servono e interroga i servizi remoti via CLI.",
+  "字符上限仅用于查询，不是记忆条数或存储容量，也不限制直接读取文件。": "I limiti di caratteri valgono per le query. La lettura diretta è esclusa.",
+  "切换知识服务后，项目记忆和仓库文档仍在本地。": "La memoria del progetto e i documenti del repository restano locali cambiando servizio.",
+  "仅统计 Comet 记录的请求，不含 Agent 直接读取文件。": "Sono conteggiate solo le richieste registrate da Comet. Le letture dirette sono escluse.",
+  "查询上限": "Limite di query",
+  "项目记忆可从 MEMORY.md 按需查阅。": "Consulta le esperienze del progetto in MEMORY.md."
 }

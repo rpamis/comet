@@ -38,6 +38,7 @@ export interface RuntimeCommandOptions {
   rootDir?: string;
   projectRoot?: string;
   path?: string;
+  withContext?: boolean;
   json?: boolean;
   details?: boolean;
 }
@@ -514,6 +515,7 @@ async function nativeCliResponse(
   request: ReturnType<typeof parseRequest>,
   projectRoot: string,
   applicationId: string,
+  withContext: boolean,
   contextPath?: string,
   executors?: readonly import('../../domains/engine/runtime.js').RuntimeExecutor[],
 ) {
@@ -582,7 +584,8 @@ async function nativeCliResponse(
     });
     const data = {
       ...projection,
-      ...(await claimedTaskContext(response.data, request, projection.contextRequest, contextPath)),
+      ...(withContext &&
+        (await claimedTaskContext(response.data, request, projection.contextRequest, contextPath))),
     };
     return {
       ...response,
@@ -912,6 +915,7 @@ export async function runtimeDispatchCommand(
                   request,
                   projectRoot,
                   loaded.identity.id,
+                  options.withContext === true,
                   contextPath,
                   loaded.implementation.executors,
                 )
@@ -1253,12 +1257,13 @@ export async function runtimeDispatchCommand(
                   }),
             })),
           },
-          ...(await claimedTaskContext(
-            data,
-            request,
-            current && 'contextRequest' in current ? current.contextRequest : undefined,
-            contextPath,
-          )),
+          ...(options.withContext &&
+            (await claimedTaskContext(
+              data,
+              request,
+              current && 'contextRequest' in current ? current.contextRequest : undefined,
+              contextPath,
+            ))),
         };
         return {
           exitCode: 0,
@@ -1293,6 +1298,7 @@ export async function runtimeDispatchCommand(
               request,
               projectRoot,
               application,
+              options.withContext === true,
               contextPath,
             ),
           }

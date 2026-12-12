@@ -6394,7 +6394,7 @@ function PersonalMemorySettings({ page, data, readOnly = false, onInvoke }) {
       <SettingsSectionHead
         icon={UserOutlined}
         title={t('个人记忆设置')}
-        description={t('控制当前项目的学习、注入、Provider 与同步')}
+        description={t('本地按需读文件，远程通过 CLI 查询。')}
         status={
           page.status === 'disabled' ? t('已停用') : provider === 'remote' ? 'Remote' : 'Local'
         }
@@ -6423,13 +6423,13 @@ function PersonalMemorySettings({ page, data, readOnly = false, onInvoke }) {
             </div>
             <div className="dashboard-memory-setting">
               <div className="dashboard-memory-setting-copy">
-                <strong>{t('记忆注入')}</strong>
+                <strong>{t('允许 Agent 使用个人记忆')}</strong>
                 <span>
                   {personalMemoryCapabilityLabel(
                     status,
                     'retrievalEnabled',
                     t('任务中可使用已保存内容'),
-                    t('已暂停任务注入'),
+                    t('已暂停'),
                   )}
                 </span>
               </div>
@@ -6441,7 +6441,7 @@ function PersonalMemorySettings({ page, data, readOnly = false, onInvoke }) {
                   status.availability === 'unavailable' ||
                   status.retrievalEnabled === undefined
                 }
-                aria-label={t('切换记忆注入')}
+                aria-label={t('允许 Agent 使用个人记忆')}
                 onChange={(enabled) => onInvoke('set-retrieval', { enabled })}
               />
             </div>
@@ -6450,17 +6450,17 @@ function PersonalMemorySettings({ page, data, readOnly = false, onInvoke }) {
             <div className="dashboard-settings-panel-head">
               <div>
                 <h4 id="memory-project-settings">{t('当前项目')}</h4>
-                <p>{t('单独设置当前项目的记忆注入')}</p>
+                <p>{t('关闭后不再提示 Agent 读取，文件权限不变。')}</p>
               </div>
             </div>
             <div className="dashboard-memory-setting">
               <div className="dashboard-memory-setting-copy">
-                <strong>{t('项目注入')}</strong>
+                <strong>{t('在当前项目使用')}</strong>
                 <span>
                   {!retrievalAllowed
-                    ? t('项目配置已禁止自动注入')
+                    ? t('已停用')
                     : retrievalPaused
-                      ? t('当前项目不注入记忆')
+                      ? t('已暂停')
                       : t('任务中可以使用已保存记忆')}
                 </span>
               </div>
@@ -6468,7 +6468,7 @@ function PersonalMemorySettings({ page, data, readOnly = false, onInvoke }) {
                 size="small"
                 checked={Boolean(projectKey && retrievalAllowed && !retrievalPaused)}
                 disabled={readOnly || !projectKey || !retrievalAllowed}
-                aria-label={t('切换当前项目记忆注入')}
+                aria-label={t('在当前项目使用')}
                 onChange={(enabled) =>
                   onInvoke('pause-project-retrieval', { projectKey, paused: !enabled })
                 }
@@ -6478,8 +6478,7 @@ function PersonalMemorySettings({ page, data, readOnly = false, onInvoke }) {
           <section className="dashboard-settings-panel" aria-labelledby="memory-provider-settings">
             <div className="dashboard-settings-panel-head">
               <div>
-                <h4 id="memory-provider-settings">{t('记忆注入')}</h4>
-                <p>{t('控制哪些个人记忆会提供给 Agent，以及一次最多提供多少文字')}</p>
+                <h4 id="memory-provider-settings">{t('个人记忆服务')}</h4>
               </div>
               {conflictingRecords.length > 0 && (
                 <Button size="small" onClick={() => setShowConflicts(true)}>
@@ -6532,7 +6531,7 @@ function PersonalMemorySettings({ page, data, readOnly = false, onInvoke }) {
                 </div>
               </div>
               <p className="dashboard-memory-budget-note">
-                {t('这是注入上限，不是记忆条数或存储容量。')}
+                {t('字符上限仅用于查询，不是记忆条数或存储容量，也不限制直接读取文件。')}
               </p>
               {providerMode === 'remote' && (
                 <>
@@ -6821,7 +6820,7 @@ function ProjectKnowledgeSettings({ page, data, readOnly = false, onInvoke }) {
             <div className="dashboard-settings-panel-head">
               <div>
                 <h4 id="knowledge-provider-settings">{t('知识服务与检索')}</h4>
-                <p>{t('选择项目知识来源，并控制 Agent 使用的检索服务')}</p>
+                <p>{t('切换知识服务后，项目记忆和仓库文档仍在本地。')}</p>
               </div>
             </div>
             <div className="dashboard-memory-setting dashboard-memory-setting-stack">
@@ -7067,7 +7066,7 @@ function ProjectKnowledgeSettings({ page, data, readOnly = false, onInvoke }) {
         <div className="dashboard-settings-panel-head">
           <div>
             <h4 id="knowledge-project-settings">{t('当前项目')}</h4>
-            <p>{t('单独控制这个项目是否为 Agent 提供项目知识')}</p>
+            <p>{t('关闭后不再提示 Agent 读取，文件权限不变。')}</p>
           </div>
         </div>
         <div className="dashboard-memory-setting">
@@ -8202,7 +8201,7 @@ function ProjectMemoryPanel({ summary, readOnly = false, onInvoke, viewScope }) 
                 ariaLabel={t('了解项目记忆')}
                 title={t('项目记忆')}
                 description={t('项目记忆是 Agent 在任务结束时直接写入的可复用经验')}
-                example={t('与项目知识不同：写入不经过评审队列，索引每次任务都会注入给 Agent。')}
+                example={t('项目记忆可从 MEMORY.md 按需查阅。')}
               />
             </span>
             <span>
@@ -9237,10 +9236,7 @@ function PersonalMemoryCenter({ data, readOnly = false, demo = false, onInvoke, 
   const projectKey = data?.projectKey;
   const memoryFileCount = status.files?.length ?? 0;
   const profileUsage = status.profile
-    ? t('个人偏好与事实 {0} 字符 · 单次注入预算 {1}', [
-        status.profile.usedChars,
-        status.profile.maxChars,
-      ])
+    ? `${t('查询上限')} ${status.profile.usedChars} / ${status.profile.maxChars} ${t('字符')}`
     : provider === 'remote'
       ? t('由 Remote Provider 管理')
       : t('0 / 2000 字符');
@@ -9568,7 +9564,7 @@ function PersonalMemoryCenter({ data, readOnly = false, demo = false, onInvoke, 
                     : 'is-muted'
                 }`}
               />
-              {t('任务注入')}
+              {t('个人记忆')}
               {personalMemoryCapabilityLabel(status, 'retrievalEnabled', t('已开启'), t('已暂停'))}
             </div>
             <span>{profileUsage}</span>

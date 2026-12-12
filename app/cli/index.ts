@@ -103,6 +103,7 @@ program
 program
   .command('task [path]')
   .description('Select context for a Comet task or record its completion')
+  .option('--sources', '列出当前项目可用的资料位置和读取方式，不执行任务检索')
   .option('--task <text>', '用于检索上下文的用户原始请求')
   .option('--path <path>', '当前任务目标路径')
   .option('--phase <phase>', '当前工作阶段，例如 build 或 verify')

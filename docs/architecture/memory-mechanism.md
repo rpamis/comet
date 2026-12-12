@@ -1,5 +1,20 @@
 # Comet memory writes and delivery
 
+## Agent file access
+
+Check preferences and project guidance before starting. Read short files directly, scan headings or search long files, and select relevant files from an index. Reuse current information on handoff and recovery. For unknown locations use [comet task . --sources --json](../../app/commands/comet-task.ts). The [source locator](../../domains/comet-plugin/integration.ts) checks settings and bindings without querying remote providers or recording delivery. Pausing a source removes its reading guidance. The platform controls file access.
+
+```mermaid
+flowchart LR
+    Agent -->|Unknown location| Sources[Source settings and paths]
+    Agent -->|Local| Files[Profile, project preferences, MEMORY.md, specs and docs]
+    Files -->|On demand| Text[Relevant sections and lessons]
+    Agent -->|Remote or structured| CLI[Explicit query]
+    CLI --> Provider[Configured service]
+```
+
+## Saving and explicit queries
+
 Saved preferences and lessons become active for the next matching task. Workflow completion records its result in the Experience Journal and prints two reminders. Deterministic project extraction continues to use verifiable workflow and verification evidence.
 
 ```mermaid
@@ -14,7 +29,7 @@ flowchart LR
 
 ```mermaid
 sequenceDiagram
-    participant R as Task claim or context restoration
+    participant R as Explicit task query
     participant C as Context Director
     participant S as Memory and knowledge sources
     participant H as Delivery records

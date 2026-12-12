@@ -8,9 +8,13 @@ Project Knowledge helps the Agent understand the repository, check sources and r
 - **Project Model** holds repository facts such as structure, modules and dependencies. Local indexing and deterministic extraction use current repository evidence.
 - **Project Policy** covers decisions, patterns, procedures, constraints and fixes. SQLite retains manually created historical records, repository-derived records and command-verified policies produced by extraction. Existing records remain editable. Legacy trial records are read as active.
 
-## Retrieval and delivery
+## Direct reading
 
-On claim, the Context Director selects records by project, phase, operation and path. A required phase or operation must match. When the path is unknown, a relevant path-limited rule can appear as an expandable summary. With a matching path, the context budget can include full text. Applicable enforced policies include their verification commands. Dashboard shows the actual delivery history, including delivery mode, time and match reason.
+Start with project guidance, current specs and architecture docs. Use `comet task . --sources --json` to locate unknown sources. Check `knowledge.specs` for current specs and `archives` for history. Search the MEMORY.md file under `knowledge.index` and follow relative links. Skip disabled sources. Use list, query and get for database and remote records. Report remote failures.
+
+## Explicit retrieval and delivery
+
+For `comet task --task` or an SDK claim with `--with-context`, the Context Director selects records by project, phase, operation and path. A required phase or operation must match. When the path is unknown, a relevant path-limited rule can appear as an expandable summary. With a matching path, the context budget can include full text. Applicable enforced policies include their verification commands. Dashboard shows the actual delivery history, including delivery mode, time and match reason.
 
 ```text
 comet knowledge status .

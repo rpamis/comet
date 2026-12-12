@@ -30,7 +30,7 @@ Once this Skill is loaded, immediately follow the steps below. The user has alre
 
 After workflow selection, the selected Skill locates the change's workspace and current phase, then loads task context, personal memory, and project knowledge; use `comet memory context` when needed.
 
-Load context as needed. First use `comet task ... --json` to obtain a Context Manifest containing only summaries, reasons for recommending each item, and stable IDs. Add `--expand-context "<id>"` when the step needs the full text, source, or verification method.
+Follow the [reading guide](reference/memory.md) to check preferences and rules first. For explicit retrieval use `comet task ... --json` to obtain a Context Manifest containing only summaries, reasons for recommending each item, and stable IDs. Add `--expand-context "<id>"` when the step needs the full text, source, or verification method.
 
 If a delivered personal memory is wrong or outdated, use `comet memory correct` or `comet memory forget`. Use `comet knowledge forget` for outdated or incorrect project lessons.
 

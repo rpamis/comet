@@ -2730,5 +2730,14 @@
   "平台提问": "Pertanyaan platform",
   "支持": "Didukung",
   "不支持": "Tidak didukung",
-  "版本": "Versi"
+  "版本": "Versi",
+  "允许 Agent 使用个人记忆": "Akses memori agen",
+  "在当前项目使用": "Gunakan di proyek ini",
+  "关闭后不再提示 Agent 读取，文件权限不变。": "Jika dimatikan, petunjuk baca hilang. Izin berkas tetap sama.",
+  "本地按需读文件，远程通过 CLI 查询。": "Baca berkas lokal sesuai kebutuhan dan gunakan CLI untuk layanan jarak jauh.",
+  "字符上限仅用于查询，不是记忆条数或存储容量，也不限制直接读取文件。": "Batas karakter berlaku untuk kueri saja. Pembacaan langsung tidak dibatasi.",
+  "切换知识服务后，项目记忆和仓库文档仍在本地。": "Memori proyek dan dokumen repositori tetap lokal saat layanan diganti.",
+  "仅统计 Comet 记录的请求，不含 Agent 直接读取文件。": "Hanya permintaan yang dicatat Comet yang dihitung. Pembacaan langsung tidak dihitung.",
+  "查询上限": "Batas kueri",
+  "项目记忆可从 MEMORY.md 按需查阅。": "Baca pengalaman proyek di MEMORY.md sesuai kebutuhan."
 }

@@ -13,6 +13,7 @@ import type {
 import type { ProjectMemoryCompletionStatus } from '../../domains/project-knowledge/index.js';
 
 export interface CometTaskCommandOptions {
+  readonly sources?: boolean;
   readonly task?: string;
   readonly path?: string;
   readonly phase?: string;
@@ -28,6 +29,9 @@ export interface CometTaskCommandOptions {
 }
 
 export interface CometTaskCommandResult {
+  readonly sources?: Awaited<
+    ReturnType<typeof import('../../domains/comet-plugin/comet.js').readTaskSources>
+  >;
   readonly retrieval?: TaskContextDiagnostic;
   readonly context: Awaited<ReturnType<typeof collectCometPluginContext>>;
   readonly expansion?: Awaited<ReturnType<typeof expandCometPluginContext>>;
@@ -51,6 +55,20 @@ async function runCometTaskCommand(
   options: CometTaskCommandOptions,
 ): Promise<CometTaskCommandResult> {
   const projectRoot = path.resolve(targetPath);
+  if (options.sources) {
+    if (
+      Object.entries(options).some(
+        ([key, value]) =>
+          key !== 'sources' && key !== 'json' && value !== undefined && value !== false,
+      )
+    )
+      throw new Error('--sources accepts only a project directory and --json');
+    const { readTaskSources } = await import('../../domains/comet-plugin/comet.js');
+    const sources = await readTaskSources(projectRoot);
+    const result = { context: [], sources };
+    console.log(JSON.stringify(options.json ? result : sources, null, 2));
+    return result;
+  }
   if (options.complete) {
     if (
       [

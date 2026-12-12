@@ -74,11 +74,11 @@ If `supervisor.parent.deliver`, `archive.execute`, `archive.finalize`, or `super
 
 ## Memory integration
 
-When a claim response includes `data.contextDelivery`, read `data.context[].text` and start work without executing `contextRequest` again. `empty` means no new delivery. Continue the explicit task after `unavailable`. Use `data.contextActions.expand` for full text and `data.contextActions.restore` after context loss. Use `data.contextActions.complete` when submitting a batch learning file. New Agents use their own session IDs.
+Follow the [reading guide](../../comet/reference/memory.md) to open files directly. Locate unknown sources with `comet task . --sources --json`. Use `contextRequest` only for explicit retrieval. Reuse `context[].text` from older or explicit `contextDelivery` results. Use `contextActions.restore` to recover explicit results.
 
-Without automatic delivery, after entering the change workspace and obtaining its current `phase`, prefer the current task packet's `contextRequest`, including Compat `supervisorTask.contextRequest`; use `continuation.contextRequest` when no task-specific request exists. SDK Builders, Verifiers and children use the `contextRequest` of their corresponding `pendingActions[]` or `activeActions[]`, after the receiver successfully claims the Action. Supply the original user request and the receiving Agent's own stable session ID. If the original request is missing, first recover the goal from the current brief.
+For an explicit query use the task-specific `contextRequest` or fall back to `continuation.contextRequest` with the original task and the receiving session ID.
 
-When the same session still has delivered context, use `--context-mode incremental` in the command template to retrieve newly applicable content after a phase, path, or operation change. Use `--context-mode snapshot` for the session's first delivery, a new Agent, or context loss. For older responses without `contextRequest`, use the following command with the mode that fits the session:
+For explicit queries where the same session still has delivered context, use `--context-mode incremental` in the command template to retrieve newly applicable content after a phase, path, or operation change. Use `--context-mode snapshot` for the session's first delivery, a new Agent, or context loss. For older responses without `contextRequest`, use the following command with the mode that fits the session:
 
 ```text
 comet task <project-root> --task "<original user request>" --phase "<phase>" --session "<receiving Agent stable identifier>" --context-mode snapshot --json
@@ -105,13 +105,13 @@ Save lessons when they are verified in the current project and useful for future
 comet knowledge remember <project-root> --title "<concise title>" --text "<symptom, approach, verification>" --type <fact|decision|pattern|procedure|constraint|failure-resolution> --workflow native --change <change-id> --evidence "<source files, comma-separated>" --json
 ```
 
-The same title updates the existing entry. Save verified lessons that can be reused. Use `--evidence` to reference supporting project files, and omit it for collaboration decisions without file evidence. The returned `slug` is the write receipt. Before applying a lesson, expand it with the same task arguments plus `--expand-context "project-memory:<slug>"` and check its applicability against current evidence. If a reference is unavailable or the conclusion has changed, review the lesson and update the existing entry. Never save task summaries, one-off command output, or unverified guesses.
+The same title updates the existing entry. Save verified lessons that can be reused. Use `--evidence` to reference supporting project files, and omit it for collaboration decisions without file evidence. The returned `slug` is the write receipt. Read the linked lesson directly. For explicit queries you can also add `--expand-context "project-memory:<slug>"` and check its applicability against current evidence. If a reference is unavailable or the conclusion has changed, review the lesson and update the existing entry. Never save task summaries, one-off command output, or unverified guesses.
 
 Submit project learning as needed and keep the receipts for saved lessons. When there is no reusable project lesson or pending review for this change, record ordinary completion. A learning failure does not block completed development work.
 
 If a delivered personal memory is wrong or stale, correct it with `comet memory correct` or remove it with `comet memory forget`. Remove stale or incorrect project lessons with `comet knowledge forget`.
 
-If verification, compilation, or linting fails, address the error and rerun. When the task is complete, record it with `comet task <project-root> --complete --workflow native --change <change-id> --json`. Continue if a context command is unavailable or retrieval returns no content. On platforms without Hooks, this Skill calls the same interfaces. `comet memory context` is available for compatibility.
+If verification, compilation, or linting fails, address the error and rerun. When the task is complete, record it with `comet task <project-root> --complete --workflow native --change <change-id> --json`. Continue if a context command is unavailable or an explicit query fails or returns no content. Use the same reading guidance across platforms. `comet memory context` is available for compatibility.
 
 ## User Hook writes
 

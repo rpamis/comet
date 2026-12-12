@@ -1137,6 +1137,25 @@ function parseMarkdown(content: string): MarkdownBullet[] {
   return bullets;
 }
 
+/** Markdown bullets are editable. Resolve selectors against the current line, never a stale offset. */
+export function memoryReadingConditions(content: string, records: readonly MemoryRecord[]) {
+  const bullets = parseMarkdown(content);
+  return records.flatMap(
+    ({ category, text, pathPatterns, taskTypes, operations, phases, state }) => {
+      if (
+        state === 'superseded' ||
+        !(pathPatterns.length || taskTypes.length || operations.length || phases.length)
+      )
+        return [];
+      const bullet = bullets.find(
+        (item) => item.category === category && item.text === text.trim(),
+      );
+      if (!bullet) return [];
+      return [{ line: bullet.line + 1, paths: pathPatterns, tasks: taskTypes, operations, phases }];
+    },
+  );
+}
+
 function reconcileMarkdown(
   state: MutableMemoryState,
   file: string,

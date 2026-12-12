@@ -25,7 +25,7 @@ Native 在项目中保存需求和验收结论。先确认 change 的运行格�
 
 1. 当前响应已包含工作区、任务和下一步时直接继续。缺少这些信息时，已知名称运行 `comet native select <change-name> --json`，否则运行 `comet native status --json`。active change 已存在时进入 `workspace.projectRoot`；工作区有歧义时才让用户选择。Run 记录丢失时读取[故障恢复](reference/recovery.md#故障恢复)。
 2. 没有对应 active change 时，按[工作区选择参考](reference/workspace.md#创建-change)确定隔离方式，运行 `native new`，用 `--task` 传入用户原始请求，不先改写成方案摘要，再进入 `preparation.projectRoot`。准备失败时，保留已创建的分支和目录，按返回的原因处理。
-3. 进入工作区并取得 `phase` 后，按[记忆接入](reference/commands.md#记忆接入)获取适用上下文。进入新阶段、交接给新 Agent 或恢复上下文时，由接收方执行 `contextRequest`，重新取得当前适用偏好和项目约束；同一阶段连续执行无需重复获取。任务结束时按该节分别处理项目记忆和个人记忆，再调用 `comet task --complete`。
+3. 进入工作区并取得 `phase` 后，按[记忆接入](reference/commands.md#记忆接入)获取适用上下文。进入新阶段、交接给新 Agent 或恢复上下文时，接收方只补缺失的偏好与约束。显式检索才用当前 continuation 或已领取 Action 的 `contextRequest`，无需每阶段执行。任务结束时按该节分别处理项目记忆和个人记忆，再调用 `comet task --complete`。
 
 明确的长期用户偏好按[记忆接入](reference/commands.md#记忆接入)保存为个人记忆。任务摘要、进展、命令输出和测试结果不写入个人记忆。工程经验经验证且值得复用时，用 `comet knowledge remember` 写入项目记忆。
 

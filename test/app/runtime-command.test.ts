@@ -151,7 +151,13 @@ describe('Runtime JSON command', () => {
       .mockResolvedValue({ status: 'available', context: [] });
     try {
       const result = await runtimeDispatchCommand(
-        { application: 'classic-full', projectRoot, request, path: 'src/classic/' },
+        {
+          application: 'classic-full',
+          projectRoot,
+          request,
+          withContext: true,
+          path: 'src/classic/',
+        },
         { output: 'compact' },
       );
       expect(result.response.status).toBe('succeeded');

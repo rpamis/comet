@@ -4322,15 +4322,19 @@ describe('skills', () => {
       expect(claude.trim()).toBe('@AGENTS.md');
 
       const agents = await fs.readFile(path.resolve('AGENTS.md'), 'utf-8');
-      expect(agents).toContain('## Skill 触发表述规范');
-      expect(agents).toContain(
-        '中文统一使用：`**立即执行：** 使用 Skill 工具加载 <skill-name> 技能。禁止跳过此步骤。`',
+      const guide = agents
+        .replaceAll('\r\n', '\n')
+        .split('## 文档与 Skill\n')[1]
+        ?.split('\n## ')[0];
+      expect(guide).toContain('新增或调整依赖 Skill 的触发句时，按语言原样使用以下模板。');
+      expect(guide).toContain(
+        '中文模板\n\n`**立即执行：** 使用 Skill 工具加载 <skill-name> 技能。禁止跳过此步骤。`',
       );
-      expect(agents).toContain(
-        '英文统一使用：`**Immediately execute:** Use the Skill tool to load the <skill-name> skill. Skipping this step is prohibited.`',
+      expect(guide).toContain(
+        '英文模板\n\n`**Immediately execute:** Use the Skill tool to load the <skill-name> skill. Skipping this step is prohibited.`',
       );
-      expect(agents).toContain(
-        '后续输入、上下文或执行要求写在“技能加载后 / After the skill loads”段落',
+      expect(guide).toContain(
+        '后续输入、上下文和执行要求放在“技能加载后 / After the skill loads”段落',
       );
     });
   });
