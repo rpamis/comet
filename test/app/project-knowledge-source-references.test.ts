@@ -21,8 +21,8 @@ const original =
   '# Recovery\n\n## Retry\nClear the cache before retry.\n\n## Display\nOld wording.\n';
 const lesson = 'Clear the cache before retry to avoid stale state.';
 
-async function fixture() {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-knowledge-reference-'));
+async function fixture(prefix = 'comet-knowledge-reference-') {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
   roots.push(root);
   const project = path.join(root, 'project');
   const cacheRoot = defaultProjectKnowledgeStorageRoot(root);
@@ -212,3 +212,80 @@ it('expands shared knowledge after a worktree source edit without retiring it', 
     updatedAt: record.updatedAt,
   });
 }, 30_000);
+
+it('locates readable sources without running task retrieval', async () => {
+  const { project, run, remember, root } = await fixture('comet reading ');
+  const entry = remember();
+  const indexFile = path.join(path.dirname(entry.file), 'MEMORY.md');
+  await fs.writeFile(
+    indexFile,
+    '## Earlier entries\n'.repeat(2000) + (await fs.readFile(indexFile, 'utf8')),
+  );
+  run('memory', 'remember', project, '--text', 'Check the layout', '--phase', 'verify');
+  run('memory', 'remember', project, '--scope', 'global', '--text', 'Answer briefly');
+  const result = run('task', project, '--sources');
+  expect(result.context).toEqual([]);
+  const { personal, knowledge } = result.sources;
+  expect(await fs.readFile(personal.profile, 'utf8')).toContain('Answer briefly');
+  expect(await fs.readFile(personal.project, 'utf8')).toContain('Check the layout');
+  expect(personal.conditions).toEqual([expect.objectContaining({ phases: ['verify'] })]);
+  expect(knowledge.index).toBe(path.join(path.dirname(entry.file), 'MEMORY.md'));
+  const index = await fs.readFile(knowledge.index, 'utf8');
+  expect(index.indexOf('cache-recovery.md')).toBeGreaterThan(32000);
+  const link = index.match(/\]\((cache-recovery\.md)\)/u)?.[1];
+  expect(await fs.readFile(path.resolve(path.dirname(knowledge.index), link!), 'utf8')).toContain(
+    lesson,
+  );
+  expect(knowledge.specs).toContain('docs/comet/specs');
+  expect(JSON.stringify(result)).not.toContain(lesson);
+  expect(JSON.stringify(result)).not.toContain('Answer briefly');
+  await fs.appendFile(path.join(project, '.comet/config.yaml'), 'memory:\n  retrieval: false\n');
+  expect(run('task', project, '--sources').sources.personal).toEqual({ provider: 'disabled' });
+  expect(root).toContain(' ');
+  const pluginState = path.join(root, '.comet', 'plugins', 'state.json');
+  const state = JSON.parse(await fs.readFile(pluginState, 'utf8'));
+  const knowledgePlugin = state.plugins.find(
+    (plugin: { id: string }) => plugin.id === 'comet.project-knowledge',
+  );
+  knowledgePlugin.status = 'disabled';
+  await fs.writeFile(pluginState, JSON.stringify(state));
+  expect(run('task', project, '--sources').sources.knowledge).toEqual({ provider: 'disabled' });
+}, 30000);
+
+it('locates local Markdown independently of both providers without contacting a remote server', async () => {
+  const { root, project, run, remember } = await fixture();
+  const { file } = remember();
+  const config = path.join(project, '.comet/config.yaml');
+  const initial = await fs.readFile(config, 'utf8');
+  const settings = path.join(root, '.comet/config.yaml');
+  await fs.mkdir(path.dirname(settings), { recursive: true });
+  const remote =
+    '  provider: remote\n  remote:\n    endpoint: http://127.0.0.1:1/provider\n    timeout_ms: 200\n';
+  const local = '  provider: local\n';
+  for (const personal of ['remote', 'local']) {
+    await fs.writeFile(settings, 'personal_memory:\n' + (personal === 'remote' ? remote : local));
+    for (const knowledge of ['remote', 'local']) {
+      await fs.writeFile(
+        config,
+        initial + 'knowledge:\n' + (knowledge === 'remote' ? remote : local),
+      );
+      const result = run('task', project, '--sources').sources;
+      expect(result.personal.provider).toBe(personal);
+      expect(result.knowledge.provider).toBe(knowledge);
+      expect(result.knowledge.index).toBe(path.join(path.dirname(file), 'MEMORY.md'));
+      expect(result.knowledge.specs).toEqual(['docs/comet/specs']);
+      expect(result.knowledge.archives).toEqual([]);
+      if (personal === 'remote') expect(result.personal.read).toContain('memory retrieve');
+      expect(JSON.stringify(result)).not.toMatch(/127\.0\.0|applicationId|contextDelivery/);
+    }
+  }
+  await fs.writeFile(
+    config,
+    initial.replace('[native]', '[native, classic]') + 'classic:\n  artifact_layout: docs\n',
+  );
+  await fs.mkdir(path.join(project, 'docs/openspec/specs'), { recursive: true });
+  await fs.mkdir(path.join(project, 'docs/openspec/changes/archive'), { recursive: true });
+  const sources = run('task', project, '--sources').sources;
+  expect(sources.knowledge.specs).toEqual(['docs/comet/specs', 'docs/openspec/specs']);
+  expect(sources.knowledge.archives).toEqual(['docs/openspec/changes/archive']);
+}, 30000);

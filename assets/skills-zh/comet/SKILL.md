@@ -30,7 +30,7 @@ description: 'Comet 工作流入口。当用户明确调用 /comet，或明确�
 
 入口完成工作流选择后，由对应 Skill 确定 change 所在的工作区和当前阶段，再加载任务上下文、个人记忆和项目知识；需要时使用 `comet memory context`。
 
-对应 Skill 必须按需加载上下文：先通过 `comet task ... --json` 获取 Context Manifest（上下文清单），其中只有摘要、推荐使用的原因和稳定 ID。需要正文、来源或验证方式时，再增加 `--expand-context "<id>"`。
+按[按需使用与记录记忆](reference/memory.md)先核对偏好和规则，再查相关原文。显式使用 `comet task ... --json` 时，Context Manifest（上下文清单）只含摘要、原因和稳定 ID，可用 `--expand-context "<id>"` 展开。
 
 发现送达的个人记忆有误或已过时，用 `comet memory correct` 修正或用 `comet memory forget` 移除。发现项目经验有误或已过时，用 `comet knowledge forget` 移除。
 

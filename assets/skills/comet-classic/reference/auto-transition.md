@@ -1,6 +1,6 @@
 # Automatic Phase Handoff Protocol
 
-On entering a new phase or handing work to a new Agent, pass the current continuation and `contextRequest` to the receiver, who retrieves one snapshot using the [task context protocol](scripts.md#task-context-and-artifact-language). For `wait`, distinguish its reason first; uninterrupted commands in one phase do not require repeated retrieval.
+On entering a new phase or handing work to a new Agent, pass the current continuation and `contextRequest` to the receiver, who reads missing sources following the [task context protocol](scripts.md#task-context-and-artifact-language). For `wait`, distinguish its reason first; uninterrupted commands in one phase do not require repeated retrieval.
 
 Canonical path: `comet-classic/reference/auto-transition.md`
 

@@ -21,7 +21,11 @@ comet memory status .
 
 `forget` 保留遗忘记录，防止旧内容再次出现。用 `rollback` 恢复可回滚的条目，需永久删除时传 `--permanent`。Dashboard 提供同样的管理能力，以及任务交付次数、时间、实际提供方式和应用历史。
 
-## 任务上下文
+## 直接阅读与显式查询
+
+已知位置直接读。需要定位时运行 `comet task . --sources --json`。本地的 `personal.profile` 是个人画像，`personal.project` 是当前项目的偏好文件。按标题或关键词选读长文。用 `conditions` 的文件标识和行号核对阶段、路径、操作和任务限制，编辑后重新定位。停用时跳过该来源。远程服务使用 `comet memory retrieve . --task "<任务>" --phase "<阶段>" --json`。
+
+以下选取与预算仅用于显式查询。
 
 核心画像和匹配的协作偏好、个人经历在预算内提供正文。其余相关内容进入 Context Manifest。需要正文、来源或验证方式时，使用同一任务、阶段、路径和会话参数展开。路径、操作或阶段变化时，同一会话重新选择，内容未变时不重复提供。
 
@@ -35,7 +39,7 @@ comet task . --complete --workflow native --change <id> --json
 
 ## 配置与存储
 
-项目的 `.comet/config.yaml` 可设置 `memory.retrieval: false`，暂停自动提供记忆。暂停期间仍可在 Dashboard 和 CLI 显式管理。用户级 `~/.comet/config.yaml` 选择 Provider 和上下文字符预算。
+项目的 `.comet/config.yaml` 可设置 `memory.retrieval: false`，暂停 Agent 读取指引与任务检索。暂停期间仍可在 Dashboard 和 CLI 显式管理。用户级 `~/.comet/config.yaml` 选择 Provider 和上下文字符预算。
 
 ```yaml
 personal_memory:

@@ -221,6 +221,15 @@ describe('Classic command facade', () => {
     });
   });
 
+  it('does not search from a Classic summary', async () => {
+    vi.stubEnv('COMET_TASK', undefined);
+    runClassicCli.mockResolvedValue({ exitCode: 0, stdout: '', stderr: '' });
+    const { runClassicFacade } = await import('../../app/commands/classic.js');
+    await runClassicFacade('archive', ['change-name', '--summary', 'completed']);
+    expect(collectCometPluginContext).not.toHaveBeenCalled();
+    expect(recordCometWorkflowResult).toHaveBeenCalled();
+  });
+
   it('records a successful Classic archive through the shared plugin bridge', async () => {
     runClassicCli.mockResolvedValue({ exitCode: 0, stdout: 'archived\n', stderr: '' });
     const { runClassicFacade } = await import('../../app/commands/classic.js');

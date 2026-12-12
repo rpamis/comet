@@ -132,6 +132,17 @@ describe('Comet Hook Router', () => {
     expect(listNative).not.toHaveBeenCalled();
   });
 
+  it('does not inject memory on a default startup event', async () => {
+    expect(
+      await inspectCometHook(root, {
+        intent: 'context',
+        targets: [],
+        toolName: null,
+        task: 'Open this project',
+      }),
+    ).toEqual({ allowed: true, reason: 'No automatic context retrieval' });
+  });
+
   it('does not invent a cross-task session id when the host omits one', async () => {
     const collectContext = vi.fn(async () => []);
 

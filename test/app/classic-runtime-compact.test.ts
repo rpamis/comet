@@ -37,7 +37,7 @@ it('keeps Classic CLI history out of compact tool replies while preserving curre
     expect(result.status, result.stderr || result.stdout).toBe(0);
     return JSON.parse(result.stdout);
   };
-  const dispatch = async (request: unknown, details = false) => {
+  const dispatch = async (request: unknown, details = false, withContext = false) => {
     const file = path.join(root, `request-${++sequence}.json`);
     await fs.writeFile(file, JSON.stringify(request));
     return cli(
@@ -49,6 +49,7 @@ it('keeps Classic CLI history out of compact tool replies while preserving curre
       project,
       '--request',
       file,
+      ...(withContext ? ['--with-context'] : []),
       ...(details ? ['--details'] : []),
     );
   };
@@ -146,16 +147,20 @@ it('keeps Classic CLI history out of compact tool replies while preserving curre
       choice: 'approved',
     });
     const action = approved.data.continuation.current.actions[0];
-    const claimed = await dispatch({
-      operation: 'claim',
-      runId: 'compact-demo',
-      actionId: action.id,
-      attempt: action.attempt,
-      inputHash: action.inputHash,
-      executorId: 'classic-host',
-      sessionId: 'actual-design-receiver',
-      claimToken: 'current-design-claim',
-    });
+    const claimed = await dispatch(
+      {
+        operation: 'claim',
+        runId: 'compact-demo',
+        actionId: action.id,
+        attempt: action.attempt,
+        inputHash: action.inputHash,
+        executorId: 'classic-host',
+        sessionId: 'actual-design-receiver',
+        claimToken: 'current-design-claim',
+      },
+      false,
+      true,
+    );
     expect(claimed.data.contextDelivery.sessionId).toBe('actual-design-receiver');
     expect(claimed.data.continuation.current.actions[0]).toMatchObject({
       id: action.id,

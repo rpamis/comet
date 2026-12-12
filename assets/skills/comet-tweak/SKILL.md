@@ -20,7 +20,7 @@ Use it for configuration, documentation, or prompt adjustments, and moderate cha
 
 **Escalation:** If the changes listed in Preset scope arise, the user decides whether to switch to the full `/comet-classic` workflow.
 
-On first entering a phase, handing off to a new Agent, or recovering context, read and follow [Task context and artifact language](../comet-classic/reference/scripts.md#task-context-and-artifact-language). Prefer the current continuation or claimed Action's `contextRequest`; do not fetch it again during uninterrupted work in the same phase.
+On first entering a phase, handing off to a new Agent, or recovering context, read and follow [Task context and artifact language](../comet-classic/reference/scripts.md#task-context-and-artifact-language). Check applicable preferences and rules. Read only missing information. Use `contextRequest` only for explicit retrieval.
 
 Personal memory stores reusable user information. Never save task summaries, progress, command output, or test results.
 

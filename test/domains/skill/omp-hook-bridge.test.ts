@@ -18,7 +18,7 @@ describe('Oh My Pi Hook bridge', () => {
     await fs.rm(root, { recursive: true, force: true });
   });
 
-  it('injects task context and passes OMP tool calls through the same Router session', async () => {
+  it('skips automatic task retrieval and still routes OMP tool calls with the session', async () => {
     const hookDir = path.join(root, '.omp', 'hooks', 'pre');
     const routerDir = path.join(root, '.omp', 'skills', 'comet', 'scripts');
     await fs.mkdir(hookDir, { recursive: true });
@@ -93,22 +93,7 @@ describe('Oh My Pi Hook bridge', () => {
     });
 
     expect(handler).toBeDefined();
-    expect(beforeAgentStart).toBeDefined();
-    await expect(
-      beforeAgentStart!(
-        { prompt: 'Implement the dashboard' },
-        {
-          cwd: root,
-          sessionManager: { getSessionFile: () => 'session-file' },
-        },
-      ),
-    ).resolves.toMatchObject({
-      message: {
-        customType: 'comet.context-manifest',
-        content: expect.stringContaining('<context_manifest'),
-        display: false,
-      },
-    });
+    expect(beforeAgentStart).toBeUndefined();
     await expect(
       handler!({ toolName: 'write', input: { path: 'src/file.ts' } }, {
         cwd: root,

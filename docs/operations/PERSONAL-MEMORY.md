@@ -21,7 +21,11 @@ comet memory status .
 
 Forgetting keeps a tombstone to prevent the old content from returning. Roll back an eligible entry with `rollback`, or use `--permanent` to erase it. Dashboard provides the same management actions and shows which entries were delivered, when and why.
 
-## Task context
+## Direct reads and explicit queries
+
+Open known files directly. Use `comet task . --sources --json` to locate `personal.profile` and `personal.project`. Scan headings or search long files. Check the file and line in `conditions` for phase, path, operation and task constraints. Locate again after edits. Skip disabled sources. For remote preferences use `comet memory retrieve . --task "<task>" --phase "<phase>" --json`.
+
+Selection and budgets below apply to explicit queries.
 
 The core profile and matching collaboration habits or experiences receive space in the context budget. The Context Manifest gives summaries of other relevant items. Expand individual entries using the original task selectors. The same session receives new context when its path, operation or phase changes.
 

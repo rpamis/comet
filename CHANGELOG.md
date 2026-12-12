@@ -15,6 +15,8 @@ All notable changes to @rpamis/comet will be documented in this file.
 
 ### Changed
 
+- **Agent memory access**: Agents can locate local preferences, project lessons and specs with `comet task --sources` and open files directly. Workflow summaries, default SDK claims and startup hooks skip automatic retrieval. Use `--with-context` on an SDK claim for explicit delivery ([#631](https://github.com/rpamis/comet/issues/631)).
+
 - **Dashboard readability**: Classic and Native share a Change workspace with blue highlights for selected metrics. Compact headings leave more room for content across panels and dialogs. Personal memory rows keep consistent spacing across categories and search results, even on tall screens. Project knowledge timestamps stay visible at intermediate desktop widths. Bundled Geist and Geist Mono keep Latin text, numbers, and code consistent offline, and Agent chat uses 16px text by default.
 
 - **Workflow navigation**: Expand a custom workflow or Comet Any run to focus on its steps without losing the selection or filters. Follow parallel branches on the workflow canvas and jump between creation stages on narrow screens. Proposals, evidence, and nested results appear as labeled fields and lists. Expand the raw record for technical details. The step drawer shows outgoing paths and execution history before the version’s validation evidence.

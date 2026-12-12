@@ -312,7 +312,6 @@ function splitIntegrationArgs(args: readonly string[]): ClassicIntegrationArgs {
   let contextPath: string | undefined;
   let phase: string | undefined;
   let workflow: string | undefined;
-  let summary: string | undefined;
   for (let index = 0; index < args.length; index += 1) {
     const value = args[index];
     if (value === '--') {
@@ -336,12 +335,11 @@ function splitIntegrationArgs(args: readonly string[]): ClassicIntegrationArgs {
     }
     cliArgs.push(value);
     if (value === '--project-root' && next !== undefined) projectRoot = next;
-    if (value === '--summary' && next !== undefined) summary = next;
   }
   return {
     cliArgs,
     projectRoot,
-    task: task ?? process.env.COMET_TASK ?? summary,
+    task: task ?? process.env.COMET_TASK,
     contextPath,
     phase,
     workflow,

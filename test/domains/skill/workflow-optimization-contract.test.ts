@@ -1491,3 +1491,25 @@ describe('Approved English Classic efficiency contracts', () => {
     );
   });
 });
+
+it.each([zhSkillRoot, skillRoot])('guides reading on demand in %s', async (root) => {
+  const memory = await fs.readFile(path.join(root, 'comet/reference/memory.md'), 'utf8');
+  for (const command of [
+    'comet task . --sources --json',
+    'MEMORY.md',
+    'rg',
+    'cat',
+    'comet memory retrieve',
+    'comet knowledge get',
+    '--complete',
+  ])
+    expect(memory).toContain(command);
+  for (const reference of [
+    'comet-native/reference/commands.md',
+    'comet-classic/reference/scripts.md',
+  ]) {
+    expect(await fs.readFile(path.join(root, reference), 'utf8')).toContain(
+      'comet task . --sources --json',
+    );
+  }
+});

@@ -1347,8 +1347,8 @@ async function projectNativeSdkContinuationValue(options: {
             )
           : handoff
             ? localized(
-                'Use the pending Action claimRequest with a real stable session ID and unique claim token. After the claim succeeds, the receiving Agent reads context[].text; execute contextRequest only when the response has no contextDelivery. Use the returned Action input; Verifiers need a separate read-only session. Submit the original Action outcome, then follow the returned Run.',
-                '在待执行 Action 的 claimRequest 中填入真实稳定的会话标识和唯一领取令牌。领取成功后，接收 Agent 先读取 context[].text；响应没有 contextDelivery 时才执行自己的 contextRequest，再按返回的 Action 输入开展工作；Verifier 必须使用独立只读会话。提交原 Action 的结果后按返回的 Run 继续。',
+                'Use the pending Action claimRequest with a real stable session ID and unique claim token. Check applicable preferences and rules directly after claiming. Use comet task . --sources --json if their locations are unknown. Use the returned Action input; Verifiers need a separate read-only session. Submit the original Action outcome, then follow the returned Run.',
+                '在待执行 Action 的 claimRequest 中填入真实稳定的会话标识和唯一领取令牌。领取成功后直接查阅适用偏好和规则，位置不明时用 comet task . --sources --json 定位，再按返回的 Action 输入开展工作。Verifier 必须使用独立只读会话。提交原 Action 的结果后按返回的 Run 继续。',
               )
             : archive
               ? localized(

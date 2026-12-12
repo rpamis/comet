@@ -36,7 +36,7 @@ Select a new full change's workspace before Open creates artifacts. Full-workflo
 
 Reuse results and context for the same tasks. Follow returned state and `agent.continuation`; query only for missing fields, workspace or external changes, or lost recovery context. Choose checks by risk; Verify owns the final integrated review.
 
-On workspace/phase entry, phase changes, Agent handoff or recovery, follow [Task Context and Artifact Language](reference/scripts.md#task-context-and-artifact-language). Take one snapshot using the continuation or claimed Action's `contextRequest`; use the configured artifact language and expand only missing Context Manifest content. Report actual usage outcomes and save a checkpoint at task end.
+On workspace/phase entry, phase changes, Agent handoff or recovery, follow [Task Context and Artifact Language](reference/scripts.md#task-context-and-artifact-language). Read missing preferences and rules. Use `contextRequest` only for explicit retrieval. Use the configured artifact language and expand only missing Context Manifest content. Report actual usage outcomes and save a checkpoint at task end.
 
 Project experience and personal preferences are stored separately. When a past lesson might save investigation, look it up using [Task Context and Artifact Language](reference/scripts.md#task-context-and-artifact-language). After a fix passes verification, use `comet knowledge remember` if the lesson is worth reusing. Use `comet memory remember` for preferences the user explicitly asks you to remember long term. Never save task summaries, progress, command output, or test results in Personal Memory.
 

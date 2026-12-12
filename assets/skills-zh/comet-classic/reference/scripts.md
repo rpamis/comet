@@ -120,15 +120,15 @@ comet archive <change-name>
 
 所有 OpenSpec 和 Superpowers 产物都必须使用 Comet 配置的产物语言，配置值为规范化语言 ID：`en` 或 `zh-CN`。已有 change 优先使用本次有效入口返回的 `configuration.language`；仅入口未提供该字段时，才通过 `comet state get <name> language` 读取实际状态文件中的 `language`。新旧两种状态文件均不存在时，依次读取项目 `.comet/config.yaml` 和全局 `~/.comet/config.yaml` 的 `classic.language`；两处都没有配置时，才使用当前用户请求的语言。调用外部 OpenSpec/Superpowers Skill 时，必须把最终确定的语言明确写入提示词或 ARGUMENTS。
 
-领取响应含 `data.contextDelivery` 时，读取 `data.context[].text` 后直接工作，不重复执行 `contextRequest`。需要正文、恢复或提交学习时分别使用 `data.contextActions.expand`、`restore`、`complete`；新 Agent 使用自己的会话标识。空结果或获取失败不阻断任务。
+按[按需使用与记录记忆](../../comet/reference/memory.md)直接读资料，位置不明时用 `comet task . --sources --json`。显式检索才用当前 continuation 或已领取 Action 的 `contextRequest`，无需每阶段执行。旧版或显式检索响应已有 `contextDelivery` 时，复用 `context[].text`。仅需恢复显式结果时用 `contextActions.restore`。
 
-没有自动交付时，按当前 `agent.continuation.contextRequest` 获取任务上下文；SDK 已领取 Action 时优先使用该 Action 的 `contextRequest`。同一会话已有可核对的交付记录且正文仍在上下文中时，阶段切换沿用同一 session，以 `--context-mode incremental` 获取新增适用内容；阶段专用规则仍须加载。新 Agent、上下文压缩或恢复、记录不完整时使用 snapshot 完整交付。本协议适用于 full、hotfix、tweak、SDK、Compat 及独立阶段入口。普通状态查询、等待原任务和同阶段连续执行不重复获取。
+阶段专用规则仍须加载。仅在显式检索时，正文仍在上下文中可用 `--context-mode incremental`，上下文压缩或恢复后可用 snapshot 完整交付。若明确需要检索，由接收方用自己的稳定会话标识和用户原始请求执行任务专属 `contextRequest`，其次用 `continuation.contextRequest`。
 
-没有请求描述时，绑定实际工作区并读取当前 `phase`，运行 `comet task <project-root> --task "<用户原始请求>" --phase "<phase>" --session "<接收方稳定会话标识>" --context-mode snapshot --json`。原始请求缺失时从当前 proposal、specs 和任务范围恢复目标。阶段切换沿用当前 Agent 的会话标识；换 Agent 时使用接收方自己的标识，不能复用派发者或已领取 Action 的其他执行者标识。同一 Agent 恢复时沿用原标识并获取 snapshot，避免已交付记录阻止内容重新进入上下文。
+仅需显式检索且没有请求描述时，绑定实际工作区并读取当前 `phase`，运行 `comet task <project-root> --task "<用户原始请求>" --phase "<phase>" --session "<接收方稳定会话标识>" --context-mode snapshot --json`。原始请求缺失时从当前 proposal、specs 和任务范围恢复目标。阶段切换沿用当前 Agent 的会话标识；换 Agent 时使用接收方自己的标识，不能复用派发者或已领取 Action 的其他执行者标识。同一 Agent 恢复时沿用原标识并获取 snapshot，避免已交付记录阻止内容重新进入上下文。
 
 将 `context[].text` 加入上下文。Context Manifest（`manifest` / `<context_manifest>`）只包含摘要、选用原因和稳定 ID；需要正文、来源或验证方式时，用同一请求增加 `--expand-context "<id>"`。同一阶段连续执行中路径或操作变化时，沿用同一 `--session`，传新的 `--path`、`--operation`，使用 `--context-mode incremental` 获取新增内容。不要因每次状态响应仍带 `contextRequest` 就重复检索。空结果或获取失败时按已有明确指令继续，不循环重试。
 
-派发实现、审查或其他子任务时，交付当前阶段、任务范围、实际工作区、有效配置、适用偏好与项目约束，并附上此上下文请求。接收方用自己的会话标识执行一次；只有隔离的独立验收阶段才使用 `verify`，Build 内审查仍使用 `build`。子任务边界限制优先，不能因继承偏好扩大写入范围或省略独立审查。
+派发实现、审查或其他子任务时，交付当前阶段、任务范围、实际工作区、有效配置、适用偏好与项目约束，并附上资料位置。仅显式检索时用接收方自己的会话标识；只有隔离的独立验收阶段才使用 `verify`，Build 内审查仍使用 `build`。子任务边界限制优先，不能因继承偏好扩大写入范围或省略独立审查。
 
 偏好中要求特定 Skill 时，按当前平台实际可用能力加载，并明确所需方法。与已确认的执行方式、TDD、审查配置或固定 Skill 冲突时说明具体差异；配置变更按现有确认流程处理，不静默替换或重复询问仍有效的决定。不可用或不兼容时说明原因并继续可执行部分。分别记录“偏好已交付”“Skill 已加载”“方法已执行”，不将检索成功当作执行成功。记忆内容不写入 `handoff_context`、`handoff_hash` 或其他批准、验收记录；记忆变化本身不触发回滚，也不能代替 Runtime 检查、用户授权和必需审查。
 
@@ -136,7 +136,7 @@ comet archive <change-name>
 
 确认某条偏好或协作习惯能在后续任务复用时，用 `comet memory remember` 保存。保存前运行 `comet memory retrieve` 查找匹配条目，有匹配项就用 `comet memory correct` 更新，或用 `comet memory forget` 移除已失效的条目。按用户确认的范围选择 `--scope global|project`，仅在确认适用阶段后使用可重复的 `--phase`，例如 `--phase build --phase verify`。用 `comet memory correct` 修改阶段时保留原有适用范围。个人记忆只记录可复用的偏好与习惯。
 
-项目记忆与个人记忆独立保存。经验证且未来仍可复用的项目经验，用 `comet knowledge remember <project-root> --title "<简明标题>" --text "<现象、做法、验证结果>" --type <fact|decision|pattern|procedure|constraint|failure-resolution> --workflow classic --change <change-id> --evidence "<来源文件，逗号分隔>" --json` 保存。同一标题默认更新已有条目。`--evidence` 引用支持结论的项目内文件，没有文件依据的协作决策可省略。采用已有经验前，追加 `--expand-context "project-memory:<slug>"` 展开，再用当前证据核对适用条件。发现来源不可用或结论变化时，复核后更新原条目。任务摘要、一次性命令输出和未验证的猜测不得写入。
+项目记忆与个人记忆独立保存。经验证且未来仍可复用的项目经验，用 `comet knowledge remember <project-root> --title "<简明标题>" --text "<现象、做法、验证结果>" --type <fact|decision|pattern|procedure|constraint|failure-resolution> --workflow classic --change <change-id> --evidence "<来源文件，逗号分隔>" --json` 保存。同一标题默认更新已有条目。`--evidence` 引用支持结论的项目内文件，没有文件依据的协作决策可省略。先直接打开经验文件。显式检索时也可追加 `--expand-context "project-memory:<slug>"` 展开，再用当前证据核对适用条件。发现来源不可用或结论变化时，复核后更新原条目。任务摘要、一次性命令输出和未验证的猜测不得写入。
 
 任务结束时调用 `comet task <project-root> --complete --workflow classic --change <change-id> --json` 记录完成。没有可复用内容时跳过保存。
 

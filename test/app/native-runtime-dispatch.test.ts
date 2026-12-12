@@ -53,6 +53,22 @@ afterEach(async () => {
 });
 
 describe('Claim context delivery', () => {
+  it('returns a task without fetching or recording memory by default', async () => {
+    const { root, requestFile } = await builderFixture();
+    const collect = vi
+      .spyOn(taskContext, 'collectCometTaskContextResult')
+      .mockResolvedValue({ status: 'available', context: [] });
+    const result = await runtimeDispatchCommand(
+      { application: 'native', projectRoot: root, request: requestFile },
+      { output: 'compact' },
+    );
+    expect(result.response.status).toBe('succeeded');
+    expect(collect).not.toHaveBeenCalled();
+    expect(result.cliResponse).toHaveProperty('data');
+    expect(result.cliResponse).not.toHaveProperty('data.contextDelivery');
+    expect(result.cliResponse).not.toHaveProperty('data.contextActions');
+    expect(result.cliResponse).not.toHaveProperty('data.context');
+  });
   it('delivers a scoped policy on claim and keeps its selectors for expansion and restoration', async () => {
     const { root, name, requestFile } = await builderFixture();
     await ensureCliBuilt(path.resolve('.'));
@@ -128,6 +144,7 @@ describe('Claim context delivery', () => {
       root,
       '--request',
       requestFile,
+      '--with-context',
     ];
     const selected = (
       context: Array<{ applications: Array<{ candidateId: string; delivery: string }> }>,
@@ -231,6 +248,7 @@ describe('Claim context delivery', () => {
       root,
       '--request',
       requestFile,
+      '--with-context',
     ];
     const first = await invoke(args);
     expect(first.data.contextDelivery.status, first.cliStderr).toBe('delivered');
@@ -265,7 +283,7 @@ describe('Claim context delivery', () => {
         },
       ],
     });
-    const result = await cli(root, requestFile);
+    const result = await cli(root, requestFile, false, true);
     expect(result.data.context[0].text).toBe('Use focused checks.');
     expect(result.data.contextDelivery).toMatchObject({
       status: 'delivered',
@@ -320,7 +338,7 @@ describe('Claim context delivery', () => {
       status: 'unavailable',
       context: [],
     });
-    const result = await cli(root, requestFile);
+    const result = await cli(root, requestFile, false, true);
     expect(result.status).toBe('succeeded');
     expect(result.data.contextDelivery.status).toBe('unavailable');
     expect(result.data.context).toEqual([]);
@@ -400,7 +418,7 @@ async function builderFixture() {
   return { root, name, requestFile, request };
 }
 
-async function cli(root: string, request: string, details = false) {
+async function cli(root: string, request: string, details = false, withContext = false) {
   const previousExitCode = process.exitCode;
   const output = vi.spyOn(console, 'log').mockImplementation(() => undefined);
   try {
@@ -413,6 +431,7 @@ async function cli(root: string, request: string, details = false) {
       request,
       '--project-root',
       root,
+      ...(withContext ? ['--with-context'] : []),
       ...(details ? ['--details'] : []),
     ]);
     expect(process.exitCode).toBe(0);

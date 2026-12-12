@@ -74,11 +74,11 @@ Builder 已部分执行且原 Action 已提交 `failed` 时，保留工作区和
 
 ## 记忆接入
 
-领取响应含 `data.contextDelivery` 时，读取 `data.context[].text` 后直接工作，无需再执行 `contextRequest`；`empty` 表示没有新增交付，`unavailable` 时按明确任务继续。需要正文时使用 `data.contextActions.expand`，上下文丢失时使用 `data.contextActions.restore`。需要用学习文件批量提交时，使用 `data.contextActions.complete`。新 Agent 使用自己的会话标识，不复用其他执行者的上下文回执。
+按[按需使用与记录记忆](../../comet/reference/memory.md)直接读资料，位置不明时用 `comet task . --sources --json`。显式检索才用当前 continuation 或已领取 Action 的 `contextRequest`，无需每阶段执行。旧版或显式检索响应已有 `contextDelivery` 时，复用 `context[].text`。仅需恢复显式结果时用 `contextActions.restore`。
 
-没有自动交付时，进入 change 工作区并取得当前 `phase` 后，优先执行当前任务包的 `contextRequest`（包括 Compat 的 `supervisorTask.contextRequest`）；没有任务专属请求时使用 `continuation.contextRequest`。SDK 的 Builder、Verifier 和子任务使用对应 `pendingActions[]` 或 `activeActions[]` 中的 `contextRequest`，由接收方在领取成功后执行。命令中的任务填用户原始请求，会话填接收 Agent 自己的稳定标识；原始请求缺失时先从当前 brief 恢复目标。
+若明确需要检索，由接收方用自己的稳定会话标识和用户原始请求执行任务专属 `contextRequest`，其次用 `continuation.contextRequest`。
 
-同一会话仍保留已交付的内容时，阶段、路径或操作变化只取新增适用项，将命令模板改为 `--context-mode incremental`。首次交付给本会话、换 Agent 或上下文丢失时使用 `--context-mode snapshot`。旧响应没有 `contextRequest` 时可用下列命令，按实际情况选择模式：
+显式检索中，同一会话仍保留已交付的内容时，阶段、路径或操作变化只取新增适用项，将命令模板改为 `--context-mode incremental`。首次交付给本会话、换 Agent 或上下文丢失时使用 `--context-mode snapshot`。旧响应没有 `contextRequest` 时可用下列命令，按实际情况选择模式：
 
 ```text
 comet task <project-root> --task "<用户原始请求>" --phase "<phase>" --session "<接收 Agent 的稳定标识>" --context-mode snapshot --json
@@ -105,13 +105,13 @@ comet task <project-root> --task "<用户原始请求>" --phase "<phase>" --sess
 comet knowledge remember <project-root> --title "<简明标题>" --text "<现象、做法、验证结果>" --type <fact|decision|pattern|procedure|constraint|failure-resolution> --workflow native --change <change-id> --evidence "<来源文件，逗号分隔>" --json
 ```
 
-同一标题默认更新已有条目。只记录经验证、可复用的经验。`--evidence` 引用支持结论的项目内文件，没有文件依据的协作决策可省略。返回的 `slug` 是写入回执。采用已有经验前，用同一任务参数追加 `--expand-context "project-memory:<slug>"` 展开，再用当前证据核对适用条件。发现来源不可用或结论变化时，复核后更新原条目。任务摘要、一次性命令输出和未验证的猜测不得写入。
+同一标题默认更新已有条目。只记录经验证、可复用的经验。`--evidence` 引用支持结论的项目内文件，没有文件依据的协作决策可省略。返回的 `slug` 是写入回执。先直接打开经验文件。已显式检索时也可用同一任务参数追加 `--expand-context "project-memory:<slug>"` 展开，再用当前证据核对适用条件。发现来源不可用或结论变化时，复核后更新原条目。任务摘要、一次性命令输出和未验证的猜测不得写入。
 
 项目学习按需提交，已保存项目经验时保留真实回执。没有可复用的项目经验或当前 change 的待评审项时，直接记录任务完成。学习失败不阻断已完成的开发任务。
 
 发现送达的个人记忆有误或已过时，用 `comet memory correct` 修正或用 `comet memory forget` 移除。发现项目经验有误或已过时，用 `comet knowledge forget` 移除。
 
-验证、编译或 linter 失败时，按错误信息修复并重跑。任务完成时，调用 `comet task <project-root> --complete --workflow native --change <change-id> --json` 保存完成记录。学习状态默认使用 `not-run`；需要提交学习内容时，按[任务学习指引](../../comet/reference/memory.md)填写实际回执。命令不可用、没有返回内容或自动检索失败时，继续处理任务。没有 Hook 的平台由本 Skill 调用相同接口；`comet memory context` 只作为兼容入口。
+验证、编译或 linter 失败时，按错误信息修复并重跑。任务完成时，调用 `comet task <project-root> --complete --workflow native --change <change-id> --json` 保存完成记录。学习状态默认使用 `not-run`；需要提交学习内容时，按[任务学习指引](../../comet/reference/memory.md)填写实际回执。命令不可用、没有返回内容或显式检索失败时，继续处理任务。各平台沿用相同读法。`comet memory context` 只作为兼容入口。
 
 ## 用户 Hook 写入
 
