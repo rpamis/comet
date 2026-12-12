@@ -184,7 +184,7 @@ it('separates Codex handshake from a completed stream and resumes the exact thre
     if (method === 'config/read') reply({ config: { model: 'example-model', mcp_servers: { writeTool: { enabled: true } } } });
     if (method === 'model/list') {
       if (params.includeHidden !== false) process.exit(10);
-      reply(params.cursor === 'second' ? {data: [{id:'other',model:'pro',displayName:'Pro'}]} :
+      reply(params.cursor === 'second' ? {data: [{id:'other',model:'pro',displayName:'Pro',supportedReasoningEfforts:[{reasoningEffort:'medium'},{reasoningEffort:'high'}],defaultReasoningEffort:'medium'}]} :
         {data:[{id:'fast'}, {model:'private',hidden:true}], nextCursor:'second'});
     }
     if (method === 'thread/start' || method === 'thread/resume') {
@@ -199,6 +199,7 @@ it('separates Codex handshake from a completed stream and resumes the exact thre
     }
     if (method === 'turn/start') {
       if (params.sandboxPolicy.type !== 'readOnly' || params.cwd !== process.cwd()) process.exit(5);
+      if (params.effort !== (params.input[0].text === 'second' ? 'high' : undefined)) process.exit(9);
       if (params.model !== (params.input[0].text === 'second' ? 'pro' : undefined)) process.exit(8);
       reply({ turn: { id: 'platform-turn', status: 'inProgress' } });
       const scope = { threadId: params.threadId, turnId: 'platform-turn' };
@@ -219,16 +220,32 @@ it('separates Codex handshake from a completed stream and resumes the exact thre
   const transport = catalog.resolveTransport(details.connection!)!;
   expect(await transport.listModels!(cwd)).toEqual([
     { id: 'fast', label: 'fast' },
-    { id: 'pro', label: 'Pro' },
+    {
+      id: 'pro',
+      label: 'Pro',
+      supportedReasoningEfforts: ['medium', 'high'],
+      defaultReasoningEffort: 'medium',
+    },
   ]);
   expect(catalog.resolveTransport({ ...details.connection!, adapterId: 'other' })).toBeUndefined();
+  await expect(
+    transport.send(
+      { ...context(cwd, details.connection!), model: 'pro', reasoningEffort: 'unsupported' },
+      'invalid',
+      () => {},
+    ),
+  ).rejects.toThrow('reasoning effort');
   for (const [prior, text] of [
     [undefined, 'first'],
     ['platform-thread', 'second'],
   ] as const) {
     const events: AgentTransportEvent[] = [];
     await transport.send(
-      { ...context(cwd, details.connection!, prior), model: prior ? 'pro' : undefined },
+      {
+        ...context(cwd, details.connection!, prior),
+        model: prior ? 'pro' : undefined,
+        reasoningEffort: prior ? 'high' : undefined,
+      },
       text,
       (e) => events.push(e),
     );

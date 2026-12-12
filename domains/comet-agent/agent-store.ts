@@ -99,6 +99,14 @@ export class AgentStore {
       .run(session.id, JSON.stringify(session));
   }
 
+  deleteSession(id: string): void {
+    const db = this.open(true)!;
+    db.prepare('DELETE FROM events WHERE session_id = ?').run(id);
+    db.prepare("DELETE FROM turns WHERE json_extract(value, '$.sessionId') = ?").run(id);
+    db.prepare("DELETE FROM send_receipts WHERE json_extract(value, '$.sessionId') = ?").run(id);
+    db.prepare('DELETE FROM sessions WHERE id = ?').run(id);
+  }
+
   turn(id: string): AgentTurn | undefined {
     return json(this.open(false)?.prepare('SELECT value FROM turns WHERE id = ?').get(id));
   }

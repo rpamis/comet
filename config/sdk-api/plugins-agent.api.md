@@ -101,10 +101,10 @@ export type AgentConnectionModel = {
 };
 
 // @public (undocumented)
-export type AgentConnectionStatus = 'upstream-unavailable' | 'not-found' | 'pending-adapter' | 'scope-unavailable' | 'check-failed' | 'needs-login' | 'protocol-ready' | 'verified';
+export type AgentConnectionStatus = 'upstream-unavailable' | 'not-found' | 'pending-adapter' | 'scope-unavailable' | 'check-failed' | 'needs-model' | 'needs-login' | 'protocol-ready' | 'verified';
 
 // @public (undocumented)
-export type AgentErrorCode = 'disabled' | 'closed' | 'connection-required' | 'connection-unavailable' | 'invalid-workspace' | 'forbidden' | 'unsupported' | 'submission-conflict' | 'invalid-message' | 'unknown-session' | 'active-turn' | 'inactive-turn' | 'invalid-answer' | 'answer-conflict' | 'outcome-unknown';
+export type AgentErrorCode = 'disabled' | 'closed' | 'connection-required' | 'connection-unavailable' | 'invalid-workspace' | 'forbidden' | 'unsupported' | 'submission-conflict' | 'invalid-message' | 'archived-session' | 'unknown-session' | 'active-turn' | 'inactive-turn' | 'invalid-answer' | 'answer-conflict' | 'outcome-unknown';
 
 // @public (undocumented)
 export interface AgentEvent {
@@ -133,7 +133,7 @@ export type AgentEventData = AgentPublicEvent | {
 };
 
 // @public (undocumented)
-export type AgentExecutionScope = 'read-only' | 'workspace-write';
+export type AgentExecutionScope = 'read-only' | 'workspace-write' | 'platform';
 
 // @public (undocumented)
 export type AgentInteraction = {
@@ -164,7 +164,15 @@ export interface AgentInteractionState {
 }
 
 // @public (undocumented)
-export type AgentOperation = 'read' | 'send' | 'reply' | 'stop' | 'reconcile';
+export interface AgentModelOption extends AgentOption {
+    // (undocumented)
+    readonly defaultReasoningEffort?: string;
+    // (undocumented)
+    readonly supportedReasoningEfforts?: readonly string[];
+}
+
+// @public (undocumented)
+export type AgentOperation = 'read' | 'send' | 'reply' | 'stop' | 'reconcile' | 'archive' | 'restore' | 'delete';
 
 // @public (undocumented)
 export interface AgentOption {
@@ -208,6 +216,7 @@ export type AgentPublicEvent = {
 export type AgentSendInput = {
     readonly text: string;
     readonly model?: string;
+    readonly reasoningEffort?: string;
     readonly submissionId?: string;
 } & ((AgentWorkspace & {
     readonly connection?: AgentConnection;
@@ -226,6 +235,8 @@ export interface AgentSendReceipt {
 
 // @public (undocumented)
 export interface AgentSession {
+    // (undocumented)
+    readonly archived?: boolean;
     // (undocumented)
     readonly binding: AgentSessionBinding;
     // (undocumented)
@@ -268,6 +279,8 @@ export interface AgentSessionService {
     // (undocumented)
     close(): void;
     // (undocumented)
+    deleteSession(sessionId: string): void;
+    // (undocumented)
     getSession(sessionId: string): AgentSessionSnapshot;
     // (undocumented)
     getSettings(): AgentSettings;
@@ -288,6 +301,8 @@ export interface AgentSessionService {
     setDefaultConnection(connection: AgentConnection | null): AgentSettings;
     // (undocumented)
     setEnabled(enabled: boolean): AgentSettings;
+    // (undocumented)
+    setSessionArchived(sessionId: string, archived: boolean): void;
     // (undocumented)
     stop(sessionId: string, turnId: string): Promise<void>;
     // (undocumented)
@@ -321,7 +336,7 @@ export type AgentTerminalStatus = 'completed' | 'failed' | 'stopped';
 export interface AgentTransport {
     // (undocumented)
     readonly executionScopes: readonly AgentExecutionScope[];
-    listModels?(cwd: string): Promise<readonly AgentOption[]>;
+    listModels?(cwd: string): Promise<readonly AgentModelOption[]>;
     reconcile?(context: AgentTransportContext, emit: Emit): Promise<'active' | 'unknown'>;
     reply?(context: AgentTransportContext, requestId: string, answer: AgentAnswer): Promise<void>;
     send(context: AgentTransportContext, text: string, emit: Emit): Promise<void>;
@@ -339,6 +354,8 @@ export interface AgentTransportContext {
     // (undocumented)
     readonly platformTurnId?: string;
     readonly projectContext?: string;
+    // (undocumented)
+    readonly reasoningEffort?: string;
     // (undocumented)
     readonly sessionId: string;
     readonly signal: AbortSignal;
@@ -369,6 +386,8 @@ export interface AgentTurn {
     readonly model?: string;
     // (undocumented)
     readonly platformTurnId?: string;
+    // (undocumented)
+    readonly reasoningEffort?: string;
     // (undocumented)
     readonly sessionId: string;
     // (undocumented)
@@ -410,6 +429,7 @@ export interface LocalAgentConnections {
 
 // @public (undocumented)
 export interface LocalAgentConnectionsOptions {
+    readonly allowPlatformPermissions?: boolean;
     readonly executables?: Readonly<Record<string, AgentExecutable>>;
 }
 

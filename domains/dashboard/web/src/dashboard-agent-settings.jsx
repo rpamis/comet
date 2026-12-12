@@ -2,71 +2,60 @@ import React, { useEffect, useState } from 'react';
 import { Alert, Button, Descriptions, Select, Space, Switch, Tooltip } from 'antd';
 import { ExclamationCircleOutlined } from '@ant-design/icons';
 import { AgentPlatformLabel, connectionOptions } from './agent-platform-label.jsx';
-import { agentRequest } from './dashboard-agent-data.js';
+import { useAgentClient } from './dashboard-agent-data.js';
 import { t } from './dashboard-i18n.js';
 
 const connectionStatuses = {
   'upstream-unavailable': '上游已停止服务',
   'not-found': '未找到可执行文件',
-  'pending-adapter': '等待适配',
-  'scope-unavailable': '执行范围待验证',
+  'pending-adapter': '暂不支持聊天',
+  'scope-unavailable': '暂不支持聊天',
   'check-failed': '连接检查失败',
-  'needs-login': '需要登录',
-  'protocol-ready': '协议已就绪，聊天待验证',
+  'needs-login': '请先在 CLI 中登录，再检查连接。',
+  'needs-model': '请在 CLI 中登录并选择默认模型，再检查连接。',
+  'protocol-ready': '已连接，可在聊天中选择',
   verified: '已验证聊天',
 };
 
-const capabilities = {
-  streaming: '流式输出',
-  multiTurn: '多轮会话',
-  tools: '工具活动',
-  questions: '平台提问',
-  stop: '停止',
-  recover: '核对原轮次',
-};
-const support = { supported: '支持', unsupported: '不支持', unknown: '待验证' };
-const installation = { found: '已找到', 'not-found': '未找到', unknown: '待验证' };
-const authentication = { configured: '已配置', required: '需要登录', unknown: '待验证' };
-
 function PlatformDetails({ entry, details }) {
+  const status = details?.status;
   const rows = [
-    { key: 'protocol', label: t('候选协议'), children: entry.candidate.protocol },
     {
       key: 'status',
       label: t('连接状态'),
-      children: t(details ? connectionStatuses[details.status] : '待检查'),
+      children: t(
+        status ? connectionStatuses[status] : entry.adapterId ? '待检查' : '暂不支持聊天',
+      ),
     },
+    { key: 'protocol', label: t('连接协议'), children: entry.candidate.protocol },
   ];
-  if (details) {
-    rows.push(
-      { key: 'install', label: t('安装状态'), children: t(installation[details.installation]) },
-      { key: 'system', label: t('系统'), children: details.system },
-      {
-        key: 'auth',
-        label: t('认证'),
-        children: [t(authentication[details.authentication.status]), details.authentication.method]
-          .filter(Boolean)
-          .join(' · '),
-      },
-      {
-        key: 'model',
-        label: t('模型'),
-        children:
-          details.model.id ??
-          t(details.model.source === 'cli-default' ? '沿用 CLI 配置' : '待验证'),
-      },
-    );
-    if (details.distribution)
-      rows.push({ key: 'distribution', label: t('发行物'), children: details.distribution });
-    if (details.version) rows.push({ key: 'version', label: t('版本'), children: details.version });
-    for (const [key, value] of Object.entries(details.capabilities)) {
-      rows.push({ key, label: t(capabilities[key]), children: t(support[value]) });
-    }
+  if (details?.version) rows.push({ key: 'version', label: t('版本'), children: details.version });
+  if (details?.model.id) rows.push({ key: 'model', label: t('模型'), children: details.model.id });
+  if (details?.connection) {
+    const supported = [
+      ['streaming', t('流式输出')],
+      ['multiTurn', t('多轮会话')],
+      ['tools', t('工具活动')],
+      ['questions', t('平台提问')],
+      ['stop', t('停止')],
+      ['recover', t('核对原轮次')],
+    ]
+      .filter(([key]) => details.capabilities[key] === 'supported')
+      .map(([, label]) => label);
+    if (supported.length)
+      rows.push({
+        key: 'capabilities',
+        label: t('支持'),
+        children: supported.join(' · '),
+        span: 2,
+      });
   }
   return (
     <div className="dashboard-agent-platform-details">
       <Descriptions size="small" column={{ xs: 1, sm: 2 }} items={rows} />
-      <div>{details?.reason ?? entry.candidate.nextStep}</div>
+      {details?.executionScopes.includes('platform') && (
+        <div>{t('此会话沿用本机 CLI 权限，可能执行命令并修改项目以外的文件。')}</div>
+      )}
       <a href={entry.candidate.source} target="_blank" rel="noreferrer">
         {t('平台协议文档')}
       </a>
@@ -75,6 +64,7 @@ function PlatformDetails({ entry, details }) {
 }
 
 function AgentPlatformCatalog({ projectId, enabled, onChecked }) {
+  const { request: agentRequest } = useAgentClient();
   const url = `/api/dashboard/projects/${encodeURIComponent(projectId)}/agent`;
   const [platformId, setPlatformId] = useState(null);
   const [platforms, setPlatforms] = useState([]);
@@ -87,7 +77,11 @@ function AgentPlatformCatalog({ projectId, enabled, onChecked }) {
     Promise.all([agentRequest(`${url}/platforms`), agentRequest(url)]).then(
       ([catalog, project]) => {
         if (current) {
-          setPlatforms(catalog.platforms);
+          setPlatforms(
+            [...catalog.platforms].sort(
+              (a, b) => Number(Boolean(b.adapterId)) - Number(Boolean(a.adapterId)),
+            ),
+          );
           setWorkspace(project.workspaces.find(({ current }) => current));
         }
       },
@@ -98,7 +92,7 @@ function AgentPlatformCatalog({ projectId, enabled, onChecked }) {
     return () => {
       current = false;
     };
-  }, [url]);
+  }, [url, agentRequest]);
   const selected = platforms.find((entry) => entry.platformId === platformId);
 
   async function inspect() {
@@ -150,7 +144,17 @@ function AgentPlatformCatalog({ projectId, enabled, onChecked }) {
             showSearch={{
               filterOption: (query, option) => option.search.includes(query.toLowerCase().trim()),
             }}
-            options={platforms.map(({ platformId, name, candidate }) => ({
+            optionRender={({ data }) => (
+              <Space>
+                {data.label}
+                {!data.adapterId && (
+                  <small>{t(data.disabled ? '上游已停止服务' : '暂不支持聊天')}</small>
+                )}
+              </Space>
+            )}
+            options={platforms.map(({ platformId, name, candidate, adapterId }) => ({
+              adapterId,
+              disabled: platformId === 'iflow' || platformId === 'roocode',
               value: platformId,
               title: name,
               label: <AgentPlatformLabel platformId={platformId} label={name} />,

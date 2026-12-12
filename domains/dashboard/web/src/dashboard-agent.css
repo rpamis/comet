@@ -23,13 +23,45 @@
 
 .dashboard-agent-chat {
   display: grid;
-  grid-template-columns: clamp(210px, 18vw, 260px) minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr);
   flex: 1;
   min-height: 0;
   background: var(--color-bg);
 }
 
+.dashboard-agent-divider {
+  position: absolute;
+  z-index: 2;
+  inset-block: 0;
+  inset-inline-end: -5px;
+  width: 10px;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  outline: none;
+}
+.dashboard-agent-divider::after {
+  content: '';
+  position: absolute;
+  inset: 0 4px;
+  background: var(--color-accent);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.dashboard-agent-divider:hover::after {
+  opacity: 0.45;
+}
+.dashboard-agent-divider:active::after,
+.dashboard-agent-divider:focus-visible::after {
+  opacity: 1;
+}
+.dashboard-agent-chat:has(.dashboard-agent-divider:active) {
+  user-select: none;
+  cursor: col-resize;
+}
 .dashboard-agent-list {
+  position: relative;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -61,10 +93,10 @@
   border-radius: 9px;
   min-height: 34px;
 }
-.dashboard-agent-session-group button > .anticon {
+.dashboard-agent-session-link > .anticon {
   color: var(--color-muted);
 }
-.dashboard-agent-session-group button[aria-current='true'] > .anticon {
+.dashboard-agent-session-link[aria-current='true'] > .anticon {
   color: var(--color-accent);
 }
 
@@ -121,33 +153,90 @@
   padding-top: 6px;
 }
 
-.dashboard-agent-session-list button {
-  display: flex;
+.dashboard-agent-session-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  text-align: left;
-  gap: 8px;
   min-width: 0;
-  min-height: 38px;
-  padding: 7px 10px;
+  padding-inline-end: 4px;
   border-radius: 8px;
-  cursor: pointer;
   transition: background-color 160ms ease;
 }
-
-.dashboard-agent-session-list button:hover {
+.dashboard-agent-session-row:hover,
+.dashboard-agent-session-row:focus-within,
+.dashboard-agent-session-row:has(.ant-dropdown-open) {
   background: var(--color-surface);
 }
-
-.dashboard-agent-session-list button[aria-current='true'] {
+.dashboard-agent-session-row:has([aria-current='true']) {
   background: var(--color-accent-soft);
   color: var(--color-accent-active);
   font-weight: 500;
 }
-
-.dashboard-agent-session-list button span:last-child {
+.dashboard-agent-session-link,
+.dashboard-agent-archive-toggle {
+  display: flex;
+  align-items: center;
+  text-align: start;
+  gap: 8px;
+  min-width: 0;
+  min-height: 38px;
+  padding: 7px 6px 7px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.dashboard-agent-session-link span:last-child {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.dashboard-agent-session-more.ant-btn {
+  color: var(--color-muted);
+  border-radius: 6px;
+  width: 28px;
+  height: 28px;
+}
+@media (hover: hover) and (pointer: fine) and (min-width: 761px) {
+  .dashboard-agent-session-row:not(
+      :hover,
+      :focus-within,
+      :has([aria-current='true'], .ant-dropdown-open)
+    )
+    .dashboard-agent-session-more {
+    opacity: 0;
+  }
+}
+.dashboard-agent-archive {
+  border-top: 1px solid var(--color-border-soft);
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.dashboard-agent-archive-toggle,
+.dashboard-agent-archived-notice {
+  color: var(--color-muted);
+  font-size: 13px;
+}
+.dashboard-agent-archive-toggle:hover {
+  color: var(--color-fg);
+}
+.dashboard-agent-archive-toggle .anticon-down {
+  margin-inline-start: auto;
+  font-size: 11px;
+}
+.dashboard-agent-archive-toggle[aria-expanded='true'] .anticon-down {
+  transform: rotate(180deg);
+}
+.dashboard-agent-archived-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: center;
+  padding: 12px 0;
+}
+.dashboard-agent-delete-title {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  margin-block-end: 8px;
 }
 
 .dashboard-agent-conversation {
@@ -658,6 +747,7 @@
 
 .dashboard-agent-dock {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   max-height: 76%;
   overflow-y: auto;
@@ -869,6 +959,48 @@
 .dashboard-agent-composer .ant-select:has(input:focus-visible) {
   box-shadow: inset 0 0 0 1px var(--color-border);
 }
+.dashboard-agent-branch.ant-select {
+  justify-self: start;
+  max-width: min(100%, 340px);
+  min-width: 0;
+  color: var(--color-muted);
+  font-size: 13px;
+  border-radius: 8px;
+  padding-inline: 8px;
+}
+.dashboard-agent-branch.ant-select.ant-select-borderless:focus-within {
+  outline: none !important;
+  border-color: transparent;
+  box-shadow: none;
+  background: var(--dashboard-hover);
+}
+.dashboard-agent-branch.ant-select:has(input:focus-visible) {
+  box-shadow: inset 0 0 0 1px var(--color-border);
+}
+.dashboard-agent-branch.ant-select:not(.ant-select-disabled):hover {
+  background: var(--dashboard-hover);
+  color: var(--color-fg);
+}
+.dashboard-agent-branch-change {
+  overflow-wrap: anywhere;
+}
+.dashboard-agent-effort.ant-btn {
+  flex: none;
+  height: 34px;
+  padding-inline: 6px;
+  gap: 5px;
+  border-radius: 9px;
+  color: var(--color-fg-2);
+  font-size: 13px;
+}
+.dashboard-agent-effort-label {
+  color: var(--color-muted);
+  font-size: 12px;
+}
+.dashboard-agent-effort .anticon {
+  font-size: 10px;
+  color: var(--color-muted);
+}
 .dashboard-agent-model.ant-select {
   min-width: 0;
   max-width: 16em;
@@ -998,8 +1130,22 @@
   .dashboard-agent-compose-actions .ant-select {
     padding-inline: 4px;
   }
-  .dashboard-agent-compose-actions .dashboard-agent-platform-label {
-    gap: 5px;
+  .dashboard-agent-connection .ant-select-prefix,
+  .dashboard-agent-connection .dashboard-agent-platform-label > span:last-child,
+  .dashboard-agent-effort-label {
+    display: none;
+  }
+  .dashboard-agent-connection {
+    flex: none;
+    max-width: 50%;
+  }
+  .dashboard-agent-composer-actions {
+    flex: 1 1 auto;
+  }
+  .dashboard-agent-effort.ant-btn {
+    padding-inline: 3px;
+    gap: 3px;
+    min-width: 34px;
   }
 }
 
@@ -1049,6 +1195,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .dashboard-agent-session-menu.ant-dropdown,
   .dashboard-agent-selection-toolbar,
   .dashboard-agent-selection-action,
   .dashboard-agent-chat *,

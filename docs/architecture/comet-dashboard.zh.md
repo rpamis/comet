@@ -7,17 +7,20 @@ flowchart LR
     Desktop[Electron 主进程] -->|窗口与目录| UI[React / Ant Design]
     Desktop -->|启动与退出| Server[本地 HTTP 服务]
     UI --> Server
+    UI -->|演示模式下的聊天与 Agent 设置| DemoAgent[当前页面的示例会话和连接]
     Claude[Claude Code 内置 Browser] --> Server
     ZCode[ZCode 状态面板] --> CLI
     CLI[comet dashboard --json] --> Collect[项目采集与投影]
     Server --> Collect
     Server --> Commands[设置、分发与 Eval 管理入口]
-    Server -->|管理会话与平台请求| Agent[Agent 会话服务]
+    Server -->|会话归档、恢复、删除与平台请求| Agent[Agent 会话服务]
     Agent --> Catalog[本机平台目录]
     Server -->|会话原工作区| Changes
     Transport -->|Codex 查询变更名称| Changes
     Agent --> Transport[已配置的传输连接]
-    Server -->|查询所选连接的模型| Transport
+    Server -->|查询所选连接的模型与推理档位| Transport
+    UI -->|首次使用 CLI 权限时确认| Server
+    Server -->|确认后切换本地分支| GitBranch[当前工作树的 Git 分支]
     Server --> Update[更新状态和发布说明]
     Server --> Memory[记忆与项目知识管理]
     Memory --> Files[项目记忆 Markdown]
@@ -70,13 +73,17 @@ Dashboard 的个人记忆默认列出当前有效的条目，本地服务在分�
 
 ## Agent 聊天
 
-「设置 → Agent」在本机保存开关和新会话的默认连接。默认关闭，开启后聊天位于主侧栏首项。`startDashboardServer` 默认使用内置平台连接目录。设置页列出全部 39 个平台。启用后可在当前项目中检查指定平台的版本、认证、模型来源与能力。只有平台适配器能落实执行范围的连接可用于发消息。其他调用方仍可以注入自己的连接来源。
+「设置 → Agent」在本机保存开关和新会话的默认连接。默认关闭，开启后聊天位于主侧栏首项。`startDashboardServer` 默认使用内置平台连接目录。设置页列出全部 39 个平台。启用后可在当前项目中检查指定平台的版本、认证、模型来源与能力。目录优先显示已有聊天适配器的条目。检查结果给出登录或默认模型提示。需要本机 CLI 权限的连接会在新会话首次发送时说明影响，用户取消后保留草稿。服务端要求 `executionScope: platform` 的新会话提供 `confirmPlatformPermissions: true`，确认不会更改已有会话的权限。其他调用方仍可以注入自己的连接来源。
 
 打开模型菜单时，Dashboard 通过项目下的 `POST /agent/models` 按顶部当前项目的工作目录和所选连接查询模型。已有会话只传会话 ID，由服务端读取原绑定。查询不会创建会话或发送消息。
 
-选择模型后，浏览器立即按项目和连接保存模型 ID 与显示名称，无需先发送消息。刷新或新建会话时直接恢复选择，不额外启动 CLI。没有本地偏好时，已有会话沿用最近一轮的模型。执行中或状态未知的轮次仍显示该轮实际使用的模型。选择「沿用 CLI 配置」会记住这一选择，发送时省略模型 ID。
+输入框下方显示当前项目的本地分支。[聊天界面](../../domains/dashboard/web/src/dashboard-agent-chat.jsx) 打开菜单时从 `GET /agent/branches` 读取本地分支和占用状态。用户确认后，[Agent 路由](../../domains/dashboard/agent-routes.ts) 在 `POST /agent/branches/switch` 核对原分支、目标分支和活动轮次，再在服务端选定的项目目录执行 `git switch`。切换影响整个工作树，保留会话绑定，发生冲突时不会强制覆盖。
+
+选择模型后，浏览器立即按项目和连接保存模型 ID、显示名称、支持的推理档位和选择的强度，无需先发送消息。刷新或新建会话时直接恢复选择，不额外启动 CLI。没有本地偏好时，已有会话沿用最近一轮的模型。执行中或状态未知的轮次仍显示该轮实际使用的模型。选择「沿用 CLI 配置」会记住这一选择，发送时省略模型 ID 和推理强度。
 
 新会话跟随 Dashboard 顶部所选项目，模型查询和首条消息使用该项目标记为 `current` 的工作树。聊天输入框不再提供目录切换。已有会话固定原目录和连接。输入框根据连接支持的执行范围显示权限。Codex 新会话默认只读，发送前可选择工作区写入。续聊时显示最近一次发送的权限，可以在下一轮发送前调整。运行中的轮次不变。后续请求通过会话 ID 查找原绑定。Dashboard 校验会话归属后才允许订阅、答复、停止或核对。界面通过服务端发送事件（SSE）读取快照和增量，刷新只重新订阅。短时断线使用最后的事件游标续读，恢复连接时若原轮次仍未知且平台支持核对，就用原轮次引用核对。平台问题和工具许可使用原请求 ID 答复，已保存的原题与答案随历史一同显示。停用之前可等活动轮次结束，或在对应连接支持时停止后关闭。再次启用可访问原历史。
+
+会话列表按项目展示。桌面端悬停或聚焦会话时可打开操作菜单，窄屏在会话抽屉中操作。会话下的 `POST /archive`、`POST /restore` 和 `POST /delete` 校验项目归属并调用[会话服务](comet-agent.zh.md)。归档会话可在「已归档」中查看和恢复。删除前要求用户确认，请求必须携带 `confirm: true`。正在查看该会话的页面通过事件流收到更新。
 
 聊天按轮次折叠工具活动，消息和待答复请求仍独立展示。命令失败后可展开并选择「查看项目变更」。[会话路由](../../domains/dashboard/agent-routes.ts) 通过 `GET /agent/sessions/:id/changes` 校验项目归属，再[只读查询](../../domains/dashboard/agent-workflow.ts)会话原工作树的 Native 和 Classic 变更名称，分别列出活跃和已归档变更。读取失败与空列表分开显示。
 
@@ -91,6 +98,10 @@ Comet Desktop 主进程管理窗口和原生目录选择器。窗口通过仅提
 首版交付 Windows NSIS 安装包。macOS 的 DMG 和原生 Linux 的 Debian 包构建及实机验证由 [Issue #629](https://github.com/rpamis/comet/issues/629) 跟踪。在目标系统上使用 Node.js 官方发行的、符合项目版本要求的 Node 运行 `pnpm build:desktop`。打包脚本同时带入该构建用的 Node、同版 Comet Runtime、Dashboard 前端与锁定的生产依赖。构建产物位于 `.tmp/desktop-<platform>-<arch>/installers/`。已有构建输出时，可运行 `pnpm package:desktop --dir` 生成目录版作本地检查。
 
 [Electron 主进程](../../app/desktop/main.ts) · [Dashboard 服务入口](../../app/desktop/service-entry.ts) · [桌面打包](../../scripts/build/build-desktop.mjs)
+
+## Agent 演示
+
+`?demo` 和内嵌演示共用正式版的聊天与设置组件。`domains/dashboard/web/demo-agent-platforms.mjs` 在构建时读取平台目录，`src/dashboard-agent-demo.js` 在每个页面实例中提供示例会话、连接检查和消息事件。演示默认显示聊天，设置和分支切换只影响当前演示，刷新后重置。正式版仍默认关闭 Agent。
 
 ## 界面语言
 

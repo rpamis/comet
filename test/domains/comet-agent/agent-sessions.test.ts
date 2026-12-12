@@ -103,6 +103,73 @@ describe('bundled Agent session service', () => {
     return service;
   }
 
+  it('archives, restores and deletes only the selected local session across restarts', async () => {
+    const service = enabled();
+    const firstSend = await service.send({ ...first(), submissionId: 'receipt-one' });
+    const { sessionId, turnId } = firstSend;
+    expect(() => service.setSessionArchived(sessionId, true)).toThrow(
+      expect.objectContaining({ code: 'active-turn' }),
+    );
+    expect(() => service.deleteSession(sessionId)).toThrow(
+      expect.objectContaining({ code: 'active-turn' }),
+    );
+    adapter.emitters.get(turnId)!({ type: 'terminal', status: 'completed' });
+    const other = await service.send({ ...first('Other'), submissionId: 'receipt-two' });
+    adapter.emitters.get(other.turnId)!({ type: 'terminal', status: 'completed' });
+    const before = service.readEvents(sessionId);
+    service.setSessionArchived(sessionId, true);
+    service.close();
+    const reopened = open();
+    expect(reopened.getSession(sessionId).archived).toBe(true);
+    expect(reopened.readEvents(sessionId)).toEqual(before);
+    expect(reopened.getSession(other.sessionId).archived).toBeFalsy();
+    await expect(reopened.send({ sessionId, text: 'Hello' })).rejects.toMatchObject({
+      code: 'archived-session',
+    });
+    reopened.setSessionArchived(sessionId, false);
+    const follow = await reopened.send({
+      sessionId,
+      text: 'Follow up',
+      submissionId: 'receipt-three',
+    });
+    expect(adapter.sends.at(-1)?.context.platformSessionId).toBe('partner-session');
+    adapter.emitters.get(follow.turnId)!({ type: 'terminal', status: 'completed' });
+    reopened.deleteSession(sessionId);
+    reopened.close();
+    const clean = open();
+    expect(clean.listSessions().map((s) => s.id)).toEqual([other.sessionId]);
+    expect(() => clean.readEvents(sessionId)).toThrow(
+      expect.objectContaining({ code: 'unknown-session' }),
+    );
+    expect(clean.readEvents(other.sessionId)).not.toHaveLength(0);
+    const db = openSqliteDatabase(path.join(root, 'caller-data', 'agent.sqlite'));
+    try {
+      expect(db.prepare('SELECT id FROM turns').all()).toEqual([{ id: other.turnId }]);
+      expect(db.prepare('SELECT id FROM send_receipts').all()).toEqual([{ id: 'receipt-two' }]);
+      expect(db.prepare('SELECT DISTINCT session_id FROM events').all()).toEqual([
+        { session_id: other.sessionId },
+      ]);
+    } finally {
+      db.close();
+    }
+    expect(adapter.stops).toHaveLength(0);
+  });
+
+  it('requires separate authorization for session history changes', async () => {
+    const service = enabled();
+    const { sessionId, turnId } = await service.send(first());
+    adapter.emitters.get(turnId)!({ type: 'terminal', status: 'completed' });
+    service.close();
+    const reader = open({ authorize: (op) => op === 'read' });
+    for (const action of [
+      () => reader.setSessionArchived(sessionId, true),
+      () => reader.setSessionArchived(sessionId, false),
+      () => reader.deleteSession(sessionId),
+    ])
+      expect(action).toThrow(expect.objectContaining({ code: 'forbidden' }));
+    expect(reader.getSession(sessionId).archived).toBeFalsy();
+  });
+
   it('resumes a chat with a legacy workflow reference without exposing the link', async () => {
     const service = enabled();
     const { sessionId, turnId } = await service.send(first());
@@ -167,17 +234,22 @@ describe('bundled Agent session service', () => {
 
   it('persists the selected model per turn and keeps retries bound to that model', async () => {
     adapter.transport.listModels = async () => [
-      { id: 'pro', label: 'Pro' },
+      { id: 'pro', label: 'Pro', supportedReasoningEfforts: ['medium', 'high'] },
       { id: 'fast', label: 'Fast' },
     ];
     const service = enabled();
-    const input = { ...first(), model: 'pro', submissionId: 'first' };
+    const input = { ...first(), model: 'pro', reasoningEffort: 'high', submissionId: 'first' };
     const receipt = await service.send(input);
+    expect(adapter.sends[0].context.reasoningEffort).toBe('high');
     expect(adapter.sends[0].context.model).toBe('pro');
     adapter.emitters.get(receipt.turnId)!({ type: 'terminal', status: 'completed' });
     service.close();
     const reopened = open();
     const { sessionId } = receipt;
+    expect(reopened.getSession(sessionId).turn.reasoningEffort).toBe('high');
+    await expect(reopened.send({ ...input, reasoningEffort: 'medium' })).rejects.toMatchObject({
+      code: 'submission-conflict',
+    });
     expect(reopened.getSession(sessionId).turn.model).toBe('pro');
     expect(await reopened.send(input)).toEqual(receipt);
     await expect(reopened.send({ ...input, model: 'fast' })).rejects.toMatchObject({
@@ -190,6 +262,7 @@ describe('bundled Agent session service', () => {
     });
     adapter.emitters.get(next.turnId)!({ type: 'terminal', status: 'completed' });
     await reopened.send({ sessionId, text: 'use CLI configuration' });
+    expect(adapter.sends[2].context.reasoningEffort).toBeUndefined();
     expect(adapter.sends[2].context.model).toBeUndefined();
   });
 

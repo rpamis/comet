@@ -6,7 +6,7 @@ import {
   SummaryDetails,
 } from './workflow-summary.jsx';
 import {
-  navigateDashboard,
+  navigateDashboard as navigateBrowser,
   readDashboardNavigation,
   useDashboardNavigation,
 } from './dashboard-navigation.js';
@@ -110,7 +110,8 @@ import { AnyWorkflowPanel } from './any-workflow-panel.jsx';
 import { EvalPanel } from './eval-panel.jsx';
 import { EvalSettings } from './eval-settings.jsx';
 import { DashboardAgentSettings } from './dashboard-agent-settings.jsx';
-import { useDashboardAgent } from './dashboard-agent-data.js';
+import { createDemoAgentClient } from './dashboard-agent-demo.js';
+import { AgentClientContext, liveAgentClient, useDashboardAgent } from './dashboard-agent-data.js';
 import {
   DashboardAppearanceContext,
   DashboardAppearanceSettings,
@@ -482,6 +483,12 @@ export function App({
   themeRoot = null,
   portalContainer = null,
 }) {
+  const useDemo = forceDemo || new URLSearchParams(window.location.search).has('demo');
+  const agentClient = useMemo(
+    () =>
+      useDemo ? createDemoAgentClient(globalThis.__COMET_DEMO_AGENT_PLATFORMS__) : liveAgentClient,
+    [useDemo],
+  );
   const language = useDashboardLanguage();
   const antdLocale = useDashboardAntDesignLocale();
   const { theme, updateTheme } = useTheme({ embedded, themeRoot });
@@ -553,12 +560,14 @@ export function App({
       <DashboardAppearanceContext.Provider value={{ ...appearance, theme, updateTheme }}>
         <DashboardPortalProvider container={portalContainer}>
           <AntApp>
-            <DashboardApp
-              forceDemo={forceDemo}
-              demoPluginPages={demoPluginPages}
-              embedded={embedded}
-              portalContainer={portalContainer}
-            />
+            <AgentClientContext.Provider value={agentClient}>
+              <DashboardApp
+                useDemo={useDemo}
+                demoPluginPages={demoPluginPages}
+                embedded={embedded}
+                portalContainer={portalContainer}
+              />
+            </AgentClientContext.Provider>
           </AntApp>
         </DashboardPortalProvider>
       </DashboardAppearanceContext.Provider>
@@ -567,14 +576,22 @@ export function App({
 }
 
 function DashboardApp({
-  forceDemo = false,
+  useDemo,
   demoPluginPages = null,
   embedded = false,
   portalContainer = null,
 }) {
   const dashboardLanguage = useDashboardLanguage();
-  const navigation = useDashboardNavigation({ embedded });
-  const useDemo = forceDemo || new URLSearchParams(window.location.search).has('demo');
+  const browserNavigation = useDashboardNavigation({ embedded });
+  const [embeddedNavigation, setEmbeddedNavigation] = useState(browserNavigation);
+  const navigation = embedded ? embeddedNavigation : browserNavigation;
+  const navigateDashboard = useCallback(
+    (route, options) => {
+      if (embedded) setEmbeddedNavigation(route);
+      else navigateBrowser(route, options);
+    },
+    [embedded],
+  );
   const desktop = !embedded && !useDemo ? window.cometDesktop : undefined;
   const cometUpdate = useDashboardUpdate(!embedded && !useDemo && !desktop);
   const [updateOpen, setUpdateOpen] = useState(false);
@@ -605,7 +622,7 @@ function DashboardApp({
         { view: 'workflow', projectId: activeProjectId, workflow },
         { replace: true },
       );
-  }, [activeProjectId, linkedChange, workflow]);
+  }, [activeProjectId, linkedChange, workflow, navigateDashboard]);
   const [workflowSource, setWorkflowSource] = useState(null);
   const [pluginSelection, setPluginSelection] = useState(() =>
     !embedded && navigation.view === 'plugin' ? navigation.pluginId : null,
@@ -635,7 +652,8 @@ function DashboardApp({
   const [applicationRefreshToken, setApplicationRefreshToken] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState('comet.personal-memory');
-  const agentAvailable = !embedded && !useDemo;
+  const agentAvailable = !embedded || useDemo;
+  const agentProjectId = useDemo ? 'demo' : activeProjectId;
   const agentInSettings = settingsOpen && settingsSection === 'comet.agent';
   const agent = useDashboardAgent(agentAvailable, navigation.view === 'chat', agentInSettings);
   const chatSelected = agentAvailable && agent.config?.enabled && navigation.view === 'chat';
@@ -1919,7 +1937,7 @@ function DashboardApp({
   }, []);
 
   useEffect(() => {
-    if (embedded) return;
+    if (embedded && navigation.view !== 'chat') return;
     if (
       navigation.projectId &&
       navigation.projectId !== activeProjectId &&
@@ -1964,29 +1982,27 @@ function DashboardApp({
           setEvalOpen(false);
           setPluginSelection(null);
           setSettingsOpen(false);
-          if (!embedded) navigateDashboard({ view: 'context-usage', projectId: activeProjectId });
+          navigateDashboard({ view: 'context-usage', projectId: activeProjectId });
         }}
         onEvalSelect={() => {
           setContextUsageOpen(false);
           setEvalOpen(true);
           setSettingsOpen(false);
           setPluginSelection(null);
-          if (!embedded)
-            navigateDashboard({ view: 'eval', projectId: activeProjectId }, { restore: true });
+          navigateDashboard({ view: 'eval', projectId: activeProjectId }, { restore: true });
         }}
         onWorkflow={(nextWorkflow) => {
           setApplicationSelection(null);
           setContextUsageOpen(false);
           setEvalOpen(false);
-          if (!embedded)
-            navigateDashboard(
-              {
-                view: 'workflow',
-                workflow: nextWorkflow,
-                projectId: activeProjectId,
-              },
-              { restore: true },
-            );
+          navigateDashboard(
+            {
+              view: 'workflow',
+              workflow: nextWorkflow,
+              projectId: activeProjectId,
+            },
+            { restore: true },
+          );
           setSettingsOpen(false);
           if (nextWorkflow !== workflow) setTab('active');
           setWorkflow(nextWorkflow);
@@ -2027,7 +2043,7 @@ function DashboardApp({
         onPluginSelect={(pluginId) => {
           setContextUsageOpen(false);
           setEvalOpen(false);
-          if (!embedded && pluginId)
+          if (pluginId)
             navigateDashboard(
               { view: 'plugin', pluginId, projectId: activeProjectId },
               { restore: true },
@@ -2178,9 +2194,13 @@ function DashboardApp({
             {chatSelected ? (
               <Suspense fallback={<LoadingState />}>
                 <DashboardAgentChat
-                  key={activeProjectId}
-                  projectId={activeProjectId}
-                  projectName={activeProject?.name}
+                  key={useDemo ? dashboardLanguage : agentProjectId}
+                  projectId={agentProjectId}
+                  projectName={
+                    useDemo
+                      ? (snapshot?.project?.name ?? 'Comet') + ' · ' + t('演示数据')
+                      : activeProject?.name
+                  }
                   config={agent.config}
                   closing={agent.closing}
                   refreshToken={agentRefreshToken}
@@ -2408,7 +2428,7 @@ function DashboardApp({
           readOnly={embedded}
           evalReadOnly={embedded || useDemo}
           agent={agentAvailable ? agent : null}
-          agentProjectId={activeProjectId}
+          agentProjectId={agentProjectId}
           onEvalSaved={() => setEvalRefreshToken((value) => value + 1)}
           section={settingsSection}
           pages={pluginPages}
@@ -5499,13 +5519,15 @@ function DashboardSettingsOverlay({
       open={open}
       title={t('Comet 设置')}
       subtitle={
-        section === 'comet.appearance'
-          ? t(readOnly ? '当前预览' : '此浏览器')
-          : readOnly
-            ? t('只读预览')
-            : section === 'comet.eval' || section === 'comet.agent'
-              ? t('本机用户')
-              : t('当前项目')
+        section === 'comet.agent' && agent?.config?.demo
+          ? t('演示数据')
+          : section === 'comet.appearance'
+            ? t(readOnly ? '当前预览' : '此浏览器')
+            : readOnly
+              ? t('只读预览')
+              : section === 'comet.eval' || section === 'comet.agent'
+                ? t('本机用户')
+                : t('当前项目')
       }
       description={t('调整外观、工作流与项目能力')}
       onClose={onClose}
@@ -5585,6 +5607,10 @@ function DashboardSettingsPage({
     { key: 'comet.eval', icon: <CheckCircleOutlined />, label: 'Eval' },
   ];
   const currentData = section === 'comet.config' ? config : page;
+  const sectionReadOnly =
+    readOnly &&
+    section !== 'comet.appearance' &&
+    !(section === 'comet.agent' && agent?.config?.demo);
   return (
     <div className="dashboard-tool-page dashboard-settings-page min-w-0">
       <div className="dashboard-settings-shell">
@@ -5598,9 +5624,9 @@ function DashboardSettingsPage({
           />
         </aside>
         <section
-          className={`dashboard-settings-main${readOnly && section !== 'comet.appearance' ? ' is-read-only' : ''}`}
+          className={`dashboard-settings-main${sectionReadOnly ? ' is-read-only' : ''}`}
           aria-live="polite"
-          aria-disabled={(readOnly && section !== 'comet.appearance') || undefined}
+          aria-disabled={sectionReadOnly || undefined}
         >
           <div className="dashboard-settings-content">
             {section === 'comet.appearance' ? (

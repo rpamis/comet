@@ -10,7 +10,7 @@ import {
   type RpcMessage,
 } from './agent-rpc.js';
 import type { AgentExecutable, LocalAgentAdapter } from './adapter.js';
-import type { AgentOption, AgentTerminalStatus, AgentTransportEvent } from './transport.js';
+import type { AgentModelOption, AgentTerminalStatus, AgentTransportEvent } from './transport.js';
 
 const approvalPolicy = 'never';
 const launchArgs = [
@@ -31,6 +31,31 @@ async function initialize(rpc: AgentRpc): Promise<void> {
     clientInfo: { name: 'comet', title: 'Comet Agent', version: getCurrentVersion() },
   });
   await rpc.notify('initialized');
+}
+
+async function listCodexModels(rpc: AgentRpc) {
+  const models: AgentModelOption[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = record(await rpc.request('model/list', { cursor, includeHidden: false }));
+    for (const entry of fields(page.data)) {
+      const id = asString(entry.model) ?? asString(entry.id);
+      if (!id || entry.hidden === true) continue;
+      const efforts = fields(entry.supportedReasoningEfforts)
+        .map((option) => asString(option.reasoningEffort))
+        .filter((value): value is string => Boolean(value));
+      models.push({
+        id,
+        label: asString(entry.displayName) ?? id,
+        ...(efforts.length > 0 && {
+          supportedReasoningEfforts: efforts,
+          defaultReasoningEffort: asString(entry.defaultReasoningEffort),
+        }),
+      });
+    }
+    cursor = asString(page.nextCursor);
+  } while (cursor);
+  return models;
 }
 
 function terminal(status: unknown): AgentTerminalStatus | undefined {
@@ -186,18 +211,7 @@ export const codexAppServer: LocalAgentAdapter = {
         });
         try {
           await initialize(rpc);
-          const models: AgentOption[] = [];
-          let cursor: string | undefined;
-          do {
-            const page = record(await rpc.request('model/list', { cursor, includeHidden: false }));
-            for (const entry of fields(page.data)) {
-              const id = asString(entry.model) ?? asString(entry.id);
-              if (id && entry.hidden !== true)
-                models.push({ id, label: asString(entry.displayName) ?? id });
-            }
-            cursor = asString(page.nextCursor);
-          } while (cursor);
-          return models;
+          return await listCodexModels(rpc);
         } finally {
           await rpc.dispose();
         }
@@ -217,6 +231,11 @@ export const codexAppServer: LocalAgentAdapter = {
           rpc.onMessage = ({ id }) => {
             if (id !== undefined) void rpc.refuse(id).catch(rpc.close);
           };
+          if (context.reasoningEffort !== undefined) {
+            const model = (await listCodexModels(rpc)).find(({ id }) => id === context.model);
+            if (!model?.supportedReasoningEfforts?.includes(context.reasoningEffort))
+              throw new Error('The selected model does not support this reasoning effort.');
+          }
           const effective = record(await rpc.request('config/read', { cwd, includeLayers: false }));
           const config = record(effective.config);
           const servers = Object.keys(record(config.mcp_servers));
@@ -275,6 +294,7 @@ export const codexAppServer: LocalAgentAdapter = {
           const turnResult = await rpc.request('turn/start', {
             threadId,
             model: context.model,
+            effort: context.reasoningEffort,
             cwd,
             approvalPolicy,
             sandboxPolicy: write

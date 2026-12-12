@@ -2,6 +2,112 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "dashboard-demo-agent-chat",
+      "behavior": "Dashboard 演示在侧栏首位显示聊天，可读取示例会话并发送演示消息。",
+      "sources": ["report:2026-12-12-dashboard-demo-agent"],
+      "coverageLevel": "unit",
+      "reproduction": "060 分支 119bdd1f9 的 Dashboard 在 Windows Chromium 打开 /?demo 后，侧栏没有聊天入口。",
+      "expected": "提供独立的示例项目、会话和消息，刷新后还原。",
+      "forbidden": "隐藏聊天、打开空白项目、访问真实会话或切换本机分支。",
+      "rootCause": "演示模式关闭了 Agent 入口，聊天组件还需要当前项目和独立的消息来源。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/agent-demo.test.ts",
+          "namePattern": "^opens sample conversations and keeps new Agent chats and branch changes in the demo$",
+          "requiredNames": [
+            "opens sample conversations and keeps new Agent chats and branch changes in the demo"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-agent-browser.spec.ts — Agent demo exposes chat and settings without making Dashboard API requests. Windows Chromium also checked the embedded Chinese and English previews."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-demo-agent-settings",
+      "behavior": "Dashboard 演示提供 Agent 设置、聊天开关和平台检查。",
+      "sources": ["report:2026-12-12-dashboard-demo-agent"],
+      "coverageLevel": "unit",
+      "reproduction": "060 分支 119bdd1f9 的 Dashboard 在 Windows Chromium 打开 /?demo 后，设置中没有 Agent 分类。",
+      "expected": "演示开关联动侧栏，平台目录使用现有清单，模拟检查只改变当前页面。",
+      "forbidden": "隐藏 Agent 设置、禁用演示开关、访问本机 CLI 或写入正式设置。",
+      "rootCause": "演示模式没有传递 Agent 设置，内嵌设置区还统一标记为只读。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/agent-demo.test.ts",
+          "namePattern": "^offers Agent settings and simulated connections in each isolated demo$",
+          "requiredNames": ["offers Agent settings and simulated connections in each isolated demo"]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-agent-browser.spec.ts — Agent demo exposes chat and settings without making Dashboard API requests. Windows Chromium also checked the embedded Chinese and English previews."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-cli-oh-my-pi-rpc",
+      "behavior": "Oh My Pi 使用自己的 RPC 返回原请求的结果。",
+      "sources": ["report:2026-12-12-dashboard-cli-compatibility"],
+      "coverageLevel": "runtime",
+      "reproduction": "060 分支 119bdd1f9 在临时项目识别 omp 18.12.5 后直接返回 pending-adapter。",
+      "expected": "可用时提供连接，等待同一请求的 prompt_result 和会话结束，停止后核对终态。",
+      "forbidden": "把收到请求当成已完成，使用其他请求的结果或续接错误的会话。",
+      "rootCause": "本机连接表没有登记 Oh My Pi，Pi 和 Oh My Pi 的结束回执也不同。",
+      "tests": [
+        {
+          "file": "test/platform/agent/cli-protocols.test.ts",
+          "namePattern": "^connects Oh My Pi through RPC and waits for its own settled prompt$",
+          "requiredNames": ["connects Oh My Pi through RPC and waits for its own settled prompt"]
+        },
+        {
+          "file": "test/platform/agent/cli-protocols.test.ts",
+          "namePattern": "^waits for an attributed Oh My Pi abort result before marking a chat stopped$",
+          "requiredNames": [
+            "waits for an attributed Oh My Pi abort result before marking a chat stopped"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-cli-model-setup",
+      "behavior": "未配置默认模型时展示可操作的说明。",
+      "sources": ["report:2026-12-12-dashboard-cli-compatibility"],
+      "coverageLevel": "runtime",
+      "reproduction": "060 分支 119bdd1f9 在 Windows 已安装 omp 时显示等待适配、多项待验证和英文待办，未执行协议检查。",
+      "expected": "返回 needs-model，设置页提示选择模型，保留版本。",
+      "forbidden": "泄露原始诊断、展示开发待办或将未配置的 CLI 当成可聊天连接。",
+      "rootCause": "检查在获取版本后提前结束，设置页直接展示开发待办和未知能力。",
+      "tests": [
+        {
+          "file": "test/platform/agent/cli-protocols.test.ts",
+          "namePattern": "^reports missing Oh My Pi configuration without exposing stderr or offering a connection$",
+          "requiredNames": [
+            "reports missing Oh My Pi configuration without exposing stderr or offering a connection"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-settings-browser.spec.ts checks the missing model hint at 1280px and 390px without exposing CLI diagnostics."
+          ]
+        }
+      ]
+    },
+    {
       "id": "dashboard-workflow-readable-proposal",
       "behavior": "用户查看提案时，按名称和值阅读内容，技术标识保留在原始记录中。",
       "sources": ["report:2026-12-12-dashboard-proposal-json"],

@@ -1,4 +1,9 @@
 {
+  "总结当前项目的变更": "Summarize the project changes",
+  "认证限流还差哪些测试？": "Which rate limiting tests are missing?",
+  "还差三项测试。\n\n- 滑动窗口的边界条件\n- Redis 适配器集成测试\n- 5000 QPS 压测": "Three tests remain.\n\n- Sliding window edge cases\n- Redis adapter integration\n- Load testing at 5,000 requests per second",
+  "当前有 **4 个活跃变更**，另有 3 个已归档。\n\n认证限流已完成 8 项任务，还剩 4 项。建议先检查验证失败的变更，再安排压测。": "There are **4 active changes** and 3 archived changes.\n\nFor authentication rate limiting, 8 tasks are done and 4 remain. Check the failed verification before scheduling the load test.",
+  "这是演示回复。消息只保留在当前页面，刷新后会重置。你可以打开示例会话，查看项目摘要和工具活动。": "This is a sample reply. Messages stay on this page and reset on refresh. Open a sample conversation to explore the project summary and tool activity.",
   "为认证接口增加分布式限流": "Add distributed rate limiting to authentication endpoints",
   "登录和令牌刷新接口在活动流量峰值期间出现突发请求，单实例内存计数无法在多副本之间共享，导致上游身份服务被重复请求拖慢。": "Login and token refresh traffic spikes during peak activity. Per-instance memory counters cannot share state across replicas, so duplicate requests slow the upstream identity service.",
   "按租户、客户端和接口维度执行滑动窗口限流；命中上限时返回一致的 429 响应和剩余配额信息，同时保留开发环境的内存实现。": "Apply sliding-window limits by tenant, client, and endpoint. Return consistent 429 responses and remaining quotas at the limit, while retaining an in-memory implementation for development.",

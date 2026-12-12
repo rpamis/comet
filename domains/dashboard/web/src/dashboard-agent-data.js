@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useCallback, useEffect, useRef, useState } from 'react';
 
 const settingsPath = '/api/dashboard/agent';
 
@@ -45,27 +45,38 @@ export async function agentRequest(url, body) {
   return data;
 }
 
+export const liveAgentClient = {
+  request: agentRequest,
+  events: (url) => new EventSource(url),
+};
+export const AgentClientContext = createContext(liveAgentClient);
+export const useAgentClient = () => useContext(AgentClientContext);
+
 export function useDashboardAgent(available, chatOpen, settingsOpen) {
+  const { request: agentRequest } = useAgentClient();
   const [config, setConfig] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [closing, setClosing] = useState(false);
   const revision = useRef(0);
 
-  const refresh = useCallback(async (full) => {
-    const current = ++revision.current;
-    try {
-      const next = await agentRequest(full ? `${settingsPath}?details=1` : settingsPath);
-      if (revision.current === current) {
-        setConfig(next);
-        setError('');
+  const refresh = useCallback(
+    async (full) => {
+      const current = ++revision.current;
+      try {
+        const next = await agentRequest(full ? `${settingsPath}?details=1` : settingsPath);
+        if (revision.current === current) {
+          setConfig(next);
+          setError('');
+        }
+        return next;
+      } catch (failure) {
+        if (revision.current === current) setError(failure.message);
+        return null;
       }
-      return next;
-    } catch (failure) {
-      if (revision.current === current) setError(failure.message);
-      return null;
-    }
-  }, []);
+    },
+    [agentRequest],
+  );
 
   useEffect(() => {
     if (available) void refresh(chatOpen || settingsOpen);
@@ -120,7 +131,7 @@ export function useDashboardAgent(available, chatOpen, settingsOpen) {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [available, closing, refresh]);
+  }, [available, closing, refresh, agentRequest]);
 
   return {
     config,

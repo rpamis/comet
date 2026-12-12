@@ -4,13 +4,13 @@
 
 ## Dashboard 与无界面接线
 
-服务端为同一个 Agent 会话服务保留一个 `createLocalAgentConnections()` 实例。包消费者从 `@rpamis/comet/plugins/agent` 导入。Dashboard 通过 [连接来源](../../domains/dashboard/agent-connections.ts) 调用 [平台入口](../../platform/agent/local-connections.ts)。[Agent 设置](../../domains/dashboard/web/src/dashboard-agent-settings.jsx)使用顶部所选项目的当前工作树。用户可悬停或聚焦「平台目录」旁的感叹号查看实际路径。只有选择平台并点击「检查连接」后才发起检查。
+Dashboard 为同一个 Agent 会话服务保留一个 `createLocalAgentConnections({ allowPlatformPermissions: true })` 实例。无界面调用方默认只开放带明确范围的连接。包消费者从 `@rpamis/comet/plugins/agent` 导入。Dashboard 通过 [连接来源](../../domains/dashboard/agent-connections.ts) 调用 [平台入口](../../platform/agent/local-connections.ts)。[Agent 设置](../../domains/dashboard/web/src/dashboard-agent-settings.jsx)使用顶部所选项目的当前工作树。用户可悬停或聚焦「平台目录」旁的感叹号查看实际路径。只有选择平台并点击「检查连接」后才发起检查。
 
 - `list(query?)` 返回可按 ID、名称和候选协议搜索的目录。这个调用不启动进程。
 - `inspect(platformId, { cwd })` 在调用方选定且已获授权的工作目录检查一个平台，返回实际版本、认证、配置模型或 CLI 默认来源、执行范围、协议能力及不可用原因。调用方可以把详情投影到设置页。详情含有 `connection` 时可以把它交给会话服务。
-- [传输适配器](../../platform/agent/transport.ts) 可提供 `listModels(cwd)`，返回模型 ID 和显示名称。[Codex 适配器](../../platform/agent/codex-app-server.ts) 通过 `model/list` 分页查询并过滤隐藏项，查询结束后关闭进程。发送时将显式选择的 ID 传给 `thread/start` 或 `thread/resume` 和 `turn/start`。未实现查询的适配器沿用 CLI 配置，显式指定模型会返回 `unsupported`。
-- 将 `catalog.resolveTransport` 作为 `createAgentPlugin({ dataDir, authorize, resolveTransport })` 的第三项注入。新会话发起者还要提供项目、worktree 和实际工作目录。连接绑定所选平台的本机 CLI 默认配置。会话续聊使用记录中的平台会话 ID。Codex 提供 `read-only` 与 `workspace-write`，其他连接按适配器声明提供选项。授权检查仍由调用方负责。
-- `protocol-ready` 表示协议初始化通过，可以尝试对话。`verified` 表示当前服务实例在同一目录已收到非空回复和明确的结束回执，并且后续检查仍匹配原 CLI 与版本。界面可以分别展示。`scope-unavailable` 表示握手通过，执行范围尚不可供会话使用。`not-found` 指候选 CLI 不在 PATH 中。`pending-adapter` 提供对应待办，`upstream-unavailable` 提供停服依据，`needs-login` 和 `check-failed` 对应实际探测结果。
+- [传输适配器](../../platform/agent/transport.ts) 可提供 `listModels(cwd)`，返回模型 ID、显示名称及可选的 `supportedReasoningEfforts` 与 `defaultReasoningEffort`。[Codex 适配器](../../platform/agent/codex-app-server.ts) 通过 `model/list` 分页查询并过滤隐藏项，查询结束后关闭进程。发送时将显式选择的 ID 传给 `thread/start` 或 `thread/resume` 和 `turn/start`。指定推理强度时，Codex 适配器先核对当前模型提供的档位，再将 `reasoningEffort` 传给 `turn/start` 的 `effort`。未实现查询的适配器沿用 CLI 配置，显式指定模型会返回 `unsupported`。
+- 将 `catalog.resolveTransport` 作为 `createAgentPlugin({ dataDir, authorize, resolveTransport })` 的第三项注入。新会话发起者还要提供项目、worktree 和实际工作目录。连接绑定所选平台的本机 CLI 默认配置。会话续聊使用记录中的平台会话 ID。Codex 提供 `read-only` 与 `workspace-write`，Claude Code 使用只读工具。ACP、Pi、Oh My Pi 和 ZCode 在 `platform` 范围下使用本机 CLI 的权限。授权检查仍由调用方负责。
+- `protocol-ready` 表示连接检查通过，可以尝试对话。`verified` 表示当前服务实例在同一目录已收到非空回复和明确的结束回执，并且后续检查仍匹配原 CLI 与版本。界面可以分别展示。`scope-unavailable` 表示未开放所需执行范围。`needs-model` 表示 CLI 要求配置默认模型。`not-found` 指候选 CLI 不在 PATH 中。`pending-adapter` 提供对应待办，`upstream-unavailable` 提供停服依据，`needs-login` 和 `check-failed` 对应实际探测结果。
 
 ```mermaid
 flowchart LR
@@ -20,11 +20,15 @@ flowchart LR
     Server --> Session[Agent 会话服务]
     Session -->|resolveTransport| Catalog
     Catalog --> Adapter[可用的 AgentTransport]
-    Server -->|按需查询 listModels| Adapter
-    Adapter --> CLI[本机 CLI]
+    Server -->|listModels 查询模型和推理档位| Adapter
+    Adapter --> Codex[Codex app-server]
+    Adapter --> Claude[Claude Stream JSON]
+    Adapter --> ACP[ACP v1]
+    Adapter --> Pi[Pi 与 Oh My Pi RPC]
+    Adapter --> ZCode[ZCode 单轮计划]
 ```
 
-## Windows 本机实测
+## Windows 历史实测
 
 2026 年 12 月 11 日，在子工作区的隔离目录使用 Node.js 22.20.0 和实际 CLI。证据只记录认证类型、配置模型、协议方法和公开文本。
 
@@ -47,15 +51,22 @@ Codex 在 `turn/start` 保留用户输入。若 Dashboard 提供了 `projectCont
 
 Codex 使用本机 CLI 的认证和模型。会话适配器在启动、恢复线程和开始每轮时传入选定的沙箱模式。工作区写入不额外开放写入目录、临时目录或网络。Windows 未配置沙箱时，写入请求使用 Codex 的 `elevated` 沙箱。平台未确认写入模式时中止本轮。两种模式均禁用外部应用、插件、Hook、Web 搜索和已配置的 MCP 服务。选择工作区写入不等同于批准 Comet 工作流提案。Codex app-server 和 ACP 的行为依据分别见官方接口以及 OpenCode 的权限合并实现。 [Codex app-server](https://developers.openai.com/codex/app-server/) · [OpenCode ACP](https://opencode.ai/docs/acp/) · [OpenCode 1.19.3 Agent 权限](https://github.com/anomalyco/opencode/blob/v1.19.3/packages/opencode/src/agent/agent.ts) · [CodeBuddy CLI](https://www.codebuddy.ai/docs/cli/cli-reference)
 
-### 其他 36 个条目
+## 当前连接覆盖
 
-以下平台的流式、多轮、工具、提问、停止和恢复均尚未实测。每个平台的候选方式、来源和下一步可在目录中单独查询。
+39 个安装条目中，28 个有聊天适配器。只有本机成功检查的连接才会出现在聊天列表，实际对话能力取决于 CLI 版本、登录态和模型配置。
 
-| 本机状态                      | 平台 ID 与观测                                                                                                                                                                                                                                                                                                 |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 检测到 CLI 和版本，待实现适配 | `claude` 2.1.341、`qwen` 0.2.0、`oh-my-pi` 18.12.5、`qoder` 1.1.20、`antigravity` 1.5.27。                                                                                                                                                                                                                     |
-| 发行物、身份或地区版待确认    | `windsurf`、`lingma`、`workbuddy`、`antigravity2`、`trae`。                                                                                                                                                                                                                                                    |
-| 候选 CLI 不在本机 PATH        | `cursor`、`cline`、`continue`、`github-copilot`、`gemini`、`grok`、`amazon-q`、`kilocode`、`auggie`、`kiro`、`kimicode`、`minimax-code`、`junie`、`costrict`、`crush`、`factory`、`pi`、`prime-agent`、`bob`、`forgecode`、`trae-cn`、`zcode`、`mimocode`、`dsh`。Cursor 编辑器已发现，独立 Agent CLI 未发现。 |
-| 上游公布停服                  | `roocode`、`iflow`。如有仍可运行的旧版本，另验本地桥接。 [RooCode 公告](https://github.com/RooCodeInc/Roo-Code-Docs/blob/main/docs/sunset.md) · [iFlow CLI 公告](https://github.com/iflow-ai/iflow-cli)                                                                                                        |
+| 入口                                                 | 适配范围与边界                                                                                                                                                                                                                               |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Codex](../../platform/agent/codex-app-server.ts)    | 使用 app-server。可切换只读和工作区写入。                                                                                                                                                                                                    |
+| [Claude Code](../../platform/agent/claude-stream.ts) | Stream JSON 使用本机用户登录配置。禁用 Hook、外部 MCP 与斜线命令，工具限于 Read、Glob、Grep。按原会话恢复并处理 interrupt。                                                                                                                  |
+| [ACP](../../platform/agent/acp.ts)                   | 按[本机连接目录](../../platform/agent/local-connections.ts)选择 23 个入口。读取模型菜单时可能在 CLI 中创建空会话。优先使用 session/resume，支持 session/load 时可加载原会话。未批准的权限请求返回取消，已由 CLI 授权的操作仍受本机配置控制。 |
+| [Pi 与 Oh My Pi](../../platform/agent/pi-rpc.ts)     | 检查使用临时会话。Pi 观察 agent_settled。Oh My Pi 核对原 prompt_result 和 session_settled。中止须收到对应终态。参考 [Pi RPC](https://docs.pi.dev/latest/rpc) 和 [Oh My Pi RPC](https://github.com/can1357/oh-my-pi/blob/main/docs/rpc.md)。  |
+| [ZCode](../../platform/agent/zcode.ts)               | 使用 plan 和 stream-json。只接受单轮 result，正文作为命令行参数传入，可能出现在本机进程列表。                                                                                                                                                |
 
-协议测试使用临时进程，覆盖目录一致性、认证状态、会话标识、消息增量、拒绝越界能力、停止与恢复。测试进程的回执不计入上表的真实接通证据。此次未运行模型 Eval、Dashboard UI、Electron 或 macOS/Linux 实机检查。
+ACP 入口包括 Devin CLI、OpenCode、CodeBuddy、Antigravity、Gemini、GitHub Copilot、Cursor Agent、Factory Droid、Kiro、Cline、Qwen、Kimi Code、Qoder、Trae CN、DeepSeek Harness、MiMo Code、MiniMax Code、Junie、Grok、Kilo、Auggie、Bob 和 [CoStrict](https://docs.costrict.ai/en/cli/config/acp)。Devin Desktop 条目需要单独安装 Devin CLI。不同地区版和产品代际分别判断。
+
+Continue、Amazon Q、Lingma、WorkBuddy、Crush、Prime Agent、Antigravity 2.0、ForgeCode 和 Trae 国际版尚无聊天适配器。Roo Code 和 iFlow 已停服。
+
+### 2026 年 12 月 12 日 Windows 无消息检查
+
+Codex、Claude Code、OpenCode、Antigravity 和 Qoder 通过检查。CodeBuddy 提示需要登录，Qwen 0.2.0 使用旧版 ACP 入口并报告令牌刷新失败。Oh My Pi 18.12.5 提示缺少默认模型。此次检查未发送模型消息。协议回归使用[本地测试进程](../../test/platform/agent/cli-protocols.test.ts)，分别核对恢复、流式去重、停止和授权范围。

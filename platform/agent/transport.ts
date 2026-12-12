@@ -5,7 +5,7 @@ export interface AgentConnection {
   readonly adapterId: string;
 }
 
-export type AgentExecutionScope = 'read-only' | 'workspace-write';
+export type AgentExecutionScope = 'read-only' | 'workspace-write' | 'platform';
 
 export interface AgentSessionBinding {
   readonly projectRoot: string;
@@ -20,6 +20,11 @@ export type AgentAnswer = string | readonly string[];
 export interface AgentOption {
   readonly id: string;
   readonly label: string;
+}
+
+export interface AgentModelOption extends AgentOption {
+  readonly supportedReasoningEfforts?: readonly string[];
+  readonly defaultReasoningEffort?: string;
 }
 
 export type AgentInteraction = {
@@ -75,6 +80,7 @@ export interface AgentTransportContext {
   readonly turnId: string;
   /** Explicit model for this turn. Omit to keep the CLI default. */
   readonly model?: string;
+  readonly reasoningEffort?: string;
   readonly binding: AgentSessionBinding;
   readonly platformSessionId?: string;
   readonly platformTurnId?: string;
@@ -88,7 +94,7 @@ type Emit = (event: AgentTransportEvent) => void;
 export interface AgentTransport {
   readonly executionScopes: readonly AgentExecutionScope[];
   /** Return selectable models for the current account and workspace, without starting a turn. */
-  listModels?(cwd: string): Promise<readonly AgentOption[]>;
+  listModels?(cwd: string): Promise<readonly AgentModelOption[]>;
   /** Omit when the platform only supports independent single turns. */
   readonly supportsFollowUp?: boolean;
   /** Send once, then emit public platform events until the turn ends or the stream is lost. */

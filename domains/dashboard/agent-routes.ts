@@ -1,6 +1,8 @@
 import { existsSync, realpathSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
+import { GitCommandError, runGitCommandAsync } from '../../platform/process/git.js';
+import { inspectGitWorktree } from '../../platform/paths/git-worktree.js';
 import { resolveWorkspaceRuntimeDataRoot } from '../../platform/paths/workspace-runtime.js';
 import {
   AgentSessionError,
@@ -55,6 +57,7 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
     id,
     title,
     createdAt,
+    archived,
     binding,
     turn,
     canReply,
@@ -66,6 +69,7 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
       id,
       title,
       createdAt,
+      archived,
       binding,
       capabilities: {
         executionScopes: transport?.executionScopes ?? [],
@@ -79,12 +83,13 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
       turn: {
         id: turn.id,
         model: turn.model,
+        reasoningEffort: turn.reasoningEffort,
         status: turn.status,
         interactions: turn.interactions,
       },
     };
   }
-  const streams = new Set<ServerResponse>();
+  const streams = new Map<ServerResponse, string>();
   const dataDir = () => options?.dataDir ?? path.join(resolveWorkspaceRuntimeDataRoot(), 'agent');
   const service = () =>
     (agent ??= createAgentPlugin({
@@ -175,6 +180,77 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
     };
   }
 
+  async function branches(projectRoot: string) {
+    if (!settings().enabled)
+      throw new AgentSessionError('disabled', 'Enable Agent to list branches.');
+    try {
+      const refs = await runGitCommandAsync(projectRoot, [
+        'for-each-ref',
+        '--sort=-committerdate',
+        '--format=%(refname:strip=2)%09%(HEAD)%09%(worktreepath)',
+        'refs/heads',
+      ]);
+      return refs
+        .split(/\r?\n/u)
+        .filter(Boolean)
+        .map((line) => {
+          const [name, head, worktree] = line.split('\t');
+          return { name, current: head === '*', occupied: Boolean(worktree) && head !== '*' };
+        });
+    } catch (error) {
+      if (!(error instanceof GitCommandError)) throw error;
+      throw new DashboardAgentRequestError(409, 'Unable to read local Git branches.');
+    }
+  }
+
+  async function switchBranch(projectRoot: string, body: Record<string, unknown>) {
+    const branch = requiredString(body, 'branch');
+    const from = requiredString(body, 'from');
+    const local = await branches(projectRoot);
+    const target = local.find(({ name }) => name === branch);
+    if (
+      !target ||
+      target.occupied ||
+      target.current ||
+      !local.some((item) => item.current && item.name === from)
+    )
+      throw new DashboardAgentRequestError(
+        409,
+        'The current or target branch has changed. Refresh the branch list.',
+      );
+    const root = canonicalProject(projectRoot);
+    const gitRoot = (cwd: string) => inspectGitWorktree(cwd).currentWorktreeRoot ?? cwd;
+    const worktree = gitRoot(root);
+    if (
+      service()
+        .listSessions()
+        .some(
+          (session) =>
+            isActive(session) && sameDashboardPath(gitRoot(session.binding.worktreeRoot), worktree),
+        )
+    )
+      throw new AgentSessionError(
+        'active-turn',
+        'Wait for active turns to finish before switching branches.',
+      );
+    try {
+      await runGitCommandAsync(root, [
+        'switch',
+        '--no-guess',
+        '--no-overwrite-ignore',
+        '--',
+        branch,
+      ]);
+    } catch (error) {
+      if (!(error instanceof GitCommandError)) throw error;
+      throw new DashboardAgentRequestError(
+        409,
+        'Git could not switch branches. Check local changes and the worktree status.',
+      );
+    }
+    return { branch };
+  }
+
   async function models(projectRoot: string, body: Record<string, unknown>) {
     if (!settings().enabled)
       throw new AgentSessionError('disabled', 'Enable Agent to list models.');
@@ -193,6 +269,8 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
 
   async function send(projectRoot: string, body: Record<string, unknown>) {
     const text = requiredString(body, 'text');
+    const reasoningEffort =
+      body.reasoningEffort === undefined ? undefined : requiredString(body, 'reasoningEffort');
     const model = body.model === undefined ? undefined : requiredString(body, 'model');
     const submissionId =
       body.submissionId === undefined ? undefined : requiredString(body, 'submissionId');
@@ -202,16 +280,31 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
     if (
       executionScope !== undefined &&
       executionScope !== 'read-only' &&
-      executionScope !== 'workspace-write'
+      executionScope !== 'workspace-write' &&
+      executionScope !== 'platform'
     )
       throw new DashboardAgentRequestError(400, 'Agent execution scope is unavailable.');
     if (body.sessionId !== undefined) {
       const id = requiredString(body, 'sessionId');
-      projectSession(projectRoot, id);
-      return service().send({ sessionId: id, text, model, submissionId, executionScope });
+      const session = projectSession(projectRoot, id);
+      if (executionScope === 'platform' && session.binding.executionScope !== 'platform')
+        throw new DashboardAgentRequestError(400, 'Start a new session to use CLI permissions.');
+      return service().send({
+        sessionId: id,
+        text,
+        model,
+        reasoningEffort,
+        submissionId,
+        executionScope,
+      });
     }
     if (!settings().enabled)
       throw new AgentSessionError('disabled', 'Enable Agent to start or continue a turn.');
+    if (executionScope === 'platform' && body.confirmPlatformPermissions !== true)
+      throw new DashboardAgentRequestError(
+        400,
+        'Confirm CLI permissions before starting a session.',
+      );
     const workspace = workspaceFor(projectRoot, body.workspaceId);
     const selected = (await connections()).find(({ id }) => id === body.connectionId);
     const connection =
@@ -226,6 +319,7 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
       connection,
       executionScope,
       model,
+      reasoningEffort,
       text,
       submissionId,
     });
@@ -237,7 +331,7 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
     const after = Number(req.headers['last-event-id'] ?? 0);
     if (!Number.isSafeInteger(after) || after < 0)
       throw new DashboardAgentRequestError(400, 'Invalid Agent event cursor');
-    streams.add(res);
+    streams.set(res, id);
     res.writeHead(200, {
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-store',
@@ -268,6 +362,21 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
     body: Record<string, unknown>,
   ) {
     projectSession(projectRoot, id);
+    if (operation === 'archive' || operation === 'restore') {
+      service().setSessionArchived(id, operation === 'archive');
+      const session = publicSession(service().getSession(id));
+      for (const [stream, sessionId] of streams)
+        if (sessionId === id) stream.write(`event: snapshot\ndata: ${JSON.stringify(session)}\n\n`);
+      return session;
+    }
+    if (operation === 'delete') {
+      if (body.confirm !== true)
+        throw new DashboardAgentRequestError(400, 'Confirm deletion of the local Agent session.');
+      service().deleteSession(id);
+      for (const [stream, sessionId] of streams)
+        if (sessionId === id) stream.end('event: deleted\ndata: {}\n\n');
+      return;
+    }
     const turnId = requiredString(body, 'turnId');
     if (operation === 'stop') return service().stop(id, turnId);
     if (operation === 'reconcile') return publicSession(await service().reconcile(id, turnId));
@@ -298,6 +407,8 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
     },
     updateSettings,
     models,
+    branches,
+    switchBranch,
     listProject,
     send,
     subscribe,
@@ -307,7 +418,7 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
       await agent?.stopActiveTurns();
     },
     close() {
-      for (const stream of streams) stream.end();
+      for (const stream of streams.keys()) stream.end();
       agent?.close();
     },
   };

@@ -3,7 +3,10 @@ import path from 'node:path';
 
 import { runExternalCommandAsync } from '../process/external-command.js';
 import { resolveWindowsCommand } from '../process/spawn-command.js';
-import { codeBuddyAcp, openCodeAcp } from './acp.js';
+import { claudeStream } from './claude-stream.js';
+import { piRpc, MissingDefaultModel } from './pi-rpc.js';
+import { zcode } from './zcode.js';
+import { codeBuddyAcp, openCodeAcp, probeAcp } from './acp.js';
 import type {
   AgentConnectionAuthentication,
   AgentConnectionCapabilities,
@@ -16,11 +19,56 @@ import { codexAppServer } from './codex-app-server.js';
 import { agentPlatforms, type AgentConnectionCandidate } from './platform-candidates.js';
 import type { AgentConnection, AgentExecutionScope, AgentTransport } from './transport.js';
 
-const adapters = new Map<string, LocalAgentAdapter>([
-  ['codex', codexAppServer],
-  ['opencode', openCodeAcp],
-  ['codebuddy', codeBuddyAcp],
-]);
+const acpCommands: Record<string, readonly string[]> = {
+  windsurf: ['acp'],
+  opencode: ['acp', '--pure'],
+  codebuddy: ['--acp'],
+  antigravity: ['acp'],
+  gemini: ['--acp'],
+  'github-copilot': ['--acp'],
+  cursor: ['acp'],
+  factory: ['exec', '--output-format', 'acp-daemon'],
+  kiro: ['acp'],
+  cline: ['--acp'],
+  qwen: ['--acp', '--experimental-skills'],
+  kimicode: ['acp'],
+  qoder: ['--acp'],
+  'trae-cn': ['acp', 'serve'],
+  dsh: ['--profile', 'acp'],
+  mimocode: ['acp'],
+  'minimax-code': ['acp'],
+  junie: ['--acp=true'],
+  grok: ['agent', 'stdio'],
+  kilocode: ['acp'],
+  auggie: ['--acp'],
+  bob: ['acp'],
+  costrict: ['acp'],
+};
+const aliases: Record<string, readonly string[]> = {
+  mimocode: ['mimo'],
+  'minimax-code': ['mcode'],
+  kilocode: ['kilocode'],
+  qoder: ['qoder'],
+  codebuddy: ['codebuddy-code', 'cbc'],
+  opencode: ['opencode2'],
+};
+
+function localAdapters(platformPermissions: boolean) {
+  const adapters = new Map<string, LocalAgentAdapter>([
+    ['claude', claudeStream],
+    ['pi', piRpc(false)],
+    ['oh-my-pi', piRpc(true)],
+    ['zcode', zcode],
+    ['codex', codexAppServer],
+    ['opencode', openCodeAcp],
+    ['codebuddy', codeBuddyAcp],
+  ]);
+  for (const [id, args] of Object.entries(acpCommands)) {
+    if (!platformPermissions && adapters.has(id)) continue;
+    adapters.set(id, probeAcp(id + '-acp', args, id === 'codebuddy', true));
+  }
+  return adapters;
+}
 
 const unknownCapabilities: AgentConnectionCapabilities = {
   streaming: 'unknown',
@@ -44,6 +92,7 @@ export type AgentConnectionStatus =
   | 'pending-adapter'
   | 'scope-unavailable'
   | 'check-failed'
+  | 'needs-model'
   | 'needs-login'
   | 'protocol-ready'
   | 'verified';
@@ -71,6 +120,8 @@ export interface LocalAgentConnections {
 }
 
 export interface LocalAgentConnectionsOptions {
+  /** Expose connections governed by the local CLI's own permissions. Callers must authorize the platform scope. */
+  readonly allowPlatformPermissions?: boolean;
   /** Trusted composition code can nominate an installed executable and a fixed argument prefix. */
   readonly executables?: Readonly<Record<string, AgentExecutable>>;
 }
@@ -107,6 +158,17 @@ function protocolExecutable(platformId: string, executable: AgentExecutable): Ag
   )
     return executable;
   // These Windows npm wrappers delegate to the package entrypoints. Use those entrypoints for ACP stdin.
+  if (platformId === 'claude') {
+    const entry = path.join(
+      path.dirname(executable.command),
+      'node_modules',
+      '@anthropic-ai',
+      'claude-code',
+      'bin',
+      'claude.exe',
+    );
+    if (existsSync(entry)) return { command: entry };
+  }
   if (platformId === 'codebuddy') {
     const entry = path.join(
       path.dirname(executable.command),
@@ -143,6 +205,10 @@ function versionFrom(output: string): string | undefined {
 export function createLocalAgentConnections(
   options: LocalAgentConnectionsOptions = {},
 ): LocalAgentConnections {
+  const adapters = localAdapters(options.allowPlatformPermissions === true);
+  const available = (adapter: LocalAgentAdapter) =>
+    adapter.executionScopes.length > 0 &&
+    (options.allowPlatformPermissions || !adapter.executionScopes.includes('platform'));
   const entries = agentPlatforms.map(({ platformId, name, candidate }) => ({
     platformId,
     name,
@@ -159,8 +225,12 @@ export function createLocalAgentConnections(
   ): AgentExecutable | undefined {
     const selected = options.executables?.[platform.platformId];
     if (selected) return selected;
-    const command = platform.command && executableOnPath(platform.command, cwd);
-    return command ? { command } : undefined;
+    if (!platform.command) return undefined;
+    for (const name of [platform.command, ...(aliases[platform.platformId] ?? [])]) {
+      const command = executableOnPath(name, cwd);
+      if (command) return { command };
+    }
+    return undefined;
   }
 
   return {
@@ -247,7 +317,7 @@ export function createLocalAgentConnections(
             reason: 'Sign in using the platform CLI and check again.',
           };
         }
-        if (adapter.executionScopes.length === 0) {
+        if (!available(adapter)) {
           return {
             ...installation,
             ...info,
@@ -270,8 +340,15 @@ export function createLocalAgentConnections(
           status: observation.verified ? 'verified' : 'protocol-ready',
           connection: localReference(platformId, adapter),
         };
-      } catch {
+      } catch (error) {
         workspaces.delete(cwd);
+        if (error instanceof MissingDefaultModel)
+          return {
+            ...installation,
+            version,
+            status: 'needs-model',
+            reason: 'Select a default model in the CLI before connecting.',
+          };
         return {
           ...installation,
           version,
@@ -288,7 +365,7 @@ export function createLocalAgentConnections(
       if (
         !platform ||
         !adapter ||
-        adapter.executionScopes.length === 0 ||
+        !available(adapter) ||
         adapter.protocol !== connection.adapterId ||
         localReference(connection.platformId, adapter).id !== connection.id
       )

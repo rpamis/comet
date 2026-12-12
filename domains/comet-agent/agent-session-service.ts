@@ -34,6 +34,8 @@ export interface AgentSessionService {
   setDefaultConnection(connection: AgentConnection | null): AgentSettings;
   listSessions(filter?: { projectRoot?: string; worktreeRoot?: string }): AgentSessionSnapshot[];
   getSession(sessionId: string): AgentSessionSnapshot;
+  setSessionArchived(sessionId: string, archived: boolean): void;
+  deleteSession(sessionId: string): void;
   readEvents(sessionId: string, afterCursor?: number): AgentEvent[];
   subscribe(
     sessionId: string,
@@ -179,6 +181,16 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
     }
   }
 
+  function editableSession(id: string, operation: 'archive' | 'restore' | 'delete') {
+    const session = requireSession(id, operation);
+    if (active.has(session.latestTurnId))
+      throw new AgentSessionError(
+        'active-turn',
+        'Finish the active turn before changing this session.',
+      );
+    return session;
+  }
+
   function requireTurn(session: AgentSession, turnId: string): AgentTurn {
     const turn = store.turn(turnId);
     if (!turn || turn.sessionId !== session.id) {
@@ -222,6 +234,7 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
       createdAt: session.createdAt,
       title: session.title,
       latestTurnId: session.latestTurnId,
+      archived: session.archived,
       platformSessionId: session.platformSessionId,
       turn,
       cursor: store.cursor(session.id),
@@ -273,6 +286,7 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
       sessionId: session.id,
       turnId: turn.id,
       model: turn.model,
+      reasoningEffort: turn.reasoningEffort,
       binding: structuredClone(session.binding),
       platformSessionId: session.platformSessionId,
       platformTurnId: turn.platformTurnId,
@@ -435,6 +449,15 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
     getSession(sessionId) {
       return snapshot(requireSession(sessionId, 'read'));
     },
+    setSessionArchived(sessionId, archived) {
+      const session = editableSession(sessionId, archived ? 'archive' : 'restore');
+      store.saveSession({ ...session, archived });
+    },
+    deleteSession(sessionId) {
+      editableSession(sessionId, 'delete');
+      store.transaction(() => store.deleteSession(sessionId));
+      observers.delete(sessionId);
+    },
     readEvents(sessionId, afterCursor = 0) {
       requireSession(sessionId, 'read');
       return store.readEvents(sessionId, afterCursor);
@@ -517,6 +540,7 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
             original.connection.platformId !== binding.connection.platformId ||
             original.connection.adapterId !== binding.connection.adapterId ||
             originalTurn.model !== input.model ||
+            originalTurn.reasoningEffort !== input.reasoningEffort ||
             store.sentText(receipt) !== text
           ) {
             throw new AgentSessionError(
@@ -527,13 +551,23 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
           return { receipt };
         }
         const transport = transportFor(binding);
+        if (input.reasoningEffort !== undefined && (!input.model || !input.reasoningEffort.trim()))
+          throw new AgentSessionError(
+            'unsupported',
+            'Select a model and a supported reasoning effort.',
+          );
         if (input.model !== undefined && !transport.listModels)
           throw new AgentSessionError(
             'unsupported',
             'This connection does not support model selection.',
           );
         const turnId = randomUUID();
-        const current = existing && store.session(existing.id)!;
+        const current = existing && requireSession(existing.id, 'send');
+        if (current?.archived)
+          throw new AgentSessionError(
+            'archived-session',
+            'Restore this conversation before sending a message.',
+          );
         if (current && !isTerminal(requireTurn(current, current.latestTurnId).status)) {
           throw new AgentSessionError(
             'active-turn',
@@ -559,6 +593,7 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
           id: turnId,
           executionScope: binding.executionScope,
           model: input.model,
+          reasoningEffort: input.reasoningEffort,
           sessionId: session.id,
           status: 'running',
           interactions: [],
@@ -716,8 +751,9 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
       if (!transport.reconcile) return snapshot(session);
       await assertBoundWorkspace(session.binding);
       assertEnabled();
-      if (active.has(turnId) || isTerminal(store.turn(turnId)!.status))
-        return snapshot(store.session(sessionId)!);
+      const currentSession = requireSession(sessionId, 'reconcile');
+      if (currentSession.archived || active.has(turnId) || isTerminal(store.turn(turnId)!.status))
+        return snapshot(currentSession);
       const execution = beginExecution(turnId, transport, 'observe');
       try {
         const observed = await transport.reconcile(context(session, turn, execution), (event) =>

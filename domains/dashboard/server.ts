@@ -478,9 +478,10 @@ async function handleRequest(
       return;
     }
     if (isAgentProject && project.availability === 'available') {
-      const match = /^\/agent\/sessions\/([^/]+)\/(events|reply|stop|reconcile|changes)$/u.exec(
-        subpath,
-      );
+      const match =
+        /^\/agent\/sessions\/([^/]+)\/(events|reply|stop|reconcile|changes|archive|restore|delete)$/u.exec(
+          subpath,
+        );
       if (subpath === '/agent/platforms' && req.method === 'GET') {
         respondJson(res, req.method, 200, agent.platforms(url.searchParams.get('q') ?? undefined));
       } else if (subpath === '/agent/platforms/inspect' && req.method === 'POST') {
@@ -497,6 +498,14 @@ async function handleRequest(
         respondJson(res, req.method, 200, await agent.changes(project.path, match[1]));
       } else if (subpath === '/agent' && req.method === 'GET') {
         respondJson(res, req.method, 200, agent.listProject(project.path));
+      } else if (subpath === '/agent/branches' && req.method === 'GET') {
+        respondJson(res, req.method, 200, { branches: await agent.branches(project.path) });
+      } else if (subpath === '/agent/branches/switch' && req.method === 'POST') {
+        const result = await agent.switchBranch(
+          project.path,
+          asObject(await readJsonBody(req), 'Agent branch'),
+        );
+        respondJson(res, req.method, 200, result);
       } else if (subpath === '/agent/models' && req.method === 'POST') {
         respondJson(
           res,

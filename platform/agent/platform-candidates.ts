@@ -30,9 +30,9 @@ const candidates: Readonly<Record<string, CandidateEntry>> = {
     command: 'claude',
     distribution: '@anthropic-ai/claude-code',
     candidate: candidate(
-      'Claude Agent SDK / ACP bridge',
+      'Claude Code Stream JSON',
       'https://code.claude.com/docs/en/agent-sdk/user-input',
-      'Verify the SDK or the separate ACP bridge and permission callbacks against Claude Code.',
+      'Sign in with the Claude CLI and check the local streaming protocol.',
     ),
   },
   cursor: {
@@ -62,10 +62,9 @@ const candidates: Readonly<Record<string, CandidateEntry>> = {
     ),
   },
   windsurf: {
-    candidate: acp(
-      'devin',
-      'Confirm the Devin ACP endpoint actually controls the registered Desktop product.',
-    ),
+    command: 'devin',
+    distribution: 'Devin CLI',
+    candidate: acp('devin', 'Install the Devin CLI separately from the desktop application.'),
   },
   cline: { command: 'cline', distribution: 'Cline CLI', candidate: acp('cline') },
   roocode: {
@@ -179,9 +178,10 @@ const candidates: Readonly<Record<string, CandidateEntry>> = {
   pi: {
     command: 'pi',
     distribution: 'Pi CLI',
-    candidate: acp(
-      'pi-acp',
-      'Verify the separately distributed ACP bridge against the installed Pi release.',
+    candidate: candidate(
+      'Pi RPC',
+      'https://docs.pi.dev/latest/rpc',
+      'Check the local Pi RPC session and configured model.',
     ),
   },
   'prime-agent': {
@@ -254,7 +254,7 @@ const candidates: Readonly<Record<string, CandidateEntry>> = {
     command: 'zcode',
     distribution: 'ZCode CLI',
     candidate: candidate(
-      'Non-interactive CLI',
+      'ZCode Stream JSON',
       'https://github.com/zai-org/ZCode/blob/main/README.en.md',
       'Verify structured events and permissions for the installed edition.',
     ),
@@ -263,7 +263,7 @@ const candidates: Readonly<Record<string, CandidateEntry>> = {
     command: 'mimocode',
     distribution: 'MiMo-Code CLI',
     candidate: candidate(
-      'CLI interface unconfirmed',
+      'MiMo Code ACP',
       'https://github.com/XiaomiMiMo/MiMo-Code',
       'Verify a public machine interface for the released Agent CLI.',
     ),
@@ -272,7 +272,7 @@ const candidates: Readonly<Record<string, CandidateEntry>> = {
     command: 'dsh',
     distribution: 'DeepSeek Harness',
     candidate: candidate(
-      'Structured headless CLI',
+      'DeepSeek Harness ACP',
       'https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/cli-help.md',
       'Verify the installed CLI, JSON output, and native session reference before exposing a connection.',
     ),

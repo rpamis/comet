@@ -14,7 +14,8 @@ export interface AgentSettings {
   readonly defaultConnection: AgentConnection | null;
 }
 
-export type AgentOperation = 'read' | 'send' | 'reply' | 'stop' | 'reconcile';
+export type AgentOperation =
+  'read' | 'send' | 'reply' | 'stop' | 'reconcile' | 'archive' | 'restore' | 'delete';
 
 export interface AgentPluginOptions {
   readonly dataDir: string;
@@ -34,6 +35,7 @@ export interface AgentWorkspace {
 export type AgentSendInput = {
   readonly text: string;
   readonly model?: string;
+  readonly reasoningEffort?: string;
   readonly submissionId?: string;
 } & (
   | (AgentWorkspace & { readonly connection?: AgentConnection })
@@ -57,6 +59,7 @@ export interface AgentTurn {
   readonly id: string;
   readonly executionScope?: AgentExecutionScope;
   readonly model?: string;
+  readonly reasoningEffort?: string;
   readonly sessionId: string;
   readonly status: AgentTurnStatus;
   readonly platformTurnId?: string;
@@ -70,6 +73,7 @@ export interface AgentSession {
   readonly createdAt: string;
   readonly title: string;
   readonly latestTurnId: string;
+  readonly archived?: boolean;
   readonly platformSessionId?: string;
 }
 
@@ -107,6 +111,7 @@ export type AgentErrorCode =
   | 'unsupported'
   | 'submission-conflict'
   | 'invalid-message'
+  | 'archived-session'
   | 'unknown-session'
   | 'active-turn'
   | 'inactive-turn'

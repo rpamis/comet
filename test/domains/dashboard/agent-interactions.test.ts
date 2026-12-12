@@ -1,6 +1,7 @@
 import http from 'node:http';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
+import { runGitCommand } from '../../../platform/process/git.js';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startDashboardServer } from '../../../domains/dashboard/server.js';
@@ -184,6 +185,61 @@ describe('Dashboard Agent interactions', () => {
     ).toMatchObject({ adapterId: 'codex-app-server' });
   });
 
+  it('requires explicit CLI permission confirmation before a new platform session', async () => {
+    await start();
+    await request('/api/dashboard/agent', { enabled: true });
+    const { body } = await request(agent);
+    const input = {
+      connectionId: 'fixture',
+      workspaceId: body.workspaces[0].id,
+      text: 'hello',
+      executionScope: 'platform',
+    };
+    expect((await request(agent + '/send', input)).body.error).toContain('Confirm CLI permissions');
+    expect(
+      (await request(agent + '/send', { ...input, confirmPlatformPermissions: true })).status,
+    ).toBe(400);
+    expect(sends).toEqual([]);
+  });
+
+  it('switches only free local branches and preserves conflicting changes and active turns', async () => {
+    const git = (...args: string[]) => runGitCommand(project, args);
+    git('init', '-b', 'main');
+    const file = path.join(project, 'tracked.txt');
+    const commit = () =>
+      git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-am', 'fixture');
+    await writeFile(file, 'base');
+    git('add', 'tracked.txt');
+    commit();
+    git('branch', 'feature/chat');
+    git('worktree', 'add', '-b', 'occupied', path.join(root, 'other'));
+    await writeFile(file, 'updated');
+    commit();
+    await start();
+    const list = agent + '/branches';
+    const change = (branch: string, from = 'main') => request(list + '/switch', { branch, from });
+    expect((await change('feature/chat')).status).toBe(409);
+    await request('/api/dashboard/agent', { enabled: true });
+    expect((await request(list)).body.branches).toContainEqual({
+      name: 'occupied',
+      current: false,
+      occupied: true,
+    });
+    for (const invalid of ['occupied', '--detach', 'HEAD~1', 'unknown'])
+      expect((await change(invalid)).status).toBe(409);
+    expect((await change('feature/chat', 'old')).status).toBe(409);
+    await writeFile(file, 'draft');
+    expect((await change('feature/chat')).status).toBe(409);
+    expect(await readFile(file, 'utf8')).toBe('draft');
+    expect(git('branch', '--show-current')).toBe('main');
+    await writeFile(file, 'updated');
+    expect((await change('feature/chat')).status).toBe(200);
+    expect(await readFile(file, 'utf8')).toBe('base');
+    await chat();
+    expect((await change('main', 'feature/chat')).body.code).toBe('active-turn');
+    expect(git('branch', '--show-current')).toBe('feature/chat');
+  });
+
   it('keeps model discovery scoped to enabled connections and rejects unsupported overrides', async () => {
     await start();
     expect((await request(agent + '/models', { connectionId: 'fixture' })).status).toBe(409);
@@ -218,6 +274,18 @@ describe('Dashboard Agent interactions', () => {
     const { body } = await request(agent);
     expect(body.sessions[0].turn.status).toBe('unknown');
     expect((await request(agent + '/send', { ...input, text: 'changed' })).status).toBe(409);
+  });
+
+  it('requires confirmation and protects active conversations from history actions', async () => {
+    await start();
+    const { sessionId } = await chat();
+    const url = agent + '/sessions/' + sessionId;
+    expect((await request(url + '/delete', {})).status).toBe(400);
+    expect((await request(url + '/delete', { confirm: true })).status).toBe(409);
+    expect((await request(url + '/archive', {})).status).toBe(409);
+    expect((await request(url + '/delete')).status).toBe(404);
+    expect((await request(agent)).body.sessions[0].id).toBe(sessionId);
+    expect(sends).toEqual(['ordinary chat']);
   });
 
   it('supplies the session workspace change index without a shell or a workflow decision', async () => {

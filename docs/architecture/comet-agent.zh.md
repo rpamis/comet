@@ -8,11 +8,11 @@ flowchart LR
     Plugin --> Session[会话服务]
     Plugin --> Catalog[本机连接目录]
     Catalog --> Install[平台安装注册表]
-    Catalog --> Adapter
+    Catalog -->|按 CLI 协议选择| Adapter
     Session --> Store[调用方数据目录中的 SQLite]
-    Session -->|原连接、原目录与本轮执行范围| Adapter[平台传输适配器]
+    Session -->|原连接、目录、执行范围、模型与推理强度| Adapter[平台传输适配器]
     Adapter -->|公开事件、引用与回执| Session
-    Dashboard[Dashboard 聊天] -->|发送、答复、停止和核对| Session
+    Dashboard[Dashboard 聊天] -->|会话管理、发送、答复、停止和核对| Session
     Session -->|会话快照与事件| Dashboard
 ```
 
@@ -20,9 +20,11 @@ flowchart LR
 
 1. 通过 `@rpamis/comet/plugins/agent` 导入 `createAgentPlugin({ dataDir, authorize, resolveTransport })`。同一会话数据目录由一个长期运行的服务实例处理请求。调用方保管数据目录及连接配置，服务将设置和历史保存在该目录的 `agent.sqlite`。
 2. 设置使用 `getSettings()`、`setEnabled(true)` 和 `setDefaultConnection(connection)`。连接包含 `id`、`platformId`、`adapterId`，其中 `id` 固定一个连接配置。替换账号或端点时使用新连接 ID，使已有会话仍可解析原连接。先等待或停止活动轮次，再调用 `setEnabled(false)`。
-3. 首次 `send` 指定项目根、worktree 根、工作目录、执行范围和正文，亦可显式选择连接。服务解析实际目录，工作目录须位于所选 worktree。`authorize(operation, binding)` 核对调用方可用的项目、worktree、工作目录、连接与执行范围，也控制读取、答复、停止和核对。调用方负责确认所选 worktree 属于该项目。适配器只声明它能实际落实的 `executionScopes`，并在执行时落实所选目录与范围。
-4. 首次发送返回 `sessionId`、`turnId` 并保存原绑定。继续发送时提供 `sessionId` 和正文，通过原连接及平台会话引用续聊。续聊可以指定 `executionScope`，省略时沿用会话最近的范围。更改时服务重新检查调用方授权和连接能力，通过后才保存新范围。支持模型选择的连接允许每轮传入可选的 `model`，省略时由 CLI 决定。服务按轮次保存模型 ID 和执行范围。使用同一 `submissionId` 重试时，模型、执行范围、正文和原绑定须与该轮一致。默认连接变更适用于新会话。目录移走后仍可读取历史及原路径，再发送须能打开原目录。
+3. 首次 `send` 指定项目根、worktree 根、工作目录、执行范围和正文，亦可显式选择连接。服务解析实际目录，工作目录须位于所选 worktree。`authorize(operation, binding)` 核对调用方可用的项目、worktree、工作目录、连接与执行范围，也控制读取、答复、停止和核对。调用方负责确认所选 worktree 属于该项目。适配器只声明它能实际落实的 `executionScopes`，并在执行时落实所选目录与范围。`platform` 表示沿用本机 CLI 的权限，可能执行命令和修改工作树之外的文件。本机连接目录默认不开放此范围。启用 `allowPlatformPermissions` 时，调用方必须在授权规则中明确区分本机权限与只读、工作区写入。
+4. 首次发送返回 `sessionId`、`turnId` 并保存原绑定。继续发送时提供 `sessionId` 和正文，通过原连接及平台会话引用续聊。续聊可以指定 `executionScope`，省略时沿用会话最近的范围。更改时服务重新检查调用方授权和连接能力，通过后才保存新范围。支持模型选择的连接允许每轮传入可选的 `model`，省略时由 CLI 决定。模型提供推理档位时可同时指定 `reasoningEffort`。服务按轮次保存模型 ID、推理强度和执行范围。使用同一 `submissionId` 重试时，模型、推理强度、执行范围、正文和原绑定须与该轮一致。默认连接变更适用于新会话。目录移走后仍可读取历史及原路径，再发送须能打开原目录。
 5. `getSession` 返回最近一轮与事件游标，`readEvents` 读取历史，`subscribe` 先推送游标后的记录，再推送新事件。订阅回调抛错时结束该订阅。按 `turnId` 和消息 ID 拼接增量，按 `turnId` 和工具 ID 更新工具活动。工具事件可携带命令、退出码和失败详情，旧记录缺少这些字段时显示详情不可用。只保存适配器为用户提供的消息、工具活动、选项与回执。适配器自行处理凭据和私有报文。
+
+会话管理只影响当前数据目录。调用方分别授权 `archive`、`restore` 和 `delete`。`setSessionArchived(id, true)` 保留会话、平台引用和全部事件，快照的 `archived` 标记供列表分组，旧记录默认未归档。归档后可阅读，调用 `setSessionArchived(id, false)` 恢复后才可续聊。`deleteSession(id)` 在同一事务中删除本地会话、轮次、消息事件和发送回执。两种操作都不会停止运行中的任务，仍有执行或观察连接时拒绝更改。它们不会删除项目文件或通过平台适配器删除远端会话。
 
 快照的 `canReply` 表示当前连接仍能答复原平台请求。旧会话中的工作流引用会被忽略。恢复聊天时仍使用原平台会话，工作流决定由对应 Runtime 处理。
 

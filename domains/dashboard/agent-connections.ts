@@ -38,7 +38,7 @@ function readyConnection(details: AgentConnectionDetails): DashboardAgentConnect
 
 export function createDashboardAgentConnections(
   source?: DashboardAgentConnectionSource,
-  local: LocalAgentConnections = createLocalAgentConnections(),
+  local: LocalAgentConnections = createLocalAgentConnections({ allowPlatformPermissions: true }),
 ) {
   const inspected = new Map<string, Map<string, DashboardAgentConnection>>();
   async function inspect(platformId: string, directory: string) {

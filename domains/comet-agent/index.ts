@@ -23,6 +23,7 @@ export type {
   AgentConnection,
   AgentExecutionScope,
   AgentInteraction,
+  AgentModelOption,
   AgentOption,
   AgentPublicEvent,
   AgentSessionBinding,

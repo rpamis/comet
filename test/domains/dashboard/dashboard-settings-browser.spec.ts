@@ -41,7 +41,17 @@ for (const width of [1280, 390]) {
       const endpoint = new URL(route.request().url()).pathname;
       if (endpoint.endsWith('/platforms/inspect')) {
         inspected.push(route.request().postDataJSON());
-        return route.fulfill({ json: null });
+        return route.fulfill({
+          json: {
+            status: 'needs-model',
+            installation: 'found',
+            version: '18.12.5',
+            executionScopes: [],
+            model: { source: 'unknown' },
+            capabilities: {},
+            reason: 'Verify its own RPC and permissions using the installed distribution.',
+          },
+        });
       }
       const data: Record<string, unknown> = {
         '/api/dashboard/projects': { currentProjectId: project.id, projects: [project] },
@@ -111,6 +121,9 @@ for (const width of [1280, 390]) {
     await expect
       .poll(() => inspected)
       .toEqual([{ platformId: expect.any(String), workspaceId: 'main' }]);
+    await expect(panel).toContainText(narrow ? 'select a default model' : '选择默认模型');
+    await expect(panel).not.toContainText('Verify its own RPC');
+    await expect(panel).not.toContainText('待验证');
     expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   });
 }

@@ -1,0 +1,244 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, expect, it } from 'vitest';
+import {
+  createLocalAgentConnections,
+  type AgentTransportContext,
+  type AgentTransportEvent,
+} from '../../../plugin/agent/index.js';
+
+const temporary: string[] = [];
+afterEach(async () => {
+  await Promise.all(temporary.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+});
+
+async function peer(platformId: string, script: string) {
+  const cwd = await mkdtemp(path.join(os.tmpdir(), 'comet-cli-peer-'));
+  temporary.push(cwd);
+  const executable = path.join(cwd, 'peer.cjs');
+  await writeFile(
+    executable,
+    `const args=process.argv.slice(2);
+ if(args.includes('--version')){console.log('18.12.5');process.exit(0)}
+ const send=f=>console.log(JSON.stringify(f));
+ if(args.includes('auth')){send({loggedIn:true});process.exit(0)}
+ if(args.includes('--help')){console.log('--prompt --cwd --mode stream-json');process.exit(0)}
+ if(args.includes('--prompt')&&args.includes('plan')){send({type:'result',response:'final'});process.exit(0)}
+ require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
+ const frame=JSON.parse(line);const {id,type,method,params}=frame;
+ const reply=data=>send({id,type:'response',command:type,success:true,data});
+ ${script}
+ });`,
+  );
+  const local = createLocalAgentConnections({
+    allowPlatformPermissions: true,
+    executables: { [platformId]: { command: process.execPath, args: [executable] } },
+  });
+  const details = await local.inspect(platformId, { cwd });
+  const context: AgentTransportContext = {
+    sessionId: 'comet',
+    turnId: 'turn',
+    binding: {
+      projectRoot: cwd,
+      worktreeRoot: cwd,
+      cwd,
+      connection: details.connection!,
+      executionScope: details.executionScopes[0],
+    },
+    signal: AbortSignal.timeout(6000),
+  };
+  return {
+    details,
+    cwd,
+    context,
+    transport: details.connection && local.resolveTransport(details.connection),
+  };
+}
+
+const pi = `if(!args.includes('rpc'))process.exit(2);
+ if(type==='get_state')reply({sessionId:'original',isStreaming:false,isCompacting:false,model:{provider:'local',id:'one'}});
+ if(type==='get_available_models')reply({models:[{id:'one',provider:'local',name:'One'}]});
+ if(type==='set_model')reply({provider:frame.provider,id:frame.modelId});`;
+
+it('connects Oh My Pi through RPC and waits for its own settled prompt', async () => {
+  const { context, details, transport, cwd } = await peer(
+    'oh-my-pi',
+    pi +
+      `
+ if(type==='prompt'){
+ if(!args.includes('--resume')||!args.includes('original')||args.includes('--no-session'))process.exit(3);
+ reply({agentInvoked:true});
+ send({type:'prompt_result',id:'foreign',status:'error',sessionSettled:true});
+ send({type:'message_update',assistantMessageEvent:{type:'text_delta',delta:'answer'}});
+ send({type:'prompt_result',id,status:'completed',sessionSettled:false});
+ send({type:'message_update',assistantMessageEvent:{type:'text_delta',delta:'!'}});
+ send({type:'session_settled'});
+ }`,
+  );
+  expect(details.status).toBe('protocol-ready');
+  expect(await transport!.listModels!(cwd)).toMatchObject([{ id: 'local/one' }]);
+  const events: AgentTransportEvent[] = [];
+  await transport!.send(
+    { ...context, model: 'local/one', platformSessionId: 'original' },
+    'hello',
+    (e) => events.push(e),
+  );
+  expect(events.filter((e) => e.type === 'message')).toMatchObject([
+    { text: 'answer' },
+    { text: '!' },
+  ]);
+  expect(events.at(-1)).toEqual({ type: 'terminal', status: 'completed' });
+  await expect(
+    transport!.send({ ...context, platformSessionId: 'different' }, 'hello', () => {}),
+  ).rejects.toThrow(/session/i);
+});
+
+it('reports missing Oh My Pi configuration without exposing stderr or offering a connection', async () => {
+  const { details } = await peer(
+    'oh-my-pi',
+    `console.error('No default model selected. Use /login. private-token');process.exit(1)`,
+  );
+  expect(details.status).toBe('needs-model');
+  expect(details.connection).toBeUndefined();
+  expect(JSON.stringify(details)).not.toContain('private-token');
+});
+
+it('uses Pi settlement rather than treating a prompt receipt as an answer', async () => {
+  const { context, transport } = await peer(
+    'pi',
+    pi +
+      `
+ if(type==='prompt'){
+ reply({disposition:'started'});
+ send({type:'agent_start'});
+ send({type:'agent_settled',parentToolCallId:'nested',aborted:true});
+ send({type:'agent_settled',aborted:false});
+ }`,
+  );
+  const events: AgentTransportEvent[] = [];
+  await transport!.send(context, 'hi', (e) => events.push(e));
+  expect(events.at(-1)).toEqual({ type: 'terminal', status: 'completed' });
+});
+
+it('resumes an ACP chat with the selected model, declines unapproved calls and ignores replay', async () => {
+  const { context, transport, cwd, details } = await peer(
+    'gemini',
+    `
+ const sendResult=result=>send({jsonrpc:'2.0',id,result});
+ const sessionId='original';
+ const model=currentValue=>({category:'model',type:'select',id:'model',currentValue,options:[{value:'quick',name:'Quick'},{value:'smart',name:'Smart'}]});
+ const thought=currentValue=>({category:'thought_level',type:'select',id:'thinking',currentValue,options:[{value:'low'},{value:'high'}]});
+ if(!args.includes('--acp'))process.exit(9);
+ if(method==='initialize') sendResult({protocolVersion:1,agentCapabilities:{sessionCapabilities:{resume:{}}}});
+ if(method==='session/new')sendResult({sessionId,configOptions:[model('smart'),thought('low')]});
+ const message=text=>send({method:'session/update',params:{sessionId,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text}}}});
+ if(method==='session/resume'){
+ if(params.sessionId!==sessionId)process.exit(10);
+ message('replay');sendResult({configOptions:[model('quick'),thought('low')]});
+ }
+ if(method==='session/set_config_option'){
+ if(params.configId==='model')globalThis.model=params.value;
+ else globalThis.level=params.value;
+ sendResult({configOptions:[model(globalThis.model),thought(globalThis.level||'low')]});
+ }
+ if(method==='session/prompt'){
+ if(globalThis.model!=='smart'||globalThis.level!=='high'||params.sessionId!==sessionId)process.exit(3);
+ globalThis.prompt=id;
+ send({id:101,method:'session/request_permission',params:{sessionId}});
+ }
+ if(id===101&&frame.result?.outcome.outcome==='cancelled'){
+ message('only live');send({id:globalThis.prompt,result:{stopReason:'end_turn'}});
+ }
+ `,
+  );
+  expect(details.status).toBe('protocol-ready');
+  expect(details.executionScopes).toEqual(['platform']);
+  expect(transport!.supportsFollowUp).toBe(true);
+  expect(await transport!.listModels!(cwd)).toContainEqual(
+    expect.objectContaining({ id: 'smart', supportedReasoningEfforts: ['low', 'high'] }),
+  );
+  await expect(
+    transport!.send(
+      { ...context, binding: { ...context.binding, executionScope: 'read-only' } },
+      'no',
+      () => {},
+    ),
+  ).rejects.toThrow(/scope/);
+  const events: AgentTransportEvent[] = [];
+  await transport!.send(
+    { ...context, platformSessionId: 'original', model: 'smart', reasoningEffort: 'high' },
+    'hi',
+    (e) => events.push(e),
+  );
+  expect(events.filter((e) => e.type === 'message')).toMatchObject([{ text: 'only live' }]);
+  expect(events.at(-1)).toEqual({ type: 'terminal', status: 'completed' });
+});
+
+it('uses Claude streaming control messages, read-only tools and original session without duplicate text', async () => {
+  const { context, transport, details, cwd } = await peer(
+    'claude',
+    `
+ if(!args.includes('--strict-mcp-config')||!args.includes('Read,Glob,Grep')||!args.includes('dontAsk'))process.exit(8);
+ if(type==='control_request')send({type:'control_response',response:{subtype:'success',request_id:frame.request_id,response:{models:[{value:'m',displayName:'M',supportedEffortLevels:['high']}]}}});
+ if(type==='user'){
+ if(!args.includes('--resume=original')||!args.includes('--model=m')||!args.includes('--effort=high'))process.exit(7);
+ const session_id='original';
+ send({type:'system',subtype:'init',session_id});
+ send({type:'stream_event',session_id,event:{type:'content_block_delta',delta:{type:'text_delta',text:'once'}}});
+ send({type:'assistant',session_id,message:{content:[{type:'text',text:'once'}]}});
+ send({type:'result',session_id,subtype:'success',is_error:false,result:'once'});
+ }
+ `,
+  );
+  expect(details.executionScopes).toEqual(['read-only']);
+  expect(await transport!.listModels!(cwd)).toEqual([
+    { id: 'm', label: 'M', supportedReasoningEfforts: ['high'] },
+  ]);
+  const events: AgentTransportEvent[] = [];
+  await transport!.send(
+    { ...context, model: 'm', reasoningEffort: 'high', platformSessionId: 'original' },
+    'hello',
+    (e) => events.push(e),
+  );
+  expect(events.filter((e) => e.type === 'message')).toMatchObject([{ text: 'once' }]);
+  expect(events.at(-1)).toEqual({ type: 'terminal', status: 'completed' });
+});
+
+it('uses only an explicit ZCode plan result for single-turn answers', async () => {
+  const { transport, context } = await peer('zcode', '');
+  expect(transport?.supportsFollowUp).toBeFalsy();
+  const events: AgentTransportEvent[] = [];
+  await transport!.send(context, 'hello', (e) => events.push(e));
+  expect(events).toMatchObject([
+    { type: 'message', text: 'final' },
+    { type: 'terminal', status: 'completed' },
+  ]);
+});
+
+it('waits for an attributed Oh My Pi abort result before marking a chat stopped', async () => {
+  const { transport, context } = await peer(
+    'oh-my-pi',
+    pi +
+      `
+ if(type==='prompt'){
+ globalThis.promptId=id;reply({agentInvoked:true});
+ send({type:'message_update',assistantMessageEvent:{type:'text_delta',delta:'working'}});
+ }
+ if(type==='abort'){
+ reply({});
+ send({type:'prompt_result',id:globalThis.promptId,status:'aborted',sessionSettled:true});
+ }
+ `,
+  );
+  const ready = Promise.withResolvers<void>();
+  const events: AgentTransportEvent[] = [];
+  const turn = transport!.send(context, 'stop', (e) => {
+    events.push(e);
+    if (e.type === 'message') ready.resolve();
+  });
+  await ready.promise;
+  await transport!.stop!(context);
+  await turn;
+  expect(events.at(-1)).toEqual({ type: 'terminal', status: 'stopped' });
+});

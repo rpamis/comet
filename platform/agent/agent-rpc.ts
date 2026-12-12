@@ -54,6 +54,9 @@ export class AgentRpc {
   readonly #lineReader;
   readonly #signal;
   readonly #standard: boolean;
+  onFrame?: (frame: Record<string, unknown>) => void;
+  missingModel = false;
+  authenticationFailed = false;
   readonly #pending = new Map<
     RpcId,
     { resolve(message: RpcMessage): void; reject(error: Error): void }
@@ -86,7 +89,12 @@ export class AgentRpc {
     });
     this.#signal = signal;
     this.#standard = standard === true;
-    this.#child.stderr.resume();
+    // Keep only the diagnostic category. CLI stderr may contain account details.
+    this.#child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+      if (chunk.includes('Failed to get access token from shared manager'))
+        this.authenticationFailed = true;
+      if (chunk.includes('No default model selected')) this.missingModel = true;
+    });
     this.#child.once('error', this.close);
     this.#child.stdin.on('error', this.close);
     this.#child.stdout.on('error', this.close);
@@ -98,7 +106,12 @@ export class AgentRpc {
     this.#lineReader.on('line', (line) => {
       try {
         if (!line.trim()) return;
-        const message = record(JSON.parse(line)) as RpcMessage;
+        const frame = record(JSON.parse(line));
+        if (this.onFrame) {
+          this.onFrame(frame);
+          return;
+        }
+        const message = frame as RpcMessage;
         if (message.method) this.onMessage?.(message);
         else if (message.id !== undefined) this.#pending.get(message.id)?.resolve(message);
       } catch {
@@ -123,12 +136,16 @@ export class AgentRpc {
     this.closed.resolve(undefined);
   };
 
+  get exitCode() {
+    return this.#child.exitCode;
+  }
+
   async dispose(): Promise<void> {
     this.close();
     await this.#exited.promise;
   }
 
-  async #write(message: RpcMessage): Promise<void> {
+  async writeFrame(message: object): Promise<void> {
     if (this.#closed) throw new Error('Agent protocol disconnected.');
     const line = JSON.stringify(this.#standard ? { jsonrpc: '2.0', ...message } : message) + '\n';
     await new Promise<void>((resolve, reject) => {
@@ -142,11 +159,24 @@ export class AgentRpc {
     timeoutMs: number | null = 15_000,
   ): Promise<unknown> {
     const id = ++this.#nextId;
+    return this.exchange(id, { id, method, params }, method, timeoutMs);
+  }
+
+  receive(response: RpcMessage & { id: RpcId }) {
+    this.#pending.get(response.id)?.resolve(response);
+  }
+
+  async exchange(
+    id: RpcId,
+    frame: object,
+    method: string,
+    timeoutMs: number | null = 15000,
+  ): Promise<unknown> {
     const pending = deferred<RpcMessage>();
     this.#pending.set(id, pending);
     const timer = timeoutMs === null ? undefined : setTimeout(() => this.close(), timeoutMs);
     try {
-      const [response] = await Promise.all([pending.promise, this.#write({ id, method, params })]);
+      const [response] = await Promise.all([pending.promise, this.writeFrame(frame)]);
       if (response.error !== undefined)
         throw new AgentRpcError(method, record(response.error).code);
       return response.result;
@@ -157,14 +187,14 @@ export class AgentRpc {
   }
 
   notify(method: string, params?: object): Promise<void> {
-    return this.#write({ method, params });
+    return this.writeFrame({ method, params });
   }
 
   respond(id: RpcId, result: object): Promise<void> {
-    return this.#write({ id, result });
+    return this.writeFrame({ id, result });
   }
 
   refuse(id: RpcId): Promise<void> {
-    return this.#write({ id, error: { code: -32601, message: 'Client method unavailable.' } });
+    return this.writeFrame({ id, error: { code: -32601, message: 'Client method unavailable.' } });
   }
 }
