@@ -1373,8 +1373,6 @@
   "沟通偏好": "Preferenze di comunicazione",
   "项目约定": "Convenzioni di progetto",
   "个人偏好与事实 {0} 字符 · 单次注入预算 {1}": "Preferenze e fatti: {0} caratteri · Budget di iniezione per attività {1}",
-  "由 Remote Provider 管理": "Gestito dal provider remoto",
-  "0 / 2000 字符": "0/2000 caratteri",
   "没有匹配的个人记忆": "Nessun ricordo personale corrispondente",
   "还没有被替代、遗忘或冲突的历史记忆": "Ancora nessun ricordo sostituito, dimenticato o contrastante nella storia",
   "当前没有有效个人记忆；已有 {0} 条历史记录": "Nessun ricordo personale attivo; Esistono {0} record storici",
@@ -2738,6 +2736,15 @@
   "字符上限仅用于查询，不是记忆条数或存储容量，也不限制直接读取文件。": "I limiti di caratteri valgono per le query. La lettura diretta è esclusa.",
   "切换知识服务后，项目记忆和仓库文档仍在本地。": "La memoria del progetto e i documenti del repository restano locali cambiando servizio.",
   "仅统计 Comet 记录的请求，不含 Agent 直接读取文件。": "Sono conteggiate solo le richieste registrate da Comet. Le letture dirette sono escluse.",
-  "查询上限": "Limite di query",
-  "项目记忆可从 MEMORY.md 按需查阅。": "Consulta le esperienze del progetto in MEMORY.md."
+  "项目记忆可从 MEMORY.md 按需查阅。": "Consulta le esperienze del progetto in MEMORY.md.",
+  "文件列表": "File",
+  "差异": "Differenze",
+  "并排": "Affiancati",
+  "完整文件": "File intero",
+  "上一处更改": "Modifica precedente",
+  "下一处更改": "Modifica successiva",
+  "已暂存": "Nell’indice",
+  "未暂存": "Fuori dall’indice",
+  "空文件": "File vuoto",
+  "无法预览此文件或提交": "Anteprima del file o del commit non disponibile"
 }

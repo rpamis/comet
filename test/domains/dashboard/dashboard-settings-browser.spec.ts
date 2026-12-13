@@ -256,12 +256,40 @@ for (const language of ['zh', 'en'] as const) {
   });
 }
 
+test('keeps Dashboard notices compact and readable in settings dialogs', async ({ page }) => {
+  await page.setViewportSize({ width: 1444, height: 901 });
+  await page.goto('/?demo');
+  const dialog = await openSettings(page);
+  await dialog
+    .locator('.dashboard-settings-navigation')
+    .getByRole('menuitem', { name: 'Eval' })
+    .click();
+  const notice = dialog
+    .getByRole('alert')
+    .filter({ hasText: 'Eval 操作仅在本地 Dashboard 中提供' });
+  await expect(notice).toContainText('示例数据');
+  await expect(notice.locator('.ant-alert-icon')).toBeVisible();
+  await expect(notice).toHaveCSS('border-width', '0px');
+  await expect(notice).toHaveCSS('background-color', 'rgb(247, 249, 252)');
+  for (const width of [1444, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(notice).toBeVisible();
+    const layout = await notice.evaluate((element) => ({
+      height: element.getBoundingClientRect().height,
+      overflow: element.scrollWidth - element.clientWidth,
+    }));
+    expect(layout.height).toBeLessThanOrEqual(width === 390 ? 72 : 44);
+    expect(layout.overflow).toBeLessThanOrEqual(1);
+  }
+});
+
 test('shows flat settings tabs and spaces Eval cards like other settings', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/?demo');
   const dialog = await openSettings(page);
   const navigation = dialog.locator('.dashboard-settings-navigation');
-  await expect(navigation.getByRole('menuitem')).toHaveCount(5);
+  await expect(navigation.getByRole('menuitem')).toHaveCount(6);
+  await expect(navigation.getByRole('menuitem', { name: 'Agent' })).toBeVisible();
   await expect(navigation.getByText('个人偏好', { exact: true })).toHaveCount(0);
   await expect(navigation.getByText('项目能力', { exact: true })).toHaveCount(0);
   await expect(navigation.getByText('评估', { exact: true })).toHaveCount(0);

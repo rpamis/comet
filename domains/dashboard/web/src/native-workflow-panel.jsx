@@ -1,10 +1,10 @@
+import { GitSidebar } from './git-review.jsx';
 import { SummaryFilterBar, WorkflowSummaryCard } from './workflow-summary.jsx';
 import { t, localized, getDashboardLocale } from './dashboard-i18n.js';
 import { useDashboardLanguage } from './dashboard-language.jsx';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ApartmentOutlined,
-  BulbOutlined,
   CheckCircleOutlined,
   CheckOutlined,
   CopyOutlined,
@@ -14,7 +14,7 @@ import {
   SafetyCertificateOutlined,
   UserOutlined,
 } from '@ant-design/icons';
-import { Badge, Button, Empty, Pagination, Skeleton, Tooltip } from 'antd';
+import { Alert, Badge, Button, Empty, Pagination, Skeleton, Tooltip } from 'antd';
 import {
   isNativePhaseRunning,
   nativeChangeBlockers,
@@ -396,8 +396,7 @@ export function NativeWorkflowPanel({
   const isLoadingView = pageLoading && visibleChanges.length === 0;
 
   return (
-    <div className="mx-auto min-w-0 max-w-dashboard">
-      <NativeWorkflowSuggestion change={selected ?? selectedSummary} />
+    <div className="dashboard-overview-layout min-w-0">
       <NativeSummaryCards
         native={native}
         loadedChanges={summaryData.rows}
@@ -472,7 +471,7 @@ export function NativeWorkflowPanel({
           ) : (!linkedChange && isLoadingView) || detailPending ? (
             <NativeSidePanelSkeleton />
           ) : selected ? (
-            <NativeSidePanel change={selected} git={git} />
+            <NativeSidePanel change={selected} git={git} onSummaryAction={onSummaryAction} />
           ) : null
         }
       />
@@ -530,33 +529,6 @@ function NativeEmptySidePanel() {
         <p>{t('选择或创建 Native change 后，这里会显示恢复状态、阻塞信息和 Git 摘要。')}</p>
       </div>
     </aside>
-  );
-}
-
-function suggestion(change) {
-  if (!change) return t('当前没有可展示的 Native change。');
-  if (change.migration?.status === 'invalid')
-    return change.migration.message ?? t('Native 状态无效。');
-  if (change.migration?.status === 'required' || change.migration?.status === 'failed') {
-    return change.migration.message ?? t('需要先迁移 Native 状态。');
-  }
-  if (change.migration?.status === 'legacy-read-only') return t('这是旧版归档，仅供查看。');
-  const blockers = nativeChangeBlockers(change);
-  if (blockers.length) return portableText(blockers[0].reason, t('当前变更已阻塞。'));
-  if (change.status === 'archived') return t('当前变更已经归档，可查看验收与循环历史。');
-  return change.loop?.nextAction ?? t('Runtime 将根据当前 YAML 状态继续执行。');
-}
-
-function NativeWorkflowSuggestion({ change }) {
-  useDashboardLanguage();
-  return (
-    <section className="dashboard-priority-banner" role="status" aria-label={t('工作流建议')}>
-      <div className="dashboard-priority-title">
-        <BulbOutlined aria-hidden="true" />
-        <span>{t('下一步建议')}</span>
-      </div>
-      <p>{suggestion(change)}</p>
-    </section>
   );
 }
 
@@ -967,17 +939,21 @@ const NativeChangeDetail = React.memo(function NativeChangeDetail({
         <Pill tone={phaseTone(change.phase)}>{PHASE_LABELS[change.phase] ?? t('状态异常')}</Pill>
       </div>
       <div className="space-y-5 p-5">
+        {['invalid', 'required', 'failed'].includes(change.migration?.status) &&
+          change.migration?.message && (
+            <p className="text-sm leading-relaxed text-fg-2">{change.migration.message}</p>
+          )}
         <NativePhaseStepper change={change} />
         <NativeArtifactList artifacts={change.artifacts} onPreview={onPreview} />
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="change-detail-panels grid min-w-0 gap-4">
           <NativeLoopRecoveryCard change={change} />
           <NativeScopeCard change={change} />
         </div>
-        <NativeAcceptanceCard key={changeKey(change)} change={change} />
-        <NativeVerificationCard key={changeKey(change)} change={change} />
+        <NativeAcceptanceCard key={`acceptance:${changeKey(change)}`} change={change} />
+        <NativeVerificationCard key={`verification:${changeKey(change)}`} change={change} />
         <NativeBlockersCard blockers={nativeChangeBlockers(change)} />
         <NativeHistoryCard
-          key={changeKey(change)}
+          key={`history:${changeKey(change)}`}
           history={change.history ?? []}
           overflow={change.historyOverflow}
         />
@@ -999,7 +975,7 @@ function NativeChangeDetailSkeleton() {
       </div>
       <div className="space-y-6 p-5">
         <Skeleton active title={{ width: '24%' }} paragraph={{ rows: 3 }} />
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="change-detail-panels grid min-w-0 gap-4">
           <Skeleton active title={{ width: '42%' }} paragraph={{ rows: 4 }} />
           <Skeleton active title={{ width: '42%' }} paragraph={{ rows: 4 }} />
         </div>
@@ -1124,7 +1100,7 @@ function ScopeMetric({ label, value, tone }) {
     danger: 'bg-danger-soft text-danger',
   }[tone];
   return (
-    <div className="rounded-lg bg-surface-warm px-2 py-3">
+    <div className="min-w-0 rounded-lg bg-surface-warm px-1 py-3 [overflow-wrap:anywhere]">
       <div className={`text-lg font-semibold tabular-nums ${value ? toneClass : 'text-fg-2'}`}>
         {value}
       </div>
@@ -1370,13 +1346,21 @@ function NativeHistoryCard({ history, overflow }) {
         </span>
       </div>
       {overflow?.droppedEntries > 0 && (
-        <p className="mt-3 rounded-lg bg-warn-soft px-3 py-2 text-xs text-warn">
-          {t('更早的 ')}
-          {overflow.droppedEntries}
-          {t(' 条历史已汇总，时间范围')} {formatTimestamp(overflow.firstDroppedAt)}
-          {t(' 至 ')}
-          {formatTimestamp(overflow.lastDroppedAt)}。
-        </p>
+        <Alert
+          className="mt-3"
+          role="status"
+          type="warning"
+          showIcon
+          title={
+            <>
+              {t('更早的 ')}
+              {overflow.droppedEntries}
+              {t(' 条历史已汇总，时间范围')} {formatTimestamp(overflow.firstDroppedAt)}
+              {t(' 至 ')}
+              {formatTimestamp(overflow.lastDroppedAt)}。
+            </>
+          }
+        />
       )}
       {history.length === 0 ? (
         <p className="mt-3 text-xs text-muted">{t('尚无完成的循环记录。')}</p>
@@ -1490,7 +1474,7 @@ function NativePhaseStepper({ change }) {
   );
 }
 
-function NativeSidePanel({ change, git }) {
+function NativeSidePanel({ change, git, onSummaryAction }) {
   useDashboardLanguage();
   const local = change.localExecution;
   const blockers = nativeChangeBlockers(change);
@@ -1526,16 +1510,7 @@ function NativeSidePanel({ change, git }) {
           {blockers.length ? portableText(blockers[0].reason) : t('当前没有阻止 Loop 前进的事项。')}
         </p>
       </section>
-      {git && (
-        <section className="rounded-lg bg-bg p-5 shadow-raised">
-          <h3 className="dashboard-section-title">{t('Git 摘要')}</h3>
-          <dl className="mt-4 space-y-3 text-sm">
-            <SideFact label={t('分支')} value={git.branch ?? '—'} />
-            <SideFact label="HEAD" value={git.head ?? '—'} />
-            <SideFact label={t('未提交文件')} value={t('{0} 个', [git.dirtyFiles ?? 0])} />
-          </dl>
-        </section>
-      )}
+      {git && <GitSidebar git={git} title={t('Git 摘要')} onOpen={onSummaryAction} />}
     </aside>
   );
 }

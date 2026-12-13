@@ -2,6 +2,174 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "dashboard-git-code-preview",
+      "behavior": "从 Classic 和 Native 的 Git 侧栏以及未提交文件列表打开只读代码对比。",
+      "sources": ["report:2026-12-13-dashboard-git-preview"],
+      "coverageLevel": "unit",
+      "reproduction": "060 分支 fcee2db82 的 Git 快照和文件列表只有文字。临时仓库对同一文件先提交、再暂存并继续修改，旧服务的预览请求返回 404。",
+      "expected": "只在选中的项目中读取列出的文件，区分 HEAD、暂存区和工作树。最近提交可以对比首个父提交。",
+      "forbidden": "将任意项目文件、外部路径或任意 Git 引用当作预览目标，写入用户文件或暂存区，或在演示页面读取真实仓库。",
+      "rootCause": "原有 Git 快照只提供摘要和路径，缺少文件选择和受限的只读预览入口。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/server.test.ts",
+          "namePattern": "^startDashboardServer previews only current Git changes and recent commit files without changing the index$",
+          "requiredNames": [
+            "startDashboardServer previews only current Git changes and recent commit files without changing the index"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-browser.spec.ts — reviews Git changes and recent commits in Classic and Native without a local project in demo",
+            "Windows Chromium with built Dashboard and a temporary Git repository: inspected both sides of a partially staged change, a removed file, a rename and untracked HTML. Git status remained unchanged."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-grid-page-edges",
+      "behavior": "顶栏、搜索与内容共用页面边距，工作区铺满侧栏以外的可用宽度。",
+      "sources": ["report:2026-12-13-dashboard-alignment"],
+      "coverageLevel": "unit",
+      "reproduction": "Windows Chromium /?demo，060 分支 fcee2db82，390px 搜索框左右各偏 12px，2200px 顶栏与工作流左右各差 125px。初次对齐后，顶栏与正文一起居中，距侧栏和右侧内缘各多出 125px。",
+      "expected": "桌面顶栏和正文从侧栏铺到工作台右侧内缘，首行和手机搜索框对齐。",
+      "forbidden": "页面在窄屏或超宽屏出现两套左右起点，或顶栏与正文同时缩在页面中央。",
+      "rootCause": "顶栏与正文单独设置边距，且工作区曾沿用 1620px 的固定宽度上限。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/web-source.test.ts",
+          "namePattern": "^aligns the project toolbar and page content at mobile and wide widths$",
+          "requiredNames": ["aligns the project toolbar and page content at mobile and wide widths"]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-browser.spec.ts — aligns Dashboard page edges and workspace columns at 390px, 1280px, 1600px and 2200px. The original build failed the same geometry assertions."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-grid-registry",
+      "behavior": "个人记忆和项目知识对齐顶部项目选择器。",
+      "sources": ["report:2026-12-13-dashboard-alignment"],
+      "coverageLevel": "unit",
+      "reproduction": "Windows Chromium /?demo，060 分支 fcee2db82，1280px 记忆与知识状态栏比顶栏向左偏 18px。",
+      "expected": "两页状态、最近使用和知识标签对齐顶栏，保留内部阅读宽度。",
+      "forbidden": "三栏内边距影响页头起点。",
+      "rootCause": "内部滚动区的边距同时用于页头。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/web-source.test.ts",
+          "namePattern": "^keeps the registry controls on the project toolbar grid$",
+          "requiredNames": ["keeps the registry controls on the project toolbar grid"]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-browser.spec.ts — aligns Dashboard page edges and workspace columns at 390px, 1280px, 1600px and 2200px. The original build failed the same geometry assertions."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-grid-workflow",
+      "behavior": "Classic 和 Native 与其他工作区共用顶栏，正文居中限宽，五张卡片等宽且保持比例，三栏左右对称。",
+      "sources": [
+        "report:2026-12-13-dashboard-alignment",
+        "report:2026-12-13-compact-workflows",
+        "report:2026-12-13-workflow-header-gutters",
+        "report:2026-12-13-workflow-card-proportions",
+        "report:2026-12-13-wide-workflow-overview"
+      ],
+      "coverageLevel": "unit",
+      "reproduction": "Windows Chromium /?demo，060 分支 fcee2db82，1600px 左右面板内侧边界与首尾卡片各相差约 76px。改成五列后，1444px 的辅助栏掉到第二行。按 200px 卡宽限制整页后，在 2560px 窗口中，顶栏和正文两侧各多出 591px 空白。1280px 英文深色 125% 下 Modified 标签超出内容宽度 6px。取消正文限宽后，2560px 窗口的卡片被拉宽到 436×137px。将正文限制在 1368px 后，同一窗口两侧各空出 431px。扩到 1620px 时卡片又过大。",
+      "expected": "桌面顶栏沿用公共 34px 页边距。正文在可用空间内居中，最大宽度 1512px。桌面五张卡片扣除四段 12px 间距后等分行宽，常规字号下保持约 200∶138。容器达到 936px 时下方三栏同行，左右各占 28% 且在 1368px 以内最多为 320px。超过 1368px 时三栏按 320∶692∶320 同步放大。英文放大到 125% 时 Native 范围统计标签保持在列内。",
+      "forbidden": "用卡片宽度限制顶栏、切换工作流时顶栏移位、宽屏仍限于 1368px 或扩大到 1620px、只拉宽卡片或只扩展详情栏，或三栏被强制绑到五卡片内缘。",
+      "rootCause": "工作区原来只由视口决定分栏，后续将五卡片参考宽度当作顶栏及正文的固定上限。移除上限后卡片宽度随屏幕增长，高度却只取决于内容。随后设置的 1368px 上限又使宽屏空间利用不足。范围统计标签在窄列中被内边距挤出内容区。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/web-source.test.ts",
+          "namePattern": "^keeps five equal metrics and symmetric workflow panels within shared page gutters$",
+          "requiredNames": [
+            "keeps five equal metrics and symmetric workflow panels within shared page gutters"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-browser.spec.ts — keeps Native scope metrics inside their columns with enlarged English type",
+            "test/domains/dashboard/dashboard-browser.spec.ts — aligns Dashboard page edges and workspace columns at 390px, 938px, 1280px, 1444px, 1600px, 1920px, 2200px and 2560px. The capped header failed the shared gutter checks at 1444px and 2560px. Unbounded cards failed the height checks at 1280px, 1444px and 2560px. At 2560px, the original 1368px cap left 431px on either side. The 1512px layout leaves 359px per side."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-grid-applications",
+      "behavior": "自定义工作流与 Comet Any 切换时保持左栏宽度。",
+      "sources": ["report:2026-12-13-dashboard-alignment"],
+      "coverageLevel": "unit",
+      "reproduction": "Windows Chromium /?demo，060 分支 fcee2db82，1280px 切换后左栏变窄 18px，2200px 则变宽 26px。",
+      "expected": "两个应用页的列表边缘一致。",
+      "forbidden": "切换时列表宽度和详情栏起点跳动。",
+      "rootCause": "两个入口分别声明断点和宽度。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/web-source.test.ts",
+          "namePattern": "^shares one explorer track across application workspaces$",
+          "requiredNames": ["shares one explorer track across application workspaces"]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-browser.spec.ts — aligns Dashboard page edges and workspace columns at 390px, 1280px, 1600px and 2200px. The original build failed the same geometry assertions."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-grid-conversation",
+      "behavior": "聊天消息与输入框的可用阅读区域左右对齐。",
+      "sources": ["report:2026-12-13-dashboard-alignment"],
+      "coverageLevel": "unit",
+      "reproduction": "Windows Chromium /?demo，060 分支 fcee2db82，390px 和 1280px 消息区域两侧与输入框各差 8px。",
+      "expected": "消息与输入区域按同一容器计算宽度。",
+      "forbidden": "预留滚动条导致阅读区额外缩窄。",
+      "rootCause": "消息区和输入区基于两个可用宽度不同的父元素计算百分比。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/web-source.test.ts",
+          "namePattern": "^sizes conversation text and input from the same pane$",
+          "requiredNames": ["sizes conversation text and input from the same pane"]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-browser.spec.ts — aligns Dashboard page edges and workspace columns at 390px, 1280px, 1600px and 2200px. The original build failed the same geometry assertions."
+          ]
+        }
+      ]
+    },
+    {
       "id": "dashboard-demo-agent-chat",
       "behavior": "Dashboard 演示在侧栏首位显示聊天，可读取示例会话并发送演示消息。",
       "sources": ["report:2026-12-12-dashboard-demo-agent"],

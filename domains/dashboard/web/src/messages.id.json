@@ -1373,8 +1373,6 @@
   "沟通偏好": "Preferensi komunikasi",
   "项目约定": "Konvensi proyek",
   "个人偏好与事实 {0} 字符 · 单次注入预算 {1}": "Preferensi dan fakta: {0} karakter · Anggaran injeksi per tugas {1}",
-  "由 Remote Provider 管理": "Dikelola oleh Penyedia Jarak Jauh",
-  "0 / 2000 字符": "0/2000 karakter",
   "没有匹配的个人记忆": "Tidak ada kenangan pribadi yang cocok",
   "还没有被替代、遗忘或冲突的历史记忆": "Belum ada kenangan yang tergantikan, terlupakan, atau bertentangan dalam sejarah",
   "当前没有有效个人记忆；已有 {0} 条历史记录": "Tidak ada kenangan pribadi yang aktif; {0} catatan sejarah ada",
@@ -2738,6 +2736,15 @@
   "字符上限仅用于查询，不是记忆条数或存储容量，也不限制直接读取文件。": "Batas karakter berlaku untuk kueri saja. Pembacaan langsung tidak dibatasi.",
   "切换知识服务后，项目记忆和仓库文档仍在本地。": "Memori proyek dan dokumen repositori tetap lokal saat layanan diganti.",
   "仅统计 Comet 记录的请求，不含 Agent 直接读取文件。": "Hanya permintaan yang dicatat Comet yang dihitung. Pembacaan langsung tidak dihitung.",
-  "查询上限": "Batas kueri",
-  "项目记忆可从 MEMORY.md 按需查阅。": "Baca pengalaman proyek di MEMORY.md sesuai kebutuhan."
+  "项目记忆可从 MEMORY.md 按需查阅。": "Baca pengalaman proyek di MEMORY.md sesuai kebutuhan.",
+  "文件列表": "Berkas",
+  "差异": "Perbedaan",
+  "并排": "Berdampingan",
+  "完整文件": "Berkas lengkap",
+  "上一处更改": "Perubahan sebelumnya",
+  "下一处更改": "Perubahan berikutnya",
+  "已暂存": "Dalam indeks",
+  "未暂存": "Di luar indeks",
+  "空文件": "Berkas kosong",
+  "无法预览此文件或提交": "Berkas atau komit ini tidak dapat dipratinjau"
 }

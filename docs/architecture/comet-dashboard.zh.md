@@ -11,6 +11,7 @@ flowchart LR
     Claude[Claude Code 内置 Browser] --> Server
     ZCode[ZCode 状态面板] --> CLI
     CLI[comet dashboard --json] --> Collect[项目采集与投影]
+    Server -->|当前项目的只读代码预览| GitView[工作树、暂存区和最近提交]
     Server --> Collect
     Server --> Commands[设置、分发与 Eval 管理入口]
     Server -->|会话归档、恢复、删除与平台请求| Agent[Agent 会话服务]
@@ -70,6 +71,14 @@ Native 和 Classic 的浏览器总览用 `/overview?workflow=native` 或 `/overv
 Dashboard 的个人记忆默认列出当前有效的条目，本地服务在分页前应用状态和搜索条件。可切换到已替代或历史记录查看旧条目。项目知识新增入口写入项目记忆 Markdown，详情显示作用域、验证命令和实际交付记录。既有 SQLite 记录仍可管理。可观测页展示已记录的查询、命中、交付方式、延迟及 Runtime 性能，不统计 Agent 直接读取文件的行为。详见[记忆的写入与交付](memory-mechanism.zh.md)。
 
 项目设置中的任务上下文超时以秒显示，保存后下次显式运行 `comet task` 即生效。配置读写复用当前项目的修订号与配置接口。
+
+## Git 代码预览
+
+Classic 和 Native 共用 [Git 侧栏](../../domains/dashboard/web/src/git-review.jsx) 和 [代码对比视图](../../domains/dashboard/web/src/git-code-pane.jsx)。项目快照只携带状态与提交摘要。[服务端](../../domains/dashboard/server.ts) 在 `GET /api/dashboard/projects/:id/git-preview` 中解析已登记的项目，再由 [Git 查询](../../domains/dashboard/git.ts) 核对文件归属。
+
+- `path` 必须对应当前项目的未提交条目。默认对比 HEAD 与工作树。文件同时包含暂存和未暂存修改时，可以分别对比两个阶段。
+- `commit` 只接受最近三次提交中展示的短标识，返回相对第一个父提交的文件列表。附带 `path` 时只读取该提交列表中的文件。根提交以空文件为基准。
+- 每个列表最多展示 200 项。每个版本限 512 KiB 的 UTF-8 文本。二进制文件、越界路径或已失效的选择不可预览。对比只在浏览器内进行，演示页使用本地示例数据。
 
 ## Agent 聊天
 

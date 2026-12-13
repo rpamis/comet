@@ -505,7 +505,14 @@ function SessionList({ sessions, sessionId, onSelect, onNew, missingSession, onA
     <>
       <div className="dashboard-agent-list-heading">
         <h2>{t('会话')}</h2>
-        <Button type="text" size="small" icon={<PlusOutlined aria-hidden="true" />} onClick={onNew}>
+        <Button
+          type="text"
+          size="small"
+          aria-label={t('新建会话')}
+          title={t('新建会话')}
+          icon={<PlusOutlined aria-hidden="true" />}
+          onClick={onNew}
+        >
           {t('新建会话')}
         </Button>
       </div>

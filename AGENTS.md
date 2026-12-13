@@ -70,7 +70,7 @@
 - SDK Run 负责推进。基础流程种类和应用身份分开表达。`domains/workflow-application/` 负责应用加载、Skill 适配审查、执行契约、固定依赖、Run 归属、不可变版本、安装预览和本地导出。Native 和 Classic 通过 `wrapStore` 同步投影。
 - `domains/workflow-creation/` 用 Creator Run 关联目标、方案、用户决定、固定依赖、编译验证和安装预览。`domains/workflow-generation/` 按确认方案装配 Native、Classic 或独立应用，入口、依赖和安装恢复身份来自同一组合结果。复用公开工厂和 SDK Run，不维护第二套推进状态。样板验收仅在临时项目通过 `workflow-contract` 路径保护创建样例，不接管真实审批、验收或 Archive。平台路径和 Runtime 依赖安装归 `platform/`。
 - `domains/eval/` 负责评估目标、应用快照、用例复用和报告绑定。Creator 通过公开入口编排可选 Eval。应用分发只读取内容匹配的证据，不依赖模型执行器。
-- `domains/dashboard/` 优先使用 Ant Design React 组件。评估操作走 Eval 公开入口。观测 Creator 和应用 Run 时使用对应领域的公开只读入口，复用 SDK 存储发现和快照校验，不加载应用执行模块或推进流程。
+- `domains/dashboard/` 优先使用 Ant Design React 组件。开发页面时遵循 [Dashboard 页面栅格与对齐规范](domains/dashboard/AGENTS.md#页面栅格与对齐)，复用公共页面边界、分栏和间距，并在浏览器验证。评估操作走 Eval 公开入口。观测 Creator 和应用 Run 时使用对应领域的公开只读入口，复用 SDK 存储发现和快照校验，不加载应用执行模块或推进流程。
 
 ### Runtime 与 Hook
 

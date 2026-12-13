@@ -3,6 +3,7 @@ import http from 'http';
 import { pipeline } from 'node:stream/promises';
 import net from 'net';
 import path from 'path';
+import { readGitPreview } from './git.js';
 import { fileURLToPath } from 'url';
 import {
   collectDashboardChangeDetail,
@@ -595,6 +596,20 @@ async function handleRequest(
         const trace = await collectChangeTrace(project.path, traceId);
         respondJson(res, req.method, trace ? 200 : 404, trace ?? { error: 'Trace unavailable' });
       }
+      return;
+    }
+    if (subpath === '/git-preview') {
+      const preview = await readGitPreview(
+        project.path,
+        url.searchParams.get('path'),
+        url.searchParams.get('commit'),
+      );
+      respondJson(
+        res,
+        req.method,
+        preview ? 200 : 404,
+        preview ?? { error: 'Git preview unavailable' },
+      );
       return;
     }
     if (subpath === '/runtime-insights') {

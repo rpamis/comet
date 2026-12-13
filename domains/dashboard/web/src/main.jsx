@@ -1,3 +1,4 @@
+import { GitSidebar } from './git-review.jsx';
 import {
   useWorkflowSummary,
   matchesSummary,
@@ -69,6 +70,7 @@ import {
   BulbOutlined,
   CheckCircleOutlined,
   CheckOutlined,
+  CloseCircleOutlined,
   CloseOutlined,
   CopyOutlined,
   DatabaseOutlined,
@@ -77,6 +79,7 @@ import {
   FileTextOutlined,
   FlagOutlined,
   FolderOpenOutlined,
+  ExclamationCircleOutlined,
   ExpandOutlined,
   CompressOutlined,
   InfoCircleOutlined,
@@ -522,6 +525,14 @@ export function App({
   return (
     <ConfigProvider
       locale={antdLocale}
+      alert={{
+        className: 'dashboard-notice',
+        variant: 'filled',
+        infoIcon: <InfoCircleOutlined />,
+        successIcon: <CheckCircleOutlined />,
+        warningIcon: <ExclamationCircleOutlined />,
+        errorIcon: <CloseCircleOutlined />,
+      }}
       getPopupContainer={portalContainer ? () => portalContainer : undefined}
       theme={{
         algorithm: theme === 'dark' ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
@@ -703,6 +714,7 @@ function DashboardApp({
   const [tab, setTab] = useState('active');
   const [summaryFilter, setSummaryFilter] = useState(null);
   const [summaryDialog, setSummaryDialog] = useState(null);
+  const [gitTarget, setGitTarget] = useState(null);
   const [summaryTarget, setSummaryTarget] = useState(null);
   const summaryData = useWorkflowSummary({
     projectId: activeProjectId,
@@ -717,8 +729,9 @@ function DashboardApp({
     setSummaryTarget(null);
   }, [activeProjectId, workflow]);
 
-  const handleSummaryAction = (key) => {
+  const handleSummaryAction = (key, target = null) => {
     if (key === 'git') {
+      setGitTarget(target);
       setSummaryDialog(key);
       return;
     }
@@ -2412,6 +2425,9 @@ function DashboardApp({
           rows={summaryData.rows.filter((change) => matchesSummary(change, summaryDialog))}
           summary={summaryData}
           git={snapshot?.git}
+          gitTarget={gitTarget}
+          projectId={activeProjectId}
+          demo={useDemo}
           loadDetail={loadSummaryDetail}
           onClose={() => setSummaryDialog(null)}
           onLocate={(change) => {
@@ -2812,12 +2828,7 @@ function Dashboard({
   const isEmptyView = !linkedChange && !pageLoading && visible.length === 0;
   const isLoadingView = !linkedChange && pageLoading && visible.length === 0;
   return (
-    <div className="mx-auto min-w-0 max-w-dashboard">
-      <WorkflowSuggestion
-        command={selected?.next?.command}
-        reason={t(selected?.next?.reason)}
-        description={t(selected?.next?.description)}
-      />
+    <div className="dashboard-overview-layout min-w-0">
       <AntSummaryCards
         snapshot={snapshot}
         summaryData={summaryData}
@@ -2880,36 +2891,13 @@ function Dashboard({
               ) : isLoadingView ? (
                 <ClassicWorkspaceLoadingSidePanel />
               ) : selected ? (
-                <SidePanel change={selected} git={snapshot.git} />
+                <SidePanel change={selected} git={snapshot.git} onSummaryAction={onSummaryAction} />
               ) : null
             }
           />
         </>
       )}
     </div>
-  );
-}
-
-function WorkflowSuggestion({ command, reason, description }) {
-  useDashboardLanguage();
-  return (
-    <section className="dashboard-priority-banner" role="status" aria-label={t('工作流建议')}>
-      <div className="dashboard-priority-title">
-        <BulbOutlined aria-hidden="true" />
-        <span>{t('下一步建议')}</span>
-      </div>
-      <p>
-        {command ? (
-          <>
-            {t('优先执行 ')}
-            <code>{command}</code>
-            {description ? `，${description}` : t('，完成当前工作流阶段。')}
-          </>
-        ) : (
-          reason || t('当前变更没有待执行动作，可以继续检查产物与验证结果。')
-        )}
-      </p>
-    </section>
   );
 }
 
@@ -3219,7 +3207,7 @@ function TaskProgress({ change }) {
   );
 }
 
-function SidePanel({ change, git }) {
+function SidePanel({ change, git, onSummaryAction }) {
   useDashboardLanguage();
   return (
     <aside className="min-h-[480px] space-y-4">
@@ -3229,7 +3217,7 @@ function SidePanel({ change, git }) {
         <NextAction change={change} />
       )}
       <RiskCard change={change} />
-      <GitSnapshot git={git} />
+      <GitSidebar git={git} title={t('Git 快照')} onOpen={onSummaryAction} />
     </aside>
   );
 }
@@ -3310,35 +3298,6 @@ function RiskCard({ change }) {
   );
 }
 
-function GitSnapshot({ git }) {
-  useDashboardLanguage();
-  return (
-    <Card
-      title={t('Git 快照')}
-      tag={git.dirtyFiles === null ? t('Git 状态未知') : t('{0} 个未提交', [git.dirtyFiles])}
-    >
-      <KeyValue k={t('分支')} v={git.branch ?? '—'} />
-      <KeyValue k="HEAD" v={git.head ?? '—'} />
-      <div className="pt-2 text-[13px] font-semibold uppercase text-meta">{t('最近提交')}</div>
-      <ul className="space-y-1">
-        {git.recentCommits.map((commit) => (
-          <li key={commit} className="truncate text-sm text-fg-2">
-            {commit}
-          </li>
-        ))}
-      </ul>
-      <div className="pt-2 text-[13px] font-semibold uppercase text-meta">{t('未提交文件')}</div>
-      <ul className="space-y-1">
-        {git.dirtyFileList.slice(0, 5).map((file) => (
-          <li key={file} className="break-all font-mono text-xs text-warn">
-            {file}
-          </li>
-        ))}
-      </ul>
-    </Card>
-  );
-}
-
 function Card({ title, tag, children }) {
   useDashboardLanguage();
   return (
@@ -3351,16 +3310,6 @@ function Card({ title, tag, children }) {
       </div>
       <div className="space-y-3">{children}</div>
     </article>
-  );
-}
-
-function KeyValue({ k, v }) {
-  useDashboardLanguage();
-  return (
-    <div className="flex items-center gap-3 text-sm">
-      <span className="w-16 shrink-0 text-muted">{k}</span>
-      <span className="min-w-0 truncate font-mono text-[13px]">{v}</span>
-    </div>
   );
 }
 
@@ -4222,29 +4171,36 @@ function Pill({ tone = 'neutral', children }) {
 function ClassicWarning({ error }) {
   useDashboardLanguage();
   return (
-    <div
+    <Alert
+      className="mb-4"
       role="status"
-      className="mb-4 rounded-lg border border-warn/30 bg-warn-soft p-4 shadow-card"
-    >
-      <h3 className="font-semibold text-warn">{t('Classic 数据部分读取失败')}</h3>
-      <p className="mt-1 break-words text-sm text-fg-2">
-        {t('已展示可读取的变更；请检查其余 Classic 产物目录后刷新。')}
-        {error.message}
-      </p>
-    </div>
+      type="warning"
+      showIcon
+      title={t('Classic 数据部分读取失败')}
+      description={
+        <>
+          {t('已展示可读取的变更；请检查其余 Classic 产物目录后刷新。')}
+          {error.message}
+        </>
+      }
+    />
   );
 }
 
 function ClassicErrorState({ error }) {
   useDashboardLanguage();
   return (
-    <div role="alert" className="rounded-lg border border-danger/30 bg-danger-soft p-6 shadow-card">
-      <h3 className="font-semibold text-danger">{t('Classic 数据读取失败')}</h3>
-      <p className="mt-2 break-words text-sm text-fg-2">{error.message}</p>
-      <p className="mt-3 text-sm text-muted">
-        {t('请检查 .comet/config.yaml 与 Classic 产物目录，然后刷新 Dashboard。')}
-      </p>
-    </div>
+    <Alert
+      type="error"
+      showIcon
+      title={t('Classic 数据读取失败')}
+      description={
+        <>
+          {error.message}
+          <div>{t('请检查 .comet/config.yaml 与 Classic 产物目录，然后刷新 Dashboard。')}</div>
+        </>
+      }
+    />
   );
 }
 
@@ -4365,7 +4321,7 @@ function DashboardLineSkeleton({ className = '', label, rows = 4, titleWidth = n
 function LoadingState() {
   useDashboardLanguage();
   return (
-    <div className="dashboard-loading-state mx-auto max-w-dashboard rounded-lg bg-bg p-8 shadow-raised">
+    <div className="dashboard-loading-state w-full rounded-lg bg-bg p-8 shadow-raised">
       <DashboardLineSkeleton label={t('正在加载 Dashboard')} rows={6} titleWidth="28%" />
     </div>
   );
@@ -5411,7 +5367,7 @@ function PluginCenterPage({
   if (loading && !page) return <PluginWorkspaceSkeleton />;
   if (error && !page) {
     return (
-      <div className="mx-auto max-w-dashboard">
+      <div className="w-full">
         <SectionHead title={t('插件中心')} hint={t('页面暂时不可用')} />
         <Alert
           type="error"
@@ -5450,7 +5406,7 @@ function PluginCenterPage({
   }
   if (page.status === 'disabled') {
     return (
-      <div className="mx-auto max-w-dashboard">
+      <div className="w-full">
         <SectionHead title={t(page.label)} hint={t('插件中心')} />
         <Alert
           type="info"
@@ -5483,7 +5439,7 @@ function PluginCenterPage({
   return (
     <>
       {syncError}
-      <div className="mx-auto max-w-dashboard">
+      <div className="w-full">
         <SectionHead title={t(page.label)} hint={t('插件中心')} />
         <AntCard size="small">{t('该插件暂未提供可视化中心页。')}</AntCard>
       </div>
@@ -7295,13 +7251,14 @@ function ProjectKnowledgeRegistry({
           </div>
         </header>
         {diagnosticCopy.message && (
-          <div className="dashboard-knowledge-inline-warning" role="status">
-            <SafetyCertificateOutlined aria-hidden="true" />
-            <span>
-              <strong>{diagnosticCopy.label}</strong>
-              {diagnosticCopy.message}
-            </span>
-          </div>
+          <Alert
+            className="dashboard-knowledge-inline-warning"
+            role="status"
+            type="warning"
+            showIcon
+            title={diagnosticCopy.label}
+            description={diagnosticCopy.message}
+          />
         )}
         <div className="dashboard-knowledge-ledger-head" aria-hidden="true">
           <span>{t('知识标题与摘要')}</span>
@@ -9235,11 +9192,6 @@ function PersonalMemoryCenter({ data, readOnly = false, demo = false, onInvoke, 
   };
   const projectKey = data?.projectKey;
   const memoryFileCount = status.files?.length ?? 0;
-  const profileUsage = status.profile
-    ? `${t('查询上限')} ${status.profile.usedChars} / ${status.profile.maxChars} ${t('字符')}`
-    : provider === 'remote'
-      ? t('由 Remote Provider 管理')
-      : t('0 / 2000 字符');
   const normalizedMemoryQuery = memoryQuery.trim().toLocaleLowerCase();
   const matchesMemoryQuery = (record) =>
     !readOnly ||
@@ -9567,7 +9519,6 @@ function PersonalMemoryCenter({ data, readOnly = false, demo = false, onInvoke, 
               {t('个人记忆')}
               {personalMemoryCapabilityLabel(status, 'retrievalEnabled', t('已开启'), t('已暂停'))}
             </div>
-            <span>{profileUsage}</span>
             <span>
               {memoryFileCount}
               {t(' 个记忆文件 · ')}

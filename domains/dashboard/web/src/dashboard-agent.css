@@ -60,6 +60,7 @@
   cursor: col-resize;
 }
 .dashboard-agent-list {
+  container: session-list / inline-size;
   position: relative;
   box-sizing: border-box;
   display: flex;
@@ -68,22 +69,28 @@
   min-height: 0;
   border-inline-end: 1px solid var(--color-border);
   background: color-mix(in srgb, var(--color-surface-warm) 72%, var(--color-bg));
-  padding: 0 10px;
+  padding: 0 var(--dashboard-control-gap);
 }
 
 .dashboard-agent-list-heading,
 .dashboard-agent-chat-heading {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 62px;
+  gap: var(--dashboard-control-gap);
+  min-height: 64px;
   border-bottom: 1px solid var(--color-border-soft);
 }
 
 .dashboard-agent-list-heading {
   justify-content: space-between;
-  padding: 12px 6px;
+  padding: 12px var(--dashboard-control-gap);
   flex-wrap: wrap;
+}
+
+@container session-list (max-width: 14em) {
+  .dashboard-agent-list-heading .ant-btn > span:not(.ant-btn-icon) {
+    display: none;
+  }
 }
 
 .dashboard-agent-list-heading .ant-btn {
@@ -131,7 +138,7 @@
 }
 
 .dashboard-agent-session-list > span {
-  padding: 6px 10px;
+  padding: 6px var(--dashboard-control-gap);
   color: var(--color-muted);
 }
 
@@ -143,7 +150,7 @@
 }
 
 .dashboard-agent-session-group > div:first-child {
-  padding: 4px 10px;
+  padding: 4px var(--dashboard-control-gap);
   color: var(--color-muted);
   font-size: 13px;
 }
@@ -180,7 +187,7 @@
   gap: 8px;
   min-width: 0;
   min-height: 38px;
-  padding: 7px 6px 7px 10px;
+  padding: 8px var(--dashboard-control-gap);
   border-radius: 8px;
   cursor: pointer;
 }
@@ -240,6 +247,9 @@
 }
 
 .dashboard-agent-conversation {
+  /* Size both columns from the pane, independent of the transcript scrollbar. */
+  container-type: inline-size;
+  --agent-reading-inset: 24px;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -247,7 +257,7 @@
 }
 
 .dashboard-agent-chat-heading {
-  padding: 12px clamp(16px, 3vw, 32px);
+  padding: 12px var(--dashboard-page-inset);
 }
 
 .dashboard-agent-chat-heading > div {
@@ -290,7 +300,7 @@
 
 .dashboard-agent-reading,
 .dashboard-agent-dock {
-  width: min(calc(100% - 48px), 760px);
+  width: min(calc(100cqi - 2 * var(--agent-reading-inset)), 760px);
   margin-inline: auto;
 }
 
@@ -300,7 +310,7 @@
   align-items: flex-start;
   gap: 24px;
   min-height: 100%;
-  padding-block: 26px 22px;
+  padding-block: 24px;
 }
 
 .dashboard-agent-start {
@@ -1183,9 +1193,8 @@
   .dashboard-agent-dock {
     padding-block: 6px 10px;
   }
-  .dashboard-agent-reading,
-  .dashboard-agent-dock {
-    width: calc(100% - 24px);
+  .dashboard-agent-conversation {
+    --agent-reading-inset: var(--dashboard-page-inset);
   }
   .dashboard-agent-message.user {
     max-width: 88%;

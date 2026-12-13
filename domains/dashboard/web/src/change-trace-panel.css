@@ -47,9 +47,11 @@
 }
 .change-trace-layout {
   display: grid;
-  grid-template-columns: 230px minmax(0, 1fr) 280px;
+  grid-template-columns: var(--dashboard-explorer-width) minmax(0, 1fr) var(
+      --dashboard-inspector-width
+    );
   align-items: start;
-  gap: 16px;
+  gap: var(--dashboard-gap);
 }
 .change-trace-list,
 .change-trace-inspector,

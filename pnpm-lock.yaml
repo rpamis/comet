@@ -115,6 +115,9 @@ importers:
       dayjs:
         specifier: 1.11.21
         version: 1.11.21
+      diff:
+        specifier: 8.0.4
+        version: 8.0.4
       dompurify:
         specifier: ^3.5.1
         version: 3.5.1

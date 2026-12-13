@@ -1,5 +1,5 @@
 .dashboard-context-usage-page {
-  padding-block: 4px 20px;
+  padding-bottom: var(--dashboard-gap);
   font-family: var(--font-ui);
   font-size: 14px;
 }
@@ -7,8 +7,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 16px;
-  margin-bottom: 16px;
+  gap: var(--dashboard-control-gap) var(--dashboard-gap);
+  margin-bottom: var(--dashboard-gap);
 }
 .usage-source-tabs {
   flex: 1 1 480px;
@@ -56,8 +56,8 @@
 }
 .usage-overview-grid {
   display: grid;
-  grid-template-columns: 1.2fr 1fr 1fr;
-  gap: 16px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--dashboard-gap);
   margin: 0;
 }
 .usage-overview-grid > .usage-summary-stat,
@@ -71,7 +71,7 @@
 }
 .usage-overview-grid > .usage-summary-stat {
   position: relative;
-  padding: 20px 22px 18px;
+  padding: var(--dashboard-panel-inset);
 }
 .usage-summary-stat dt {
   color: var(--color-fg-2);
@@ -234,16 +234,16 @@
 }
 .usage-analysis-grid {
   display: grid;
-  grid-template-columns: minmax(0, 2.1fr) minmax(280px, 1fr);
-  gap: 16px;
-  margin-top: 16px;
+  grid-template-columns: minmax(0, 1fr) max(280px, calc((100% - 2 * var(--dashboard-gap)) / 3));
+  gap: var(--dashboard-gap);
+  margin-top: var(--dashboard-gap);
 }
 .usage-card > header {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  padding: 18px 20px 0;
+  padding: var(--dashboard-panel-inset) var(--dashboard-panel-inset) 0;
 }
 .usage-card > header h4 {
   margin: 0;
@@ -468,8 +468,8 @@
 }
 .usage-details-grid {
   display: grid;
-  grid-template-columns: minmax(250px, 1fr) minmax(0, 2.1fr);
-  gap: 16px;
+  grid-template-columns: max(250px, calc((100% - 2 * var(--dashboard-gap)) / 3)) minmax(0, 1fr);
+  gap: var(--dashboard-gap);
   margin-top: 16px;
 }
 .usage-outcome-chart {
@@ -641,9 +641,6 @@
   overflow-wrap: anywhere;
 }
 @media (max-width: 1200px) {
-  .usage-overview-grid {
-    grid-template-columns: 1.2fr 1fr 1fr;
-  }
   .usage-delivery-chart {
     right: 14px;
     gap: 7px;

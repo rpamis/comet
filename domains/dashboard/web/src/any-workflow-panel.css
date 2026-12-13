@@ -2,7 +2,8 @@
   font-family: var(--font-ui);
   font-size: 14px;
   line-height: 1.6;
-  --any-inset: 20px;
+  --any-inset: var(--dashboard-panel-inset);
+  container: applications / inline-size;
   --any-pane-height: max(560px, calc(100dvh - 152px));
   min-width: 0;
   color: var(--color-fg);
@@ -38,7 +39,7 @@
   display: none;
 }
 .any-workspace.is-application .any-columns {
-  grid-template-columns: 238px minmax(0, 1fr);
+  grid-template-columns: var(--dashboard-explorer-width) minmax(0, 1fr);
 }
 .any-workspace.is-application .any-inspector {
   display: none;
@@ -46,7 +47,7 @@
 .any-context-selector {
   display: grid;
   gap: 10px;
-  padding: 12px var(--any-inset) 14px;
+  padding: 12px var(--any-inset) var(--dashboard-gap);
   border-bottom: 1px solid var(--color-border-soft);
 }
 .any-context-application,
@@ -295,11 +296,6 @@
 .any-package-overview > .ant-btn {
   margin-bottom: 20px;
 }
-@media (max-width: 1100px) {
-  .any-workspace.is-application .any-columns {
-    grid-template-columns: 225px minmax(0, 1fr);
-  }
-}
 @media (max-width: 760px) {
   .any-workspace-switch.ant-btn {
     height: auto;
@@ -329,7 +325,7 @@
   color: var(--color-muted);
 }
 .any-explorer .any-overview {
-  padding: 10px 10px 0;
+  padding: 12px var(--any-inset) 0;
   margin: 0;
   display: block;
 }
@@ -405,9 +401,18 @@
 }
 .any-columns {
   display: grid;
-  grid-template-columns: 238px minmax(340px, 1fr) 276px;
-  gap: 16px;
+  grid-template-columns: var(--dashboard-explorer-width) minmax(0, 1fr) var(
+      --dashboard-inspector-width
+    );
+  gap: var(--dashboard-gap);
   align-items: start;
+}
+@container applications (min-width: 1250px) {
+  .any-columns {
+    --dashboard-explorer-width: calc((100% - 4 * var(--dashboard-card-gap)) / 5);
+    --dashboard-inspector-width: var(--dashboard-explorer-width);
+    column-gap: var(--dashboard-card-gap);
+  }
 }
 .any-panel {
   min-width: 0;
@@ -422,7 +427,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 16px;
+  padding: 12px var(--any-inset);
   border-bottom: 1px solid var(--color-border-soft);
   min-height: 57px;
   background: color-mix(in oklab, var(--color-surface-warm) 46%, var(--color-bg));
@@ -442,7 +447,7 @@
   min-height: var(--any-pane-height);
 }
 .any-search {
-  padding: 14px 12px 8px;
+  padding: 12px var(--any-inset) 8px;
 }
 .any-search .ant-input-affix-wrapper {
   background: var(--color-surface-warm);
@@ -453,7 +458,7 @@
   display: flex;
   gap: 16px;
   flex-wrap: wrap;
-  padding: 0 16px 8px;
+  padding: 0 var(--any-inset) 8px;
   font-size: 13px;
   color: var(--color-muted);
   border-bottom: 1px solid var(--color-border-soft);
@@ -747,7 +752,7 @@
   flex-direction: column;
   gap: 8px;
   border-top: 1px solid var(--color-border);
-  padding: 15px;
+  padding: var(--any-inset);
   margin-top: auto;
   font-size: 13px;
   color: var(--color-muted);
@@ -1278,7 +1283,7 @@
 }
 
 .any-detail-drawer .ant-drawer-header {
-  padding: 16px clamp(18px, 3vw, 28px);
+  padding: 16px var(--dashboard-dialog-inset);
   border-bottom: 1px solid var(--color-border-soft);
 }
 .any-detail-drawer .ant-drawer-title {
@@ -1286,7 +1291,7 @@
   color: var(--color-fg-2);
 }
 .any-detail-drawer .ant-drawer-body {
-  padding: 24px clamp(18px, 3vw, 28px) 28px;
+  padding: var(--dashboard-dialog-inset);
   overscroll-behavior: contain;
 }
 .any-inspector-inner {
@@ -1912,14 +1917,9 @@
   cursor: wait;
   opacity: 0.6;
 }
-@media (min-width: 1650px) {
-  .any-columns {
-    grid-template-columns: clamp(260px, 12vw, 300px) minmax(390px, 1fr) clamp(320px, 17vw, 420px);
-  }
-}
 @media (max-width: 1349px) {
   .any-columns {
-    grid-template-columns: 230px minmax(0, 1fr);
+    grid-template-columns: var(--dashboard-explorer-width) minmax(0, 1fr);
   }
   .any-inspector {
     display: none;
@@ -1932,9 +1932,8 @@
   }
 }
 @media (max-width: 1050px) {
-  .any-columns {
-    grid-template-columns: 205px minmax(0, 1fr);
-    gap: 12px;
+  .any-workspace {
+    --dashboard-explorer-width: 205px;
   }
   .any-run-header {
     padding: 20px 16px 14px;
@@ -2007,7 +2006,7 @@
     font-size: 13px;
   }
   .any-explorer-foot {
-    padding: 12px 14px;
+    padding: 12px var(--any-inset);
     font-size: 13px;
   }
   .any-explorer-foot small {
@@ -2451,7 +2450,7 @@
 }
 @media (max-width: 1350px) {
   .any-workspace.is-creator .any-columns {
-    grid-template-columns: 220px minmax(0, 1fr);
+    grid-template-columns: var(--dashboard-explorer-width) minmax(0, 1fr);
   }
   .any-workspace.is-creator .any-inspector {
     grid-column: 2;

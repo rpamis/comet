@@ -1,5 +1,6 @@
 import { execFile, spawn } from 'child_process';
 import { promisify } from 'util';
+import { readProtectedProjectFile } from '../workflow-contract/protected-project-path.js';
 import type { GitSnapshot } from './types.js';
 
 const execFileAsync = promisify(execFile);
@@ -74,7 +75,10 @@ function emptyToNull(value: string): string | null {
 }
 
 /** 流式消费完整状态，只保留有界展示条目；失败不能解释成干净工作区。 */
-async function collectGitStatus(cwd: string): Promise<{
+async function collectGitStatus(
+  cwd: string,
+  sources?: Map<string, string>,
+): Promise<{
   count: number | null;
   entries: { path: string; status: string }[];
 }> {
@@ -84,11 +88,15 @@ async function collectGitStatus(cwd: string): Promise<{
     let pending = '';
     let skipSource = false;
     let settled = false;
-    const child = spawn('git', ['status', '--porcelain=v1', '-z'], {
-      cwd,
-      windowsHide: true,
-      stdio: ['ignore', 'pipe', 'ignore'],
-    });
+    const child = spawn(
+      'git',
+      ['--no-optional-locks', 'status', '--porcelain=v1', '-z', '--untracked-files=all'],
+      {
+        cwd,
+        windowsHide: true,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      },
+    );
     const finish = (ok: boolean) => {
       if (settled) return;
       settled = true;
@@ -119,6 +127,7 @@ async function collectGitStatus(cwd: string): Promise<{
             fail();
             return;
           }
+          if (count <= DIRTY_ENTRY_LIMIT) sources?.set(entries[count - 1].path, record);
           skipSource = false;
           continue;
         }
@@ -139,4 +148,99 @@ async function collectGitStatus(cwd: string): Promise<{
       finish(code === 0 && signal === null && pending.length === 0 && !skipSource),
     );
   });
+}
+
+const PREVIEW_BYTES = 512 * 1024;
+
+function previewText(bytes: Buffer) {
+  if (bytes.length > PREVIEW_BYTES || bytes.includes(0)) throw new Error('Unsupported Git preview');
+  return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+}
+
+/** Only resolve entries in the current project and the displayed Git lists. */
+export async function readGitPreview(cwd: string, file: string | null, commit: string | null) {
+  try {
+    const git = async (...args: string[]) =>
+      (
+        await execFileAsync('git', ['--no-optional-locks', ...args], {
+          cwd,
+          ...RUN_OPTS,
+          windowsHide: true,
+          encoding: 'buffer',
+        })
+      ).stdout;
+    const prefix = (await git('rev-parse', '--show-prefix')).toString().replace(/\r?\n$/u, '');
+    const eligible = (name: string) =>
+      name.startsWith(prefix) &&
+      !name
+        .split('/')
+        .some((part) => !part || part === '..' || part === '.' || part.toLowerCase() === '.git');
+    if (file !== null && !eligible(file)) return null;
+    const blob = async (ref: string, name: string) =>
+      previewText(await git('cat-file', 'blob', ref + ':' + name));
+    if (commit !== null) {
+      const history = (await git('log', '-' + RECENT_COMMIT_LIMIT, '--format=%h %H %P')).toString();
+      const row = history.split('\n').find((line) => line.startsWith(commit + ' '));
+      if (!row || !/^[0-9a-f]+$/u.test(commit)) return null;
+      const [, id, parent] = row.trim().split(' ');
+      const names = await git(
+        'diff-tree',
+        '--no-commit-id',
+        '--root',
+        '--no-renames',
+        '--name-status',
+        '-r',
+        '-z',
+        ...(parent ? [parent, id] : [id]),
+        '--',
+      );
+      const fields = names.toString().split('\0');
+      const files = [];
+      for (let i = 0; i + 1 < fields.length; i += 2) {
+        const path = fields[i + 1];
+        if (eligible(path)) files.push({ status: fields[i], path });
+      }
+      const visible = files.slice(0, DIRTY_ENTRY_LIMIT);
+      if (file === null) return { files: visible, total: files.length };
+      const entry = visible.find((item) => item.path === file);
+      if (!entry) return null;
+      return {
+        before: entry.status === 'A' || !parent ? '' : await blob(parent, file),
+        after: entry.status === 'D' ? '' : await blob(id, file),
+      };
+    }
+    if (!file) return null;
+    const sources = new Map<string, string>();
+    const { entries } = await collectGitStatus(cwd, sources);
+    const entry = entries.find((item) => item.path === file);
+    if (!entry) return null;
+    const original = sources.get(file) ?? file;
+    if (!eligible(original)) return null;
+    const [x, y] = entry.status;
+    const conflict = entry.status.includes('U') || ['AA', 'DD'].includes(entry.status);
+    const created =
+      entry.status === '??' ||
+      x === 'A' ||
+      entry.status === ' A' ||
+      entry.status === 'AA' ||
+      entry.status === 'UA' ||
+      entry.status === 'DU';
+    const deleted = conflict ? entry.status === 'DD' : x === 'D' || y === 'D';
+    const before = created ? '' : await blob('HEAD', original);
+    const after = deleted
+      ? ''
+      : previewText(
+          (
+            await readProtectedProjectFile(cwd, file.slice(prefix.length), PREVIEW_BYTES, {
+              label: 'Git preview',
+            })
+          ).bytes,
+        );
+    const index =
+      !conflict && x !== ' ' && y !== ' ' && x !== '?' ? await blob('', file) : undefined;
+    return { before, after, index };
+  } catch {
+    // A stale selection, a non-text blob or an unreadable path cannot be previewed.
+    return null;
+  }
 }

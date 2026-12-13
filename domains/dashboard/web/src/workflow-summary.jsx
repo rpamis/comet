@@ -1,7 +1,14 @@
 import { useAnimatedNumber } from './use-animated-number.js';
-import { useEffect, useRef, useState } from 'react';
+import {
+  GitFileIcon,
+  gitFiles,
+  gitFileStatus,
+  GitLoadState,
+  useGitPreview,
+} from './git-review.jsx';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Collapse, Empty, Skeleton, Tag } from 'antd';
-import { ArrowRightOutlined, FileOutlined } from '@ant-design/icons';
+import { ArrowRightOutlined, ArrowLeftOutlined } from '@ant-design/icons';
 import { t } from './dashboard-i18n.js';
 import { useDashboardLanguage } from './dashboard-language.jsx';
 import { DashboardModal } from './dashboard-modal.jsx';
@@ -248,56 +255,102 @@ function pendingItemCount(change, kind) {
     : (change.acceptance?.pending ?? 0);
 }
 
-function gitFileStatus(status) {
-  if (!status) return { label: '未提交', tone: 'neutral' };
-  if (status.includes('U') || ['AA', 'DD'].includes(status))
-    return { label: '冲突', tone: 'warning' };
-  if (status.includes('R')) return { label: '重命名', tone: 'changed' };
-  if (status.includes('D')) return { label: '删除', tone: 'removed' };
-  if (status === '??' || status.includes('A')) return { label: '新增', tone: 'added' };
-  if (status.includes('C')) return { label: '复制', tone: 'changed' };
-  return { label: '修改', tone: 'changed' };
-}
+const GitCodePane = lazy(() => import('./git-code-pane.jsx'));
 
-function GitFileDetails({ git }) {
-  const files =
-    git?.dirtyEntries ?? (git?.dirtyFileList ?? []).map((path) => ({ path, status: null }));
-  if (git?.dirtyFiles === null) return <Empty description={t('Git 状态未知')} />;
-  if (files.length === 0) return <Empty description={t('工作区没有未提交文件')} />;
-
+function GitFileDetails({ git, projectId, demo, target }) {
+  const commit = target?.commit;
+  const history = useGitPreview(projectId, demo, commit, null);
+  const files = commit ? (history.data?.files ?? []) : gitFiles(git);
+  const [selected, select] = useState(target?.path);
+  const [mode, setMode] = useState('inline');
+  const file = files.find((entry) => entry.path === selected) ?? files[0];
+  if (commit && !history.data) return <GitLoadState request={history} />;
+  if (!commit && git?.dirtyFiles === null) return <Empty description={t('Git 状态未知')} />;
+  if (!files.length)
+    return <Empty description={commit ? t('无记录') : t('工作区没有未提交文件')} />;
   return (
-    <>
-      {git?.dirtyEntriesTruncated && (
-        <p className="dashboard-summary-git-note">
-          {t('仅显示前 {0} 项，共 {1} 个未提交文件', [files.length, git.dirtyFiles])}
-        </p>
-      )}
-      <ul className="dashboard-summary-git" role="list">
-        {files.map(({ path, status }) => {
-          const { label, tone } = gitFileStatus(status);
-          const nameStart = path.lastIndexOf('/') + 1;
-          return (
-            <li key={path}>
-              <span className="dashboard-summary-git-icon" aria-hidden="true">
-                <FileOutlined />
-              </span>
-              <code>
-                <span>{path.slice(0, nameStart)}</span>
-                <wbr />
-                <strong>{path.slice(nameStart)}</strong>
-              </code>
-              <Tag className="dashboard-summary-git-status" variant="filled" data-tone={tone}>
-                {t(label)}
-              </Tag>
-            </li>
-          );
-        })}
-      </ul>
-    </>
+    <div className="git-review" data-open={Boolean(selected)}>
+      <div className="git-files">
+        <div className="git-files-heading">
+          <strong>{commit ? t('最近提交') : t('未提交文件')}</strong>
+          <span>{files.length}</span>
+        </div>
+        {commit && <p className="dashboard-summary-git-note">{target.subject}</p>}
+        {commit && history.data.total > files.length && (
+          <p className="dashboard-summary-git-note">
+            {files.length} / {history.data.total}
+          </p>
+        )}
+        {!commit && git?.dirtyEntriesTruncated && (
+          <p className="dashboard-summary-git-note">
+            {t('仅显示前 {0} 项，共 {1} 个未提交文件', [files.length, git.dirtyFiles])}
+          </p>
+        )}
+        <ul className="dashboard-summary-git" role="list">
+          {files.map(({ path, status }) => {
+            const { label, tone } = gitFileStatus(status);
+            const start = path.lastIndexOf('/') + 1;
+            return (
+              <li key={path}>
+                <button
+                  type="button"
+                  title={path}
+                  aria-pressed={file.path === path}
+                  onClick={() => select(path)}
+                >
+                  <span className="dashboard-summary-git-icon" aria-hidden="true">
+                    <GitFileIcon path={path} />
+                  </span>
+                  <code>
+                    <span>{path.slice(0, start)}</span>
+                    <strong>{path.slice(start)}</strong>
+                  </code>
+                  <Tag className="dashboard-summary-git-status" variant="filled" data-tone={tone}>
+                    {t(label)}
+                  </Tag>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+      <div className="git-editor">
+        <Button
+          type="text"
+          className="git-back"
+          icon={<ArrowLeftOutlined />}
+          onClick={() => select(null)}
+        >
+          {t('文件列表')}
+        </Button>
+        <Suspense fallback={<Skeleton active />}>
+          <GitCodePane
+            key={file.path}
+            mode={mode}
+            setMode={setMode}
+            projectId={projectId}
+            demo={demo}
+            file={file}
+            commit={commit}
+          />
+        </Suspense>
+      </div>
+    </div>
   );
 }
 
-export function SummaryDetails({ kind, rows, summary, git, loadDetail, onClose, onLocate }) {
+export function SummaryDetails({
+  kind,
+  rows,
+  summary,
+  git,
+  projectId,
+  demo,
+  gitTarget,
+  loadDetail,
+  onClose,
+  onLocate,
+}) {
   useDashboardLanguage();
   const isGit = kind === 'git';
   const fileCount = git?.dirtyFiles ?? 0;
@@ -308,27 +361,35 @@ export function SummaryDetails({ kind, rows, summary, git, loadDetail, onClose, 
   return (
     <DashboardModal
       open={Boolean(kind)}
-      title={t(summaryLabels[kind] ?? '')}
+      title={isGit && gitTarget?.commit ? t('最近提交') : t(summaryLabels[kind] ?? '')}
       subtitle={
-        isGit && fileCount > 0
-          ? fileCount === 1
-            ? t('1 个文件')
-            : t('{0} 个文件', [fileCount])
-          : itemCount > 0
-            ? itemCount === 1
-              ? t('1 项')
-              : t('{0} 项', [itemCount])
-            : undefined
+        isGit && gitTarget?.commit
+          ? gitTarget.commit
+          : isGit && fileCount > 0
+            ? fileCount === 1
+              ? t('1 个文件')
+              : t('{0} 个文件', [fileCount])
+            : itemCount > 0
+              ? itemCount === 1
+                ? t('1 项')
+                : t('{0} 项', [itemCount])
+              : undefined
       }
       onClose={onClose}
-      showFullscreen={false}
+      showFullscreen={isGit}
       className={isGit ? 'dashboard-summary-git-modal' : 'dashboard-summary-work-modal'}
-      width={isGit ? 668 : 720}
+      width={isGit ? 1160 : 720}
       footer={<Button onClick={onClose}>{t('关闭窗口')}</Button>}
     >
       <div className="dashboard-summary-details">
         {isGit ? (
-          <GitFileDetails git={git} />
+          <GitFileDetails
+            key={projectId}
+            git={git}
+            projectId={projectId}
+            demo={demo}
+            target={gitTarget}
+          />
         ) : summary.loading && !summary.ready ? (
           <Skeleton active />
         ) : summary.error ? (

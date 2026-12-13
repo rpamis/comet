@@ -78,6 +78,113 @@ describe('startDashboardServer', () => {
     await fs.rm(webDir, { recursive: true, force: true });
   });
 
+  it('previews only current Git changes and recent commit files without changing the index', async () => {
+    const git = (...args: string[]) =>
+      execFileSync(
+        'git',
+        [
+          '-c',
+          'user.name=Fixture',
+          '-c',
+          'user.email=fixture@example.test',
+          '-c',
+          'commit.gpgsign=false',
+          ...args,
+        ],
+        { cwd: projectDir, encoding: 'utf8', stdio: 'pipe' },
+      ).trim();
+    git('init', '-b', 'main');
+    const write = (name: string, data: string | Buffer) =>
+      fs.writeFile(path.join(projectDir, name), data);
+    await write('示例.ts', 'original');
+    await write('stable', 'not part of this change');
+    await write('old.ts', 'renamed');
+    await write('removed.ts', 'gone');
+    git('add', '.');
+    git('commit', '-m', 'first');
+    await write('示例.ts', 'committed');
+    git('commit', '-am', 'second');
+    const commit = git('rev-parse', '--short', 'HEAD');
+    await write('示例.ts', 'staged');
+    git('add', '示例.ts');
+    await write('示例.ts', 'working');
+    git('mv', 'old.ts', 'new.ts');
+    await write('new.ts', 'renamed and modified');
+    await fs.unlink(path.join(projectDir, 'removed.ts'));
+    await fs.mkdir(path.join(projectDir, 'new'));
+    await write('new/file.txt', 'hello');
+    await write('image.bin', Buffer.from([0, 1, 2]));
+    await write('large', Buffer.alloc(600000, 65));
+    const handle = await startDashboardServer({
+      projectPath: projectDir,
+      webRoot: webDir,
+      port: 0,
+    });
+    handles.push(handle);
+    const { currentProjectId } = JSON.parse(
+      (await request(handle.port, '/api/dashboard/projects')).body,
+    );
+    const url = '/api/dashboard/projects/' + currentProjectId + '/git-preview?';
+    const read = async (params: Record<string, string>) =>
+      request(handle.port, url + new URLSearchParams(params));
+    const before = git('status', '--porcelain');
+    const file = await read({ path: '示例.ts' });
+    expect(file.status).toBe(200);
+    expect(JSON.parse(file.body)).toMatchObject({
+      before: 'committed',
+      index: 'staged',
+      after: 'working',
+    });
+    expect(JSON.parse((await read({ path: 'new/file.txt' })).body)).toMatchObject({
+      before: '',
+      after: 'hello',
+    });
+    expect(JSON.parse((await read({ path: 'new.ts' })).body)).toMatchObject({
+      before: 'renamed',
+      index: 'renamed',
+      after: 'renamed and modified',
+    });
+    expect(JSON.parse((await read({ path: 'removed.ts' })).body)).toMatchObject({
+      before: 'gone',
+      after: '',
+    });
+    expect(
+      JSON.parse(
+        (await read({ commit: git('rev-parse', '--short', 'HEAD~1'), path: 'stable' })).body,
+      ),
+    ).toMatchObject({ before: '', after: 'not part of this change' });
+    expect(JSON.parse((await read({ commit })).body).files).toEqual([
+      { path: '示例.ts', status: 'M' },
+    ]);
+    expect(JSON.parse((await read({ commit, path: '示例.ts' })).body)).toMatchObject({
+      before: 'original',
+      after: 'committed',
+    });
+    for (const params of [
+      { path: 'stable' },
+      { path: '../stable' },
+      { path: '.git/config' },
+      { path: 'image.bin' },
+      { path: 'large' },
+      { commit, path: 'stable' },
+      { commit: 'HEAD~1', path: '示例.ts' },
+    ]) {
+      expect((await read(params)).status).toBe(404);
+    }
+    expect(
+      (
+        await request(
+          handle.port,
+          url,
+          { method: 'POST', headers: { 'content-type': 'application/json' } },
+          {},
+        )
+      ).status,
+    ).toBe(405);
+    expect(git('status', '--porcelain')).toBe(before);
+    expect(git('show', ':示例.ts')).toBe('staged');
+  });
+
   it('serves combined attention with exact evidence for a persisted Supervisor child Run', async () => {
     const git = (root: string, ...args: string[]) =>
       execFileSync(

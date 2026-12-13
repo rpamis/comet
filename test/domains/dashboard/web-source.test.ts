@@ -65,6 +65,110 @@ async function readWorkspaceLayoutSource(): Promise<string> {
   );
 }
 
+// Check the shared CSS constraints here. The matching browser cases measure rendered edges.
+async function declarations(file = 'styles.css') {
+  const css = postcss.parse(
+    await fs.readFile(path.resolve('domains/dashboard/web/src', file), 'utf8'),
+  );
+  return (selector: string, property: string) => {
+    const values: string[] = [];
+    css.walkRules((rule) => {
+      if (!rule.selectors.includes(selector)) return;
+      rule.walkDecls(property, (decl) => {
+        values.push(decl.value);
+      });
+    });
+    return values;
+  };
+}
+
+it('aligns the project toolbar and page content at mobile and wide widths', async () => {
+  const values = await declarations();
+  for (const selector of [
+    '.comet-workbench-header',
+    '.dashboard-content-shell:not(.dashboard-content-shell-chat)',
+    '.dashboard-content-inner',
+  ]) {
+    expect(values(selector, 'width')).toContain('100%');
+  }
+  for (const selector of ['.comet-workbench-header', '.dashboard-content-shell'])
+    expect(
+      values(selector, 'padding').some((value) => value.includes('var(--dashboard-page-inset)')),
+    ).toBe(true);
+});
+
+it('keeps the registry controls on the project toolbar grid', async () => {
+  const values = await declarations();
+  expect(values('.dashboard-content-shell-plugin-center', '--dashboard-registry-offset')).toContain(
+    'calc(var(--dashboard-page-inset) - var(--dashboard-panel-inset))',
+  );
+  const css = postcss.parse(await readDashboardStyles());
+  const controls: string[] = [];
+  css.walkDecls('margin-inline', (d) => {
+    if (d.value === 'var(--dashboard-registry-offset)' && d.parent?.type === 'rule')
+      controls.push(d.parent.selector);
+  });
+  for (const name of [
+    'dashboard-plugin-context-bar',
+    'dashboard-knowledge-workspace-head',
+    'dashboard-knowledge-tabs',
+    'dashboard-context-manifest',
+  ])
+    expect(controls.join(' ')).toContain('.' + name);
+});
+
+it('keeps five equal metrics and symmetric workflow panels within shared page gutters', async () => {
+  const values = await declarations();
+  expect(values('.dashboard-workbench', '--dashboard-metric-columns')).toContain(
+    'repeat(5, minmax(0, 1fr))',
+  );
+  expect(values('.dashboard-overview-summary-strip', 'grid-template-columns')).toContain(
+    'var(--dashboard-metric-columns)',
+  );
+  expect(values('.dashboard-overview-layout', 'container')).toContain('overview / inline-size');
+  expect(values('.dashboard-overview-layout', 'max-width')).toContain('1512px');
+  expect(values('.dashboard-overview-layout', 'margin-inline')).toContain('auto');
+  expect(values('.dashboard-overview-summary-strip', 'min-height')).toContain(
+    'calc((100cqi - 4 * var(--dashboard-card-gap)) / 5 * 138 / 200)',
+  );
+  expect(values('.dashboard-workspace-region', '--workflow-side-width')).toContain(
+    'min(28%, 320px)',
+  );
+  const styles = await readDashboardStyles();
+  expect(styles).not.toContain('--dashboard-overview-width');
+  expect(styles).not.toMatch(/:has\(\.dashboard-overview-layout\)[^{]*\.comet-workbench-header/);
+  expect(values('.dashboard-workspace-region', 'grid-template-columns')).toContain(
+    'var(--workflow-side-width) minmax(0, 1fr) var(--workflow-side-width)',
+  );
+  expect(values('.dashboard-workspace-region', 'column-gap')).toContain('18px');
+  expect(
+    values('.dashboard-workspace-region > .dashboard-workspace-right', 'grid-column'),
+  ).toContain('3');
+  expect(values('.native-change-detail', 'container-type')).toContain('inline-size');
+});
+
+it('shares one explorer track across application workspaces', async () => {
+  const values = await declarations('any-workflow-panel.css');
+  for (const selector of [
+    '.any-columns',
+    '.any-workspace.is-application .any-columns',
+    '.any-workspace.is-creator .any-columns',
+  ]) {
+    const columns = values(selector, 'grid-template-columns').filter((v) => v.includes(') '));
+    expect(columns.length).toBeGreaterThan(0);
+    for (const tracks of columns)
+      expect(tracks.startsWith('var(--dashboard-explorer-width)')).toBe(true);
+  }
+});
+
+it('sizes conversation text and input from the same pane', async () => {
+  const values = await declarations('dashboard-agent.css');
+  expect(values('.dashboard-agent-conversation', 'container-type')).toContain('inline-size');
+  const reading = values('.dashboard-agent-reading', 'width');
+  expect(reading).toEqual(values('.dashboard-agent-dock', 'width'));
+  expect(reading).toContain('min(calc(100cqi - 2 * var(--agent-reading-inset)), 760px)');
+});
+
 describe('dashboard web source contracts', () => {
   it('uses the current Dashboard workspace without directory controls in either chat composer', async () => {
     const chat = await fs.readFile('domains/dashboard/web/src/dashboard-agent-chat.jsx', 'utf8');
@@ -905,7 +1009,8 @@ describe('dashboard web source contracts', () => {
   it('keeps unknown Git status distinct from clean and labels bounded file previews', async () => {
     const source = await readDashboardSource();
     const summary = await fs.readFile('domains/dashboard/web/src/workflow-summary.jsx', 'utf8');
-    expect(source).toContain("git.dirtyFiles === null ? t('Git 状态未知')");
+    const sidebar = await fs.readFile('domains/dashboard/web/src/git-review.jsx', 'utf8');
+    expect(sidebar).toContain("git.dirtyFiles === null ? t('Git 状态未知')");
     expect(source).toMatch(/snapshot.summary.dirtyFiles === null\s*\? t\('Git 状态未知'\)/u);
     expect(summary).toContain('git?.dirtyFiles === null');
     expect(summary).toContain('git?.dirtyEntriesTruncated');

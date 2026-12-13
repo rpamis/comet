@@ -6,11 +6,11 @@
 }
 .dashboard-eval-stack {
   display: grid;
-  gap: 20px;
+  gap: var(--dashboard-gap);
   min-width: 0;
 }
 .dashboard-eval-live {
-  padding: 20px 24px;
+  padding: var(--dashboard-panel-inset);
   border: 1px solid var(--color-border);
   border-radius: 12px;
   background: var(--color-surface-warm);

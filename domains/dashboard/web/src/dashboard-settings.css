@@ -2,10 +2,6 @@
   font-family: var(--font-ui);
 }
 
-.dashboard-preferences-modal .ant-modal-header {
-  padding: 18px 24px 16px;
-}
-
 .dashboard-preferences-modal .dashboard-settings-modal-title-row > strong {
   font-family: var(--font-display);
   font-size: var(--dashboard-dialog-title-size);
@@ -66,7 +62,7 @@
 }
 
 .dashboard-preferences-modal .dashboard-settings-main {
-  padding: 24px;
+  padding: var(--dashboard-dialog-inset);
   scrollbar-gutter: stable;
 }
 
@@ -107,7 +103,7 @@
 }
 
 .dashboard-preferences-modal .dashboard-settings-panel {
-  padding: 16px 20px;
+  padding: var(--dashboard-panel-inset);
   border: 1px solid var(--color-border);
   border-radius: 12px;
   background: var(--color-bg);
@@ -151,12 +147,12 @@
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px 24px;
-  padding-block: 3px 18px;
+  padding-block: 0 var(--dashboard-gap);
 }
 .dashboard-agent-setting + .dashboard-agent-setting,
 .dashboard-agent-platforms {
   border-top: 1px solid var(--color-border-soft);
-  padding-top: 18px;
+  padding-top: var(--dashboard-gap);
 }
 .dashboard-agent-settings strong {
   display: block;
@@ -320,7 +316,7 @@
 }
 
 .dashboard-preferences-modal .ant-modal-footer {
-  padding: 14px 24px;
+  padding: 12px var(--dashboard-dialog-inset);
 }
 
 .dashboard-preferences-modal .dashboard-language-panel {
@@ -414,10 +410,6 @@
 }
 
 @media (max-width: 760px) {
-  .dashboard-preferences-modal .ant-modal-header {
-    padding: 18px;
-  }
-
   .dashboard-preferences-modal .dashboard-settings-shell {
     display: flex;
     height: 100%;
