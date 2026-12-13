@@ -65,6 +65,13 @@ export interface DashboardServerOptions {
   spawnUpdateCommand?: DashboardUpdateCommand;
   agent?: DashboardAgentOptions;
   desktop?: { readonly token: string };
+  /**
+   * Returns the installed CLI version at call time. When set, the update banner
+   * compares this version against npm latest instead of the running process's
+   * bundled version. Pass a thunk so plugin processes can resolve it lazily
+   * (after ensureCodexPluginCli completes) without blocking server startup.
+   */
+  cliVersionProvider?: () => Promise<string | undefined>;
   /** 每个 MCP 进程生成的临时入口令牌，仅允许跨来源 iframe 首次导航。 */
   embedToken?: string;
 }
@@ -173,7 +180,11 @@ export async function startDashboardServer(
   const agent = createDashboardAgent(options.agent);
   const updates = desktop
     ? undefined
-    : createDashboardUpdateService(options.projectPath, options.spawnUpdateCommand);
+    : createDashboardUpdateService(
+        options.projectPath,
+        options.spawnUpdateCommand,
+        options.cliVersionProvider,
+      );
   let currentProjectPath = await fs
     .realpath(options.projectPath)
     .catch(() => path.resolve(options.projectPath));

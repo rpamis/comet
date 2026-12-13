@@ -38,33 +38,14 @@
 <a href="https://trendshift.io/repositories/38989?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-38989" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/38989" alt="rpamis%2Fcomet | Trendshift" width="250" height="55"/></a>
 </p>
 
-## 💎 Parrainage
-
 > [Vidéo sur Bilibili](https://www.bilibili.com/video/BV1y4Gi6CEo1/?spm_id_from=333.1387.homepage.video_card.click&vd_source=d22726fe6b108647dbebf1c5d8817377)
 > [Douyin](https://www.douyin.com/search/comet?aid=cd8fcc82-498b-4d59-8860-617deb719412&modal_id=7646429015808936293&type=general)
 
-Ce projet bénéficie du soutien de [Cubence](https://cubence.com?source=comet).
+## 💎 Parrainage
 
-> [Envie de figurer ici ?](mailto:benyuanming@gmail.com)
+Les particuliers et les équipes peuvent soutenir le développement de Comet, sa documentation et l’évaluation des modèles en devenant sponsors.
 
-<details open>
-<summary>Replier cette section</summary>
-
-<table width="100%">
-  <tr>
-    <td width="25%" align="center" valign="middle">
-      <a href="https://cubence.com?source=comet">
-        <img src="https://github.com/rpamis/comet/blob/master/img/Cubence.png" alt="Sponsor Cubence" width="180">
-      </a>
-    </td>
-    <td width="75%" align="left" valign="middle">
-      <p>Cubence propose une passerelle stable et performante qui regroupe les API des principaux grands modèles. Elle offre des groupes dédiés aux outils de développement tels que Claude Code et Codex, à des tarifs abordables.</p>
-      <p><a href="https://cubence.com?source=comet">Utilisez le code <code>COMET</code> pour bénéficier de 10 % de réduction sur les recharges.</a></p>
-    </td>
-  </tr>
-</table>
-
-</details>
+[Voir les niveaux de parrainage et leurs avantages](https://docs.comet.rpamis.com/en/sponsor) · [Nous contacter par e-mail au sujet du parrainage](mailto:benyuanming@gmail.com)
 
 ## Qu’est-ce que Comet ?
 
