@@ -3,6 +3,7 @@ import {
   readNodeHookArguments,
 } from '../../../platform/process/hook-command.js';
 import { readSkillWithCompat } from '../../helpers/skill-content.js';
+import { installCometProjectInstructions } from '../../../domains/skill/project-instructions.js';
 import { writeLegacyZcodeUserHook } from '../../helpers/zcode-hook-config.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { spawnSync } from 'child_process';
@@ -902,7 +903,14 @@ describe('skills', () => {
     it('installs ambient resume instructions while preserving user content', async () => {
       await fs.writeFile(path.join(tmpDir, 'AGENTS.md'), '# User\n\nKeep this.\n', 'utf-8');
 
-      await createWorkingDirs(tmpDir, 'zh-CN');
+      await createWorkingDirs(tmpDir);
+      expect(await fs.readFile(path.join(tmpDir, 'AGENTS.md'), 'utf8')).toBe(
+        '# User\n\nKeep this.\n',
+      );
+      await expect(fs.access(path.join(tmpDir, 'CLAUDE.md'))).rejects.toMatchObject({
+        code: 'ENOENT',
+      });
+      await installCometProjectInstructions(tmpDir, 'zh');
 
       const agents = await fs.readFile(path.join(tmpDir, 'AGENTS.md'), 'utf-8');
       const claude = await fs.readFile(path.join(tmpDir, 'CLAUDE.md'), 'utf-8');
@@ -967,7 +975,7 @@ describe('skills', () => {
           }
 
           await expect(
-            createWorkingDirs(tmpDir, 'en', 'docs', initialization.initializationPermit),
+            createWorkingDirs(tmpDir, 'docs', initialization.initializationPermit),
           ).rejects.toThrow(/symbolic link(?:, junction or invalid directory| or junction)/iu);
           await expect(fs.access(path.join(outsideRoot, ...escapedWrite))).rejects.toMatchObject({
             code: 'ENOENT',

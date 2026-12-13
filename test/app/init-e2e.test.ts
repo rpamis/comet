@@ -294,6 +294,7 @@ describe('comet init E2E', () => {
           platform: 'codex',
           workflow: 'classic',
           language: 'zh',
+          ambientResume: 'on',
         }),
       );
       const instructions = await fs.readFile(path.join(tmpDir, 'AGENTS.md'), 'utf8');
@@ -754,6 +755,61 @@ describe('comet init E2E', () => {
     ).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
+  it('explains the shared file impact before enabling Ambient Resume in Chinese', async () => {
+    mockExternalSuccess();
+    const { select, checkbox } = await import('@inquirer/prompts');
+    vi.mocked(select).mockResolvedValueOnce('on');
+    vi.mocked(checkbox).mockResolvedValue([]);
+    const { initCommand } = await import('../../app/commands/init.js');
+    const output = await captureTextOutput(() =>
+      initCommand(tmpDir, {
+        scope: 'project',
+        workflow: 'native',
+        language: 'zh',
+        platform: 'codex',
+        codegraph: 'skip',
+      }),
+    );
+    expect(output).toContain('在新会话中识别未完成的 Comet 任务');
+    expect(output).toContain('探针本身只读取状态，不会修改项目。');
+    expect(output).toContain('⚠ 开启后，Comet 会在项目根目录的 AGENTS.md 中添加恢复规则');
+    expect(output).toContain('使用 Claude Code 时还可能修改 CLAUDE.md');
+    expect(output).toContain('提交到 Git，其他团队成员的 Agent 也可能执行恢复探针');
+    expect(select).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: '是否开启恢复探针？',
+        choices: [
+          { name: '关闭 — 不添加恢复规则，仍可手动使用 Comet', value: 'off' },
+          { name: '开启 — 自动识别可恢复的 Comet 任务', value: 'on' },
+        ],
+        default: 'off',
+      }),
+    );
+    expect(await fs.readFile(path.join(tmpDir, 'AGENTS.md'), 'utf8')).toContain(
+      '<comet-ambient-resume>',
+    );
+    expect(
+      parse(await fs.readFile(path.join(tmpDir, '.comet/config.yaml'), 'utf8')).ambient_resume,
+    ).toBe(true);
+  });
+
+  it('leaves Classic project instructions absent when Ambient Resume is off', async () => {
+    mockExternalSuccess();
+    const { initCommand } = await import('../../app/commands/init.js');
+    const result = await captureJsonOutput(() =>
+      initCommand(tmpDir, {
+        json: true,
+        workflow: 'classic',
+        platform: 'claude',
+        ambientResume: 'off',
+      }),
+    );
+    expect(result.status).toBe('complete');
+    for (const name of ['AGENTS.md', 'CLAUDE.md']) {
+      await expect(fs.access(path.join(tmpDir, name))).rejects.toMatchObject({ code: 'ENOENT' });
+    }
+  });
+
   it('installs Ambient Resume instructions for Classic-only project init', async () => {
     mockExternalSuccess();
     await fs.mkdir(path.join(tmpDir, '.claude'), { recursive: true });
@@ -762,7 +818,13 @@ describe('comet init E2E', () => {
 
     const { initCommand } = await import('../../app/commands/init.js');
     const result = await captureJsonOutput(() =>
-      initCommand(tmpDir, { yes: true, json: true, workflow: 'classic', language: 'en' }),
+      initCommand(tmpDir, {
+        yes: true,
+        json: true,
+        workflow: 'classic',
+        language: 'en',
+        ambientResume: 'on',
+      }),
     );
 
     expect(result).toMatchObject({

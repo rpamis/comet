@@ -1165,6 +1165,7 @@ describe('update command helpers', () => {
       await updateCommand(tmpDir, {
         currentProject: true,
         platform: 'codex',
+        ambientResume: 'on',
         skipSelfUpdate: true,
         json: true,
       });
@@ -1836,6 +1837,10 @@ describe('update command helpers', () => {
     for (const project of projects) {
       const skill = path.join(project, '.claude', 'skills', 'comet');
       await fs.mkdir(skill, { recursive: true });
+      await writeProjectConfig(project, {
+        ...defaultProjectConfig('docs'),
+        ambient_resume: project === projects[0],
+      });
       await fs.writeFile(path.join(skill, 'SKILL.md'), '# Comet');
       await upsertProjectInstallation(project, [{ platform: 'claude', language: 'en' }], 'init', {
         homeDir: home,
@@ -1852,6 +1857,12 @@ describe('update command helpers', () => {
       expect(output).toContain('Updated 2 indexed project(s).');
       for (const project of projects) expect(output).toContain(project);
       expect(mockedSelect).not.toHaveBeenCalled();
+      await expect(fs.readFile(path.join(projects[0], 'AGENTS.md'), 'utf8')).resolves.toContain(
+        '<comet-ambient-resume>',
+      );
+      await expect(fs.access(path.join(projects[1], 'AGENTS.md'))).rejects.toMatchObject({
+        code: 'ENOENT',
+      });
     } finally {
       log.mockRestore();
       homedir.mockRestore();
@@ -2791,7 +2802,7 @@ describe('update command helpers', () => {
       schema: 'comet.project.v1',
       default_workflow: 'native',
       workflows: ['native', 'classic'],
-      ambient_resume: true,
+      ambient_resume: false,
       native: {
         artifact_root: 'docs',
         language: 'en',
@@ -3299,6 +3310,7 @@ describe('update command helpers', () => {
     const fakeHome = path.join(tmpDir, 'native-update-home');
     const nativeConfig = [
       'schema: comet.project.v1',
+      'ambient_resume: true',
       `change_walkthrough: ${enabled}`,
       'default_workflow: native',
       'native:',
@@ -3354,6 +3366,7 @@ describe('update command helpers', () => {
       await updateCommand(tmpDir, {
         currentProject: true,
         installMode: 'symlink',
+        ambientResume: 'on',
       });
     } finally {
       log.mockRestore();
@@ -3819,6 +3832,7 @@ describe('update command helpers', () => {
     try {
       await updateCommand(nestedDir, {
         currentProject: true,
+        ambientResume: 'on',
         installMode: 'copy',
         json: true,
         skipNpm: true,
@@ -3873,6 +3887,41 @@ describe('update command helpers', () => {
 
     expect(mockedSpawn).not.toHaveBeenCalled();
     await expect(fs.readFile(staleSkill, 'utf8')).resolves.toBe('# Stale Comet\n');
+  });
+
+  it('offers the saved Ambient Resume setting and explains the impact on teammates', async () => {
+    await writeProjectConfig(tmpDir, { ...defaultProjectConfig('docs'), ambient_resume: true });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    mockedSelect.mockResolvedValueOnce('off');
+    try {
+      await updateCommand(tmpDir, {
+        platform: 'codex',
+        currentProject: true,
+        skipSelfUpdate: true,
+      });
+      expect(mockedSelect).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: expect.stringContaining('Ambient Resume'),
+          choices: [
+            {
+              name: 'Off — remove existing resume instructions and use Comet manually',
+              value: 'off',
+            },
+            { name: 'On — automatically find Comet tasks you can resume', value: 'on' },
+          ],
+          default: 'on',
+        }),
+      );
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('teammates'));
+      expect(
+        parse(await fs.readFile(path.join(tmpDir, '.comet/config.yaml'), 'utf8')).ambient_resume,
+      ).toBe(false);
+      await expect(fs.access(path.join(tmpDir, 'AGENTS.md'))).rejects.toMatchObject({
+        code: 'ENOENT',
+      });
+    } finally {
+      log.mockRestore();
+    }
   });
 
   it('installs ambient resume instructions and preserves existing user AGENTS/CLAUDE rules', async () => {

@@ -75,6 +75,7 @@ describe('MiniMax Code CLI lifecycle', () => {
         'zh',
         '--codegraph',
         'skip',
+        ...(scope === 'project' ? ['--ambient-resume', 'on'] : []),
         '--yes',
       );
 

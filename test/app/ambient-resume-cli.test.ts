@@ -1,0 +1,79 @@
+import '../helpers/isolated-agent-home.js';
+import { spawnSync } from 'node:child_process';
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
+import { ensureCliBuilt } from '../helpers/ensure-cli-built.js';
+
+describe('Ambient Resume CLI', () => {
+  let root: string;
+  const teamRules = '# Team rules\r\nKeep this.\r\n';
+  const read = (name: string) => fs.readFile(path.join(root, name), 'utf8');
+  const enabled = async () => parse(await read('.comet/config.yaml')).ambient_resume;
+  const run = (...args: string[]) => {
+    const result = spawnSync(process.execPath, [path.resolve('bin/comet.js'), ...args, '--json'], {
+      cwd: root,
+      encoding: 'utf8',
+      timeout: 30_000,
+    });
+    expect(result.status, result.stderr || result.stdout).toBe(0);
+    return JSON.parse(result.stdout);
+  };
+  const init = (...args: string[]) =>
+    run(
+      'init',
+      '.',
+      '--platform',
+      'claude',
+      '--workflow',
+      'native',
+      '--codegraph',
+      'skip',
+      '--yes',
+      ...args,
+    );
+  const update = (...args: string[]) =>
+    run('update', '.', '--current-project', '--skip-self-update', ...args);
+
+  beforeAll(() => ensureCliBuilt(path.resolve('.')), 120_000);
+  beforeEach(async () => {
+    root = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-ambient-'));
+    await fs.writeFile(path.join(root, 'AGENTS.md'), teamRules);
+  });
+  afterEach(async () => {
+    await fs.rm(root, { recursive: true, force: true });
+  });
+
+  it('leaves team instructions untouched until project init opts in', async () => {
+    init();
+    expect(await read('AGENTS.md')).toBe(teamRules);
+    await expect(read('CLAUDE.md')).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await enabled()).toBe(false);
+    expect(run('resume-probe', '.', '--utterance', 'continue')).toMatchObject({
+      reasonCode: 'ambient-resume-disabled',
+    });
+    init('--ambient-resume', 'on');
+    expect(await enabled()).toBe(true);
+    expect(await read('AGENTS.md')).toContain('comet resume-probe . --stdin --json');
+    init('--ambient-resume', 'off');
+    expect(await read('AGENTS.md')).toBe(teamRules);
+    expect(await enabled()).toBe(false);
+  }, 60_000);
+
+  it('removes only managed instructions on update and remembers the choice', async () => {
+    await fs.writeFile(path.join(root, 'CLAUDE.md'), teamRules);
+    init('--ambient-resume', 'on');
+    update();
+    for (const name of ['AGENTS.md', 'CLAUDE.md']) {
+      expect((await read(name)).match(/<comet-ambient-resume>/g)).toHaveLength(1);
+    }
+    expect(update('--ambient-resume', 'off').projectInstructions.updated).toBe(2);
+    expect(await enabled()).toBe(false);
+    expect(update().projectInstructions.updated).toBe(0);
+    for (const name of ['AGENTS.md', 'CLAUDE.md']) expect(await read(name)).toBe(teamRules);
+    expect(update('--ambient-resume', 'on').projectInstructions.updated).toBe(2);
+    expect(await enabled()).toBe(true);
+  }, 60_000);
+});

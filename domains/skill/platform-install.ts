@@ -19,7 +19,6 @@ import {
 import type { InstallScope, InstallMode } from '../../platform/install/types.js';
 import { resolveArtifactLanguage } from './languages.js';
 import type { LanguageConfig, SkillLanguageId } from './languages.js';
-import { installCometProjectInstructions } from './project-instructions.js';
 import { readJsonObjectFile } from './json-object.js';
 import type { InitWorkflowSelection } from '../comet-entry/types.js';
 import {
@@ -2784,6 +2783,7 @@ async function mergeProjectConfig(
   artifactLayoutDefault: 'legacy' | 'docs' = 'docs',
   completeProjectConfig = false,
   enableClassicWorkflow = completeProjectConfig,
+  ambientResume?: boolean,
 ): Promise<void> {
   let existing: Record<string, string> = {};
   let parsedRoot: Record<string, unknown> = {};
@@ -2832,6 +2832,7 @@ async function mergeProjectConfig(
   for (const f of fields.top) {
     root[f.key] = coerceConfigScalar(existing[f.key] ?? f.def);
   }
+  if (ambientResume !== undefined) root.ambient_resume = ambientResume;
 
   // Native settings are managed only when the project already has a Native block. This lets
   // update add new Native defaults without activating Native in Classic-only installations.
@@ -2899,10 +2900,8 @@ async function mergeProjectConfig(
 
 async function createWorkingDirs(
   projectPath: string,
-  language: string = 'en',
   artifactLayout: 'legacy' | 'docs' = 'docs',
   initializationPermit?: ClassicLayoutInitializationPermit,
-  platformIds: readonly string[] = ['claude'],
 ): Promise<void> {
   const layout = await assertClassicLayoutInitializationSafe(
     projectPath,
@@ -2925,12 +2924,6 @@ async function createWorkingDirs(
     });
   }
   await checkpointClassicLayoutInitialization(projectPath, layout.initializationPermit);
-
-  await installCometProjectInstructions(
-    projectPath,
-    language === 'zh-CN' ? 'zh' : 'en',
-    platformIds,
-  );
 }
 
 export {

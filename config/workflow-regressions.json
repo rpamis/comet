@@ -2,6 +2,44 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "issue-627-ambient-resume-init",
+      "behavior": "项目初始化由用户选择是否向团队指令文件写入恢复探针。",
+      "sources": ["https://github.com/rpamis/comet/issues/627"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在 0.5.9 和 060 的 c25f6033c 中，给临时项目写入团队 AGENTS.md 后运行 comet init . --platform claude --workflow native --codegraph skip --yes --json，未选择探针也会追加恢复规则。",
+      "expected": "没有已保存设置时默认关闭，保留原文件且不新建 CLAUDE.md。显式开启后写入规则，再次初始化可关闭。",
+      "forbidden": "默认追加探针、先创建空指令文件或覆盖团队规则。",
+      "rootCause": "初始化缺省启用 ambient_resume，Classic 创建目录时也无条件安装规则。",
+      "tests": [
+        {
+          "file": "test/app/ambient-resume-cli.test.ts",
+          "namePattern": "^Ambient Resume CLI leaves team instructions untouched until project init opts in$",
+          "requiredNames": [
+            "Ambient Resume CLI leaves team instructions untouched until project init opts in"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "issue-627-ambient-resume-update",
+      "behavior": "更新可关闭恢复探针，后续更新保持关闭并保留团队规则。",
+      "sources": ["https://github.com/rpamis/comet/issues/627"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在 0.5.9 和 060 的 c25f6033c 中，初始化后手动删去 AGENTS.md 的探针块，运行 comet update . --current-project --skip-self-update --json 又会补回，命令不接受 --ambient-resume off。",
+      "expected": "关闭后移除 AGENTS.md 与 CLAUDE.md 的探针块并持久化 false。重复更新不写回，显式开启可恢复。",
+      "forbidden": "重复插入、删除用户内容或忽略已关闭的配置。",
+      "rootCause": "更新只读取原配置，命令没有修改选项，手动删除规则不改变配置。",
+      "tests": [
+        {
+          "file": "test/app/ambient-resume-cli.test.ts",
+          "namePattern": "^Ambient Resume CLI removes only managed instructions on update and remembers the choice$",
+          "requiredNames": [
+            "Ambient Resume CLI removes only managed instructions on update and remembers the choice"
+          ]
+        }
+      ]
+    },
+    {
       "id": "dashboard-git-code-preview",
       "behavior": "从 Classic 和 Native 的 Git 侧栏以及未提交文件列表打开只读代码对比。",
       "sources": ["report:2026-12-13-dashboard-git-preview"],

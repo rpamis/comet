@@ -6,6 +6,10 @@ Comet 有三条 Skill 使用路径。内置 Skill 随平台安装，由 Agent �
 flowchart LR
     Assets[双语内置 Skill 与生成 Runtime] --> Install[平台安装与更新]
     Install --> Host[Agent 平台]
+    Install -->|项目级 init 和 update| Resume[选择恢复探针]
+    Resume --> Config[.comet/config.yaml 中的 ambient_resume]
+    Resume -->|同步或移除恢复规则| Rules[AGENTS.md 和适用的 CLAUDE.md]
+    Rules --> Host
     Assets --> Desktop[桌面插件构建]
     Desktop --> Host
     Restore[comet plugin restore] -->|读取迁移备份| Install
@@ -29,6 +33,21 @@ flowchart LR
 Codex、DSH 和 Claude Code 的文件式安装迁移由 [plugin-migration.ts](../../domains/skill/plugin-migration.ts) 记录。独立 CLI 和可执行的停用回调通过 [plugin-restore.ts](../../domains/skill/plugin-restore.ts) 恢复当前发现范围内的迁移内容。ZCode 市场插件随插件启停共享 Router。切回文件式安装时，按平台提示重新启用原有的项目 Router。
 
 更新时，[文件式安装](../../domains/skill/platform-install.ts) 对照随包提供的[旧版发布内容](../../assets/retired-comet-memory.json) 清理已退役的 `comet-memory` 文件。用户自写、编辑过的同名文件或无法确认来源的链接会保留，并在更新输出中显示路径。
+
+## 项目恢复探针
+
+在团队仓库里，如果只想手动调用 `/comet`，选择关闭恢复探针。项目级 `comet init` 和 `comet update` 会在交互时说明影响并询问。也可以直接指定选择。
+
+```bash
+comet init --ambient-resume on
+comet update --current-project --ambient-resume off
+```
+
+开启后，Agent 在开始调查或修改前，如果可能有未完成的 Comet 任务，会把当前请求交给只读命令 `comet resume-probe . --stdin --json`。探针判断请求是否与已有任务相关，并返回继续位置或确认问题。探针本身不推进工作流。
+
+开启会在项目根目录创建或更新 `AGENTS.md`，规则位于 `<comet-ambient-resume>` 和 `</comet-ambient-resume>` 之间。选择 Claude Code 时还会同步 `CLAUDE.md`，已直接引用 `AGENTS.md` 或指向同一文件时避免重复。把这些规则提交到 Git 后，队友的 Agent 也可能读取并运行探针。关闭只清理这两个文件中的恢复规则，保留其他内容。若规则已提交，需要把清理后的变更也同步给团队。
+
+[初始化](../../app/commands/init.ts)和[更新](../../app/commands/update.ts)共用[恢复探针选项](../../app/commands/ambient-resume-prompt.ts)，把选择保存到 `.comet/config.yaml` 的 `ambient_resume`，并[同步项目指令](../../domains/skill/project-instructions.ts)。没有保存设置时默认关闭。使用 `--yes` 或 `--json` 时跳过询问，未指定选项则沿用项目设置。批量更新默认保留各自设置，显式指定时应用到所有选中项目。全局安装不写项目恢复规则。
 
 ## 结构化 Skill 与 Run
 

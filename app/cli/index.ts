@@ -23,6 +23,11 @@ const collect = (value: string, previous: string[]): string[] => [...previous, v
 // 顶层描述保留给帮助和命令建议；只有 argv 提到的命令组需要构造完整子树。
 // 保留所有位置的匹配，让 `help <group>`、前置选项和 `--` 仍由 Commander 解析。
 const requestedArgs = process.argv.slice(2);
+const ambientResumeOption = () =>
+  new Option(
+    '--ambient-resume <mode>',
+    'Project only. Let agents check for unfinished work with the read-only resume probe. On writes managed instructions to AGENTS.md and, for Claude Code, CLAUDE.md. Committing them can affect teammates. Off removes only those blocks. Defaults to the saved setting or off.',
+  ).choices(['on', 'off']);
 
 program
   .name('comet')
@@ -39,6 +44,7 @@ program
   .option('--overwrite', 'Overwrite manifest-managed files')
   .option('--json', 'Output as JSON')
   .option('--platform <platform>', 'Platform target to initialize')
+  .addOption(ambientResumeOption())
   .option('--custom-platform', 'Allow a project-scoped custom Claude-compatible platform target')
   .addOption(
     new Option('--codegraph <action>', 'Project CodeGraph index action').choices(['init', 'skip']),
@@ -530,6 +536,7 @@ program
   .option('--target-version <version>', 'Update to this exact Comet version without downgrading')
   .option('--json', 'Output as JSON')
   .option('--platform <platform>', 'Platform target to update')
+  .addOption(ambientResumeOption())
   .option('--custom-platform', 'Allow a project-scoped custom Claude-compatible platform target')
   .addOption(new Option('--language <lang>', 'Language for skills').choices(['en', 'zh']))
   .addOption(
