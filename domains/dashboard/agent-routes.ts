@@ -42,8 +42,8 @@ export interface DashboardAgentOptions {
 
 const disabledSettings = { enabled: false, defaultConnection: null };
 
-const isActive = ({ turn }: AgentSessionSnapshot) =>
-  turn.status === 'running' || turn.status === 'stopping';
+const isActive = ({ turn, attached }: AgentSessionSnapshot) =>
+  attached || turn.status === 'running' || turn.status === 'stopping';
 
 export function createDashboardAgent(options?: DashboardAgentOptions) {
   let agent: AgentSessionService | undefined;

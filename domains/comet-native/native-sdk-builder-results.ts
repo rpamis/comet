@@ -129,7 +129,7 @@ export function nativeBuilderRecoveryCommand(
     '--session',
     sessionId ?? '<receiving-session>',
     '--recover-result',
-    sessionId && action.claim ? action.claim.token : '<original-claim-token>',
+    !sessionId || !action.claim ? '<original-claim-token>' : action.claim.token,
     '--result',
     '<original-report.json>',
     '--project-root',

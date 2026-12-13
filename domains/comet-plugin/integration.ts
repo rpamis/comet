@@ -7,6 +7,7 @@ import {
   FileMemoryRepository,
   inspectMemoryForReading,
   memoryFilePath,
+  tryProjectMemoryFilePath,
   GitMemorySync,
   PersonalMemoryService,
   RemotePersonalMemoryService,
@@ -843,10 +844,7 @@ export async function readTaskSources(directory: string, home = os.homedir()) {
     const read = 'comet memory retrieve . --task "<task>" --json';
     if (provider.provider === 'remote') return { provider: 'remote', read };
     const base = path.join(home, '.comet', 'memory');
-    const repository = new FileMemoryRepository(base, {
-      projectKey: projectId,
-      projectName: resolveProjectName(root),
-    });
+    const repository = new FileMemoryRepository(base);
     const memory = await repository.readState();
     if (
       !memory.settings.retrievalEnabled ||
@@ -854,7 +852,7 @@ export async function readTaskSources(directory: string, home = os.homedir()) {
     )
       return disabled;
     const files = memory.projectFiles ?? {};
-    const bound = files[projectId] ?? repository.projectFileBinding()?.path;
+    const bound = files[projectId] ?? tryProjectMemoryFilePath(resolveProjectName(root));
     const projectFile =
       bound &&
       !Object.entries(files).some(

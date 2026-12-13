@@ -1,3 +1,4 @@
+import { withPromptCancellation } from './prompt-cancellation.js';
 import { randomUUID } from 'node:crypto';
 import type { AgentExecutable, LocalAgentAdapter } from './adapter.js';
 import { AgentRpc, asString, deferred, fields, record } from './agent-rpc.js';
@@ -100,7 +101,7 @@ export function piRpc(omp: boolean): LocalAgentAdapter {
     },
     transport(executable) {
       const active = new Map<string, () => Promise<void>>();
-      return {
+      return withPromptCancellation({
         executionScopes: ['platform'],
         supportsFollowUp: true,
         async listModels(cwd) {
@@ -111,7 +112,7 @@ export function piRpc(omp: boolean): LocalAgentAdapter {
             await client.rpc.dispose();
           }
         },
-        async send(context, text, emit) {
+        async send(context, text, emit, submit) {
           if (context.binding.executionScope !== 'platform')
             throw new Error('This CLI requires platform permissions.');
           const { rpc, call, state, models } = open(
@@ -207,6 +208,7 @@ export function piRpc(omp: boolean): LocalAgentAdapter {
             active.set(context.turnId, async () => {
               await call('abort');
             });
+            submit();
             const ack = await call('prompt', { message: text }, id);
             if (omp ? ack.agentInvoked === false : ack.disposition === 'handled')
               done.resolve('completed');
@@ -224,7 +226,7 @@ export function piRpc(omp: boolean): LocalAgentAdapter {
           if (!stop) throw new Error('No active Pi prompt.');
           await stop();
         },
-      };
+      });
     },
   };
 }

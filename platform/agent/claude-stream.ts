@@ -1,3 +1,4 @@
+import { withPromptCancellation } from './prompt-cancellation.js';
 import { randomUUID } from 'node:crypto';
 import { runExternalCommandAsync } from '../process/external-command.js';
 import { AgentRpc, asString, deferred, fields, record } from './agent-rpc.js';
@@ -123,11 +124,11 @@ export const claudeStream: LocalAgentAdapter = {
   },
   transport(executable) {
     const active = new Map<string, AgentRpc>();
-    return {
+    return withPromptCancellation({
       executionScopes: ['read-only'],
       supportsFollowUp: true,
       listModels: (cwd) => catalog(executable, cwd),
-      async send(context, text, emit) {
+      async send(context, text, emit, submit) {
         if (context.binding.executionScope !== 'read-only')
           throw new Error('Claude requires read-only mode.');
         const { rpc, sessionId } = open(executable, context.binding.cwd, context);
@@ -212,6 +213,7 @@ export const claudeStream: LocalAgentAdapter = {
               done.resolve();
             }
           };
+          submit();
           active.set(context.turnId, rpc);
           await rpc.writeFrame({
             type: 'user',
@@ -232,6 +234,6 @@ export const claudeStream: LocalAgentAdapter = {
         if (!rpc) throw new Error('Claude is no longer active.');
         await control(rpc, 'interrupt');
       },
-    };
+    });
   },
 };

@@ -1,3 +1,4 @@
+import { withPromptCancellation } from './prompt-cancellation.js';
 import { runExternalCommandAsync } from '../process/external-command.js';
 import { getCurrentVersion } from '../version/version.js';
 import { AgentRpc, deferred, AgentRpcError, asString, fields, record } from './agent-rpc.js';
@@ -101,7 +102,7 @@ function acpTransport(
   capabilities: AgentConnectionCapabilities,
 ): AgentTransport {
   const active = new Map<string, { rpc: AgentRpc; session: Promise<string | undefined> }>();
-  return {
+  return withPromptCancellation({
     executionScopes: launch.platform ? ['platform'] : ['read-only'],
     async listModels(cwd) {
       const rpc = new AgentRpc(executable, await launch.args(cwd), {
@@ -121,7 +122,7 @@ function acpTransport(
       }
     },
     supportsFollowUp: capabilities.multiTurn === 'supported',
-    async send(context, text, emit) {
+    async send(context, text, emit, submit) {
       const {
         binding: { cwd, executionScope },
         signal,
@@ -196,6 +197,7 @@ function acpTransport(
             emit({ type: 'message', messageId: 'acp-message', text });
           }
         };
+        submit();
         const request = rpc.request(
           'session/prompt',
           {
@@ -232,7 +234,7 @@ function acpTransport(
       if (!current || !sessionId) throw new Error('ACP no longer owns the original prompt.');
       await current.rpc.notify('session/cancel', { sessionId });
     },
-  };
+  });
 }
 
 export function probeAcp(

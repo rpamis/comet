@@ -2,6 +2,99 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "desktop-060-builder-placeholder",
+      "behavior": "Native 恢复命令的示例参数可通过发布扫描。",
+      "sources": ["report:2026-12-13-060-review"],
+      "coverageLevel": "runtime",
+      "reproduction": "060 合并提交 9b75ed3d5 上，运行 pnpm release:verify --artifact-only，扫描误报 11 个文件。",
+      "expected": "生成的 Native 命令通过扫描，并保留原始声明占位符。",
+      "forbidden": "用放宽凭据扫描规则的方式通过发布。",
+      "rootCause": "条件表达式把 token 属性和字符串占位符排成了密钥赋值形式。",
+      "tests": [
+        {
+          "file": "test/scripts/prepublish-check.test.ts",
+          "namePattern": "^prepublish security check accepts credential-free SDK modules in assets/skills/comet-native/scripts/comet-native-next\\.mjs$",
+          "requiredNames": [
+            "prepublish security check accepts credential-free SDK modules in assets/skills/comet-native/scripts/comet-native-next.mjs"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "agent-060-shared-turn",
+      "behavior": "共享数据目录的窗口保留活动会话。",
+      "sources": ["report:2026-12-13-060-review"],
+      "coverageLevel": "runtime",
+      "reproduction": "060 合并提交 9b75ed3d5 上，两个服务打开同一目录，一个发送后另一个可直接删除会话。",
+      "expected": "活动期间拒绝删除、归档和停用，原窗口能正常收到终态，随后可管理会话。",
+      "forbidden": "丢失活动会话或把别的窗口的轮次计为本窗口发起。",
+      "rootCause": "会话管理只检查当前实例的连接。",
+      "tests": [
+        {
+          "file": "test/domains/comet-agent/agent-sessions.test.ts",
+          "namePattern": "^bundled Agent session service protects a live turn from changes in another window until completion$",
+          "requiredNames": [
+            "bundled Agent session service protects a live turn from changes in another window until completion"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "agent-060-stop-before-prompt",
+      "behavior": "初始化时停止本地任务，阻止后续发送。",
+      "sources": ["report:2026-12-13-060-review"],
+      "coverageLevel": "runtime",
+      "reproduction": "060 合并提交 9b75ed3d5 上，Pi 模拟进程启动时立即停止，进程仍收到 prompt。",
+      "expected": "只收到停止终态，进程没有收到消息。",
+      "forbidden": "停止失败后继续发出消息。",
+      "rootCause": "停止处理在完成协议初始化后才注册。",
+      "tests": [
+        {
+          "file": "test/platform/agent/cli-protocols.test.ts",
+          "namePattern": "^stops during Pi initialization without submitting a prompt$",
+          "requiredNames": ["stops during Pi initialization without submitting a prompt"]
+        }
+      ]
+    },
+    {
+      "id": "issue-627-config-only-update",
+      "behavior": "只有配置的项目更新后仍需显式启用自动恢复。",
+      "sources": ["report:2026-12-13-060-review", "https://github.com/rpamis/comet/issues/627"],
+      "coverageLevel": "public-cli",
+      "reproduction": "060 合并提交 9b75ed3d5 上，旧配置没有安装目标，运行 comet update . --current-project --skip-self-update --json 后自动开启。",
+      "expected": "更新保存关闭，随后初始化保持团队规则。",
+      "forbidden": "未选择开启就写入探针。",
+      "rootCause": "没有安装目标时，配置合并漏传默认关闭选项。",
+      "tests": [
+        {
+          "file": "test/app/ambient-resume-cli.test.ts",
+          "namePattern": "^Ambient Resume CLI keeps resume opt-in when updating a config without installed targets$",
+          "requiredNames": [
+            "Ambient Resume CLI keeps resume opt-in when updating a config without installed targets"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "memory-060-global-without-project-file",
+      "behavior": "不能生成项目文件名时仍可读取全局偏好。",
+      "sources": ["report:2026-12-13-060-review", "https://github.com/rpamis/comet/issues/631"],
+      "coverageLevel": "public-cli",
+      "reproduction": "060 合并提交 9b75ed3d5 上，保存全局偏好后在 .github 和 _project 中运行 comet task . --sources --json，个人来源不可用。",
+      "expected": "返回个人资料路径，省略无法绑定的项目路径。",
+      "forbidden": "隐藏全局资料或关联其他项目文件。",
+      "rootCause": "项目文件名校验异常终止了整个个人来源定位。",
+      "tests": [
+        {
+          "file": "test/app/project-knowledge-source-references.test.ts",
+          "namePattern": "^keeps global preferences readable when the project has no valid memory filename$",
+          "requiredNames": [
+            "keeps global preferences readable when the project has no valid memory filename"
+          ]
+        }
+      ]
+    },
+    {
       "id": "memory-060-early-reading",
       "behavior": "首次实质性回复、提问和工作区选择前核对适用的偏好与规则。",
       "sources": ["report:2026-12-13-core-skill-memory"],

@@ -313,6 +313,7 @@ export interface AgentSessionService {
 
 // @public (undocumented)
 export interface AgentSessionSnapshot extends AgentSession {
+    readonly attached?: boolean;
     // (undocumented)
     readonly canReply: boolean;
     // (undocumented)

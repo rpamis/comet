@@ -52,6 +52,7 @@ export interface AgentSessionService {
 }
 
 interface Execution {
+  readonly connectionId: number;
   readonly mode: 'send' | 'observe';
   readonly controller: AbortController;
   readonly transport: AgentTransport;
@@ -183,7 +184,7 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
 
   function editableSession(id: string, operation: 'archive' | 'restore' | 'delete') {
     const session = requireSession(id, operation);
-    if (active.has(session.latestTurnId))
+    if (store.hasConnection(session.latestTurnId))
       throw new AgentSessionError(
         'active-turn',
         'Finish the active turn before changing this session.',
@@ -238,6 +239,7 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
       platformSessionId: session.platformSessionId,
       turn,
       cursor: store.cursor(session.id),
+      attached: store.hasConnection(turn.id),
       canReply: turn.status === 'running' && Boolean(active.get(turn.id)?.transport.reply),
     };
   }
@@ -310,6 +312,7 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
 
   function release(turnId: string, execution: Execution): void {
     active.delete(turnId);
+    store.detach(execution.connectionId);
     execution.controller.abort();
   }
 
@@ -372,8 +375,10 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
     turnId: string,
     transport: AgentTransport,
     mode: Execution['mode'],
+    connectionId: number,
   ): Execution {
     const execution: Execution = {
+      connectionId,
       mode,
       controller: new AbortController(),
       replies: new Map(),
@@ -387,7 +392,8 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
     if (active.get(turnId) !== execution) return;
     const current = store.turn(turnId)!;
     release(turnId, execution);
-    if (!closed) setStatus(current, 'unknown');
+    if (!closed && !isTerminal(current.status) && !store.hasConnection(turnId))
+      setStatus(current, 'unknown');
   }
 
   async function drive(
@@ -411,13 +417,13 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
     getSettings,
     setEnabled(enabled) {
       assertOpen();
-      if (!enabled && active.size > 0) {
-        throw new AgentSessionError(
-          'active-turn',
-          'Let active Agent turns finish or stop them before disabling Agent.',
-        );
-      }
       return store.transaction(() => {
+        if (!enabled && store.hasConnection()) {
+          throw new AgentSessionError(
+            'active-turn',
+            'Let active Agent turns finish or stop them before disabling Agent.',
+          );
+        }
         const settings = { ...store.settings(), enabled };
         store.saveSettings(settings);
         return settings;
@@ -450,12 +456,18 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
       return snapshot(requireSession(sessionId, 'read'));
     },
     setSessionArchived(sessionId, archived) {
-      const session = editableSession(sessionId, archived ? 'archive' : 'restore');
-      store.saveSession({ ...session, archived });
+      assertOpen();
+      store.transaction(() => {
+        const session = editableSession(sessionId, archived ? 'archive' : 'restore');
+        store.saveSession({ ...session, archived });
+      });
     },
     deleteSession(sessionId) {
-      editableSession(sessionId, 'delete');
-      store.transaction(() => store.deleteSession(sessionId));
+      assertOpen();
+      store.transaction(() => {
+        editableSession(sessionId, 'delete');
+        store.deleteSession(sessionId);
+      });
       observers.delete(sessionId);
     },
     readEvents(sessionId, afterCursor = 0) {
@@ -525,6 +537,7 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
       assertEnabled();
       if (!existing) assertAuthorized('send', binding);
       const submitted = store.transaction(() => {
+        assertEnabled();
         const receipt = input.submissionId && store.sendReceipt(input.submissionId);
         if (receipt) {
           const originalSession = requireSession(receipt.sessionId, 'send');
@@ -568,7 +581,11 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
             'archived-session',
             'Restore this conversation before sending a message.',
           );
-        if (current && !isTerminal(requireTurn(current, current.latestTurnId).status)) {
+        if (
+          current &&
+          (store.hasConnection(current.latestTurnId) ||
+            !isTerminal(requireTurn(current, current.latestTurnId).status))
+        ) {
           throw new AgentSessionError(
             'active-turn',
             'Finish or reconcile the previous Agent turn first.',
@@ -603,11 +620,11 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
         store.append(session.id, turn.id, { type: 'user-message', text });
         const sent = { sessionId: session.id, turnId };
         if (input.submissionId) store.saveSendReceipt(input.submissionId, sent);
-        return { receipt: sent, session, turn, transport };
+        return { receipt: sent, session, turn, transport, connectionId: store.attach(turnId) };
       });
       if (submitted.transport) {
         const { session, turn, transport } = submitted;
-        const execution = beginExecution(turn.id, transport, 'send');
+        const execution = beginExecution(turn.id, transport, 'send', submitted.connectionId);
         notify(session.id);
         if (active.get(turn.id) === execution)
           void drive(session, turn, execution, text).catch(() => {});
@@ -750,11 +767,21 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
       const transport = transportFor(session.binding);
       if (!transport.reconcile) return snapshot(session);
       await assertBoundWorkspace(session.binding);
-      assertEnabled();
-      const currentSession = requireSession(sessionId, 'reconcile');
-      if (currentSession.archived || active.has(turnId) || isTerminal(store.turn(turnId)!.status))
-        return snapshot(currentSession);
-      const execution = beginExecution(turnId, transport, 'observe');
+      assertOpen();
+      const connectionId = store.transaction(() => {
+        assertEnabled();
+        const current = requireSession(sessionId, 'reconcile');
+        if (
+          current.archived ||
+          current.latestTurnId !== turnId ||
+          active.has(turnId) ||
+          isTerminal(store.turn(turnId)!.status)
+        )
+          return;
+        return store.attach(turnId);
+      });
+      if (connectionId === undefined) return service.getSession(sessionId);
+      const execution = beginExecution(turnId, transport, 'observe', connectionId);
       try {
         const observed = await transport.reconcile(context(session, turn, execution), (event) =>
           onEvent(turnId, execution, event),

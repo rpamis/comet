@@ -9,7 +9,7 @@ flowchart LR
     Plugin --> Catalog[本机连接目录]
     Catalog --> Install[平台安装注册表]
     Catalog -->|按 CLI 协议选择| Adapter
-    Session --> Store[调用方数据目录中的 SQLite]
+    Session -->|会话、轮次、事件和活动连接| Store[调用方数据目录中的 SQLite]
     Session -->|原连接、目录、执行范围、模型与推理强度| Adapter[平台传输适配器]
     Adapter -->|公开事件、引用与回执| Session
     Dashboard[Dashboard 聊天] -->|会话管理、发送、答复、停止和核对| Session
@@ -25,6 +25,8 @@ flowchart LR
 5. `getSession` 返回最近一轮与事件游标，`readEvents` 读取历史，`subscribe` 先推送游标后的记录，再推送新事件。订阅回调抛错时结束该订阅。按 `turnId` 和消息 ID 拼接增量，按 `turnId` 和工具 ID 更新工具活动。工具事件可携带命令、退出码和失败详情，旧记录缺少这些字段时显示详情不可用。只保存适配器为用户提供的消息、工具活动、选项与回执。适配器自行处理凭据和私有报文。
 
 会话管理只影响当前数据目录。调用方分别授权 `archive`、`restore` 和 `delete`。`setSessionArchived(id, true)` 保留会话、平台引用和全部事件，快照的 `archived` 标记供列表分组，旧记录默认未归档。归档后可阅读，调用 `setSessionArchived(id, false)` 恢复后才可续聊。`deleteSession(id)` 在同一事务中删除本地会话、轮次、消息事件和发送回执。两种操作都不会停止运行中的任务，仍有执行或观察连接时拒绝更改。它们不会删除项目文件或通过平台适配器删除远端会话。
+
+桌面版与浏览器共享数据目录时，服务在 SQLite 中登记每个执行或观察连接的轮次和进程，断开时移除。已退出进程的记录不会阻止后续操作。快照的 `attached` 表示仍有服务连接该轮次。即使本窗口显示状态未知，也不能删除或归档该会话、停用 Agent 或切换对应工作树的分支。
 
 快照的 `canReply` 表示当前连接仍能答复原平台请求。旧会话中的工作流引用会被忽略。恢复聊天时仍使用原平台会话，工作流决定由对应 Runtime 处理。
 
@@ -54,7 +56,7 @@ sequenceDiagram
     end
 ```
 
-调用方可在 `send` 提供 `submissionId`，以相同消息和绑定核对已保存的 `sessionId` 与 `turnId`。平台答复绑定会话、轮次和原请求，以实际回执更新状态。重复提交同一已答复项返回已有结果，结果未知时等待原轮次核对。停止请求与实际终态分别保存。
+调用方可在 `send` 提供 `submissionId`，以相同消息和绑定核对已保存的 `sessionId` 与 `turnId`。平台答复绑定会话、轮次和原请求，以实际回执更新状态。重复提交同一已答复项返回已有结果，结果未知时等待原轮次核对。停止请求与实际终态分别保存。支持停止的本机适配器通过 `platform/agent/prompt-cancellation.ts` 处理初始化期间的取消。消息尚未提交时本地取消，提交后由平台确认终态。
 
 重新订阅只读取历史。服务重开时，未取得终态的轮次显示为未知。`reconcile` 使用保存的原连接及平台会话或轮次引用接回观察。若适配器无法核实，继续保留原记录。`activeTurnCount()` 统计本实例启动的轮次，`stopActiveTurns()` 请求停止这些轮次并等待平台终态。通过 `reconcile` 接回的观察继续由原执行方管理。`close()` 会通知本实例的适配器释放资源。
 

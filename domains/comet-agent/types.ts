@@ -78,6 +78,8 @@ export interface AgentSession {
 }
 
 export interface AgentSessionSnapshot extends AgentSession {
+  /** An execution or observer is attached in a service sharing this store. */
+  readonly attached?: boolean;
   readonly cursor: number;
   readonly turn: AgentTurn;
   readonly canReply: boolean;

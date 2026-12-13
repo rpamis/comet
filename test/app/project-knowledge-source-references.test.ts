@@ -214,6 +214,19 @@ it('expands shared knowledge after a worktree source edit without retiring it', 
   });
 }, 30_000);
 
+it('keeps global preferences readable when the project has no valid memory filename', async () => {
+  const { project, run, root } = await fixture();
+  run('memory', 'remember', project, '--scope', 'global', '--text', 'Answer briefly');
+  for (const name of ['.github', '_project']) {
+    const directory = path.join(root, name);
+    await fs.mkdir(directory);
+    const { personal } = run('task', directory, '--sources').sources;
+    expect(personal.provider).toBe('local');
+    expect(personal.project).toBeUndefined();
+    expect(await fs.readFile(personal.profile, 'utf8')).toContain('Answer briefly');
+  }
+}, 30_000);
+
 it('locates readable sources without running task retrieval', async () => {
   const { project, run, remember, root } = await fixture('comet reading ');
   const entry = remember();

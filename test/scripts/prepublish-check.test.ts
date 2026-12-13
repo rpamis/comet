@@ -106,6 +106,7 @@ describe('prepublish security check', () => {
   it.each([
     'domains/comet-classic/classic-application.ts',
     'domains/comet-native/native-sdk-continuation.ts',
+    'assets/skills/comet-native/scripts/comet-native-next.mjs',
     'domains/workflow-generation/artifact-verification-entry.ts',
   ])('accepts credential-free SDK modules in %s', async (source) => {
     const root = await makePackageFixture();

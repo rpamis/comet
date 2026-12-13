@@ -2,6 +2,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { openSqliteDatabase } from '../../platform/fs/sqlite.js';
+import { isProcessGone } from '../../platform/process/process-identity.js';
 import type {
   AgentEvent,
   AgentEventData,
@@ -35,6 +36,7 @@ export class AgentStore {
         'CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY, value TEXT NOT NULL);' +
           'CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, value TEXT NOT NULL);' +
           'CREATE TABLE IF NOT EXISTS turns (id TEXT PRIMARY KEY, value TEXT NOT NULL);' +
+          'CREATE TABLE IF NOT EXISTS turn_connections (id INTEGER PRIMARY KEY, turn_id TEXT NOT NULL, pid INTEGER NOT NULL);' +
           'CREATE TABLE IF NOT EXISTS events (cursor INTEGER PRIMARY KEY, session_id TEXT NOT NULL, turn_id TEXT NOT NULL, value TEXT NOT NULL);' +
           'CREATE INDEX IF NOT EXISTS agent_session_events ON events (session_id, cursor);' +
           'CREATE TABLE IF NOT EXISTS send_receipts (id TEXT PRIMARY KEY, value TEXT NOT NULL);',
@@ -63,6 +65,26 @@ export class AgentStore {
       db.exec('ROLLBACK');
       throw error;
     }
+  }
+
+  attach(turnId: string): number {
+    const result = this.open(true)!
+      .prepare('INSERT INTO turn_connections(turn_id, pid) VALUES (?, ?)')
+      .run(turnId, process.pid);
+    return Number(result.lastInsertRowid);
+  }
+
+  detach(id: number): void {
+    this.open(true)!.prepare('DELETE FROM turn_connections WHERE id = ?').run(id);
+  }
+
+  hasConnection(turnId?: string): boolean {
+    const db = this.open(false);
+    if (!db) return false;
+    const rows = turnId
+      ? db.prepare('SELECT pid FROM turn_connections WHERE turn_id = ?').all(turnId)
+      : db.prepare('SELECT DISTINCT pid FROM turn_connections').all();
+    return rows.some(({ pid }) => pid === process.pid || !isProcessGone(Number(pid)));
   }
 
   settings(): AgentSettings {
@@ -102,6 +124,9 @@ export class AgentStore {
   deleteSession(id: string): void {
     const db = this.open(true)!;
     db.prepare('DELETE FROM events WHERE session_id = ?').run(id);
+    db.prepare(
+      "DELETE FROM turn_connections WHERE turn_id IN (SELECT id FROM turns WHERE json_extract(value, '$.sessionId') = ?)",
+    ).run(id);
     db.prepare("DELETE FROM turns WHERE json_extract(value, '$.sessionId') = ?").run(id);
     db.prepare("DELETE FROM send_receipts WHERE json_extract(value, '$.sessionId') = ?").run(id);
     db.prepare('DELETE FROM sessions WHERE id = ?').run(id);

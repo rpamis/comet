@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it } from 'vitest';
@@ -60,6 +60,24 @@ const pi = `if(!args.includes('rpc'))process.exit(2);
  if(type==='get_state')reply({sessionId:'original',isStreaming:false,isCompacting:false,model:{provider:'local',id:'one'}});
  if(type==='get_available_models')reply({models:[{id:'one',provider:'local',name:'One'}]});
  if(type==='set_model')reply({provider:frame.provider,id:frame.modelId});`;
+
+it('stops during Pi initialization without submitting a prompt', async () => {
+  const { context, transport, cwd } = await peer(
+    'pi',
+    pi +
+      `if(type==='prompt'){
+      require('node:fs').writeFileSync('submitted','yes');
+      reply({disposition:'started'});
+      send({type:'agent_settled',aborted:false});
+    }`,
+  );
+  const events: AgentTransportEvent[] = [];
+  const sent = transport!.send(context, 'do not send', (e) => events.push(e));
+  const [stop, send] = await Promise.allSettled([transport!.stop!(context), sent]);
+  expect(await readdir(cwd)).not.toContain('submitted');
+  expect([stop.status, send.status]).toEqual(['fulfilled', 'fulfilled']);
+  expect(events).toEqual([{ type: 'terminal', status: 'stopped' }]);
+});
 
 it('connects Oh My Pi through RPC and waits for its own settled prompt', async () => {
   const { context, details, transport, cwd } = await peer(

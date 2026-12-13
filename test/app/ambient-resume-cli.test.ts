@@ -46,6 +46,27 @@ describe('Ambient Resume CLI', () => {
     await fs.rm(root, { recursive: true, force: true });
   });
 
+  it('keeps resume opt-in when updating a config without installed targets', async () => {
+    await fs.mkdir(path.join(root, '.comet'));
+    await fs.writeFile(path.join(root, '.comet/config.yaml'), 'native:\n  language: en\n');
+    update();
+    expect(await enabled()).toBe(false);
+    init();
+    expect(await read('AGENTS.md')).toBe(teamRules);
+  }, 60_000);
+
+  it('preserves an explicit resume choice without installed targets', async () => {
+    await fs.mkdir(path.join(root, '.comet'));
+    await fs.writeFile(
+      path.join(root, '.comet/config.yaml'),
+      'ambient_resume: true\nnative:\n  language: en\n',
+    );
+    update();
+    expect(await enabled()).toBe(true);
+    update('--ambient-resume', 'off');
+    expect(await enabled()).toBe(false);
+  }, 60_000);
+
   it('leaves team instructions untouched until project init opts in', async () => {
     init();
     expect(await read('AGENTS.md')).toBe(teamRules);

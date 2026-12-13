@@ -6,7 +6,7 @@ All notable changes to @rpamis/comet will be documented in this file.
 
 ### Added
 
-- **Agent session plugin**: Explicitly enable the bundled headless Agent service to send messages through a trusted adapter. Sessions preserve their original project, worktree, connection, and event history when defaults change.
+- **Agent session plugin**: Explicitly enable the bundled headless Agent service to send messages through a trusted adapter. Sessions preserve their original project, worktree, connection, and event history when defaults change. Desktop and browser windows sharing session data protect active chats from deletion, archiving, and branch changes. Stopping a supported CLI during startup cancels the message before submission.
 - **Agent platform connections**: Browse and check all 39 Comet installation platforms from the Agent plugin. Bundled platform logos identify connections in Settings and Chat, even offline. Use Codex, Claude Code, compatible ACP agents, Pi, Oh My Pi, or ZCode from Chat. Connection checks distinguish missing executables, sign-in requirements, missing default models, and unavailable integrations. Codex starts read-only and offers workspace write. Claude Code uses read-only tools. Connections using local CLI permissions require confirmation before the first message.
 
 - **Dashboard Git previews**: Open changed files and recent commits in Classic and Native to review syntax-highlighted inline or side-by-side diffs and full files. Inspect staged and unstaged edits separately without changing the working tree or index.

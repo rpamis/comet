@@ -1,3 +1,4 @@
+import { withPromptCancellation } from './prompt-cancellation.js';
 import { getCurrentVersion } from '../version/version.js';
 import { redactCommandOutput } from '../process/redact-command-output.js';
 import {
@@ -201,7 +202,7 @@ export const codexAppServer: LocalAgentAdapter = {
   },
   transport(executable: AgentExecutable) {
     const active = new Map<string, { rpc: AgentRpc; turn: Promise<TurnReference | undefined> }>();
-    return {
+    return withPromptCancellation({
       executionScopes: codexAppServer.executionScopes,
       supportsFollowUp: true,
       async listModels(cwd) {
@@ -216,7 +217,7 @@ export const codexAppServer: LocalAgentAdapter = {
           await rpc.dispose();
         }
       },
-      async send(context, text, emit) {
+      async send(context, text, emit, submit) {
         const {
           binding: { cwd, executionScope },
           signal,
@@ -291,6 +292,7 @@ export const codexAppServer: LocalAgentAdapter = {
           const observe = observeTurn(rpc, emit, completion.resolve, reference.resolve);
           const queued: RpcMessage[] = [];
           rpc.onMessage = (message) => queued.push(message);
+          submit();
           const turnResult = await rpc.request('turn/start', {
             threadId,
             model: context.model,
@@ -359,6 +361,6 @@ export const codexAppServer: LocalAgentAdapter = {
           await rpc.dispose();
         }
       },
-    };
+    });
   },
 };

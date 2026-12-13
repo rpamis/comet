@@ -103,6 +103,52 @@ describe('bundled Agent session service', () => {
     return service;
   }
 
+  it('protects a live turn from changes in another window until completion', async () => {
+    const owner = enabled();
+    const other = open();
+    const { sessionId, turnId } = await owner.send(first());
+    const busy = expect.objectContaining({ code: 'active-turn' });
+    expect(() => other.deleteSession(sessionId)).toThrow(busy);
+    expect(() => other.setSessionArchived(sessionId, true)).toThrow(busy);
+    expect(() => other.setEnabled(false)).toThrow(busy);
+    expect(other.activeTurnCount()).toBe(0);
+    expect(other.getSession(sessionId)).toMatchObject({
+      attached: true,
+      turn: { status: 'unknown' },
+    });
+    adapter.emitters.get(turnId)!({ type: 'terminal', status: 'completed' });
+    expect(owner.activeTurnCount()).toBe(0);
+    expect(other.getSession(sessionId)).toMatchObject({
+      attached: false,
+      turn: { status: 'completed' },
+    });
+    other.setSessionArchived(sessionId, true);
+    other.deleteSession(sessionId);
+    other.setEnabled(false);
+  });
+
+  it('keeps an observer attached until its own window closes', async () => {
+    const owner = enabled();
+    const { sessionId, turnId } = await owner.send(first());
+    const observer = open({
+      resolveTransport: () => ({
+        ...adapter.transport,
+        async reconcile() {
+          return 'active' as const;
+        },
+      }),
+    });
+    await observer.reconcile(sessionId, turnId);
+    owner.close();
+    const other = open();
+    expect(() => other.deleteSession(sessionId)).toThrow(
+      expect.objectContaining({ code: 'active-turn' }),
+    );
+    observer.close();
+    expect(other.getSession(sessionId).attached).toBe(false);
+    other.deleteSession(sessionId);
+  });
+
   it('archives, restores and deletes only the selected local session across restarts', async () => {
     const service = enabled();
     const firstSend = await service.send({ ...first(), submissionId: 'receipt-one' });

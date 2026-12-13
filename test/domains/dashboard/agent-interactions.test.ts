@@ -237,7 +237,16 @@ describe('Dashboard Agent interactions', () => {
     expect(await readFile(file, 'utf8')).toBe('base');
     await chat();
     expect((await change('main', 'feature/chat')).body.code).toBe('active-turn');
+    const owner = server;
+    try {
+      await start();
+      expect(server.activeTurnCount()).toBe(0);
+      expect((await change('main', 'feature/chat')).body.code).toBe('active-turn');
+    } finally {
+      await owner.close();
+    }
     expect(git('branch', '--show-current')).toBe('feature/chat');
+    expect((await change('main', 'feature/chat')).status).toBe(200);
   });
 
   it('keeps model discovery scoped to enabled connections and rejects unsupported overrides', async () => {

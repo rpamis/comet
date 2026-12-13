@@ -1491,9 +1491,12 @@ async function updateSingleProject(
         projectConfigDocument?.native?.language ?? projectConfigDocument?.classic?.language,
       ),
   );
-  const ambientResume = projectTarget
-    ? await projectAmbientResume(options, projectLanguageId, projectConfigDocument, scopeMode)
-    : options.ambientResume === 'on';
+  const ambientResume = await projectAmbientResume(
+    projectTarget ? options : { ...options, yes: true },
+    projectLanguageId,
+    projectConfigDocument,
+    scopeMode,
+  );
   let projectInstructionsUpdated = 0;
   const syncProjectInstructions = async (): Promise<void> => {
     const instructions = await syncCometProjectInstructions(
@@ -1517,7 +1520,7 @@ async function updateSingleProject(
       classicArtifactLayout,
       true,
       classicProject,
-      options.ambientResume ? ambientResume : undefined,
+      ambientResume,
     );
     if (nativeProject || classicProject) await ensureCometProjectGitignore(projectPath);
     log(`  ${t(lang, 'configMerged')}`);
