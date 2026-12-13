@@ -9,6 +9,8 @@ Classic has five phases: Open → Design → Build → Verify → Archive. OpenS
 
 ## 1. Resolve the Target and Workspace
 
+Before the first substantive reply, question or workspace choice, check the profile, project preferences and project rules. If sources, settings or conditions are unclear, use `comet task . --sources --json`. Skip `disabled` sources and check `conditions`. Apply [relevant lessons](../comet/reference/memory.md). If memory changes a decision, avoids a question or conflicts with instructions, explain once and do not quote private records. Preferences never grant permission.
+
 For a new task or host change, perform the [host capability check](../comet/reference/host-check.md) before approving Open. When execution configuration changes, check only capabilities required by the new strategy.
 
 Before starting or resuming, resolve artifact paths with `comet-classic/reference/classic-layout.md` and follow “CLI Bootstrap” in `comet-classic/reference/scripts.md`. Use the public Comet CLI and its OpenSpec adapter. Read only sections needed for the current action; reuse valid instructions already in context.
@@ -36,9 +38,9 @@ Select a new full change's workspace before Open creates artifacts. Full-workflo
 
 Reuse results and context for the same tasks. Follow returned state and `agent.continuation`; query only for missing fields, workspace or external changes, or lost recovery context. Choose checks by risk; Verify owns the final integrated review.
 
-On workspace/phase entry, phase changes, Agent handoff or recovery, follow [Task Context and Artifact Language](reference/scripts.md#task-context-and-artifact-language). Read missing preferences and rules. Use `contextRequest` only for explicit retrieval. Use the configured artifact language and expand only missing Context Manifest content. Report actual usage outcomes and save a checkpoint at task end.
+On workspace or phase changes, handoff or recovery, follow [Task Context and Artifact Language](reference/scripts.md#task-context-and-artifact-language). Fill gaps and use the configured language. Only explicit retrieval needs `contextRequest`, Context Manifest expansion or usage feedback. Save a final checkpoint.
 
-Project experience and personal preferences are stored separately. When a past lesson might save investigation, look it up using [Task Context and Artifact Language](reference/scripts.md#task-context-and-artifact-language). After a fix passes verification, use `comet knowledge remember` if the lesson is worth reusing. Use `comet memory remember` for preferences the user explicitly asks you to remember long term. Never save task summaries, progress, command output, or test results in Personal Memory.
+Project experience and personal preferences are stored separately. Check past lessons when useful. Save reusable verified fixes with `comet knowledge remember` and explicit long-term preferences with `comet memory remember`. Never save task summaries, progress, command output or test results in Personal Memory.
 
 - new full / open: `/comet-open`: clarify scope, create required artifacts, and obtain the user's review and confirmation
 - design: `/comet-design`: resolve technical tradeoffs and confirm the formal design

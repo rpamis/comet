@@ -60,8 +60,9 @@ Native SDK 的当前 Git 分支与 Run 的绑定不一致时，Hook 拒绝写源
 
 只有当前仓库存在 `.comet/config.yaml` 且用户正在使用 Comet 时，才执行以下投递；普通未启用 Comet 的仓库保持中立，不创建文件、不阻止工具调用：
 
-- 先核对适用偏好和项目规则。已知路径直接读，来源不明用 `comet task . --sources --json` 定位，遵守停用设置。短文件直读，长文件按标题或搜索定位，沿 `MEMORY.md` 链接查原文。远程按需调用 CLI。切换阶段、交接或恢复只补缺失内容。旧版或显式查询返回 `contextDelivery` 时复用 `context[].text`。显式 `comet task` 的 Context Manifest 摘要可用 `--expand-context "<id>"` 展开。
-- `<active_policies>` 中的 `<verification command="...">` 必须加入当前 Verify 的实际检查并记录真实结果；未成功执行的命令不得把策略视为强制执行。
+- 首次实质性回复、提问或选择工作区前，先核对个人画像、项目偏好和项目规则。缺少当前工作区最新的来源、开关或适用条件时用 `comet task . --sources --json` 定位，跳过 `disabled`。只读返回的个人文件并核对 `conditions`，有 `personal.read` 时用它补查，不沿用旧路径。按 `knowledge.include` 选读团队文档，沿 `MEMORY.md` 链接查原文。远程按需调用 CLI。切换阶段、交接或恢复只补缺失内容。偏好不代替授权。
+- 记忆改变决定、避免重复提问或产生冲突时，简短说明一次依据，不复述私人记录。Verify 前核对经验文件的 `verification` 和 `knowledge.enforced` 指向的策略，执行适用且已获授权的检查并记录实际结果。旧版或显式查询返回 `contextDelivery` 时复用 `context[].text`。显式 `comet task` 的 Context Manifest 摘要可用 `--expand-context "<id>"` 展开。
+- 将 `<active_policies>` 中的 `<verification command="...">` 纳入本次 Verify，执行前核对适用范围和授权。记录实际结果或未执行原因，未通过的命令不得把策略设为强制执行。
 - 确认偏好或协作习惯可复用时，用 `comet memory remember` 保存。先用 `comet memory retrieve` 查找匹配条目，有匹配项就用 `comet memory correct` 更新，或用 `comet memory forget` 移除已失效的条目。个人记忆不含任务摘要、实现进展、命令输出或测试结果。
 - 任务结束前把本次验证过、后续可复用的项目经验写入项目记忆：`comet knowledge remember <project-root> --title "<简明标题>" --text "<现象、做法、验证结果>" --type <fact|decision|pattern|procedure|constraint|failure-resolution> --json`。同一标题默认更新同一条记忆，不重复建新条目；没有可复用经验时跳过，任务摘要、一次性命令输出和未验证的猜测不得写入。优先从项目记忆索引读取原文，显式查询时也可用同一任务参数追加 `--expand-context "project-memory:<slug>"` 展开。
 - 用 `comet task --complete` 记录当前 workflow 和 change 的完成状态。有可复用经验时，用 `comet knowledge remember` 保存。

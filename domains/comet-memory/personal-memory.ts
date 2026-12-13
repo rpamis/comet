@@ -1137,23 +1137,62 @@ function parseMarkdown(content: string): MarkdownBullet[] {
   return bullets;
 }
 
-/** Markdown bullets are editable. Resolve selectors against the current line, never a stale offset. */
-export function memoryReadingConditions(content: string, records: readonly MemoryRecord[]) {
-  const bullets = parseMarkdown(content);
-  return records.flatMap(
-    ({ category, text, pathPatterns, taskTypes, operations, phases, state }) => {
-      if (
-        state === 'superseded' ||
-        !(pathPatterns.length || taskTypes.length || operations.length || phases.length)
-      )
-        return [];
-      const bullet = bullets.find(
-        (item) => item.category === category && item.text === text.trim(),
-      );
-      if (!bullet) return [];
-      return [{ line: bullet.line + 1, paths: pathPatterns, tasks: taskTypes, operations, phases }];
-    },
+function hasReadingConditions(record: MemoryRecord) {
+  return Boolean(
+    record.pathPatterns.length ||
+    record.taskTypes.length ||
+    record.operations.length ||
+    record.phases?.length,
   );
+}
+
+/** Match editable bullets the same way as reconciliation. Headings and line numbers may change. */
+export function memoryReadingConditions(content: string, records: readonly MemoryRecord[]) {
+  const byText = new Map<string, MemoryRecord[]>();
+  for (const record of records) {
+    if (record.state === 'superseded') continue;
+    const key = normalizeText(record.text);
+    const matches = byText.get(key) ?? [];
+    matches.push(record);
+    byText.set(key, matches);
+  }
+  return parseMarkdown(content).flatMap(({ category, text, line }) => {
+    const matches = byText.get(normalizeText(text)) ?? [];
+    const sameHeading = matches.filter(
+      (entry) => normalizeText(entry.category) === normalizeText(category),
+    );
+    return (sameHeading.length ? sameHeading : matches)
+      .filter(hasReadingConditions)
+      .map(({ pathPatterns: paths, taskTypes: tasks, operations, phases = [] }) => ({
+        line: line + 1,
+        paths,
+        tasks,
+        operations,
+        phases,
+      }));
+  });
+}
+
+/** A stale file needs an explicit provider read. Locating sources must not repair it or expose it. */
+export async function inspectMemoryForReading(
+  memory: MemoryRuntimeState,
+  readText: () => Promise<string | null>,
+  scope: MemoryScope,
+  projectKey?: string,
+) {
+  const records = memory.records.filter((entry) => scopeMatches(entry, { scope, projectKey }));
+  const hasTombstones = memory.tombstones?.some(
+    (entry) => entry.scope === scope && entry.projectKey === projectKey,
+  );
+  const conditional = records.some(hasReadingConditions);
+  if (!hasTombstones && !conditional) return [];
+  const content = await readText();
+  if (content === null) return null;
+  if (hasTombstones) {
+    const state = mutableState(memory);
+    if (removeTombstonedMarkdownBullets(content, state, scope, projectKey) !== content) return null;
+  }
+  return conditional ? memoryReadingConditions(content, records) : [];
 }
 
 function reconcileMarkdown(
@@ -1217,6 +1256,7 @@ function reconcileMarkdown(
           pathPatterns: matched.pathPatterns,
           taskTypes: matched.taskTypes,
           operations: matched.operations,
+          phases: matched.phases,
           source: { kind: 'user' },
         };
         state.records = replaceRecord(state.records, {

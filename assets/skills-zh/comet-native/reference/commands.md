@@ -74,7 +74,7 @@ Builder 已部分执行且原 Action 已提交 `failed` 时，保留工作区和
 
 ## 记忆接入
 
-按[按需使用与记录记忆](../../comet/reference/memory.md)直接读资料，位置不明时用 `comet task . --sources --json`。显式检索才用当前 continuation 或已领取 Action 的 `contextRequest`，无需每阶段执行。旧版或显式检索响应已有 `contextDelivery` 时，复用 `context[].text`。仅需恢复显式结果时用 `contextActions.restore`。
+按[按需使用与记录记忆](../../comet/reference/memory.md)核对本工作区的资料。来源、开关或适用条件不明时用 `comet task . --sources --json`。显式检索才用当前 continuation 或已领取 Action 的 `contextRequest`，无需每阶段执行。旧版或显式检索响应已有 `contextDelivery` 时，复用 `context[].text`。仅需恢复显式结果时用 `contextActions.restore`。
 
 若明确需要检索，由接收方用自己的稳定会话标识和用户原始请求执行任务专属 `contextRequest`，其次用 `continuation.contextRequest`。
 
@@ -90,7 +90,7 @@ comet task <project-root> --task "<用户原始请求>" --phase "<phase>" --sess
 
 交接时附上接收方的 `contextRequest`，保留用户原话、适用条件和来源；Verifier 只接收适用的验收偏好、项目约束和客观证据，不把 Builder 的自评当作结论。按平台实际可用的技能加载接口执行适用的 Skill 偏好；不可用、与当前指令冲突或不符合只读角色时说明原因。记忆已交付、Skill 已加载和实际遵循分别核对；Skill 不代替 Runtime 检查、用户授权或独立验收。获取为空或失败时，沿用明确指令继续，不循环重试，也不为检索结果变化回滚工作流阶段。
 
-若 `<active_policies>` 中包含 `<verification command="...">`，将这些命令加入当前 Verify 的检查，并记录实际结果。只有对应命令成功执行后，Runtime 才会将该策略设为强制执行。
+Verify 前，按[阅读指引](../../comet/reference/memory.md)核对经验文件的 `verification` 和 `knowledge.enforced` 指向的强制策略。把当前适用且已获授权的检查加入 Verify，记录实际结果，缺少权限或证据时说明缺口。显式查询返回 `<active_policies>` 时，同样核对其中的 `<verification command="...">`。只有命令成功执行过，对应策略才能设为强制执行。
 
 排查可能遇过的故障、核对项目惯例，或刚通过复验且经验值得复用时，参照[按需使用与记录记忆](../../comet/reference/memory.md)。
 

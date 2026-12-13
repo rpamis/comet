@@ -120,6 +120,7 @@ describe('Comet Native Skills', () => {
       expect(links).toEqual([
         '../comet/reference/change-walkthrough.md',
         '../comet/reference/host-check.md',
+        '../comet/reference/memory.md',
         '../comet/reference/platform-execution.md',
         'reference/artifacts.md',
         'reference/clarification.md',

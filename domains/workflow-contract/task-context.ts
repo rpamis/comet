@@ -35,8 +35,12 @@ export function taskContextRequest(options: {
     ],
     instruction: [
       options.language === 'zh-CN'
-        ? '先核对适用偏好和项目规则。已知路径直接读，位置或服务不明时用 comet task . --sources --json 定位，远程按需用 CLI。交接或恢复只补缺失资料。本命令仅供显式检索，无需每阶段执行。保留强制检查和授权要求。'
-        : 'Check applicable preferences and project rules. Read known files directly. Use comet task . --sources --json to locate unknown sources and query remote services on demand. On handoff or recovery, read only missing material. This request is optional. Preserve required checks and approvals.',
+        ? '首次回复和决定前核对个人画像、项目偏好和规则。来源、开关或条件不明时，在 commandArgs 指定的工作区运行 comet task . --sources --json，跳过 disabled，核对 conditions，按 personal.read 补查。交接或恢复只补缺失资料。commandArgs 仅供显式检索。保留强制检查和授权要求。'
+        : 'Before replying or deciding, check the profile, project preferences and rules. If sources, settings or conditions are unclear, run comet task . --sources --json in the workspace named in commandArgs. Skip disabled sources, check conditions and follow personal.read if present. Fill only gaps on handoff or recovery. Use commandArgs only for explicit retrieval. Preserve required checks and approvals.',
+      options.phase === 'verify' &&
+        (options.language === 'zh-CN'
+          ? '核对经验文件的 verification 和 knowledge.enforced 中适用的检查，记录实际结果。'
+          : 'Check applicable verification commands in lessons and policies from knowledge.enforced. Record actual results.'),
       options.instruction,
       options.operation &&
         (options.language === 'zh-CN'

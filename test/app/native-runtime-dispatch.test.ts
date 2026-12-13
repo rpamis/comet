@@ -68,6 +68,18 @@ describe('Claim context delivery', () => {
     expect(result.cliResponse).not.toHaveProperty('data.contextDelivery');
     expect(result.cliResponse).not.toHaveProperty('data.contextActions');
     expect(result.cliResponse).not.toHaveProperty('data.context');
+    expect(result.cliResponse).toMatchObject({
+      data: {
+        contextRequest: {
+          phase: 'build',
+          instruction: expect.stringContaining('comet task . --sources --json'),
+          commandArgs: expect.arrayContaining([root, 'builder-session']),
+        },
+      },
+    });
+    expect(result.cliResponse).not.toHaveProperty(
+      'data.activeActions.0.contextRequest.instruction',
+    );
   });
   it('delivers a scoped policy on claim and keeps its selectors for expansion and restoration', async () => {
     const { root, name, requestFile } = await builderFixture();

@@ -83,7 +83,9 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    Select[选择工作流与 Change] --> Native[Native Shape]
+    Route[按配置路由或直接进入 Skill] --> Read[首次决定前核对偏好与项目规则]
+    Read --> Select[选择 Change 和工作区]
+    Select --> Native[Native Shape]
     Select --> Classic[Classic Open]
     Native --> NB[Build]
     NB --> NV[Verify]
@@ -123,4 +125,6 @@ flowchart LR
 
 ## 任务记忆
 
-任务领取时使用返回的上下文，遇到摘要且需要正文时用原参数展开。确认可复用的偏好后，用 `comet memory remember` 保存，项目经验用 `comet knowledge remember`。任务完成只记录工作流结果和保存提醒。详见[记忆的写入与交付](memory-mechanism.zh.md)。
+首次回复、提问和选择工作区前，按[阅读指引](../../assets/skills-zh/comet/reference/memory.md)核对个人画像、当前项目偏好和项目规则。记忆改变决定时简短说明依据，不能据此跳过批准。切换工作区后重新定位，阶段、操作或目标路径明确时核对适用条件。
+
+[Native 任务包](../../domains/comet-native/native-sdk-task-command.ts)的 `task.contextRequest`、[Native 精简领取响应](../../domains/comet-native/native-sdk-continuation.ts)的 `contextRequest` 与 [Classic 当前 Action](../../domains/comet-classic/classic-sdk-output.ts) 的 `contextRequest` 共用[阅读提示](../../domains/workflow-contract/task-context.ts)。接收方在实际工作区查缺补漏。默认领取不检索正文，只有显式查询才使用其中的 `commandArgs`。确认可复用的偏好后，用 `comet memory remember` 保存，项目经验用 `comet knowledge remember`。任务完成只记录工作流结果和保存提醒。详见[记忆的写入与交付](memory-mechanism.zh.md)。

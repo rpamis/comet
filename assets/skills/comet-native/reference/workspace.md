@@ -2,6 +2,8 @@
 
 ## Create a change
 
+Check the confirmed workspace preference first. The current request, project configuration and existing bindings take precedence. Apply the preference when direct selection is allowed. When the workflow still requires confirmation, use it to recommend an allowed option and wait for the user.
+
 Choose a kebab-case name using lowercase letters, digits, and hyphens, and use the configured artifact directory. Before creation, the CLI associates branches or worktrees, reuses or recreates registered change worktrees, maintains repository-local exclusions, and checks configuration. If preparation fails, preserve created branches and directories and follow the cause and recovery advice in `preparation`.
 
 Read this section only when creating a change to choose its working directory. After creation, enter `preparation.projectRoot`. `comet init` initializes `native.language` from the selected Skill language; subsequent artifacts follow the project setting. `--language` is only for an explicit user override.
@@ -14,7 +16,7 @@ An explicit request for parallel work, simultaneous tasks, or multiple sessions 
 - Another active Native change exists.
 - The user requests parallel or isolated work without specifying how.
 
-Otherwise use Runtime's default `current`.
+Otherwise, if no workspace was specified, use the applicable confirmed preference or fall back to Runtime's default `current`.
 
 When a choice is needed, use a single-select card for workspace isolation under [question tools and modes](clarification.md#question-tools-and-modes).
 

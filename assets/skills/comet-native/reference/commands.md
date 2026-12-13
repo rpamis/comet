@@ -74,7 +74,7 @@ If `supervisor.parent.deliver`, `archive.execute`, `archive.finalize`, or `super
 
 ## Memory integration
 
-Follow the [reading guide](../../comet/reference/memory.md) to open files directly. Locate unknown sources with `comet task . --sources --json`. Use `contextRequest` only for explicit retrieval. Reuse `context[].text` from older or explicit `contextDelivery` results. Use `contextActions.restore` to recover explicit results.
+Follow the [reading guide](../../comet/reference/memory.md) to check the current workspace. If sources, settings or applicability are unclear, run `comet task . --sources --json`. Use `contextRequest` only for explicit retrieval. Reuse `context[].text` from older or explicit `contextDelivery` results. Use `contextActions.restore` to recover explicit results.
 
 For an explicit query use the task-specific `contextRequest` or fall back to `continuation.contextRequest` with the original task and the receiving session ID.
 
@@ -90,7 +90,7 @@ When the task needs full text, sources, or verification methods, run `comet task
 
 Include the receiver's `contextRequest` in handoffs, preserving the user's wording, applicability and sources. Give Verifiers applicable verification preferences, project constraints and objective evidence; do not pass Builder self-assessment as a verdict. Use the host's actual Skill loading interface for applicable Skill preferences, and explain unavailable Skills, conflicts with current instructions or incompatibility with a read-only role. Check context delivery, Skill loading and actual compliance separately. Skills do not replace Runtime checks, user authorization or independent verification. Continue with explicit instructions after empty or failed retrieval, without retry loops or workflow rollback caused by changed retrieval results.
 
-If `<active_policies>` includes `<verification command="...">`, include those commands in current Verify checks and record actual results. Runtime makes the policy mandatory only after its command executes successfully.
+Before Verify, follow the [reading guide](../../comet/reference/memory.md) to check `verification` in lesson files and the policies listed by `knowledge.enforced`. Include applicable, authorized checks in Verify and record actual results. Report missing permissions or evidence. Apply the same checks to `<verification command="...">` in an explicit `<active_policies>` result. Only a successful command can promote its policy to enforced.
 
 When troubleshooting a familiar issue, checking a project convention, or saving a reusable lesson after a fix passes verification, see [Use and save memory on demand](../../comet/reference/memory.md)..
 

@@ -2,13 +2,15 @@
 
 Read this reference only when creating a change. Existing changes use their saved workspace binding and enter the returned `projectRoot`.
 
+Check the confirmed workspace preference first. The current request, project configuration and existing bindings take precedence. Apply the preference when direct selection is allowed. When the workflow still requires confirmation, use it to recommend an allowed option and wait for the user.
+
 For explicit parallel, simultaneous, or multi-session work, select `worktree` directly without asking the three-way question again. When isolation is unspecified and parallel intent is not explicit, ask only if one of these applies:
 
 - The current directory has uncommitted work.
 - Another active Classic change already exists.
 - The user requests parallel development or isolated work without specifying how.
 
-Otherwise, use Runtime's default `current`.
+Otherwise, if no workspace was specified, use the applicable confirmed preference or fall back to Runtime's default `current`.
 
 When needed, ask for one workspace isolation choice:
 

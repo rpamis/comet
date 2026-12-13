@@ -2,6 +2,8 @@
 
 ## 创建 change
 
+先核对已确认的工作区偏好。当前请求、项目配置和已有绑定优先。允许直接选择时采用适用偏好，需要用户选择时用它推荐合法选项，仍需确认后才能创建。
+
 先确定 change 名称，使用小写字母、数字和连字符（kebab-case），并采用配置指定的产物目录。创建前，CLI 会关联分支或 worktree，复用或重建已登记的 change worktree，维护仓库本地排除规则，并核对配置。准备失败时，保留已创建的分支和目录，按 `preparation` 返回的原因和恢复建议处理。
 
 只在创建 change 时读取本节，确定使用哪个工作目录。创建后进入 `preparation.projectRoot`。`comet init` 会按所选 Skill 的语言初始化 `native.language`；后续文档使用项目配置中的语言，只有用户明确要求改用其他语言时，才传入 `--language`。
@@ -14,7 +16,7 @@ Supervisor Change 中由 `readyChildren` 返回的子任务固定使用独立 `w
 - 已有其他 active Native change；
 - 用户要求并行开发或隔离工作，但没有指定方式。
 
-没有这些情况时使用 Runtime 默认的 `current`。
+没有这些情况且未指定工作区时，采用适用的已确认偏好，否则使用 Runtime 默认的 `current`。
 
 需要询问时，按[提问方式与模式](clarification.md#提问方式与模式)用单选卡收集工作区隔离选择。
 

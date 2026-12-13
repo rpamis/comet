@@ -297,6 +297,19 @@ it('keeps Classic CLI history out of compact tool replies while preserving curre
       sessionId: 'fixture-verifier',
       claimToken: 'fixture-verifier-claim',
     });
+    expect(verifying.data).not.toHaveProperty('contextDelivery');
+    expect(verifying.data).not.toHaveProperty('context');
+    const guidance = verifying.data.continuation.current.actions[0].contextRequest;
+    expect(guidance).toMatchObject({
+      phase: 'verify',
+      operation: 'verify',
+      commandArgs: expect.arrayContaining([project, 'fixture-verifier']),
+      instruction: expect.stringContaining('comet task . --sources --json'),
+    });
+    expect(guidance.instruction).toContain('conditions');
+    expect(guidance.instruction).toContain('disabled');
+    expect(guidance.instruction).toContain('personal.read');
+    expect(guidance.instruction).toContain('knowledge.enforced');
     await recordCheck('verify behavior', [
       '-e',
       'require("node:assert").strictEqual(require("./result.cjs"), 1)',

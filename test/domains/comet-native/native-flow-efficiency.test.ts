@@ -112,6 +112,9 @@ describe('Native flow efficiency plan', () => {
       };
       const view = projectNativeSupervisorTask(task, 'parent', '/fixture/parent');
       expect(view.contextRequest.phase).toBe(role === 'verifier' ? 'verify' : 'build');
+      expect(view.contextRequest.operation).toBe(role === 'verifier' ? 'verify' : 'edit');
+      expect(view.contextRequest.instruction).toContain('conditions');
+      expect(view.contextRequest.instruction).toContain('disabled');
       expect(view.contextRequest.commandArgs).toContain('/fixture/child');
       expect(view.contextRequest.commandArgs).not.toContain('/fixture/parent');
       expect(task).not.toHaveProperty('contextRequest');

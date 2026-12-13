@@ -10,7 +10,9 @@ Project Knowledge helps the Agent understand the repository, check sources and r
 
 ## Direct reading
 
-Start with project guidance, current specs and architecture docs. Use `comet task . --sources --json` to locate unknown sources. Check `knowledge.specs` for current specs and `archives` for history. Search the MEMORY.md file under `knowledge.index` and follow relative links. Skip disabled sources. Use list, query and get for database and remote records. Report remote failures.
+Start with project guidance, current specs and architecture docs. Use `comet task . --sources --json` for unknown sources. Check `knowledge.specs` for current specs and `knowledge.archives` for history. For local sources, `knowledge.include` lists configured Markdown patterns whose literal file or fixed directory exists. Locating sources does not traverse directories, so a pattern may match no files. Follow relative links in the MEMORY.md file at `knowledge.index`. Skip disabled sources and report remote failures.
+
+Before Verify, check `verification` in lesson files. Use `comet knowledge list . --state enforced --json` from `knowledge.enforced` for structured policies. Check the current path, phase, operation and project evidence. Run applicable checks within the authorized scope and record actual results.
 
 ## Explicit retrieval and delivery
 

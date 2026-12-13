@@ -5,7 +5,7 @@ import { withOperationBudget, operationSignal } from '../../platform/process/ope
 import {
   createPersonalMemoryPluginDescriptor,
   FileMemoryRepository,
-  memoryReadingConditions,
+  inspectMemoryForReading,
   memoryFilePath,
   GitMemorySync,
   PersonalMemoryService,
@@ -61,6 +61,8 @@ import type { WorkflowMemoryProjectConfig } from '../workflow-contract/types.js'
 import { inspectProtectedProjectPath } from '../workflow-contract/protected-project-path.js';
 import {
   createProjectKnowledgePluginDescriptor,
+  projectKnowledgeSources,
+  readableKnowledgeIncludes,
   resolveProjectMemoryDirectory,
   PROJECT_MEMORY_INDEX_FILE,
 } from '../project-knowledge/index.js';
@@ -838,8 +840,8 @@ export async function readTaskSources(directory: string, home = os.homedir()) {
   async function personalSources() {
     if (!enabled('comet.personal-memory') || config?.memory?.retrieval === false) return disabled;
     const provider = await readPersonalMemoryConfig(home);
-    if (provider.provider === 'remote')
-      return { provider: 'remote', read: 'comet memory retrieve . --task "<task>" --json' };
+    const read = 'comet memory retrieve . --task "<task>" --json';
+    if (provider.provider === 'remote') return { provider: 'remote', read };
     const base = path.join(home, '.comet', 'memory');
     const repository = new FileMemoryRepository(base, {
       projectKey: projectId,
@@ -861,26 +863,30 @@ export async function readTaskSources(directory: string, home = os.homedir()) {
         ? bound
         : undefined;
     const conditions = [];
-    const paths: Partial<Record<'profile' | 'project', string>> = {};
+    const paths: Partial<Record<'profile' | 'project' | 'read', string>> = {};
     for (const [key, file] of [
       ['profile', memoryFilePath('global')],
       ['project', projectFile],
     ] as const) {
       if (!file || (key === 'project' && !/^projects\/[a-zA-Z0-9_.-]+\.md$/u.test(file))) continue;
+      if (memory.pendingFileProjections?.[file]) {
+        paths.read = read;
+        continue;
+      }
       const location = await locate(base, file);
       if (!location) continue;
-      paths[key] = location;
-      const scoped = memory.records.filter(
-        (r) =>
-          (key === 'profile' ? r.scope === 'global' : r.projectKey === projectId) &&
-          (r.phases.length || r.operations.length || r.taskTypes.length || r.pathPatterns.length),
+      const scoped = await inspectMemoryForReading(
+        memory,
+        () => repository.readText(file),
+        key === 'profile' ? 'global' : 'project',
+        key === 'profile' ? undefined : projectId,
       );
-      if (scoped.length)
-        conditions.push(
-          ...memoryReadingConditions((await repository.readText(file)) ?? '', scoped).map(
-            (rule) => ({ file: key, ...rule }),
-          ),
-        );
+      if (!scoped) {
+        paths.read = read;
+        continue;
+      }
+      paths[key] = location;
+      conditions.push(...scoped.map((rule) => ({ file: key, ...rule })));
     }
     return { provider: 'local', ...paths, conditions };
   }
@@ -889,19 +895,7 @@ export async function readTaskSources(directory: string, home = os.homedir()) {
     const provider = config?.knowledge?.provider ?? 'local';
     const memory = resolveProjectMemoryDirectory(root);
     const index = await locate(memory, PROJECT_MEMORY_INDEX_FILE);
-    const specs: string[] = [],
-      archives: string[] = [];
-    const workflows = config?.workflows ?? [config?.default_workflow];
-    if (config?.native && workflows.includes('native')) {
-      const base = path.posix.join(config.native.artifact_root, 'comet');
-      specs.push(base + '/specs');
-      archives.push(base + '/archive');
-    }
-    if (config?.classic && workflows.includes('classic')) {
-      const base = config.classic.artifact_layout === 'docs' ? 'docs/openspec' : 'openspec';
-      specs.push(base + '/specs');
-      archives.push(base + '/changes/archive');
-    }
+    const { roots, include } = projectKnowledgeSources(config);
     async function present(refs: string[], kind: 'file' | 'directory') {
       const existing = await Promise.all(refs.map((ref) => locate(root, ref, kind)));
       return refs.filter((_, i) => existing[i]);
@@ -909,11 +903,19 @@ export async function readTaskSources(directory: string, home = os.homedir()) {
     return {
       provider,
       index,
-      specs: await present(specs, 'directory'),
-      archives: await present(archives, 'directory'),
+      specs: await present(
+        roots.map(({ specs }) => specs),
+        'directory',
+      ),
+      archives: await present(
+        roots.map(({ archive }) => archive),
+        'directory',
+      ),
+      include: await readableKnowledgeIncludes(root, include),
       guidance: await present(['AGENTS.md', 'CONTEXT.md', 'README.md'], 'file'),
       architecture: await present(['docs/architecture'], 'directory'),
       records: 'comet knowledge list . --json',
+      enforced: 'comet knowledge list . --state enforced --json',
       read: 'comet knowledge get . --id <id> --json',
     };
   }

@@ -23,7 +23,9 @@ Forgetting keeps a tombstone to prevent the old content from returning. Roll bac
 
 ## Direct reads and explicit queries
 
-Open known files directly. Use `comet task . --sources --json` to locate `personal.profile` and `personal.project`. Scan headings or search long files. Check the file and line in `conditions` for phase, path, operation and task constraints. Locate again after edits. Skip disabled sources. For remote preferences use `comet memory retrieve . --task "<task>" --phase "<phase>" --json`.
+The Agent checks preferences before its first substantive reply, question or workspace decision. When sources, settings or conditions are unknown, use `comet task . --sources --json`. For local files, `personal.profile` points to the profile and `personal.project` to current project preferences. Check the file and line in `conditions` for phase, path, operation and task constraints. Heading, spacing and line position changes preserve the conditions. Locate again after edits or workspace changes. Skip disabled sources.
+
+If a restored file contains forgotten preferences or a saved update is pending, the locator temporarily omits that path. Use `personal.read` to run `comet memory retrieve . --task "<task>" --json` with `--phase`, `--path` and `--operation` when known. Explicit local retrieval reconciles files and records. The same command works for remote preferences. Explain significant decisions influenced by memory briefly. Memory never grants permission.
 
 Selection and budgets below apply to explicit queries.
 
@@ -39,7 +41,7 @@ Completion records the workflow result and reminds the Agent how to save reusabl
 
 ## Providers and storage
 
-Set `memory.retrieval: false` in `.comet/config.yaml` to pause automatic delivery for the project. Explicit management remains available. Select a provider and context budget in `~/.comet/config.yaml`.
+Set `memory.retrieval: false` in `.comet/config.yaml` to pause reading guidance and task retrieval for the project. Explicit management remains available. Select a provider and context budget in `~/.comet/config.yaml`.
 
 ```yaml
 personal_memory:
@@ -52,4 +54,4 @@ personal_memory:
     profile: default
 ```
 
-The local provider reads and writes `profile.md`, `projects/<project-key>.md` and local state. It reads hand edits to the Markdown. Set a private Git remote with `comet memory remote . --set <url>`. The sync command only performs Git sync. The remote provider continues to use protocol v1 for retrieval and explicit writes.
+The local provider reads and writes `profile.md` and the Markdown file bound to the project under `projects/`. You can edit both files. Worktrees can share a project binding. Repositories with the same name may use different suffixes, so use the path returned in `personal.project`. Set a private Git remote with `comet memory remote . --set <url>`. The sync command only performs Git sync. The remote provider continues to use protocol v1 for retrieval and explicit writes.

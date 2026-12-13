@@ -28,6 +28,7 @@ import {
 } from './native-sdk-acceptance-evidence.js';
 import {
   nativeSdkTaskResultTemplate,
+  nativeSdkActionProjectRoot,
   nativeSdkActionContextRequest,
   nativeSdkEvidenceInstruction,
 } from './native-sdk-continuation.js';
@@ -76,8 +77,6 @@ function activation(action: RuntimeAction) {
     action.input as {
       activation?: {
         child?: string;
-        worktree?: string;
-        integrationWorktree?: string;
         builderSessionId?: string;
         acceptance?: Array<{
           id: string;
@@ -101,19 +100,7 @@ function taskScope(run: WorkflowRun, action: RuntimeAction, projectRoot: string)
   const parent = Boolean(state.children_contract_ref) && !child;
   return {
     ...(child ? { child, scope: 'child' as const } : parent ? { scope: 'parent' as const } : {}),
-    projectRoot:
-      (action.stepId === 'supervisor.child.integration-repair'
-        ? input?.integrationWorktree
-        : input?.worktree) ??
-      input?.integrationWorktree ??
-      (parent
-        ? (
-            run.outputs['supervisor.prepare']?.value as {
-              integrationWorktree?: string;
-            }
-          )?.integrationWorktree
-        : undefined) ??
-      projectRoot,
+    projectRoot: nativeSdkActionProjectRoot(action, state, projectRoot, run),
     acceptance:
       input?.acceptance ??
       (child && state.children_contract
@@ -342,14 +329,19 @@ async function projectTaskResult(
               ),
             }
           : {}),
-        ...(claimed &&
-        verifierTask(currentTask) &&
-        builderSession(run, currentTask) !== options.sessionId
+        ...(claimed
           ? {
+              // Only independent reviewers need the existing self-contained retrieval template.
               contextRequest: nativeSdkActionContextRequest(
                 currentTask,
                 state,
                 options.projectRoot,
+                {
+                  run,
+                  includeTask:
+                    verifierTask(currentTask) &&
+                    builderSession(run, currentTask) !== options.sessionId,
+                },
               ),
             }
           : {}),
@@ -406,9 +398,7 @@ async function projectTaskResult(
     phase: state.phase,
     status: run.status === 'completed' ? 'completed' : state.status,
     workspace: {
-      projectRoot: currentTask
-        ? taskScope(run, currentTask, options.projectRoot).projectRoot
-        : options.projectRoot,
+      projectRoot: task?.projectRoot ?? options.projectRoot,
       ownerProjectRoot: options.projectRoot,
     },
     result: {

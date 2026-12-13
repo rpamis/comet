@@ -23,7 +23,9 @@ comet memory status .
 
 ## 直接阅读与显式查询
 
-已知位置直接读。需要定位时运行 `comet task . --sources --json`。本地的 `personal.profile` 是个人画像，`personal.project` 是当前项目的偏好文件。按标题或关键词选读长文。用 `conditions` 的文件标识和行号核对阶段、路径、操作和任务限制，编辑后重新定位。停用时跳过该来源。远程服务使用 `comet memory retrieve . --task "<任务>" --phase "<阶段>" --json`。
+Agent 在首次实质性回复、提问和选择工作区之前核对偏好。来源、开关或条件不明时运行 `comet task . --sources --json`。本地的 `personal.profile` 是个人画像，`personal.project` 是当前项目的偏好文件。用 `conditions` 的文件标识和行号核对阶段、路径、操作与任务限制。只改标题、空格或行号仍保留条件。编辑后或切换工作区时重新定位，跳过停用来源。
+
+如果恢复了含已遗忘偏好的旧文件，或保存的修改尚未写入 Markdown，定位结果会暂时隐藏该文件。使用 `personal.read` 给出的 `comet memory retrieve . --task "<任务>" --json` 命令读取有效记录，按已知条件补充 `--phase`、`--path` 和 `--operation`。本地显式读取会按已有规则同步文件与记录。远程来源使用相同命令。偏好影响决定时可简短说明依据，不能替代授权。
 
 以下选取与预算仅用于显式查询。
 
@@ -52,4 +54,4 @@ personal_memory:
     profile: default
 ```
 
-Local Provider 读取和写入 `profile.md`、`projects/<project-key>.md` 及本地状态，支持手动修改 Markdown。可用 `comet memory remote . --set <url>` 配置专用私有 Git 仓库，`comet memory sync` 只同步 Git。Remote Provider 保持 v1 协议，可检索和写入，发生错误时会报告实际原因。
+本地服务使用 `profile.md` 和 `projects/` 中与项目绑定的 Markdown 文件，支持手动编辑。不同 worktree 可以共享同一项目绑定。同名仓库的文件可能带有后缀，请按 `personal.project` 返回的实际路径读取。可用 `comet memory remote . --set <url>` 配置专用私有 Git 仓库，`comet memory sync` 只同步 Git。远程服务保留 v1 协议，可检索和写入，发生错误时会报告实际原因。

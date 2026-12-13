@@ -5,7 +5,9 @@ description: 'Comet Native workflow. Use when the user explicitly invokes /comet
 
 # Comet Native
 
-Identify runtime format before acting; Runtime stores requirements and acceptance in the project.
+Identify the runtime format before acting. Runtime stores requirements and acceptance in the project.
+
+Before the first substantive reply, question or workspace choice, read the profile, current project preferences and project rules. If the current sources, settings or limits on applicability are unknown, run `comet task . --sources --json`. Skip `disabled` sources and check `conditions`. Use the [reading guide](../comet/reference/memory.md) to find relevant lessons. Apply relevant preferences. When memory or a project lesson changes a decision, avoids a repeated question or conflicts with current instructions, explain once in brief and do not quote private records. Preferences never grant permission.
 
 For older SDK Actions, claim with the returned `claimRequest` template, preserving the original Run and execution identity.
 
@@ -25,7 +27,7 @@ On a new task or Agent platform change, check public CLI availability and result
 
 1. When an active change exists, continue directly if the current response supplies the workspace, task, and next step. Otherwise run `comet native select <change-name> --json` for a known name, or `comet native status --json` to discover it. Enter its `workspace.projectRoot`; ask only when workspace ownership is ambiguous. If local Run history is missing, read [fault recovery](reference/recovery.md#fault-recovery).
 2. If there is no matching active change, select isolation using [workspace selection](reference/workspace.md#create-a-change). Run `native new` with the user's original request in `--task`, without first rewriting it as a solution summary, then enter `preparation.projectRoot`. If preparation fails, preserve any branches and directories already created and address the reported cause.
-3. After entering the workspace and obtaining `phase`, retrieve applicable context using [memory integration](reference/commands.md#memory-integration). On a phase change, handoff to a new Agent, or context recovery, the receiver reads missing preferences and constraints. Use `contextRequest` only for explicit retrieval. Uninterrupted work in the same phase needs no repeated retrieval. Handle Project Memory and Personal Memory separately at task completion, then call `comet task --complete` as specified there.
+3. After entering the bound workspace and obtaining `phase`, recheck phase, path and operation conditions using [memory integration](reference/commands.md#memory-integration). Locate sources again when switching workspaces. On handoff or recovery, fill only remaining gaps. Use `contextRequest` only for explicit retrieval. Uninterrupted work in the same phase needs no repeated retrieval. Handle Project Memory and Personal Memory separately at task completion, then call `comet task --complete` as specified there.
 
 Project experience and personal preferences are stored separately. Follow [memory integration](reference/commands.md#memory-integration) to save explicit long-term preferences in Personal Memory. Never save task summaries, progress, command output, or test results as Personal Memory. Use `comet knowledge remember` for verified engineering lessons worth reusing.
 

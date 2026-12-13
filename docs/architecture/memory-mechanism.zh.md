@@ -2,15 +2,19 @@
 
 ## Agent 直接阅读
 
-Agent 开工前先查偏好和项目规则。短文件直接读，长文件按标题或搜索定位，多文件从索引选读。交接和恢复只补缺失内容。已知来源时直接打开文件。需要定位时用 [comet task . --sources --json](../../app/commands/comet-task.ts)，由[来源定位](../../domains/comet-plugin/integration.ts)读取配置和当前项目绑定。定位不请求远程、不做全文检索或交付记账。设置暂停时不再引导使用该来源，文件访问权限由平台管理。
+首次实质性回复、提问和选择工作区前，Agent 核对个人画像、当前项目偏好和规则。缺少当前工作区的来源、开关或适用条件时，用 [comet task . --sources --json](../../app/commands/comet-task.ts) [定位来源](../../domains/comet-plugin/integration.ts)。已有有效信息就直接选读，交接或恢复只补缺失内容。停用来源不提供阅读入口。平台管理文件访问权限。
+
+定位读取配置、项目绑定与本地文件，不检索语料、不请求远程、不记账，也不修复文件。[个人记忆](../../domains/comet-memory/personal-memory.ts)按当前 Markdown 行匹配适用条件。含遗忘条目或待更新的文件不返回路径，由 Agent 按 `personal.read` 显式查询。项目规范、归档和自定义 Markdown 模式与[语料发现](../../domains/project-knowledge/corpus.ts)共用配置。Verify 核对经验文件的验证命令和 `knowledge.enforced` 列出的适用策略。
 
 ```mermaid
 flowchart LR
-    Agent -->|未知位置| Sources[来源与配置]
-    Agent -->|本地| Files[个人画像、项目偏好、MEMORY.md、规范与文档]
+    Agent -->|首次决定前或工作区变化| Sources[来源、开关与条件]
+    Sources -->|有效本地资料| Files[个人画像、项目偏好、MEMORY.md、规范与团队文档]
     Files -->|按需| Text[相关段落与经验原文]
-    Agent -->|远程或结构化记录| CLI[显式查询]
+    Sources -->|待核对文件、远程或结构化记录| CLI[显式查询]
     CLI --> Provider[配置的服务]
+    Text --> Decision[结合当前证据作出决定]
+    Provider --> Decision
 ```
 
 ## 保存与显式查询
@@ -21,7 +25,7 @@ flowchart LR
 flowchart LR
     Confirm[Agent 或用户确认可复用内容] -->|个人偏好| Personal[comet memory remember]
     Confirm -->|项目经验| Project[comet knowledge remember 或 Dashboard 新增]
-    Personal --> Profile["profile.md / projects/<project-key>.md，或 Remote Provider"]
+    Personal --> Profile["profile.md 与 projects/ 下绑定的项目文件，或远程服务"]
     Project --> Files["memory/<slug>.md 和 MEMORY.md"]
     Repository[源码、文档和已验证命令] --> Extraction[确定性索引与提取]
     Extraction --> Knowledge["SQLite 项目记录或 Remote Provider"]

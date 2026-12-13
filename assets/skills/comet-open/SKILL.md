@@ -5,6 +5,8 @@ description: 'Create a Classic change, clarify its requirements, and obtain user
 
 # Comet Phase 1: Open
 
+Before the first substantive reply, question or workspace choice, read the profile, current project preferences and project rules. If the current sources, settings or limits on applicability are unknown, run `comet task . --sources --json`. Skip `disabled` sources and check `conditions`.
+
 On first entering a phase, handing off to a new Agent, or restoring context, read and follow [Task Context and Artifact Language](../comet-classic/reference/scripts.md#task-context-and-artifact-language). Check applicable preferences and rules. Read only missing information. Use `contextRequest` only for explicit retrieval.
 
 Before starting or resuming, read and follow `comet-classic/reference/classic-layout.md`. All OpenSpec CLI calls in this file must use the adapter, and all paths must use the `<classic-*>` logical roots bound by that protocol.

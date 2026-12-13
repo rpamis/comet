@@ -148,8 +148,50 @@ async function builderFixture(
   expect(confirmed.exitCode, confirmed.stdout).toBe(0);
   const builder = await cli(['next', name, '--session', 'actual-agent']);
   expect(builder.exitCode, builder.stdout).toBe(0);
-  return { root, name, cli, submit, runtime, builder: builder.envelope.data };
+  return {
+    root,
+    name,
+    cli,
+    submit,
+    runtime,
+    shape: shape.envelope.data,
+    builder: builder.envelope.data,
+  };
 }
+
+it('guides Shape, Build and same-session Verify from each claimed Native task bundle', async () => {
+  const f = await builderFixture('bundle');
+  const built = await f.submit(f.builder.task.actionId, {
+    summary: 'Implemented.',
+    addressedAcceptanceIds: ['A1'],
+    checks: [],
+    knownLimits: [],
+  });
+  expect(built.exitCode, built.stdout).toBe(0);
+  for (const [response, phase, operation] of [
+    [f.shape, 'shape', undefined],
+    [f.builder, 'build', 'edit'],
+    [built.envelope.data, 'verify', 'verify'],
+  ] as const) {
+    expect(response.task.role).toBe(phase);
+    const request = response.task.contextRequest;
+    expect.soft(request, phase).toMatchObject({
+      phase,
+      instruction: expect.stringContaining('comet task . --sources --json'),
+      commandArgs: expect.arrayContaining([f.root, '--phase', phase, '--session', 'actual-agent']),
+    });
+    expect.soft(request?.operation).toBe(operation);
+    expect.soft(request?.instruction).toContain('conditions');
+    expect.soft(request?.instruction).toContain('disabled');
+    expect.soft(request?.instruction).toContain('personal.read');
+    if (phase === 'verify') expect(request.instruction).toContain('knowledge.enforced');
+    expect(response).not.toHaveProperty('contextDelivery');
+    expect(response).not.toHaveProperty('context');
+  }
+  expect(
+    (await f.runtime.inspect(f.name)).waits.filter((wait) => wait.status === 'resolved'),
+  ).toHaveLength(1);
+}, 30000);
 
 it.each(['source', 'bundle'] as const)(
   'returns guarded Shape choices without another status query (%s)',

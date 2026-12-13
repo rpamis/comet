@@ -10,7 +10,9 @@
 
 ## 直接阅读
 
-从当前项目的指引、规范和架构入口查起。位置未知时用 `comet task . --sources --json`，按 `knowledge.specs` 查看现行规范，按 `archives` 查历史。用文件工具打开 `knowledge.index` 指向的 MEMORY.md，沿相对链接阅读经验原文。可先用 rg 搜索大索引。停用时跳过该来源。远程服务和数据库记录通过 list、query、get 按需查阅，远程失败时说明缺口。
+从当前项目的指引、规范和架构入口查起。来源未知时用 `comet task . --sources --json`，按 `knowledge.specs` 查看现行规范，按 `knowledge.archives` 查历史。本地来源的 `knowledge.include` 列出已配置且文件或固定目录存在的 Markdown 路径模式。定位不遍历目录，通配符可能没有匹配文件。沿 `knowledge.index` 指向的 MEMORY.md 中的相对链接查经验原文。停用时跳过该来源。远程查询失败时说明缺口。
+
+Verify 前检查经验文件中的 `verification`。按 `knowledge.enforced` 的 `comet knowledge list . --state enforced --json` 核对结构化强制策略。根据当前路径、阶段、操作和项目证据判断哪些命令适用，在授权范围内执行并记录结果。
 
 ## 显式检索与交付
 

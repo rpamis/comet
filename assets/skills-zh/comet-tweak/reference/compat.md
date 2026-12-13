@@ -16,7 +16,7 @@
 
 恢复已有 tweak change 时，第一项状态操作必须是 `comet state select <change-name>`；创建新 change 时，在 `.comet.yaml` 初始化成功后立即运行该命令，再进入源码写入步骤。
 
-按[按需使用与记录记忆](../../comet/reference/memory.md)直接读资料，位置不明时用 `comet task . --sources --json`。显式检索才用当前 continuation 或已领取 Action 的 `contextRequest`，无需每阶段执行。显式查询首次使用 `--context-mode snapshot`。
+按[按需使用与记录记忆](../../comet/reference/memory.md)核对本项目当前的来源、开关和适用条件，未知时用 `comet task . --sources --json`。显式检索才用当前 continuation 或已领取 Action 的 `contextRequest`，无需每阶段执行。首次显式查询用 `--context-mode snapshot`，用 `--phase "<phase>"` 指定当前阶段。
 
 - 将 `context[].text` 加入上下文。Context Manifest（`manifest` / `<context_manifest>`）只含摘要、原因和稳定 ID；需要正文、来源或验证方式时增加 `--expand-context "<id>"`。同一阶段连续执行不重复获取；路径或操作变化时用同一会话和 `--context-mode incremental`。派发子任务时交付资料位置和有效配置，接收方按需补读，偏好不能跳过配置确认或必需审查。
 - 确认某条偏好或协作习惯能在后续任务复用时，用 `comet memory remember` 保存。保存前运行 `comet memory retrieve` 查找匹配条目，有匹配项就用 `comet memory correct` 更新，或用 `comet memory forget` 移除已失效的条目。按用户确认的范围选择 `--scope global|project`，仅在确认适用阶段后使用 `--phase`。个人记忆只记录可复用的偏好与习惯。

@@ -9,6 +9,8 @@ Classic 分为 Open → Design → Build → Verify → Archive 五个阶段。O
 
 ## 1. 确定目标与工作区
 
+首次实质性回复、提问或选择工作区前，先读个人画像、当前项目偏好和项目规则。没有本项目最新的来源、开关和适用条件时，运行 `comet task . --sources --json`，跳过 `disabled`，按 `conditions` 核对适用范围。按[阅读指引](../comet/reference/memory.md)查相关项目经验。把适用偏好落实到行动中。只有记忆或项目经验改变决定、避免重复提问或产生冲突时，才向用户简短说明一次依据，不复述私人记录。偏好不能代替授权。
+
 开始新任务或更换宿主时，必须读取并执行[宿主能力核对](../comet/reference/host-check.md)，在批准 Open 前确认当前流程所需的能力。执行配置改变后，只补核对新策略需要的能力。
 
 开始或恢复前，按 `comet-classic/reference/classic-layout.md` 解析产物路径，并执行 `comet-classic/reference/scripts.md` 的“CLI 引导”。使用公开 Comet CLI 和 OpenSpec 适配器。所有参考按当前动作读取相关章节，复用上下文中仍有效的规则。

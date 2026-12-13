@@ -2,13 +2,16 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 
 import {
   FileMemoryRepository,
   PersonalMemoryService,
 } from '../../../domains/comet-memory/index.js';
-import { createDefaultCometPluginBridge } from '../../../domains/comet-plugin/integration.js';
+import {
+  createDefaultCometPluginBridge,
+  readTaskSources,
+} from '../../../domains/comet-plugin/integration.js';
 import { writeProjectMemory } from '../../../domains/project-knowledge/project-memory.js';
 import { JsonFilePluginStorageStore } from '../../../platform/fs/plugin-store.js';
 import { resolveStableProjectId } from '../../../platform/paths/project-identity.js';
@@ -21,6 +24,7 @@ import {
 async function withProject(
   run: (fixture: {
     root: string;
+    homeDirectory: string;
     cacheRoot: string;
     projectId: string;
     memories: PersonalMemoryService;
@@ -50,13 +54,69 @@ async function withProject(
     scheduleLearning: (task) => task(),
   });
   try {
-    await run({ root, cacheRoot, projectId, memories, bridge });
+    await run({ root, homeDirectory, cacheRoot, projectId, memories, bridge });
   } finally {
     await fs.rm(directory, { recursive: true, force: true });
   }
 }
 
 describe('task context retrieval', () => {
+  test('locates unrestricted preferences without reading their contents and respects pauses', async () => {
+    await withProject(async ({ root, homeDirectory, memories, projectId }) => {
+      await memories.remember({ scope: 'global', category: 'Language', text: 'Use Chinese' });
+      const read = vi.spyOn(FileMemoryRepository.prototype, 'readText');
+      try {
+        const locate = async () => (await readTaskSources(root, homeDirectory)).personal;
+        const available = await locate();
+        expect(available).toMatchObject({
+          provider: 'local',
+          profile: path.join(homeDirectory, '.comet/memory/profile.md'),
+          conditions: [],
+        });
+        expect(read).not.toHaveBeenCalledWith('profile.md');
+        await memories.pauseProjectRetrieval(projectId, true);
+        expect(await locate()).toEqual({ provider: 'disabled' });
+        await memories.pauseProjectRetrieval(projectId, false);
+        expect(await locate()).toEqual(available);
+        await memories.setRetrievalEnabled(false);
+        expect(await locate()).toEqual({ provider: 'disabled' });
+      } finally {
+        read.mockRestore();
+      }
+    }, true);
+  });
+
+  test('maps path, task and operation limits to the current lines without a phase filter', async () => {
+    await withProject(async ({ root, homeDirectory, memories }) => {
+      await memories.remember({
+        scope: 'global',
+        category: 'Reports',
+        text: 'Explain the change',
+        pathPatterns: ['src/ui/**'],
+        taskTypes: ['review'],
+        operations: ['verify'],
+      });
+      const file = path.join(homeDirectory, '.comet/memory/profile.md');
+      const edited = '# Profile\n\n## Reviews\n- Other preference\n- Explain   the change\n';
+      await fs.writeFile(file, edited);
+      const { personal } = await readTaskSources(root, homeDirectory);
+      expect(personal).toMatchObject({
+        profile: file,
+        conditions: [
+          {
+            file: 'profile',
+            line: 5,
+            paths: ['src/ui/**'],
+            tasks: ['review'],
+            operations: ['verify'],
+            phases: [],
+          },
+        ],
+      });
+      expect(await fs.readFile(file, 'utf8')).toBe(edited);
+    });
+  });
+
   test('delivers explicitly remembered task experience in the next matching context refresh', async () => {
     await withProject(async ({ bridge, memories, projectId }) => {
       const request = { task: 'Finish the login change', phase: 'verify', sessionId: 'review' };

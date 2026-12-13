@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeAll, expect, it } from 'vitest';
 import { ProjectKnowledgeLocalStore } from '../../domains/project-knowledge/local-store.js';
+import { createUserProjectKnowledgeRecord } from '../../domains/project-knowledge/records.js';
 import { openProjectKnowledgeDatabase } from '../../domains/project-knowledge/sqlite.js';
 import { defaultProjectKnowledgeStorageRoot } from '../../platform/paths/project-knowledge-storage.js';
 import { ensureCliBuilt } from '../helpers/ensure-cli-built.js';
@@ -252,6 +253,187 @@ it('locates readable sources without running task retrieval', async () => {
   expect(run('task', project, '--sources').sources.knowledge).toEqual({ provider: 'disabled' });
 }, 30000);
 
+it('preserves personal selectors after heading and whitespace edits without reconciling files', async () => {
+  const { root, project, run } = await fixture();
+  const text = 'Check narrow layouts';
+  run('memory', 'remember', project, '--text', text, '--phase', 'verify');
+  run('memory', 'remember', project, '--scope', 'global', '--text', text, '--phase', 'build');
+  const { personal } = run('task', project, '--sources').sources;
+  const state = path.join(root, '.comet/memory/.comet/runtime/memory-state.json');
+  const before = await fs.readFile(state);
+  const edited =
+    '# Preferences\r\n\r\n## Layout\r\n\r\n- Other preference\r\n- Check   narrow layouts\r\n';
+  await fs.writeFile(personal.project, edited);
+  const located = run('task', project, '--sources');
+  expect(located.sources.personal.conditions).toEqual([
+    expect.objectContaining({ file: 'profile', line: 5, phases: ['build'] }),
+    expect.objectContaining({ file: 'project', line: 6, phases: ['verify'] }),
+  ]);
+  expect(JSON.stringify(located)).not.toContain('narrow layouts');
+  expect(await fs.readFile(state)).toEqual(before);
+  expect(await fs.readFile(personal.project, 'utf8')).toBe(edited);
+  const retrieve = (phase: string) =>
+    run('memory', 'retrieve', project, '--task', text, '--phase', phase)
+      .records.filter((entry: { text: string }) => entry.text === text)
+      .map((entry: { scope: string }) => entry.scope);
+  expect(retrieve('build')).toEqual(['global']);
+  expect(retrieve('verify')).toEqual(['project']);
+  expect(run('task', project, '--sources').sources.personal.conditions).toEqual(
+    located.sources.personal.conditions,
+  );
+}, 30000);
+
+it('withholds restored forgotten files and retains safe personal sources until explicit reconciliation', async () => {
+  const { project, run, root } = await fixture();
+  const removed = run('memory', 'remember', project, '--scope', 'global', '--text', 'Use purple');
+  run('memory', 'remember', project, '--scope', 'global', '--text', 'Keep it short');
+  run('memory', 'remember', project, '--text', 'Use purple', '--phase', 'build');
+  const locate = () => run('task', project, '--sources').sources.personal;
+  const original = locate();
+  const old = await fs.readFile(original.profile, 'utf8');
+  run('memory', 'forget', project, '--id', removed.id);
+  expect(await fs.readFile(original.profile, 'utf8')).not.toContain('Use purple');
+  await fs.writeFile(original.profile, old);
+  const state = path.join(root, '.comet/memory/.comet/runtime/memory-state.json');
+  const before = await fs.readFile(state);
+  const located = locate();
+  expect(located).not.toHaveProperty('profile');
+  expect(located).toMatchObject({
+    provider: 'local',
+    project: original.project,
+    conditions: [{ file: 'project', phases: ['build'] }],
+    read: expect.stringContaining('comet memory retrieve'),
+  });
+  expect(JSON.stringify(located)).not.toContain('purple');
+  expect(await fs.readFile(original.profile, 'utf8')).toBe(old);
+  expect(await fs.readFile(state)).toEqual(before);
+  const records = run('memory', 'retrieve', project, '--task', 'Use purple', '--phase', 'verify');
+  expect(records.text).toContain('Keep it short');
+  expect(records.text).not.toContain('Use purple');
+  expect(locate()).toEqual(original);
+  expect(await fs.readFile(original.profile, 'utf8')).not.toContain('Use purple');
+}, 30000);
+
+it('does not offer a stale personal file while its replacement is pending', async () => {
+  const { project, run, root } = await fixture();
+  const record = run('memory', 'remember', project, '--text', 'Old preference');
+  const original = run('task', project, '--sources').sources.personal;
+  const old = await fs.readFile(original.project, 'utf8');
+  const stateFile = path.join(root, '.comet/memory/.comet/runtime/memory-state.json');
+  const before = JSON.parse(await fs.readFile(stateFile, 'utf8'));
+  const file = before.projectFiles[record.projectKey];
+  run('memory', 'correct', project, '--id', record.id, '--text', 'Current preference');
+  const state = JSON.parse(await fs.readFile(stateFile, 'utf8'));
+  // Crash after persisting the correction but before projecting the updated Markdown.
+  state.pendingFileProjections[file] = {
+    content: await fs.readFile(original.project, 'utf8'),
+    baseHash: before.files[file].hash,
+    projectKey: record.projectKey,
+    scope: 'project',
+    queuedAt: record.updatedAt,
+  };
+  await fs.writeFile(stateFile, JSON.stringify(state));
+  await fs.writeFile(original.project, old);
+  const located = run('task', project, '--sources').sources.personal;
+  expect(located).not.toHaveProperty('project');
+  expect(located.read).toContain('comet memory retrieve');
+  expect(await fs.readFile(original.project, 'utf8')).toBe(old);
+  const result = run('memory', 'retrieve', project, '--task', 'preference');
+  expect(result.text).toContain('Current preference');
+  expect(result.text).not.toContain('Old preference');
+  expect(run('task', project, '--sources').sources.personal).toEqual(original);
+}, 30000);
+
+it('locates configured Markdown and enforced policy commands without indexing the corpus', async () => {
+  const { project, run, cacheRoot, root } = await fixture('comet custom ');
+  const config = path.join(project, '.comet/config.yaml');
+  const relative = 'team docs/checkout.md';
+  const patterns = [
+    'team docs/**/*.md',
+    'notes/*.md',
+    'team docs/checkout.md',
+    '**/guide.md',
+    'linked/*.md',
+    'linked/external.md',
+  ];
+  const outside = path.join(root, 'external');
+  await fs.mkdir(outside);
+  await fs.writeFile(path.join(outside, 'external.md'), 'External guidelines');
+  await fs.symlink(
+    outside,
+    path.join(project, 'linked'),
+    process.platform === 'win32' ? 'junction' : 'dir',
+  );
+  await fs.mkdir(path.join(project, 'team docs'));
+  await fs.writeFile(
+    path.join(project, relative),
+    '# Checkout\nUse ORANGE_KITE payment gateway.\n',
+  );
+  await fs.appendFile(
+    config,
+    'knowledge:\n  provider: local\n  local:\n    include: ' + JSON.stringify(patterns) + '\n',
+  );
+  const result = run('task', project, '--sources');
+  expect(result.sources.knowledge).toMatchObject({
+    provider: 'local',
+    specs: ['docs/comet/specs'],
+    include: ['team docs/**/*.md', 'team docs/checkout.md', '**/guide.md'],
+    enforced: 'comet knowledge list . --state enforced --json',
+  });
+  expect(JSON.stringify(result)).not.toContain('ORANGE_KITE');
+  expect(result.context).toEqual([]);
+  const product = process.platform === 'linux' ? 'comet' : 'Comet';
+  await expect(fs.access(path.join(cacheRoot, product, 'project-knowledge'))).rejects.toMatchObject(
+    {
+      code: 'ENOENT',
+    },
+  );
+  const query = run('knowledge', 'query', project, '--task', 'ORANGE_KITE payment gateway');
+  expect(query.result.results).toContainEqual(expect.objectContaining({ source: relative }));
+  const store = new ProjectKnowledgeLocalStore({ projectRoot: project, cacheRoot });
+  const policy = createUserProjectKnowledgeRecord(
+    {
+      type: 'constraint',
+      title: 'Checkout verification',
+      summary: 'Verify the payment gateway before shipping.',
+      applicablePaths: ['src/payments/'],
+      operations: ['verify'],
+      phases: ['verify'],
+      verification: [{ command: 'node --version', expected: 'success' }],
+    },
+    store.repositoryId,
+  );
+  try {
+    await store.apply({ kind: 'upsert', record: policy });
+    expect(store.list({ state: 'enforced' })).toEqual([]);
+    execFileSync(process.execPath, ['--version'], { cwd: project, stdio: 'ignore' });
+    const verified = await store.apply({
+      kind: 'verify',
+      projectId: policy.projectId,
+      commands: ['node --version'],
+      updatedAt: new Date().toISOString(),
+    });
+    expect(verified.changed).toBe(true);
+  } finally {
+    store.close();
+  }
+  const enforced = run('knowledge', 'list', project, '--state', 'enforced').result;
+  expect(enforced.kind).toBe('list');
+  expect(enforced.records).toContainEqual(
+    expect.objectContaining({
+      id: policy.id,
+      state: 'enforced',
+      applicablePaths: policy.applicablePaths,
+      operations: policy.operations,
+      phases: policy.phases,
+      verification: policy.verification,
+    }),
+  );
+  expect(run('knowledge', 'list', project).result.records).not.toContainEqual(
+    expect.objectContaining({ id: policy.id }),
+  );
+}, 30000);
+
 it('locates local Markdown independently of both providers without contacting a remote server', async () => {
   const { root, project, run, remember } = await fixture();
   const { file } = remember();
@@ -272,6 +454,8 @@ it('locates local Markdown independently of both providers without contacting a 
       const result = run('task', project, '--sources').sources;
       expect(result.personal.provider).toBe(personal);
       expect(result.knowledge.provider).toBe(knowledge);
+      expect(result.knowledge.include).toEqual([]);
+      expect(result.knowledge.enforced).toBe('comet knowledge list . --state enforced --json');
       expect(result.knowledge.index).toBe(path.join(path.dirname(file), 'MEMORY.md'));
       expect(result.knowledge.specs).toEqual(['docs/comet/specs']);
       expect(result.knowledge.archives).toEqual([]);
