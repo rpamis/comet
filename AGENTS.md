@@ -14,6 +14,12 @@
 - 仅在任务明确涉及网站时修改独立子模块 `website` 或其引用。修改产品行为时编辑源码和构建脚本，避开本地安装副本 `.agents/skills/comet*`、`.claude/skills/comet*`、平台安装目录和测试生成目录。
 - 在 GitHub 评论或提交 PR 前须获得用户同意。使用任何 Superpowers Skill 前须获得用户明确同意。禁止直接修改 Superpowers 和 OpenSpec 的原始 Skill。
 
+## GitHub Issue
+
+向 `rpamis/comet` 提交任何 Issue 前，先查重，再按类型读取仓库默认分支 [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE/) 下的对应模板。功能请求用 `feature_request.yml`，缺陷报告用 `bug_report.yml`，提问用 `question.yml`，维护任务用 `task.yml`。
+
+通过网页、CLI 或 API 提交都要遵守模板的标题前缀、标签、字段标题和顺序。填写全部必填项，按模板选项填写下拉字段和复选框，只勾选实际完成的检查。提交后回读 Issue，核对正文和标签。
+
 ## Eval 启动授权
 
 只有用户明确要求启动 Eval 时才能执行，包括真实模型评估、容器评估场景、批量评估和重跑。只执行请求覆盖的场景、样本和轮次。扩展范围或追加轮次须有新的明确请求。
