@@ -212,4 +212,15 @@ async function start() {
     .catch(reportError);
 
   showWindow();
+  if (app.isPackaged) {
+    void dashboard.installCli().catch((error: unknown) => {
+      if (!closingService && !readyToQuit) {
+        reportError(
+          new Error(
+            `Comet CLI could not be installed: ${error instanceof Error ? error.message : String(error)}`,
+          ),
+        );
+      }
+    });
+  }
 }

@@ -1,22 +1,29 @@
 import { spawnSync } from 'node:child_process';
-import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Arch, Platform, build } from 'electron-builder';
+import { resolveNpmCommand } from '../../dist/platform/process/node-cli-command.js';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const metadata = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
 const targets = {
-  win32: [Platform.WINDOWS, 'nsis'],
-  darwin: [Platform.MAC, 'dmg'],
-  linux: [Platform.LINUX, 'deb'],
+  win32: { name: 'windows', platform: Platform.WINDOWS, targets: ['nsis'], extensions: ['exe'] },
+  darwin: { name: 'macos', platform: Platform.MAC, targets: ['dmg'], extensions: ['dmg'] },
+  linux: {
+    name: 'linux',
+    platform: Platform.LINUX,
+    targets: ['deb', 'rpm', 'AppImage'],
+    extensions: ['deb', 'rpm', 'AppImage'],
+  },
 };
-const [platform, installer] = targets[process.platform];
-const target = process.argv.includes('--dir') ? 'dir' : installer;
+const { name, platform, targets: installers, extensions } = targets[process.platform];
+const directoryOnly = process.argv.includes('--dir');
 const stage = path.join(root, '.tmp', 'desktop-' + process.platform + '-' + process.arch);
 const appDir = path.join(stage, 'shell');
 const runtime = path.join(stage, 'comet');
 const output = path.join(stage, 'installers');
+const artifactStem = `Comet-Desktop-${metadata.version}-${name}-${process.arch}`;
 
 await rm(stage, { recursive: true, force: true });
 await mkdir(appDir, { recursive: true });
@@ -39,22 +46,33 @@ await writeFile(
 for (const file of ['main.js', 'service-client.js', 'preload.cjs']) {
   await cp(path.join(root, 'dist/app/desktop', file), path.join(appDir, file));
 }
-const excluded = metadata.files.filter((file) => file.startsWith('!')).map((file) => file.slice(1));
-const included = metadata.files.filter((file) => !file.startsWith('!'));
-for (const file of [
-  ...included,
-  'LICENSE',
-  'package.json',
-  'pnpm-lock.yaml',
-  'config/dependency-patches',
-]) {
-  await cp(path.join(root, file), path.join(runtime, file), {
-    recursive: true,
-    filter: (source) => {
-      const relative = path.relative(root, source).split(path.sep).join('/');
-      return !excluded.some((pattern) => path.posix.matchesGlob(relative, pattern));
-    },
-  });
+// Use npm's pack list so local Eval logs and other ignored files stay out of desktop packages.
+const npm = resolveNpmCommand(
+  ['pack', '--dry-run', '--json', '--ignore-scripts=true', '--foreground-scripts=false'],
+  { cwd: root },
+);
+const packed = spawnSync(npm.command, npm.args, {
+  cwd: root,
+  env: { ...(npm.env ?? process.env), npm_config_ignore_scripts: 'true' },
+  encoding: 'utf8',
+  maxBuffer: 32 * 1024 * 1024,
+});
+if (packed.error) throw packed.error;
+if (packed.status !== 0)
+  throw new Error(packed.stderr || 'Unable to determine the Comet pack list.');
+const [{ files }] = JSON.parse(packed.stdout);
+const directories = new Set([runtime]);
+for (const { path: file } of files) {
+  const target = path.join(runtime, file);
+  const directory = path.dirname(target);
+  if (!directories.has(directory)) {
+    await mkdir(directory, { recursive: true });
+    directories.add(directory);
+  }
+  await cp(path.join(root, file), target);
+}
+for (const file of ['pnpm-lock.yaml', 'config/dependency-patches']) {
+  await cp(path.join(root, file), path.join(runtime, file), { recursive: true });
 }
 // Install the same locked production graph as the CLI. A hoisted tree keeps dependency
 // executables and resolution self-contained after the packaging directory is moved.
@@ -75,11 +93,11 @@ if (pnpm.status !== 0) process.exit(pnpm.status ?? 1);
 
 await build({
   projectDir: appDir,
-  targets: platform.createTarget([target], Arch[process.arch]),
+  targets: platform.createTarget(directoryOnly ? ['dir'] : installers, Arch[process.arch]),
   publish: 'never',
   config: {
     appId: 'com.rpamis.comet.desktop',
-    artifactName: 'Comet-Desktop-${version}-${os}-${arch}.${ext}',
+    artifactName: `${artifactStem}.\${ext}`,
     icon: path.join(root, 'plugin/codex/icon.png'),
     electronVersion: metadata.devDependencies.electron,
     npmRebuild: false,
@@ -102,11 +120,17 @@ await build({
       hardenedRuntime: true,
     },
     linux: {
-      target: 'deb',
+      target: ['deb', 'rpm', 'AppImage'],
       category: 'Development',
       syncDesktopName: true,
       maintainer: 'benym <benyuanming@gmail.com>',
     },
   },
 });
+if (!directoryOnly) {
+  for (const extension of extensions) {
+    const file = path.join(output, `${artifactStem}.${extension}`);
+    if (!(await stat(file)).size) throw new Error(`Empty desktop installer: ${file}`);
+  }
+}
 console.log('Comet Desktop output: ' + output);

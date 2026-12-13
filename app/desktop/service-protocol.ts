@@ -1,5 +1,6 @@
 export type DashboardRequest =
   | { action: 'start'; projectPath: string; token: string }
+  | { action: 'installCli' }
   | { action: 'openProject'; directory: string }
   | { action: 'activeTurnCount' }
   | { action: 'stopActiveTurns' }

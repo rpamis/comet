@@ -53,6 +53,9 @@ export async function launchDesktopDashboard(
     return {
       url,
       exited,
+      installCli: async () => {
+        await send({ action: 'installCli' });
+      },
       openProject: async (directory: string) =>
         (await send({ action: 'openProject', directory })) as string,
       activeTurnCount: async () => (await send({ action: 'activeTurnCount' })) as number,

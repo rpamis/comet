@@ -10,6 +10,7 @@ import {
   publishPackages,
   assertReleaseContext,
   checkReleaseCandidate,
+  desktopInstallerNames,
   publishRelease,
   prepareReleasePackages,
 } from '../../scripts/release/publish-release.mjs';
@@ -135,7 +136,13 @@ describe('release candidate and final announcement', () => {
     };
     Object.assign(env, { GITHUB_RUN_ID: '42', RELEASE_SOURCE_RUN_ID: '42' });
     const receiptDir = path.join(root, '.tmp/release');
-    await fs.mkdir(receiptDir, { recursive: true });
+    const desktop = path.join(receiptDir, 'desktop');
+    await fs.mkdir(desktop, { recursive: true });
+    await Promise.all(
+      desktopInstallerNames('0.5.4').map((name: string) =>
+        fs.writeFile(path.join(desktop, name), 'installer'),
+      ),
+    );
     await fs.writeFile(
       path.join(receiptDir, 'stage.json'),
       JSON.stringify({
@@ -166,7 +173,8 @@ describe('release candidate and final announcement', () => {
         return {
           body: "## What's Changed\n* One PR\n\n**Full Changelog**: compare-url",
         };
-      if (url.endsWith('/releases') && body) return { html_url: 'release-url' };
+      if (url.endsWith('/releases') && body) return { id: 12, draft: true };
+      if (url.endsWith('/releases/12') && body) return { html_url: 'release-url' };
       return null;
     });
     return { root, git, head, options, request };
@@ -229,16 +237,21 @@ describe('release candidate and final announcement', () => {
     ]);
   });
 
-  it('creates the announcement without assets only after all npm downloads succeed', async () => {
+  it('uploads every installer to a draft after npm verification, then publishes it', async () => {
     const { options, request, head } = await fixture();
     const names = ['@rpamis/comet', '@rpamis/comet-codex-plugin', 'comet-dsh-plugin'];
     const verified: string[] = [];
-    const transport = async (url: string, body?: unknown) => {
+    const uploads: string[] = [];
+    const transport = async (url: string, body?: unknown, method?: string) => {
       if (new URL(url).hostname === 'registry.npmjs.org') {
         const name = decodeURIComponent(new URL(url).pathname.split('/')[1]);
         return { name, version: '0.5.4', gitHead: head };
       }
-      if (url.endsWith('/releases') && body) expect(verified).toEqual(names);
+      if (url.endsWith('/releases') && body) {
+        expect(verified).toEqual(names);
+        expect(body).toMatchObject({ draft: true });
+      }
+      if (method === 'PATCH') expect(uploads).toEqual(desktopInstallerNames('0.5.4'));
       return request(url, body);
     };
     const prepare = async () => ({
@@ -249,9 +262,17 @@ describe('release candidate and final announcement', () => {
         return JSON.stringify([{ name, version: '0.5.4' }]);
       },
     });
-    await publishRelease(options, { request: transport, prepare });
+    await publishRelease(options, {
+      request: transport,
+      prepare,
+      uploadDesktopInstaller: async (id: number, file: { name: string; size: number }) => {
+        expect(id).toBe(12);
+        uploads.push(file.name);
+        return { ...file, state: 'uploaded' };
+      },
+    });
     const announcement = request.mock.calls.find(
-      ([url, body]) => url.endsWith('/releases') && body,
+      ([url, body]) => url.endsWith('/releases/12') && body,
     );
     expect(announcement?.[1]).toMatchObject({
       tag_name: '0.5.4',
@@ -259,6 +280,34 @@ describe('release candidate and final announcement', () => {
       draft: false,
     });
     expect(announcement?.[1]).not.toHaveProperty('assets');
+  });
+
+  it('rejects an incomplete desktop matrix before npm or release writes', async () => {
+    const { options, request } = await fixture();
+    await fs.unlink(
+      path.join(options.root, '.tmp/release/desktop/Comet-Desktop-0.5.4-linux-arm64.rpm'),
+    );
+    const prepare = vi.fn();
+    await expect(publishRelease(options, { request, prepare })).rejects.toThrow('linux-arm64.rpm');
+    expect(prepare).not.toHaveBeenCalled();
+    expect(request.mock.calls.some(([url, body]) => url.endsWith('/releases') && body)).toBe(false);
+  });
+
+  it('leaves a draft unpublished when a GitHub asset upload fails or returns an incomplete asset', async () => {
+    const { options, request } = await fixture();
+    for (const uploadDesktopInstaller of [
+      vi.fn().mockRejectedValue(new Error('upload failed')),
+      vi.fn(async (_id, item) => ({ ...item, state: 'starter' })),
+    ]) {
+      await expect(
+        publishRelease(options, {
+          request,
+          prepare: async () => ({ packages: [], runNpm: vi.fn() }),
+          uploadDesktopInstaller,
+        }),
+      ).rejects.toThrow(/upload failed|did not confirm desktop installer/);
+      expect(request.mock.calls.some(([url]) => url.endsWith('/releases/12'))).toBe(false);
+    }
   });
 
   it('finalizes current master with older public npm packages and no staging record', async () => {
@@ -276,7 +325,7 @@ describe('release candidate and final announcement', () => {
       'test: master advances',
     ]);
     const head = git(['rev-parse', 'HEAD']);
-    await fs.rm(path.join(options.root, '.tmp'), { recursive: true });
+    await fs.unlink(path.join(options.root, '.tmp/release/stage.json'));
     const names = ['@rpamis/comet', '@rpamis/comet-codex-plugin', 'comet-dsh-plugin'];
     const transport = async (url: string, body?: unknown) => {
       if (new URL(url).hostname === 'registry.npmjs.org')
@@ -295,6 +344,10 @@ describe('release candidate and final announcement', () => {
       },
       {
         request: transport,
+        uploadDesktopInstaller: async (_id: number, file: object) => ({
+          ...file,
+          state: 'uploaded',
+        }),
         prepare: async () => ({
           packages: names.map((name) => ({ name })),
           runNpm: async (args: string[]) =>
@@ -317,7 +370,7 @@ describe('release candidate and final announcement', () => {
 
   it('finalizes through the public CLI using version checks and downloads without rebuilding packages', async () => {
     const { root, options, head } = await fixture();
-    await fs.rm(path.join(root, '.tmp'), { recursive: true });
+    await fs.unlink(path.join(root, '.tmp/release/stage.json'));
     const npmLog = path.join(root, 'npm-commands.jsonl');
     const announcement = path.join(root, 'announcement.json');
     const fakeNpm = path.join(root, 'npm.mjs');
@@ -355,7 +408,14 @@ describe('release candidate and final announcement', () => {
         if (url.endsWith('/generate-notes')) return Response.json({ body: "## What's Changed\\n* Current master PR" });
         if (url.endsWith('/releases/tags/0.5.4')) return new Response('', { status: 404 });
         if (url.includes('/releases?')) return Response.json([]);
-        if (url === 'https://api.github.com/repos/rpamis/comet/releases' && options.method === 'POST') {
+        if (url === 'https://api.github.com/repos/rpamis/comet/releases' && options.method === 'POST')
+          return Response.json({ id: 12, draft: true });
+        if (url.startsWith('https://uploads.github.com/')) {
+          let size = 0;
+          for await (const chunk of options.body) size += chunk.length;
+          return Response.json({ name: new URL(url).searchParams.get('name'), size, state: 'uploaded' });
+        }
+        if (url.endsWith('/releases/12') && options.method === 'PATCH') {
           writeFileSync(${JSON.stringify(announcement)}, options.body);
           return Response.json({ html_url: 'https://example.invalid/release' });
         }
@@ -554,7 +614,15 @@ describe('release candidate and final announcement', () => {
     const patch = vi.fn();
     const transport = async (url: string, body?: unknown, method?: string) => {
       if (url.endsWith('/releases/tags/0.5.4')) return null;
-      if (url.includes('/releases?')) return [{ id: 12, tag_name: '0.5.4', draft: true }];
+      if (url.includes('/releases?'))
+        return [
+          {
+            id: 12,
+            tag_name: '0.5.4',
+            draft: true,
+            assets: [{ id: 34, name: 'Comet-Desktop-0.5.4-windows-x64.exe' }],
+          },
+        ];
       if (new URL(url).hostname === 'registry.npmjs.org')
         return { version: '0.5.4', gitHead: head };
       if (method === 'PATCH') {
@@ -566,6 +634,7 @@ describe('release candidate and final announcement', () => {
     };
     await publishRelease(options, {
       request: transport,
+      uploadDesktopInstaller: async (_id: number, file: object) => ({ ...file, state: 'uploaded' }),
       prepare: async () => ({
         packages: [{ name: '@rpamis/comet', tarball: 'main.tgz' }],
         runNpm: async () => {
@@ -578,6 +647,7 @@ describe('release candidate and final announcement', () => {
       expect.stringContaining('/releases/12'),
       expect.objectContaining({ draft: false, target_commitish: head }),
     );
+    expect(request).toHaveBeenCalledWith(expect.stringContaining('/releases/assets/34'), undefined);
   });
 
   it('finds a pending-tag draft beyond the first release page', async () => {
@@ -634,7 +704,7 @@ describe('release workflow entry', () => {
     );
   });
 
-  it('defaults to preview, serializes releases, and never attaches assets or starts Eval', async () => {
+  it('defaults to preview and builds both desktop architectures before running the release job', async () => {
     const source = await fs.readFile('.github/workflows/release.yml', 'utf8');
     const workflow = parse(source);
     expect(Object.keys(workflow.on)).toEqual(['workflow_dispatch']);
@@ -643,6 +713,20 @@ describe('release workflow entry', () => {
     expect(workflow.concurrency['cancel-in-progress']).toBe(false);
     expect(workflow.jobs.release.permissions['id-token']).toBe('write');
     expect(workflow.jobs.release.if).toContain("github.ref == 'refs/heads/master'");
+    expect(workflow.jobs.release.needs).toBe('desktop');
+    expect(
+      workflow.jobs.desktop.strategy.matrix.include
+        .map(({ platform, arch }: { platform: string; arch: string }) => `${platform}-${arch}`)
+        .sort(),
+    ).toEqual([
+      'darwin-arm64',
+      'darwin-x64',
+      'linux-arm64',
+      'linux-x64',
+      'win32-arm64',
+      'win32-x64',
+    ]);
+    expect(desktopInstallerNames('0.5.4')).toHaveLength(10);
     expect(source).not.toMatch(/gh release upload|comet eval|NPM_TOKEN/);
   });
 

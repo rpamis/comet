@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
-import { promises as fs } from 'node:fs';
+import { createReadStream, promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -9,6 +9,46 @@ const repository = 'rpamis/comet';
 const registry = 'https://registry.npmjs.org/';
 const github = `https://api.github.com/repos/${repository}`;
 const packageNames = ['@rpamis/comet', '@rpamis/comet-codex-plugin', 'comet-dsh-plugin'];
+const desktopFormats = { windows: ['exe'], macos: ['dmg'], linux: ['deb', 'rpm', 'AppImage'] };
+
+export function desktopInstallerNames(version) {
+  return Object.entries(desktopFormats).flatMap(([platform, extensions]) =>
+    ['x64', 'arm64'].flatMap((arch) =>
+      extensions.map((ext) => `Comet-Desktop-${version}-${platform}-${arch}.${ext}`),
+    ),
+  );
+}
+
+async function requireDesktopInstallers(root, version) {
+  return Promise.all(
+    desktopInstallerNames(version).map(async (name) => {
+      const file = path.join(root, '.tmp', 'release', 'desktop', name);
+      const info = await fs.lstat(file).catch(() => null);
+      if (!info?.isFile() || info.size === 0)
+        throw new Error(`Missing or empty desktop installer: ${name}`);
+      return { name, file, size: info.size };
+    }),
+  );
+}
+
+async function uploadDesktopInstaller(draftId, { name, file, size }) {
+  const url = new URL(`https://uploads.github.com/repos/${repository}/releases/${draftId}/assets`);
+  url.searchParams.set('name', name);
+  const response = await fetch(url.href, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${process.env.GH_TOKEN}`,
+      'Content-Type': 'application/octet-stream',
+      'Content-Length': String(size),
+    },
+    body: createReadStream(file),
+    duplex: 'half',
+    signal: AbortSignal.timeout(300_000),
+  });
+  if (!response.ok)
+    throw new Error(`Upload failed for ${name}: HTTP ${response.status} ${await response.text()}`);
+  return response.json();
+}
 
 // Read-only inspection of staging records; finalize verifies public versions directly.
 function isReleaseRun(run) {
@@ -154,6 +194,7 @@ async function requestJson(url, body, method = body ? 'POST' : 'GET') {
   });
   if (response.status === 404 && !body) return null;
   if (!response.ok) throw new Error(`${url}: HTTP ${response.status} ${await response.text()}`);
+  if (response.status === 204) return null;
   return response.json();
 }
 
@@ -308,6 +349,8 @@ export async function publishRelease(options, services = {}) {
   const action = options.action ?? 'preview';
   const env = options.env ?? process.env;
   const candidate = await checkReleaseCandidate(options, { ...services, request });
+  const installers =
+    action === 'finalize' ? await requireDesktopInstallers(options.root, candidate.version) : [];
   const receiptPath = options.receiptPath ?? path.join(options.root, '.tmp/release/stage.json');
   let receipt;
   if (action === 'stage') {
@@ -365,9 +408,25 @@ export async function publishRelease(options, services = {}) {
         draft: false,
         prerelease: false,
       };
-      const release = candidate.release
-        ? await request(`${github}/releases/${candidate.release.id}`, body, 'PATCH')
-        : await request(`${github}/releases`, body);
+      const draft =
+        candidate.release ?? (await request(`${github}/releases`, { ...body, draft: true }));
+      const upload = services.uploadDesktopInstaller ?? uploadDesktopInstaller;
+      for (const installer of installers) {
+        const existing = draft.assets?.find((asset) => asset.name === installer.name);
+        if (existing)
+          await request(`${github}/releases/assets/${existing.id}`, undefined, 'DELETE');
+        const attached = await upload(draft.id, installer);
+        if (
+          attached.name !== installer.name ||
+          attached.size !== installer.size ||
+          attached.state !== 'uploaded'
+        ) {
+          throw new Error(
+            `GitHub did not confirm desktop installer ${installer.name}. Release remains a draft.`,
+          );
+        }
+      }
+      const release = await request(`${github}/releases/${draft.id}`, body, 'PATCH');
       console.log(`Release: ${release.html_url}`);
     }
     return { ...candidate, packages: results };

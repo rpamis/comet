@@ -2,8 +2,7 @@
 
 Release 工作流支持 preview（预览）、stage（暂存）和 finalize（完成公告）三个动作。
 三个安装包托管在 npm：`@rpamis/comet`、`@rpamis/comet-codex-plugin` 和无 scope 的
-`comet-dsh-plugin`。工作流不上传 GitHub Release 附件，只在 Actions 内保存暂存记录。
-插件包继续使用中文 Skills。
+`comet-dsh-plugin`。Comet Desktop 安装包随同版本的 GitHub Release 发布。插件包继续使用中文 Skills。
 
 ## 首次配置
 
@@ -36,12 +35,14 @@ Require two-factor authentication and disallow tokens。OIDC 暂存仍可正常�
 4. 到 npm 的 Staged Packages 页面检查包名、版本和发布标签，通过 2FA 批准。
    先批准主包，再批准插件；支持批量审批的账号也可批量处理，但批量操作并非原子操作，需确认三项均成功。
 5. 再从最新 master 新建 Release 运行，版本号不变，action=finalize。
-   工作流确认指定版本的三个 npm 包已公开且可下载，然后以本次 master 提交创建 GitHub Release。
+   工作流确认指定版本的三个 npm 包已公开且可下载，把本次 master 提交构建出的桌面安装包上传到对应草稿，再公开 GitHub Release。
    不需要填写运行 ID，也不需要原暂存记录。
+
+三个动作均在各目标系统的原生 runner 上构建 x64 和 ARM64 安装包。Windows 提供 EXE，macOS 提供 DMG，Linux 提供 DEB、RPM 和 AppImage，一共十份。preview 和 stage 的安装包可以在 Actions 运行页下载。finalize 从本次运行下载全部安装包，上传前会检查版本、平台和架构对应的文件是否齐全。
 
 **不等待 master CI。** Release 自行执行生成物检查、构建、发布文件扫描、SDK API 检查、
 发布定向测试和主包安装 E2E；任一检查失败便停止。finalize 使用本次 master 的代码，重新核对
-版本、生成物、构建和发布文件，并验证指定 npm 版本；不重复暂存前的测试与安装 E2E，也不重新打包上传。
+版本、生成物、构建和发布文件，并验证指定 npm 版本。npm 包安装 E2E 在 preview 和 stage 执行，finalize 重新构建并上传桌面附件。
 这不等于完整仓库 CI，Release 不声明完整 CI 已通过，也不自动启动真实模型或容器 Eval。
 
 ## finalize 的版本与公告
@@ -79,6 +80,7 @@ Actions 的 comet-release-stage artifact 只保存版本、原提交、公告、
   artifact 不存在时，恢复步骤会停止，不猜测旧上传结果。
 - finalize 发现指定 npm 版本尚未公开、不可下载或 npm 服务异常时停止，不创建公告、不代替用户批准。
   完成 npm 批准或修复下载后，从最新 master 新建相同版本的 finalize 运行。
+- 桌面构建或安装包检查失败时停止发布。上传失败会保留草稿，重跑 finalize 会替换草稿内的同名安装包，全部上传成功后才公开。
 - 本次 master 的版本与输入不一致，或已有 tag 指向其他提交时停止；不移动已有 tag。
 - stage 发现已有同版 npm 包来自其他提交，或 npm latest 已高于待发布版本时停止。
 - 旧 finalize 运行的 Re-run 仍使用旧工作流，不能带入这次修复。需要从最新 master 新建运行。

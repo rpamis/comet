@@ -1,4 +1,5 @@
 import type { DashboardServerHandle } from '../../domains/dashboard/server.js';
+import { ensureDesktopCli } from '../../platform/install/desktop-cli.js';
 import { startCometDashboard } from '../commands/dashboard.js';
 import type { DashboardMessage, DashboardReply, DashboardRequest } from './service-protocol.js';
 
@@ -16,6 +17,8 @@ async function execute(request: DashboardRequest) {
 
   if (!dashboard) throw new Error('Dashboard service has not started.');
   switch (request.action) {
+    case 'installCli':
+      return ensureDesktopCli({ runtimeRoot: process.cwd(), node: process.execPath });
     case 'openProject':
       return dashboard.openProject(request.directory);
     case 'activeTurnCount':

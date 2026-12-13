@@ -21,7 +21,60 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  desktop:
+    if: github.repository == 'rpamis/comet' && github.ref == 'refs/heads/master'
+    name: Desktop (${{ matrix.platform }}-${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-2025, platform: win32, arch: x64 }
+          - { runner: windows-11-arm, platform: win32, arch: arm64 }
+          - { runner: macos-15-intel, platform: darwin, arch: x64 }
+          - { runner: macos-15, platform: darwin, arch: arm64 }
+          - { runner: ubuntu-24.04, platform: linux, arch: x64 }
+          - { runner: ubuntu-24.04-arm, platform: linux, arch: arm64 }
+    env:
+      RELEASE_VERSION: ${{ inputs.version }}
+      DESKTOP_PLATFORM: ${{ matrix.platform }}
+      DESKTOP_ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          architecture: ${{ matrix.arch }}
+          cache: pnpm
+      - name: Verify version and native architecture
+        run: >-
+          node -e "const { RELEASE_VERSION, DESKTOP_PLATFORM, DESKTOP_ARCH } = process.env;
+          if (RELEASE_VERSION !== require('./package.json').version || process.platform !== DESKTOP_PLATFORM || process.arch !== DESKTOP_ARCH)
+          throw new Error('The desktop build must match the release version, platform and architecture.');"
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Install Linux package tools
+        if: matrix.platform == 'linux'
+        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y rpm
+      - run: pnpm exec vitest run test/platform/install/desktop-cli.test.ts
+      - run: pnpm build:desktop
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: comet-desktop-${{ matrix.platform }}-${{ matrix.arch }}
+          path: |
+            .tmp/desktop-${{ matrix.platform }}-${{ matrix.arch }}/installers/Comet-Desktop-${{ inputs.version }}-*-${{ matrix.arch }}.*
+            !**/*.blockmap
+          if-no-files-found: error
+          include-hidden-files: true
+          overwrite: true
+          retention-days: 5
+
   release:
+    needs: desktop
     if: github.repository == 'rpamis/comet' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -47,6 +100,13 @@ jobs:
           path: .tmp/release
           run-id: ${{ github.run_id }}
           github-token: ${{ github.token }}
+      - name: Download desktop installers from this run
+        if: inputs.action == 'finalize'
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: comet-desktop-*
+          path: .tmp/release/desktop
+          merge-multiple: true
       - uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:

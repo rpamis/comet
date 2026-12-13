@@ -104,7 +104,11 @@ Comet Desktop 主进程管理窗口和原生目录选择器。窗口通过仅提
 
 关闭窗口时保留本机服务和当前页面，从应用启动器或 Dock 打开时显示原窗口。退出时只检查此服务启动的 Agent 轮次。用户可以保留应用继续执行，或请求停止并等待平台报告终态后退出。其他 Dashboard 入口启动的轮次仍由各自的服务管理。服务关闭时释放本实例的连接。重新启动会恢复最近选择的目录，已保存的会话可从聊天历史打开。
 
-首版交付 Windows NSIS 安装包。macOS 的 DMG 和原生 Linux 的 Debian 包构建及实机验证由 [Issue #629](https://github.com/rpamis/comet/issues/629) 跟踪。在目标系统上使用 Node.js 官方发行的、符合项目版本要求的 Node 运行 `pnpm build:desktop`。打包脚本同时带入该构建用的 Node、同版 Comet Runtime、Dashboard 前端与锁定的生产依赖。构建产物位于 `.tmp/desktop-<platform>-<arch>/installers/`。已有构建输出时，可运行 `pnpm package:desktop --dir` 生成目录版作本地检查。
+Release Action 为 Windows、macOS 和 Linux 分别构建 x64、ARM64 安装包。Windows 提供 EXE，macOS 提供 DMG，Linux 提供 DEB、RPM 和 AppImage。各目标的安装和桌面实机验证由 [Issue #629](https://github.com/rpamis/comet/issues/629) 跟踪。
+
+桌面应用启动后会检查当前用户是否已有 `comet`。已有命令时跳过安装。缺失时，使用随包附带的 Node 和 Comet 在当前用户目录离线安装 CLI，并让新终端可以找到它。用户级 CLI 可独立运行，也可在移动 AppImage 或卸载桌面应用后继续使用。
+
+在目标系统上使用符合项目要求的官方 Node.js 运行 `pnpm build:desktop`。打包带入该 Node、同版 Comet Runtime、Dashboard 前端和锁定的生产依赖。应用资源复用 npm 发布文件清单。产物位于 `.tmp/desktop-<platform>-<arch>/installers/`。已有构建输出时，可运行 `pnpm package:desktop --dir` 生成目录版。
 
 [Electron 主进程](../../app/desktop/main.ts) · [Dashboard 服务入口](../../app/desktop/service-entry.ts) · [桌面打包](../../scripts/build/build-desktop.mjs)
 
