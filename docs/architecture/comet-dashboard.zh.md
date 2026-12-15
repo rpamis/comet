@@ -31,9 +31,7 @@ flowchart LR
     Collect --> Changes[Native / Classic 状态与 Git]
     Collect --> Any[Creator 和应用只读观察]
     Collect --> Eval[Eval 查询入口]
-    Changes --> Scope[所选工作区的仓库清单]
-    Scope -->|用户请求检查本地改动| DeliveryReview[只读查看清单内的项目仓库]
-    Changes --> Insights[进度与验收证据]
+    Changes --> Insights[验收记录、方案变化与评估结果]
     Any --> Insights
     Eval --> Insights
     Insights --> UI
@@ -42,7 +40,7 @@ flowchart LR
 
 ## 查询与刷新
 
-[工作流详情](../../domains/dashboard/web/src/workflow-insights.jsx)复用 Runtime 进度、Native 当前候选与上一候选的验收记录、Creator 的方案差异和匹配的 Eval 建议。应用执行记录、评估诊断与覆盖变化只读。历史报告中缺失的指标显示未知，已观测的空列表显示零。详情通过[仓库清单读取入口](../../domains/dashboard/repository-delivery.ts)按所选工作树读取目标，列表不逐仓扫描。用户点击检查本地改动后，原详情请求才带 `delivery=1`。外部仓库仍需通过 CLI 显式指定。
+[工作流详情](../../domains/dashboard/web/src/workflow-insights.jsx)展示 Native 当前候选与上一候选的验收记录、Creator 的方案差异和匹配的 Eval 建议。应用执行记录、评估诊断与覆盖变化只读。历史报告中缺失的指标显示未知，已观测的空列表显示零。
 
 ```mermaid
 sequenceDiagram

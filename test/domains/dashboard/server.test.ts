@@ -78,6 +78,42 @@ describe('startDashboardServer', () => {
     await fs.rm(webDir, { recursive: true, force: true });
   });
 
+  async function requestDetailWithoutRepositoryPlan(
+    port: number,
+    detailPath: string,
+    workflow: 'native' | 'classic',
+    change: string,
+  ) {
+    const dir = path.join(projectDir, '.comet', 'repository-plans', workflow);
+    await fs.mkdir(dir, { recursive: true });
+    const file = path.join(dir, change + '.yaml');
+    const plan = JSON.stringify({
+      schema: 'comet.repository-plan.v1',
+      workflow,
+      change,
+      repositories: [
+        { path: '.', role: 'implementation', purpose: 'CLI', paths: ['feature.txt'] },
+        { path: '../sibling', role: 'reference', purpose: 'Interface' },
+      ],
+    });
+    await fs.writeFile(file, plan);
+    await fs.writeFile(path.join(projectDir, 'feature.txt'), 'uncommitted');
+    const read = async (suffix = '') => {
+      const response = await request(port, detailPath + suffix);
+      expect(response.status).toBe(200);
+      const detail = JSON.parse(response.body);
+      expect(detail.name).toBe(change);
+      expect(detail).not.toHaveProperty('repositoryPlan');
+      return detail;
+    };
+    const detail = await read();
+    await read('&delivery=1');
+    expect(await fs.readFile(file, 'utf8')).toBe(plan);
+    await fs.writeFile(file, 'invalid');
+    await read();
+    return detail;
+  }
+
   it('previews only current Git changes and recent commit files without changing the index', async () => {
     const git = (...args: string[]) =>
       execFileSync(
@@ -731,7 +767,7 @@ describe('startDashboardServer', () => {
     const pageResponse = await request(handle.port, `${base}/changes?status=active&limit=5`);
     expect(pageResponse.status).toBe(200);
     const page = JSON.parse(pageResponse.body) as {
-      items: Array<{ id: string; locator: string; status: string }>;
+      items: Array<{ id: string; locator: string; status: string; name: string }>;
       total: number;
       nextCursor: string | null;
     };
@@ -739,12 +775,14 @@ describe('startDashboardServer', () => {
     expect(page.items).toHaveLength(5);
     expect(page.nextCursor).toEqual(expect.any(String));
 
-    const detailResponse = await request(
+    expect(page.items[0]).not.toHaveProperty('repositoryPlan');
+    const detail = await requestDetailWithoutRepositoryPlan(
       handle.port,
       `${base}/change?changeLocator=${encodeURIComponent(page.items[0].locator)}`,
+      'classic',
+      page.items[0].name,
     );
-    expect(detailResponse.status).toBe(200);
-    expect(JSON.parse(detailResponse.body)).toMatchObject({
+    expect(detail).toMatchObject({
       id: page.items[0].id,
       locator: page.items[0].locator,
       artifacts: expect.any(Object),
@@ -883,45 +921,13 @@ describe('startDashboardServer', () => {
     expect(first.items[0]).not.toHaveProperty('repositoryPlan');
     expect(first.nextCursor).toEqual(expect.any(String));
 
-    const planDir = path.join(projectDir, '.comet', 'repository-plans', 'native');
-    await fs.mkdir(planDir, { recursive: true });
-    const planPath = path.join(planDir, first.items[0].name + '.yaml');
-    await fs.writeFile(
-      planPath,
-      JSON.stringify({
-        schema: 'comet.repository-plan.v1',
-        workflow: 'native',
-        change: first.items[0].name,
-        repositories: [
-          { path: '.', role: 'implementation', purpose: 'CLI', paths: ['feature.txt'] },
-          { path: '../sibling', role: 'reference', purpose: 'Interface' },
-        ],
-      }),
+    const detail = await requestDetailWithoutRepositoryPlan(
+      handle.port,
+      `${base}/native-change?status=active&changeLocator=${encodeURIComponent(first.items[0].locator)}`,
+      'native',
+      first.items[0].name,
     );
-    await fs.writeFile(path.join(projectDir, 'feature.txt'), 'uncommitted');
-    const detailPath = `${base}/native-change?status=active&changeLocator=${encodeURIComponent(first.items[0].locator)}`;
-    const detailResponse = await request(handle.port, detailPath);
-    expect(detailResponse.status).toBe(200);
-    const plan = JSON.parse(detailResponse.body).repositoryPlan;
-    expect(plan?.repositories[0]).toMatchObject({ role: 'implementation', paths: ['feature.txt'] });
-    expect(plan.repositories[0]).not.toHaveProperty('observed');
-    const inspected = await request(handle.port, detailPath + '&delivery=1');
-    expect(JSON.parse(inspected.body).repositoryPlan).toMatchObject({
-      readOnly: true,
-      repositories: [
-        {
-          observed: { plannedChanges: ['feature.txt'] },
-          remaining: expect.arrayContaining(['check-evidence']),
-        },
-        { observed: null, remaining: ['explicit-checkout-required'] },
-      ],
-    });
-    await fs.writeFile(planPath, 'invalid');
-    expect(JSON.parse((await request(handle.port, detailPath)).body)).toMatchObject({
-      name: first.items[0].name,
-      repositoryPlan: { unavailable: true },
-    });
-    expect(JSON.parse(detailResponse.body)).toMatchObject({
+    expect(detail).toMatchObject({
       name: first.items[0].name,
       locator: first.items[0].locator,
       artifacts: expect.arrayContaining([

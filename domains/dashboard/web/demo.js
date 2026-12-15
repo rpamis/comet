@@ -1930,42 +1930,6 @@ DEMO_SNAPSHOT.native.changes.push(
   ),
 );
 const nativeSidebarDemoChange = DEMO_SNAPSHOT.native.changes[0];
-const demoRepositoryPlan = {
-  readOnly: true,
-  repositories: [
-    {
-      path: '.',
-      role: 'implementation',
-      purpose: 'Dashboard',
-      paths: ['domains/dashboard/web/src/main.jsx'],
-      checks: [{ name: 'Dashboard', result: 'passed', evidence: 'dashboard.log' }],
-      observed: {
-        branch: 'feature/dashboard',
-        root: '.',
-        plannedChanges: ['domains/dashboard/web/src/main.jsx'],
-        otherChanges: ['notes.md'],
-      },
-      remaining: ['review-unplanned', 'review-delivery'],
-    },
-    {
-      path: '../contracts',
-      role: 'reference',
-      purpose: 'API',
-      paths: [],
-      checks: [],
-      observed: null,
-      remaining: ['explicit-checkout-required'],
-    },
-  ],
-};
-nativeSidebarDemoChange.repositoryPlan = { ...demoRepositoryPlan, workflow: 'native' };
-nativeSidebarDemoChange.progress = {
-  kind: 'child',
-  succeeded: 4,
-  failed: 0,
-  latestSettled: { stepId: 'supervisor.prepare', status: 'succeeded' },
-  children: ['render-parent-child-tree'],
-};
 nativeV2Repairing.acceptanceEvidence = {
   previousCandidate: {
     review: { needsAttentionIds: ['A2'], missingEvidenceIds: [], unlinkedChecks: 0 },
@@ -1979,35 +1943,6 @@ nativeV2Repairing.acceptanceEvidence = {
       ],
     },
   },
-};
-const primaryClassic = DEMO_SNAPSHOT.changes.active[0];
-primaryClassic.repositoryPlan = {
-  workflow: 'classic',
-  readOnly: true,
-  repositories: [
-    {
-      path: '.',
-      role: 'implementation',
-      purpose: primaryClassic.name,
-      paths: ['src/rate-limit.ts'],
-      checks: [],
-      remaining: ['check-evidence'],
-    },
-    {
-      path: '../contracts',
-      role: 'reference',
-      purpose: 'API',
-      paths: [],
-      remaining: ['explicit-checkout-required'],
-    },
-  ],
-};
-primaryClassic.next.progress = {
-  kind: 'action',
-  succeeded: 3,
-  failed: 0,
-  latestSettled: { stepId: 'plan', status: 'succeeded' },
-  active: [{ stepId: 'build', status: 'pending' }],
 };
 nativeSidebarDemoChange.children = [
   {

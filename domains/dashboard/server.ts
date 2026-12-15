@@ -738,7 +738,6 @@ async function handleRequest(
         throw new NativeDashboardQueryError('Invalid Native Dashboard change status');
       }
       const detail = await collectNativeDashboardChangeDetail(project.path, {
-        inspectDelivery: url.searchParams.get('delivery') === '1',
         status,
         name: changeName ?? '',
         archiveName: url.searchParams.get('archiveName') ?? undefined,
@@ -757,11 +756,7 @@ async function handleRequest(
       if (!changeId) {
         throw new DashboardChangeQueryError('Missing dashboard change id');
       }
-      const detail = await collectDashboardChangeDetail(
-        project.path,
-        changeId,
-        url.searchParams.get('delivery') === '1',
-      );
+      const detail = await collectDashboardChangeDetail(project.path, changeId);
       if (!detail) {
         respondJson(res, req.method, 404, { error: 'Unknown dashboard change id' });
         return;

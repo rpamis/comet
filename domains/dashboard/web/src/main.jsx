@@ -107,7 +107,6 @@ import {
   renderYamlTable,
   runMermaid,
 } from './markdown-preview.js';
-import { RepositoryDelivery, RunProgress } from './workflow-insights.jsx';
 import { NativeWorkflowPanel } from './native-workflow-panel.jsx';
 import { WorkflowAttentionDrawer } from './workflow-attention.jsx';
 import { AnyWorkflowPanel } from './any-workflow-panel.jsx';
@@ -4620,7 +4619,7 @@ async function fetchDashboardNativeChangeDetail(projectId, change, signal) {
     { cache: 'no-store', signal },
   );
   if (!res.ok) throw await dashboardResponseError(res);
-  return { ...(await res.json()), dashboardProjectId: projectId };
+  return res.json();
 }
 
 async function fetchDashboardChangeDetail(projectId, changeId, signal) {
@@ -4630,7 +4629,7 @@ async function fetchDashboardChangeDetail(projectId, changeId, signal) {
     { cache: 'no-store', signal },
   );
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return { ...(await res.json()), dashboardProjectId: projectId };
+  return res.json();
 }
 
 async function loadDemoSnapshot() {
@@ -10339,8 +10338,6 @@ function AntChangeDetail({ change, onPreview }) {
         }
         description={t(change.next?.description)}
       />
-      <RunProgress progress={change.next?.progress} />
-      <RepositoryDelivery change={change} />
       <div className="change-detail-panels grid min-w-0 gap-4">
         <ArtifactList change={change} onPreview={onPreview} />
         <TaskProgress change={change} />

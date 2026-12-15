@@ -1,4 +1,3 @@
-import { dashboardRepositoryPlan } from './repository-delivery.js';
 import { inspectRuntimeExecution } from '../engine/runtime-inspection.js';
 import { resolveClassicStateFile } from '../workflow-contract/classic-state-file.js';
 import { inspectClassicProjectTarget } from '../comet-classic/classic-protected-path.js';
@@ -463,17 +462,15 @@ async function collectDashboardOverviewUncached(
 export async function collectDashboardChangeDetail(
   projectPath: string,
   locatorOrId: string,
-  inspectDelivery = false,
 ): Promise<ChangeDashboardItem | null> {
   return withDashboardReadScope(projectPath, () =>
-    collectDashboardChangeDetailUncached(projectPath, locatorOrId, inspectDelivery),
+    collectDashboardChangeDetailUncached(projectPath, locatorOrId),
   );
 }
 
 async function collectDashboardChangeDetailUncached(
   projectPath: string,
   locatorOrId: string,
-  inspectDelivery = false,
 ): Promise<ChangeDashboardItem | null> {
   const requestedRoot = path.resolve(projectPath);
   const sources = collectDashboardWorkspaceSources(requestedRoot);
@@ -496,7 +493,7 @@ async function collectDashboardChangeDetailUncached(
   ) {
     return null;
   }
-  const detail = await buildChangeItem({
+  return buildChangeItem({
     name: location.name,
     dir,
     status: location.status,
@@ -505,14 +502,6 @@ async function collectDashboardChangeDetailUncached(
     workspace: dashboardWorkspaceIdentity(source),
     locator: encodeDashboardChangeLocator(source.id, `classic:${id}`),
   });
-  if (location.status === 'active')
-    detail.repositoryPlan = await dashboardRepositoryPlan(
-      source.projectRoot,
-      'classic',
-      location.name,
-      inspectDelivery,
-    );
-  return detail;
 }
 
 const classicCandidateCollections = new Map<string, Promise<ClassicCandidateCollection>>();

@@ -55,7 +55,7 @@ import {
   ApplicationObservationDrawer,
   formatApplicationRecordType,
 } from './application-record-inspector.jsx';
-import { CreatorSuggestions, RunProgress } from './workflow-insights.jsx';
+import { CreatorSuggestions } from './workflow-insights.jsx';
 import { readApplicationDemo } from './application-demo.js';
 import './any-workflow-panel.css';
 import { ApplicationHistorySelector } from './application-history-selector.jsx';
@@ -1480,7 +1480,6 @@ export function AnyWorkflowPanel({
                       className="dashboard-motion-surface any-tab-content"
                       data-dashboard-motion="tab"
                     >
-                      {tab === 'history' && <RunProgress progress={detail.progress} />}
                       {tab === 'evidence' && (
                         <CreatorSuggestions preview={detail.revisionPreview} />
                       )}

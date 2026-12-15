@@ -308,13 +308,6 @@ function detail(summary) {
     sequence: 15,
     ...(summary.kind === 'creator' && summary.status !== 'delivered'
       ? {
-          progress: {
-            kind: 'decision',
-            succeeded: 2,
-            failed: 0,
-            latestSettled: { stepId: 'prepare', status: 'succeeded' },
-            decisions: ['confirm-plan'],
-          },
           revisionPreview: {
             readOnly: true,
             status: 'missing',

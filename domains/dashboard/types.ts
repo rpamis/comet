@@ -92,7 +92,6 @@ export interface ArchiveInfo {
 }
 
 export interface ChangeDashboardItem {
-  repositoryPlan?: import('./repository-delivery.js').DashboardRepositoryPlan;
   id: string;
   locator: string;
   name: string;

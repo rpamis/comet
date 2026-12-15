@@ -15,7 +15,6 @@ import {
 import { NATIVE_CHANGE_STATE_FILE, readNativeChangeFile } from '../comet-native/native-change.js';
 import { nativeProjectPaths, resolveContainedNativePath } from '../comet-native/native-paths.js';
 import { readNativePortableState } from '../comet-native/native-portable-state.js';
-import { dashboardRepositoryPlan } from './repository-delivery.js';
 import { inspectRuntimeExecution } from '../engine/runtime-inspection.js';
 import { inspectNativeSdkRunDiagnostics } from '../comet-native/native-sdk-diagnostics.js';
 import { projectNativeSdkAcceptanceEvidence } from '../comet-native/native-sdk-acceptance-evidence.js';
@@ -1342,7 +1341,6 @@ async function collectNativeDashboardChangePageUncached(
   };
 }
 export interface NativeDashboardChangeDetailOptions {
-  inspectDelivery?: boolean;
   status: 'active' | 'archived';
   name: string;
   archiveName?: string;
@@ -1411,15 +1409,7 @@ async function collectNativeDashboardChangeDetailUncached(
   const parent = [...index.active, ...index.archived].find(
     ({ locator }) => locator === candidate!.locator,
   );
-  const detail = await collectNativeChange(candidate, parent?.children ?? [], index.all, true);
-  if (candidate.entry.status === 'active')
-    detail.repositoryPlan = await dashboardRepositoryPlan(
-      candidate.source.paths.projectRoot,
-      'native',
-      candidate.entry.name,
-      options.inspectDelivery === true,
-    );
-  return detail;
+  return collectNativeChange(candidate, parent?.children ?? [], index.all, true);
 }
 /** Return directory counts only; change YAML is loaded by the paged endpoint. */
 export async function collectNativeDashboardOverview(

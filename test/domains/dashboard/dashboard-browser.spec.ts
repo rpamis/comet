@@ -6,9 +6,7 @@ import type { Page } from '@playwright/test';
 import { selectDashboardLanguage } from '../../helpers/dashboard-browser.js';
 
 for (const width of [1444, 390]) {
-  test(`reviews read-only workflow evidence with the keyboard at ${width}px`, async ({
-    page,
-  }, testInfo) => {
+  test(`reviews read-only workflow evidence with the keyboard at ${width}px`, async ({ page }) => {
     const remote: string[] = [];
     page.on('request', (request) => {
       if (request.url().includes('/api/dashboard')) remote.push(request.url());
@@ -19,12 +17,13 @@ for (const width of [1444, 390]) {
       const link = page.getByRole('menuitem', { name });
       if (width === 390) await page.getByRole('button', { name: '打开导航' }).click();
       await link.click();
+      if (width === 390)
+        await expect(page.getByRole('dialog', { name: 'Comet 工作台' })).toBeHidden();
     }
     async function review(label: string, expected: string) {
       const panel = page.locator('.dashboard-insights').filter({ hasText: label }).first();
       const header = panel.locator('.ant-collapse-header').first();
-      await header.focus();
-      await page.keyboard.press('Enter');
+      await header.press('Enter');
       await expect(panel.locator('.dashboard-insights-body')).toContainText(expected);
       await expect
         .poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
@@ -33,26 +32,26 @@ for (const width of [1444, 390]) {
         .poll(() => panel.evaluate((node) => node.scrollWidth - node.clientWidth))
         .toBeLessThanOrEqual(1);
     }
+    const runProgress = page.locator('.dashboard-insights').filter({ hasText: '任务进度' });
     await goTo('Classic 工作流');
-    await review('任务进度', 'plan');
-    await review('多仓交付清单', 'rate-limit.ts');
+    await expect(page.getByRole('img', { name: /任务完成度/ })).toBeVisible();
+    await expect(runProgress).toHaveCount(0);
+    await expect(page.getByText('多仓交付清单')).toHaveCount(0);
     await goTo('Native 工作流');
-    await review('任务进度', 'render-parent-child-tree');
-    await review('多仓交付清单', 'notes.md');
-    await page
-      .locator('.dashboard-insights')
-      .filter({ hasText: '多仓交付清单' })
-      .first()
-      .screenshot({ path: testInfo.outputPath('delivery.png') });
+    await expect(page.getByRole('list', { name: 'Native 生命周期阶段' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '关键产物', exact: true })).toBeVisible();
+    await expect(runProgress).toHaveCount(0);
+    await expect(page.getByText('多仓交付清单')).toHaveCount(0);
     await page.getByText('align-dashboard-copy', { exact: true }).first().click();
-    await expect(page.locator('.dashboard-insights').filter({ hasText: 'notes.md' })).toHaveCount(
-      0,
-    );
     await review('检查复用与耗时', '1840 ms');
+    await expect(runProgress).toHaveCount(0);
     await expect(
       page.locator('.dashboard-insights-body').filter({ hasText: '1840 ms' }),
     ).toContainText('未知');
     await goTo('Comet Any');
+    await page.getByRole('tab', { name: '执行记录', exact: true }).click();
+    await expect(page.locator('.any-history')).toBeVisible();
+    await expect(runProgress).toHaveCount(0);
     await page.getByRole('tab', { name: '验证证据', exact: true }).click();
     await review('方案变化', 'independent-review');
     await review('修订建议', 'confirm-plan');
@@ -67,22 +66,31 @@ for (const width of [1444, 390]) {
   });
 }
 
-test('inspects only the selected repository plan on request at 125% text scale', async ({
+test('keeps Classic task counts and ignores Run progress and repository plans at 125% text scale', async ({
   page,
 }, testInfo) => {
   const { DEMO_SNAPSHOT } = await import('../../../domains/dashboard/web/demo.js');
   const { changes, ...overview } = DEMO_SNAPSHOT;
-  const repo = {
-    role: 'implementation',
-    path: '.',
-    purpose: 'Orders',
-    paths: ['order.ts'],
-    checks: [],
+  const longStep = 'orders.' + 'checkout-'.repeat(18) + 'verify';
+  const change = changes.active[0];
+  const active = {
+    ...change,
+    locator: 'fixture-1',
+    next: {
+      ...change.next,
+      progress: {
+        kind: 'action',
+        succeeded: 1,
+        failed: 0,
+        latestSettled: { stepId: longStep, status: 'succeeded' },
+      },
+    },
+    repositoryPlan: {
+      workflow: 'classic',
+      repositories: [{ role: 'implementation', path: '.', purpose: 'Orders', paths: ['order.ts'] }],
+    },
   };
-  const plan = { workflow: 'classic', repositories: [repo] };
-  const active = { ...changes.active[0], locator: 'fixture-1', repositoryPlan: plan };
   const pageData = { items: [active], total: 1, nextCursor: null };
-  const longPath = 'src/services/' + 'checkout-'.repeat(18) + 'notes.txt';
   const checks: string[] = [];
   await page.addInitScript(() => {
     localStorage.setItem('comet-dashboard-language', 'en');
@@ -92,6 +100,7 @@ test('inspects only the selected repository plan on request at 125% text scale',
   await page.route('**/api/dashboard/**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
+    if (url.searchParams.has('delivery')) checks.push(request.url());
     if (url.pathname.endsWith('/projects'))
       return route.fulfill({
         json: {
@@ -119,54 +128,23 @@ test('inspects only the selected repository plan on request at 125% text scale',
       });
     if (url.pathname.endsWith('/change-summary') || url.pathname.endsWith('/changes'))
       return route.fulfill({ json: pageData });
-    if (url.pathname.endsWith('/change')) {
-      if (!url.searchParams.has('delivery')) return route.fulfill({ json: active });
-      checks.push(
-        request.method() +
-          ' ' +
-          url.searchParams.get('changeLocator') +
-          ' ' +
-          url.searchParams.get('delivery'),
-      );
-      return route.fulfill({
-        json: {
-          ...active,
-          repositoryPlan: {
-            ...plan,
-            readOnly: true,
-            repositories: [
-              {
-                ...repo,
-                observed: {
-                  branch: 'orders',
-                  root: '.',
-                  plannedChanges: ['order.ts'],
-                  otherChanges: [longPath],
-                },
-                remaining: ['review-unplanned', 'check-evidence'],
-              },
-            ],
-          },
-        },
-      });
-    }
+    if (url.pathname.endsWith('/change')) return route.fulfill({ json: active });
     return route.fulfill({ json: { pages: [] } });
   });
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/');
-  const panel = page
-    .locator('.dashboard-insights')
-    .filter({ hasText: 'Repository delivery checklist' });
-  await panel.locator('.ant-collapse-header').click();
-  const inspect = panel.getByRole('button', { name: 'Inspect local changes' });
-  await expect(inspect).toBeVisible();
-  expect(checks).toEqual([]);
-  await inspect.focus();
-  await page.keyboard.press('Enter');
-  await expect(panel).toContainText(longPath);
+  const heading = page.getByRole('heading', { name: 'Task progress', exact: true });
+  const panel = page.locator('article').filter({ has: heading });
   for (const width of [1280, 1600, 390]) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
-    await expect(panel).toContainText(longPath);
+    await expect(panel.getByRole('img', { name: /Task completion/ })).toBeVisible();
+    await expect(
+      page.locator('.dashboard-insights').filter({ hasText: 'Task progress' }),
+    ).toHaveCount(0);
+    await expect(page.getByText(longStep)).toHaveCount(0);
+    await expect(page.getByText(/Repository delivery checklist|Inspect local changes/)).toHaveCount(
+      0,
+    );
     await expect
       .poll(() => panel.evaluate((node) => node.scrollWidth - node.clientWidth))
       .toBeLessThanOrEqual(1);
@@ -174,13 +152,11 @@ test('inspects only the selected repository plan on request at 125% text scale',
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
       .toBeLessThanOrEqual(width);
     expect(
-      await panel
-        .locator('.dashboard-insights-body')
-        .evaluate((node) => parseFloat(getComputedStyle(node).fontSize)),
+      await heading.evaluate((node) => parseFloat(getComputedStyle(node).fontSize)),
     ).toBeGreaterThanOrEqual(16);
-    await panel.screenshot({ path: testInfo.outputPath('inspection-' + width + '.png') });
+    await panel.screenshot({ path: testInfo.outputPath('progress-' + width + '.png') });
   }
-  expect(checks).toEqual(['GET fixture-1 1']);
+  expect(checks).toEqual([]);
 });
 
 type DashboardTestWindow = typeof window & {
@@ -7410,7 +7386,7 @@ test('expands a Native parent and keeps child selection in the existing detail c
     ['active', '进行中', '正在执行', 'warn'],
     ['blocked', '已阻塞', '等待解除阻塞', 'danger'],
   ];
-  const parent = nativeDetail('parent-change', 'parent-locator', parentWorkspace, [
+  const parentDetail = nativeDetail('parent-change', 'parent-locator', parentWorkspace, [
     childSummary,
     ...supervisorStates.map(([status]) => ({
       ...childSummary,
@@ -7422,6 +7398,16 @@ test('expands a Native parent and keeps child selection in the existing detail c
       workspace: null,
     })),
   ]);
+  const parent = {
+    ...parentDetail,
+    progress: {
+      kind: 'child',
+      succeeded: 4,
+      failed: 0,
+      latestSettled: { stepId: 'supervisor.prepare', status: 'succeeded' },
+      children: ['child-a'],
+    },
+  };
   const child = nativeDetail('child-a', 'child-locator', childWorkspace);
   const detailRequests: string[] = [];
 
@@ -7500,6 +7486,10 @@ test('expands a Native parent and keeps child selection in the existing detail c
 
   const disclosure = page.locator('.native-change-disclosure');
   await expect(disclosure).toHaveAccessibleName('收起 parent-change 的子变更');
+  const detail = page.locator('.native-change-detail');
+  await expect(detail.locator('h3')).toHaveText('parent-change');
+  await expect(detail.getByText('任务进度', { exact: true })).toHaveCount(0);
+  await expect(detail.getByText('supervisor.prepare', { exact: false })).toHaveCount(0);
   await expect(disclosure).toHaveAttribute('aria-expanded', 'true');
   await expect(
     page.locator('.native-change-row-shell').filter({ hasText: 'parent-change' }),

@@ -593,6 +593,15 @@ describe('Native Dashboard v2 collector', () => {
     });
     const run = {
       runId: state.name,
+      status: 'running',
+      waits: [],
+      ready: [],
+      children: [],
+      actionContexts: {
+        [state.children_contract_ref!]: { sequence: 1, results: {} },
+        'sdk-parent:2': { sequence: 2, results: {} },
+        'sdk-parent:3': { sequence: 3, results: {} },
+      },
       workflow: { id: 'comet-native' },
       input: { name: state.name },
       state,
@@ -647,6 +656,10 @@ describe('Native Dashboard v2 collector', () => {
     });
     expect(interrupted?.children[1]).toMatchObject({ status: 'blocked', message: checking.reason });
     expect(interrupted?.localExecution).toMatchObject({ status: 'interrupted', actor: 'builder' });
+    expect(interrupted?.progress).toMatchObject({
+      kind: 'reconcile',
+      latestSettled: { stepId: 'supervisor.child.archive', sequence: 2 },
+    });
     checking.status = 'succeeded';
     checking.stepId = 'supervisor.child.archive';
     const refreshed = await collectNativeDashboardChangePage(projectRoot, { status: 'active' });
@@ -798,6 +811,14 @@ describe('Native Dashboard v2 collector', () => {
     );
     vi.spyOn(nativeRunStore, 'readNativeSdkRunRecord').mockResolvedValue({
       runId: parent.name,
+      status: 'running',
+      waits: [],
+      ready: [],
+      children: [],
+      actionContexts: {
+        'sdk-parent:1': { sequence: 1, results: {} },
+        'sdk-parent:2': { sequence: 2, results: {} },
+      },
       workflow: { id: 'comet-native' },
       input: { name: parent.name },
       state: parent,
