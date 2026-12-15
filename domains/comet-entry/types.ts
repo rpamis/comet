@@ -22,6 +22,7 @@ export interface CometEntryResolution {
 }
 
 export interface ChangeStatus {
+  progress?: import('../engine/runtime-inspection.js').RuntimeProgress;
   name: string;
   cometManaged: boolean;
   archived?: boolean;

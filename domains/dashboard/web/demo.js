@@ -1930,6 +1930,85 @@ DEMO_SNAPSHOT.native.changes.push(
   ),
 );
 const nativeSidebarDemoChange = DEMO_SNAPSHOT.native.changes[0];
+const demoRepositoryPlan = {
+  readOnly: true,
+  repositories: [
+    {
+      path: '.',
+      role: 'implementation',
+      purpose: 'Dashboard',
+      paths: ['domains/dashboard/web/src/main.jsx'],
+      checks: [{ name: 'Dashboard', result: 'passed', evidence: 'dashboard.log' }],
+      observed: {
+        branch: 'feature/dashboard',
+        root: '.',
+        plannedChanges: ['domains/dashboard/web/src/main.jsx'],
+        otherChanges: ['notes.md'],
+      },
+      remaining: ['review-unplanned', 'review-delivery'],
+    },
+    {
+      path: '../contracts',
+      role: 'reference',
+      purpose: 'API',
+      paths: [],
+      checks: [],
+      observed: null,
+      remaining: ['explicit-checkout-required'],
+    },
+  ],
+};
+nativeSidebarDemoChange.repositoryPlan = { ...demoRepositoryPlan, workflow: 'native' };
+nativeSidebarDemoChange.progress = {
+  kind: 'child',
+  succeeded: 4,
+  failed: 0,
+  latestSettled: { stepId: 'supervisor.prepare', status: 'succeeded' },
+  children: ['render-parent-child-tree'],
+};
+nativeV2Repairing.acceptanceEvidence = {
+  previousCandidate: {
+    review: { needsAttentionIds: ['A2'], missingEvidenceIds: [], unlinkedChecks: 0 },
+    activity: {
+      counts: { new: 1, reused: 1, rerun: 0, invalidated: 0, unknown: 0 },
+      outsideScope: 0,
+      timing: { checksMs: 1840, waitingMs: null, verificationMs: 3050 },
+      checks: [
+        { name: 'Dashboard', usage: 'reused', result: 'passed', buildCheckIndex: 0 },
+        { name: 'Copy', usage: 'new', result: 'failed', note: 'A2' },
+      ],
+    },
+  },
+};
+const primaryClassic = DEMO_SNAPSHOT.changes.active[0];
+primaryClassic.repositoryPlan = {
+  workflow: 'classic',
+  readOnly: true,
+  repositories: [
+    {
+      path: '.',
+      role: 'implementation',
+      purpose: primaryClassic.name,
+      paths: ['src/rate-limit.ts'],
+      checks: [],
+      remaining: ['check-evidence'],
+    },
+    {
+      path: '../contracts',
+      role: 'reference',
+      purpose: 'API',
+      paths: [],
+      remaining: ['explicit-checkout-required'],
+    },
+  ],
+};
+primaryClassic.next.progress = {
+  kind: 'action',
+  succeeded: 3,
+  failed: 0,
+  latestSettled: { stepId: 'plan', status: 'succeeded' },
+  active: [{ stepId: 'build', status: 'pending' }],
+};
 nativeSidebarDemoChange.children = [
   {
     name: 'prepare-parent-workspace',

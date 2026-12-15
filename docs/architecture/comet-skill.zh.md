@@ -6,6 +6,13 @@ Comet 有三条 Skill 使用路径。内置 Skill 随平台安装，由 Agent �
 flowchart LR
     Assets[双语内置 Skill 与生成 Runtime] --> Install[平台安装与更新]
     Install --> Host[Agent 平台]
+    Install -->|项目级 Hook| HookFiles[平台配置文件]
+    Host -->|调用 /comet| Activation[解析当前项目配置]
+    Activation -->|已有配置| Repair[迁移已声明的受管 Hook]
+    Repair --> HookFiles
+    Assets -->|补齐缺失的 Router 和 Guard| Repair
+    HookFiles -->|从会话目录定位项目| Launcher[项目级启动命令]
+    Launcher --> HookInput
     Install -->|项目级 init 和 update| Resume[选择恢复探针]
     Resume --> Config[.comet/config.yaml 中的 ambient_resume]
     Resume -->|同步或移除恢复规则| Rules[AGENTS.md 和适用的 CLAUDE.md]
@@ -34,6 +41,26 @@ Codex、DSH 和 Claude Code 的文件式安装迁移由 [plugin-migration.ts](..
 
 更新时，[文件式安装](../../domains/skill/platform-install.ts) 对照随包提供的[旧版发布内容](../../assets/retired-comet-memory.json) 清理已退役的 `comet-memory` 文件。用户自写、编辑过的同名文件或无法确认来源的链接会保留，并在更新输出中显示路径。
 
+## 项目级 Hook 与工作树
+
+升级 Comet CLI 后，在已有 `.comet/config.yaml` 的项目调用一次 `/comet`。如果仓库中的受管 Hook 仍指向其他机器或目录，Comet 会把旧命令换成可跨目录使用的命令，保留同一配置中的用户命令和 Git 跟踪状态。团队可以在审查这次差异后提交新配置，其他成员拉取后不需要再改路径。平台可能缓存旧命令，按提示重新加载并审查信任设置。
+
+`/comet` 调用 `comet workflow resolve . --activate --json`。[快速入口](../../domains/comet-entry/entry-runtime.ts) 和[完整入口](../../domains/comet-entry/project-activation.ts) 都在确认已有项目配置后，按解析出的项目根目录[检查受管声明](../../domains/skill/project-hook-recovery.ts)。只从已安装的 CLI 包[补齐缺失的 Router 和 Guard](../../domains/skill/project-hook-projection.ts)，保留已有脚本。正常启动不写文件。未声明 Hook 的平台不会因此被安装。不带 `--activate` 的解析保持只读。仅打开 Agent 平台不会执行这一步。
+
+如果平台在调用 `/comet` 前就报错，可以从项目根目录手动更新并检查。以下以 Codex 为例，其他平台将 `codex` 换成相应的平台 ID。
+
+```bash
+comet update . --scope project --platform codex --current-project --skip-self-update --yes
+comet doctor . --scope project
+```
+
+若 CLI 安装缺少随包文件或项目路径不可写，先修复安装或目录权限，再按提示运行 `comet init . --scope project --platform codex`。`doctor` 检查配置和本地文件。
+
+[项目级启动命令](../../platform/process/hook-command.ts) 从 Hook 的工作目录向上定位项目。Git 根安装只认最近的 `.git` 文件或目录。仓库内子项目和独立目录按对应平台的 Hook 配置文件定位，在 Git 根目录停止查找。启动命令将当前项目的 Router 路径和 `--project-root` 一起传给 Node。缺少 Router 时命令返回退出码 2 并提示恢复，平台如何处理失败取决于各自的 Hook 协议。全局安装使用原来的安装目录，Oh My Pi 继续按桥接模块的位置寻找 Router。
+
+- [Codex](https://developers.openai.com/codex/hooks/) 在 `/hooks` 中审查新命令。[Claude Code](https://code.claude.com/docs/en/hooks) 和 [ZCode](https://zcode.z.ai/en/docs/hooks) 直接将参数传给 Node。ZCode 更新保留已配置的启用状态，新装时默认关闭。需启用时在 Settings → Hooks → Workspace 中审查并启用，然后重新加载。
+- [DSH 桥接插件](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/experimental/hooks-claude-code/README.md) 在启动时解析相对配置路径。使用项目级安装时，请从项目根目录运行 `dsh --patch .dsh/cordis.patch.yml`，以便加载该项目的 `./.dsh/hooks.json`。全局 profile 仍使用全局配置。
+
 ## 项目恢复探针
 
 在团队仓库里，如果只想手动调用 `/comet`，选择关闭恢复探针。项目级 `comet init` 和 `comet update` 会在交互时说明影响并询问。也可以直接指定选择。
@@ -43,7 +70,42 @@ comet init --ambient-resume on
 comet update --current-project --ambient-resume off
 ```
 
-开启后，Agent 在开始调查或修改前，如果可能有未完成的 Comet 任务，会把当前请求交给只读命令 `comet resume-probe . --stdin --json`。探针判断请求是否与已有任务相关，并返回继续位置或确认问题。探针本身不推进工作流。
+开启后，Agent 优先复用仍能定位原流程、change 和执行工作区的续行。缺少有效续行时，把平台提供的会话启动目录代入 `comet resume-probe "<agent-session-start-directory>" --stdin --json`，通过 stdin 传入用户原话。仅当工具仍在启动目录时可用 `comet resume-probe . --stdin --json`。压缩后缺少这两种依据时，明确要求恢复的任务先补充原目录，普通任务按原规则处理。
+
+```mermaid
+flowchart LR
+    Session[平台会话启动目录] --> Probe[只读恢复探针]
+    Probe --> Project[projectRoot 定位配置和选择]
+    Project --> View[workflow workspace 只读查看仓库]
+    Plan[按工作流和 change 保存的仓库清单] --> View
+    View -->|显式查看交付| Delivery[分仓核对改动、检查与待办]
+    Project --> Confirm[核对原流程和确认要求]
+    Confirm --> Execution[按 resume.projectRoot 或 Runtime 续行执行]
+```
+
+多仓项目从协调目录启动会话。在子仓执行工具时仍使用原启动目录。直接在独立子仓启动的新会话遵守自己的 Git 边界。[探针](../../domains/comet-entry/resume-probe.ts)不会向兄弟仓寻找同名 change，也不推进流程。顶层 `projectRoot` 表示配置所在项目，`resume.projectRoot` 表示实际执行工作区。配置错误会显示检查路径。
+
+运行 `comet workflow workspace <启动目录> --json` 查看配置、当前选择、项目本身和直接子目录中的 Git 检出。自动发现时，Git 元数据损坏的检出列入 `unavailable`，其他检出仍可查看。可重复指定 `--repository frontend --repository services/api` 只查指定检出，相对路径从解析出的项目根目录计算。显式指定的路径必须是可读取的检出根。
+
+需要跨仓交付时，按[仓库清单](../../domains/workflow-contract/repository-plan.ts)在项目根目录写入 `.comet/repository-plans/<workflow>/<change>.yaml`。先确认参与仓库、每个仓库的用途和文件范围。单仓流程可省略。以下示例把需求留在当前项目，代码改在明确指定的兄弟仓，协议仓只读。
+
+```yaml
+schema: comet.repository-plan.v1
+workflow: native
+change: refund
+repositories:
+  - { path: ., role: requirements, purpose: 退款需求, paths: [docs/refund.md] }
+  - path: ../orders
+    role: implementation
+    purpose: 退款接口
+    paths: [src/refund.ts]
+    checks: [{ name: unit, result: passed, evidence: unit.log }]
+  - { path: contracts, role: reference, purpose: 支付协议 }
+```
+
+Build、Verify 和交付时使用 `comet workflow workspace . --delivery native/refund --json` 查看清单。省略 `native/refund` 时读取当前选择。Classic 使用 `classic/<change>`。项目外的仓库要显式加 `--repository ../orders`。计划路径按仓库根目录逐文件填写。检查结果可为 `passed`、`failed`、`blocked` 或 `not-run`，已确认的交付可写入 `delivery`。Git 观察只显示当前工作区中计划内外的路径，不能判断作者或验证日志真伪。缺少检查证据、清单不可用、参考仓有改动等情况须单独核对。清单不授予写入或交付权限。
+
+[工作区查询](../../domains/comet-entry/workflow-workspace.ts)通过 [Git 本地元数据](../../platform/paths/git-checkouts.ts)区分普通仓库、关联工作树和子模块，返回检出根、分支、共用 Git 目录和项目配置是否存在。共用 Git 目录相同的工作树属于同一仓库。查询不进入子仓的 Comet 流程，不选择、绑定、提交或交付代码。
 
 开启会在项目根目录创建或更新 `AGENTS.md`，规则位于 `<comet-ambient-resume>` 和 `</comet-ambient-resume>` 之间。选择 Claude Code 时还会同步 `CLAUDE.md`，已直接引用 `AGENTS.md` 或指向同一文件时避免重复。把这些规则提交到 Git 后，队友的 Agent 也可能读取并运行探针。关闭只清理这两个文件中的恢复规则，保留其他内容。若规则已提交，需要把清理后的变更也同步给团队。
 

@@ -6,7 +6,37 @@ Read only the sections needed for the current operation. Supervisor coordination
 
 ## SDK Run
 
+To understand a blocker, pending decision, or recovery path, run `comet runtime inspect <change> --application native --project-root <project> --json`. This reads the original Run without claiming work. If the outcome is unknown, check with the original executor and verify any side effects first.
+
+### Read-only progress and repository delivery
+
+When the user only asks for progress, run `comet status "<projectRoot>" --json`. Use `progress` to explain settled steps, current executors, blockers and the next safe step. Steps follow scheduling order. Do not infer completion times, claim work or make decisions for the user.
+
+For work across repositories, identify the requirements, implementation and read-only reference repositories in the plan. After confirmation, save the checklist under `.comet/repository-plans/<workflow>/<change>.yaml` at a project root you may write to. Single-repository tasks need no checklist.
+
+```yaml
+schema: comet.repository-plan.v1
+workflow: native
+change: refund
+repositories:
+  - path: ../orders
+    role: implementation
+    purpose: Refund API
+    paths: [src/refund.ts]
+    checks: [{ name: unit, result: passed, evidence: unit.log }]
+  - { path: contracts, role: reference, purpose: Payment contract }
+  - { path: ., role: requirements, purpose: Refund requirements }
+```
+
+During Build, Verify and delivery, review the checklist with `comet workflow workspace "<projectRoot>" --delivery native/refund --json`. Add `--repository ../orders` to inspect that external repository explicitly. Substitute actual names and evidence. List individual files in `paths`, record observed results in `checks` and document confirmed delivery in `delivery`. Report unplanned edits and unverified items separately. The checklist grants no write or cross-repository commit authority.
+
 ### Task results
+
+For long handoffs, add `--compact` after `--json` on the original command. Use the JSON Pointers in `outputView.references` to restore repeated fields from the same response. The full `resultTemplate` remains available. Do not repeat the claim.
+
+Start verification with `task.acceptanceEvidence.review`. Investigate `needsAttentionIds` and fill evidence gaps for `missingEvidenceIds`. The `unlinkedChecks` count covers checks without an explicit link. Membership in `linkedAcceptanceIds` only indicates a link. Assess each item independently. For older records without a summary, review `items` individually.
+
+Verifiers can mark each entry in `checks[]` with `usage` set to `new`, `reused`, `rerun` or `invalidated`. When referring to a Builder check, include its zero-based `buildCheckIndex`. Preserve its original name, result and evidence when reusing it. Invalidated checks cannot pass. Explain scope and changes in `reason`. Mark unrelated issues with `scope: out-of-scope` and keep repairs within the approved scope. Only report measured `checksMs`, `waitingMs` and `verificationMs` in the verification result's `timing`. Never add overlapping intervals. Review `acceptanceEvidence.activity` and treat earlier candidates as historical context.
 
 Claim ordinary or Supervisor tasks in a new built-in SDK Run with `comet native next <change> --session <actual-session-id> --json`, including Shape preparation. A `comet.native.task-result.v1` response supplies `task`, `resultTemplate`, and `next.commandArgs`. Use `--details` for the full SDK projection. Fill in the actual `status`, `output`, and applicable business fields. When standard input is available, use `--result -` and pass one UTF-8 JSON object. For file submission, replace the placeholder with a temporary path outside the project. Keep `--action` for the original task and `--session` for the actual claimant.
 

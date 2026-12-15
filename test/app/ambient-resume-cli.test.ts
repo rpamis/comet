@@ -97,4 +97,22 @@ describe('Ambient Resume CLI', () => {
     expect(update('--ambient-resume', 'on').projectInstructions.updated).toBe(2);
     expect(await enabled()).toBe(true);
   }, 60_000);
+
+  it('upgrades a shell-relative recovery rule in place and keeps team instructions', async () => {
+    init('--ambient-resume', 'on');
+    const previous = (await read('AGENTS.md')).replace(
+      /<comet-ambient-resume>[\s\S]+?<\/comet-ambient-resume>/u,
+      '<comet-ambient-resume>\ncomet resume-probe . --stdin --json\n</comet-ambient-resume>',
+    );
+    await fs.writeFile(path.join(root, 'AGENTS.md'), previous);
+    update();
+    const installed = await read('AGENTS.md');
+    expect(installed).toContain(teamRules);
+    expect(installed).toContain(
+      'comet resume-probe "<agent-session-start-directory>" --stdin --json',
+    );
+    expect(installed).toContain('resume.projectRoot');
+    expect(update().projectInstructions.updated).toBe(0);
+    expect(await read('AGENTS.md')).toBe(installed);
+  }, 60_000);
 });

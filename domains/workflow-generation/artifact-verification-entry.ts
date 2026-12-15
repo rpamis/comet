@@ -341,6 +341,7 @@ async function main() {
         recordOutcome: runtime.recordOutcome,
         resolveWait: runtime.resolveWait,
         execute: runtime.execute,
+        cancel: runtime.cancel,
       }),
       runId,
       projectRoot: project,
@@ -355,17 +356,51 @@ async function main() {
     const fresh = await loadWorkflowApplication({ file: request.file, projectRoot: project });
     const check = createRuntime({ ...fresh.implementation, store });
     const root = await check.inspect(runId);
+    const scenario = test.name ? `${test.workflowId} / ${test.name}` : test.workflowId;
+    const expected = test.expectedStatus ?? 'completed';
+    if (root.status !== expected)
+      throw new Error(`完整流程 ${scenario} 未完成预期路径：期望 ${expected}，实际 ${root.status}`);
+    const choices: { workflowId: string; stepId: string; choice: string }[] = [];
     let childRuns = 0;
     const inspect = async (run: WorkflowRun): Promise<void> => {
-      if (run.status !== 'completed')
-        throw new Error(`完整流程 ${test.workflowId} 未完成：${run.workflow.id} / ${run.status}`);
+      if (run.status !== 'completed' && (expected === 'completed' || run.status !== expected))
+        throw new Error(`完整流程 ${scenario} 未完成：${run.workflow.id} / ${run.status}`);
+      for (const wait of run.waits) {
+        if (wait.status === 'resolved' && wait.decision)
+          choices.push({
+            workflowId: run.workflow.id,
+            stepId: wait.stepId,
+            choice: wait.decision.choice,
+          });
+      }
       for (const child of run.children) {
+        // 调度时已预留子 Run 标识，父流程可能在首次 next 之前取消。
+        if (run.status === 'cancelled' && !(await store.read(child.runId))) continue;
         childRuns++;
         await inspect(await check.inspect(child.runId));
       }
     };
     await inspect(root);
-    workflowChecks.push({ workflowId: test.workflowId, status: 'completed', childRuns });
+    for (const item of test.expectedChoices ?? []) {
+      if (
+        !choices.some(
+          (c) =>
+            c.workflowId === item.workflowId &&
+            c.stepId === item.stepId &&
+            c.choice === item.choice,
+        )
+      )
+        throw new Error(
+          `完整流程 ${scenario} 缺少预期决定：${item.workflowId}/${item.stepId} = ${item.choice}`,
+        );
+    }
+    workflowChecks.push({
+      workflowId: test.workflowId,
+      ...(test.name ? { name: test.name } : {}),
+      status: expected,
+      childRuns,
+      ...(test.expectedChoices ? { choices } : {}),
+    });
   }
   process.stdout.write(
     JSON.stringify({

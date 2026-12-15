@@ -33,6 +33,7 @@ import {
   listNativeSdkHistoryNames,
 } from '../comet-native/native-sdk-history-discovery.js';
 import { inspectNativeSdkStatus } from '../comet-native/native-sdk-status.js';
+import { inspectRuntimeExecution } from '../engine/runtime-inspection.js';
 import { hasNativeManagedRunMarker } from '../comet-native/native-sdk-state-store.js';
 import {
   inspectSelectedWorkflowApplicationStatus,
@@ -232,6 +233,7 @@ export async function inspectClassicSdkChangeStatus(
     ReturnType<typeof inspectClassicSdkRun>
   >['state'];
   const nextAction = classicSdkNextAction(run);
+  const diagnostics = await inspectClassicSdkRunDiagnostics(projectRoot, run);
   const inspection = {
     commandArgs: [
       'comet',
@@ -270,7 +272,8 @@ export async function inspectClassicSdkChangeStatus(
     runtimeEval: null,
     commandChecks: null,
     run: { id: run.runId, revision: run.revision, status: run.status },
-    diagnostics: await inspectClassicSdkRunDiagnostics(projectRoot, run),
+    diagnostics,
+    progress: inspectRuntimeExecution(run, { diagnostics }).progress,
     nextAction,
     inspection,
   };

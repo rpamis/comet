@@ -42,10 +42,17 @@ function replaceHookArgument(config: string, from: string, to: string): string {
   const replace = (value: string) =>
     value.replaceAll(from, to).replaceAll(from.replaceAll('/', '\\'), to.replaceAll('/', '\\'));
   return JSON.stringify(
-    mapHookConfigStrings(JSON.parse(config), (value) => {
-      const args = readNodeHookArguments(value);
-      return args ? buildNodeHookCommand(args.map(replace)) : replace(value);
-    }),
+    mapHookConfigStrings(
+      JSON.parse(config, (key, value) =>
+        key === 'args' && Array.isArray(value) && value[0] === '-e'
+          ? (readNodeHookArguments('node', undefined, value) ?? value)
+          : value,
+      ),
+      (value) => {
+        const args = readNodeHookArguments(value);
+        return args ? buildNodeHookCommand(args.map(replace)) : replace(value);
+      },
+    ),
   );
 }
 
@@ -329,7 +336,31 @@ describe('platform component inspection', () => {
       });
       expect(JSON.parse(await fs.readFile(configPath, 'utf8'))).toEqual({
         ...config,
-        cometRouterProjectRoot: tmpDir,
+        hooks: {
+          enabled: true,
+          events: {
+            PreToolUse: [
+              {
+                matcher: 'Write|Edit',
+                hooks: [
+                  {
+                    ...router,
+                    args: [
+                      '-e',
+                      expect.stringContaining('spawnSync'),
+                      '--',
+                      './.zcode/skills/comet/scripts/comet-hook-router.mjs',
+                      '--platform',
+                      'zcode',
+                      '--project-root',
+                      '.',
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        },
       });
       await expect(inspectCometHooksForPlatform(tmpDir, target, 'project')).resolves.toMatchObject(
         enabled === false ? { present: false, activationRequired: true } : { present: true },
@@ -448,8 +479,9 @@ describe('platform component inspection', () => {
     expect(groups[0]).toEqual(userGroup);
     expect(groups[1].hooks[0].enabled).toBe(false);
 
-    groups[1].hooks = [{ ...router, enabled: false }, router];
-    groups.push({ matcher: 'Read', hooks: [{ ...router, enabled: true }] });
+    const portableRouter = { ...router, args: groups[1].hooks[0].args };
+    groups[1].hooks = [{ ...portableRouter, enabled: false }, portableRouter];
+    groups.push({ matcher: 'Read', hooks: [{ ...portableRouter, enabled: true }] });
     await fs.writeFile(configPath, JSON.stringify(installed), 'utf8');
     await expect(inspectCometHooksForPlatform(tmpDir, target, 'project')).resolves.toEqual({
       present: true,
@@ -462,7 +494,7 @@ describe('platform component inspection', () => {
     const repaired = JSON.parse(await fs.readFile(configPath, 'utf8'));
     expect(repaired.hooks.events.PreToolUse).toEqual([
       userGroup,
-      { matcher: '^(?:Write|Edit)$', hooks: [{ ...router, timeoutMs: 60_000 }] },
+      { matcher: '^(?:Write|Edit)$', hooks: [{ ...portableRouter, timeoutMs: 60_000 }] },
     ]);
     await expect(inspectCometHooksForPlatform(tmpDir, target, 'project')).resolves.toEqual({
       present: true,

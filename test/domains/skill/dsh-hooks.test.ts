@@ -84,7 +84,7 @@ describe('DSH installed hook contract', () => {
     expect(entries).toHaveLength(1);
     expect(entries[0]).toMatchObject({
       name: '@deepseek-ai/dsh-hooks-claude-code',
-      config: { configPath: path.join(root, '.dsh/hooks.json').replaceAll('\\', '/') },
+      config: { configPath: './.dsh/hooks.json' },
     });
     for (const tool of ['write', 'edit'])
       expect(matchesMatcher(hooks.hooks.PreToolUse[0].matcher, tool, 'claude-code')).toBe(true);

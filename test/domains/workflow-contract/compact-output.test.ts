@@ -4,45 +4,57 @@ import {
   compactCliStdout,
 } from '../../../domains/workflow-contract/compact-output.js';
 
-// 独立消费方按 RFC 6901 恢复，避免以投影实现本身充当测试预言机。
-function expand(view: Record<string, unknown>): Record<string, unknown> {
-  const result = structuredClone(view);
-  const metadata = result.outputView as { references: Record<string, string> };
-  delete result.outputView;
-  const tokens = (pointer: string) =>
-    pointer
-      .slice(1)
-      .split('/')
-      .map((part) => part.replace(/~1/g, '/').replace(/~0/g, '~'));
-  const restore = (pointer: string): unknown => {
-    const target = metadata.references[pointer];
-    if (target !== undefined) {
-      const value = structuredClone(restore(target));
-      const parts = tokens(pointer);
-      const key = parts.pop()!;
-      let parent: any = result;
-      for (const part of parts) parent = parent[part];
-      Object.defineProperty(parent, key, {
-        value,
-        writable: true,
-        enumerable: true,
-        configurable: true,
-      });
-      delete metadata.references[pointer];
-    }
-    let value: any = result;
-    for (const part of tokens(pointer)) value = value[part];
-    // 目标子树本身也可能包含更早的引用。
-    for (const child of Object.keys(metadata.references)) {
-      if (child.startsWith(`${pointer}/`)) restore(child);
-    }
-    return value;
-  };
-  for (const pointer of Object.keys(metadata.references)) restore(pointer);
-  return result;
-}
+import { expandCompactOutput as expand } from '../../helpers/expand-compact-output.js';
 
 describe('compact JSON projection', () => {
+  it('keeps result templates intact and restores repeated check lists from the submitted form', () => {
+    const checks = Array.from({ length: 18 }, (_, i) => ({
+      name: 'Run check ' + i,
+      result: 'passed',
+      acceptanceIds: ['A1', 'A2'],
+      note: 'The agent ran a targeted check against the current candidate ' + i,
+    }));
+    const template = { status: 'succeeded', output: { checks, summary: 'report '.repeat(100) } };
+    const related = checks.map((entry) => ({ stage: 'build', ...entry }));
+    const full = {
+      data: {
+        schema: 'comet.native.task-result.v1',
+        task: {
+          checks,
+          instruction: template.output.summary,
+          acceptanceEvidence: {
+            items: [
+              { id: 'A1', checks: related },
+              { id: 'A2', checks: related },
+            ],
+          },
+        },
+        resultTemplate: template,
+        builderResults: [
+          {
+            failedResultTemplate: {
+              status: 'failed',
+              output: { summary: template.output.summary },
+            },
+          },
+        ],
+      },
+    };
+    const raw = JSON.stringify(full);
+    const stdout = compactCliStdout(raw, true)!;
+    const reduced = JSON.parse(stdout);
+    expect(reduced.data.resultTemplate).toEqual(template);
+    expect(reduced.data.builderResults).toEqual(full.data.builderResults);
+    expect(reduced.outputView.references['/data/task/checks']).toBe(
+      '/data/resultTemplate/output/checks',
+    );
+    expect(reduced.outputView.references['/data/task/acceptanceEvidence/items/1/checks']).toBe(
+      '/data/task/acceptanceEvidence/items/0/checks',
+    );
+    expect(expand(reduced)).toEqual(full);
+    expect(Buffer.byteLength(stdout)).toBeLessThan(Buffer.byteLength(raw));
+  });
+
   it('restores every field including escaped keys, approval identity, recovery, and repeated inputs', () => {
     const input = { task: 'task '.repeat(200), 'a/b~c': 'context '.repeat(100) };
     const request = {

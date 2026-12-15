@@ -396,6 +396,16 @@ function gitStatusPorcelainArgs(pathspecs: readonly string[]): string[] {
   ];
 }
 
+export async function inspectGitStatusPaths(cwd: string): Promise<string[]> {
+  const raw = await executeGitCommandAsync(cwd, [
+    '--no-optional-locks',
+    '-c',
+    'core.fsmonitor=false',
+    ...gitStatusPorcelainArgs([]),
+  ]);
+  return parseGitStatusPaths(raw);
+}
+
 export function gitStatusPaths(cwd: string): string[] {
   return parseGitStatusPaths(
     executeGitCommand(cwd, ['status', '--porcelain=v1', '-z', '--untracked-files=all']),

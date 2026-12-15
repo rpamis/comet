@@ -23,6 +23,10 @@ For older SDK Actions, claim with the returned `claimRequest` template, preservi
 
 ## Start or resume
 
+After compaction or a handoff, reuse a continuation that still identifies the original workflow, change, and execution workspace. When resuming from a probe, locate the original project using `projectRoot` and work in `resume.projectRoot` or the workspace specified by Runtime. Keep the session start directory when editing or building in a child repository. Run `comet workflow workspace "<projectRoot>" --json` only when you need to check which repositories are involved. Repeat `--repository <dir>` to inspect specific checkouts. Discovery grants no permission to edit or deliver changes.
+
+When the user only asks for progress or you need to plan or review delivery across repositories, follow [Read-only progress and repository delivery](reference/commands.md#read-only-progress-and-repository-delivery).
+
 On a new task or Agent platform change, check public CLI availability and result reporting.
 
 1. When an active change exists, continue directly if the current response supplies the workspace, task, and next step. Otherwise run `comet native select <change-name> --json` for a known name, or `comet native status --json` to discover it. Enter its `workspace.projectRoot`; ask only when workspace ownership is ambiguous. If local Run history is missing, read [fault recovery](reference/recovery.md#fault-recovery).
@@ -104,6 +108,8 @@ Before submitting a candidate, check files, sections, and formats at the origina
 Complete when the implementation and relevant checks are ready for verification, Runtime accepts the Builder handoff, and the phase is Verify.
 
 ## Verify
+
+Compare the current task's `acceptanceEvidence` with the candidate, every acceptance item, and the recorded checks. Reuse checks that still apply. If a link is missing, read the original report before running any checks needed to fill an actual gap. An earlier pass cannot override a later failure, timeout, or unknown outcome. Reconcile one-time operations with the original execution and never replay them to obtain evidence. Request details or query status again only when required information is missing.
 
 If the user requires independent verification, the current Action sets `sessionRequirements.independent` to `true`, or the Agent chooses independent verification, follow the [platform capability check](../comet/reference/host-check.md) before launching the separate session. Confirm you can track the session and collect its result. If current-session verification is allowed and selected, complete the task in this session. Compat follows the independent Verifier protocol below.
 

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { inspectRuntimeExecution } from '../engine/runtime-inspection.js';
 import {
   iterateCreatorRunSources,
   readCreatorRunProjection,
@@ -1155,31 +1156,14 @@ export async function collectDashboardApplicationRunDetail(
       inspection: null,
     };
   }
-  const compiled = object(run.outputs.compile?.value);
-  const candidateFile = text(compiled.file);
-  let material: Awaited<ReturnType<typeof inspectWorkflowApplicationMaterial>> | null = fixed
-    ? await inspectWorkflowApplicationMaterial(fixed)
+  const creator = entry.creator
+    ? await (
+        await import('../workflow-creation/revision-suggestions.js')
+      ).observeCreatorRevision(projectRoot, run)
     : null;
-  if (entry.creator && candidateFile && entry.summary.application?.packageHash) {
-    const relative = path.relative(path.resolve(projectRoot), path.resolve(candidateFile));
-    try {
-      if (path.isAbsolute(relative) || relative === '..' || relative.startsWith(`..${path.sep}`))
-        throw new Error('创作候选路径不属于当前项目');
-      await inspectProtectedProjectPath(projectRoot, relative.replaceAll('\\', '/'), {
-        expected: 'file',
-        label: 'Creator 编译候选',
-      });
-      material = await inspectWorkflowApplicationPackage(
-        path.dirname(candidateFile),
-        entry.summary.application.packageHash,
-      );
-    } catch (error) {
-      material = {
-        status: 'unavailable',
-        message: error instanceof Error ? error.message : String(error),
-      };
-    }
-  }
+  const material = fixed
+    ? await inspectWorkflowApplicationMaterial(fixed)
+    : (creator?.material ?? null);
   const proof = await collectApplicationEvidence(projectRoot, entry, material);
   if (data.indexing && !entry.creator) {
     for (const item of proof.evidence)
@@ -1195,6 +1179,8 @@ export async function collectDashboardApplicationRunDetail(
   const result: DashboardApplicationRunDetail = {
     ...empty,
     ...proof,
+    progress: inspectRuntimeExecution(run).progress,
+    ...(creator ? { revisionPreview: creator.revisionPreview } : {}),
     sequence: run.sequence,
     workflow: { id: run.workflow.id, version: run.workflow.version },
     records: labelDashboardApplicationRecords(items, definition),

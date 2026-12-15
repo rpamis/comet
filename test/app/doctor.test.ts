@@ -457,6 +457,7 @@ describe('doctor command', () => {
       expect(
         readNodeHookArguments(
           JSON.parse(hooks).hooks.PreToolUse[0].hooks[0].command,
+          secondary,
         )![0].replaceAll('\\', '/'),
       ).toContain(
         `${secondary.replaceAll('\\', '/')}/.agents/skills/comet/scripts/comet-hook-router.mjs`,
@@ -524,6 +525,7 @@ describe('doctor command', () => {
       expect(
         readNodeHookArguments(
           JSON.parse(hooks).hooks.PreToolUse[0].hooks[0].command,
+          secondary,
         )![0].replaceAll('\\', '/'),
       ).toContain(
         `${secondary.replaceAll('\\', '/')}/.agents/skills/comet/scripts/comet-hook-router.mjs`,
@@ -2235,8 +2237,9 @@ describe('doctor command', () => {
           type: 'command',
           command: router.command,
           args: [
-            router.args[0].replace('comet-hook-router.mjs', 'comet-hook-guard.mjs'),
-            ...router.args.slice(1),
+            path.join(tmpDir, '.claude/skills/comet/scripts/comet-hook-guard.mjs'),
+            '--project-root',
+            tmpDir,
           ],
         }
       : {
@@ -2684,7 +2687,19 @@ describe('doctor command', () => {
       const config = JSON.parse(await fs.readFile(projectConfigPath, 'utf8'));
       const router = config.hooks.events.PreToolUse[0].hooks[0];
       expect(config.hooks).not.toHaveProperty('enabled');
-      expect(router).toMatchObject({ args: expect.arrayContaining([tmpDir]), enabled: false });
+      expect(router).toMatchObject({
+        args: [
+          '-e',
+          expect.stringContaining('spawnSync'),
+          '--',
+          './.zcode/skills/comet/scripts/comet-hook-router.mjs',
+          '--platform',
+          'zcode',
+          '--project-root',
+          '.',
+        ],
+        enabled: false,
+      });
       expect(JSON.parse(await fs.readFile(configPath, 'utf8'))).toEqual(userSettings);
 
       config.hooks.enabled = true;

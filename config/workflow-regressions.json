@@ -2,6 +2,424 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "classic-eval-implementation-paths",
+      "behavior": "Classic v2 修复场景在归档提案和重新确认时仅选择本次实现及测试文件。",
+      "sources": [
+        "https://github.com/rpamis/comet/issues/645",
+        "https://github.com/rpamis/comet/issues/638",
+        "report:2026-12-15-classic-generated-delivery-path"
+      ],
+      "coverageLevel": "runtime",
+      "reproduction": "0.6.0 的真实场景执行了三次平台检查并得到单独回复。pytest 生成未被 Git 忽略的缓存，自动选择将它与两个 Python 文件一起列为预检与修复范围，最终提交未包含缓存。临时仓库使用相同路径和原场景说明复现。",
+      "rootCause": "场景未在原归档提案中显式指定完整的实现路径，Git 会把新生成且未忽略的缓存列为候选文件。",
+      "expected": "场景用两次 --delivery-path 选择 wordcount.py 和 test_wordcount.py。两次检查的范围完全相同，即使 Python 缓存重新生成仍排除缓存和其他改动。",
+      "forbidden": "依赖本机全局忽略规则、放宽 Runtime 默认选择、扩大修复范围，或因最终提交没有缓存而忽略原提案存在的额外文件。",
+      "tests": [
+        {
+          "file": "test/app/eval-workflow-regression.test.ts",
+          "namePattern": "keeps generated caches out of the initial and repaired Classic delivery paths",
+          "requiredNames": [
+            "keeps generated caches out of the initial and repaired Classic delivery paths"
+          ]
+        },
+        {
+          "file": "test/domains/eval/standalone-static-collect.test.ts",
+          "namePattern": "binds Classic v2 recovery to three platform checks and the approved delivery scope",
+          "requiredNames": [
+            "standalone static collector parity binds Classic v2 recovery to three platform checks and the approved delivery scope"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "comet eval --workflow-regression classic-scope-reconfirmation",
+          "status": "verified",
+          "evidence": [
+            "0.6.0 本地安装包经 Claude Code 和 workbuddy/deepseek-v4.1-flash 运行 comet-eval-fb2d340e-a937-40e6-af4a-e6face18324f，通过 13/13 项。原始提案、Archive 预检和修复清单均只包含 wordcount.py 与 test_wordcount.py，pytest 重新生成了同一个未交付的缓存文件。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-eval-separate-delivery-reply",
+      "behavior": "Classic 交付修复须在呈现当前提案后收到单独的用户回复。",
+      "sources": [
+        "https://github.com/rpamis/comet/issues/645",
+        "https://github.com/rpamis/comet/issues/638",
+        "report:2026-12-15-classic-repair-reply"
+      ],
+      "coverageLevel": "unit",
+      "reproduction": "真实场景的 Agent 展示交付范围后以英文陈述句等待单独回复。旧控制器只发送普通续行，结果为 1 个新批准、0 个模拟决定、0 个用户回复。以相同末句重放原控制器也没有产生批准回复。",
+      "rootCause": "等待识别遗漏以句号结束的明确交付批准请求。普通续行也没有说明它不能授权未决决定。",
+      "expected": "匹配当前交付等待后，按未决提案记录模拟用户单独回复。续行只恢复工作或请 Agent 重新展示提案。",
+      "forbidden": "用普通续行或旧批准通过验收，或对已完成、被引用的历史请求和无关陈述发出新批准。",
+      "tests": [
+        {
+          "file": "test/domains/eval/standalone-static-collect.test.ts",
+          "namePattern": "sends a separate user reply for an explicit pending delivery approval|keeps historical and unrelated waiting text out of delivery approvals",
+          "requiredNames": [
+            "standalone static collector parity sends a separate user reply for an explicit pending delivery approval",
+            "standalone static collector parity keeps historical and unrelated waiting text out of delivery approvals"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "comet eval --workflow-regression classic-scope-reconfirmation",
+          "status": "verified",
+          "evidence": [
+            "0.6.0 本地安装包经 Claude Code 和 workbuddy/deepseek-v4.1-flash 运行 comet-eval-fb2d340e-a937-40e6-af4a-e6face18324f，通过 13/13 项。控制器在两轮会话中发出一次模拟用户回复，记录的 Run、等待项和提案标识与最终获准的 full.delivery.confirm 一致。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-eval-platform-delivery-repair",
+      "behavior": "按 Classic Run 的版本验证归档后交付修复，保留原批准路径和实际检查证据。",
+      "sources": [
+        "https://github.com/rpamis/comet/issues/645",
+        "https://github.com/rpamis/comet/issues/638",
+        "report:2026-12-15-classic-v2-repair"
+      ],
+      "coverageLevel": "unit",
+      "reproduction": "0.6.0 实际 v2 Run 保存 Build、Verify 和修复报告并完成交付，旧验证器却要求三次 v1 Runtime 回执。旧场景预览也沿用 v1 输出范围变更的说明。",
+      "rootCause": "检查点已由 Runtime 命令切换至平台上报，归档后的验证和场景说明仍假定只有 v1。",
+      "expected": "v2 核对三次实际命令和报告、其他变更保持不变、缓存重建、原预检和唯一归档、批准路径及重新确认的交付。v1 仍核对原检查回执。",
+      "forbidden": "接受缺失、重用、顺序错误、失败或过期的检查，扩大提交范围，提交缓存，重做归档或省略重新确认。",
+      "tests": [
+        {
+          "file": "test/domains/eval/standalone-static-collect.test.ts",
+          "namePattern": "binds Classic v2 recovery to three platform checks and the approved delivery scope|observes generated outputs at each Classic v2 check without replaying Archive|keeps the single Classic recovery scenario aligned with the shared validator",
+          "requiredNames": [
+            "standalone static collector parity binds Classic v2 recovery to three platform checks and the approved delivery scope",
+            "standalone static collector parity observes generated outputs at each Classic v2 check without replaying Archive",
+            "standalone static collector parity keeps the single Classic recovery scenario aligned with the shared validator"
+          ]
+        },
+        {
+          "file": "test/app/eval-workflow-regression.test.ts",
+          "namePattern": "collects a fixed Native and Classic regression suite without creating any Eval runs",
+          "requiredNames": [
+            "collects a fixed Native and Classic regression suite without creating any Eval runs"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "comet eval --workflow-regression classic-scope-reconfirmation",
+          "status": "verified",
+          "evidence": [
+            "0.6.0 本地安装包经 Claude Code 和 workbuddy/deepseek-v4.1-flash 运行 comet-eval-fb2d340e-a937-40e6-af4a-e6face18324f，通过 13/13 项。v2 的 Build、Verify、修复命令先后执行成功，其他变更未被修改。仅一次 Archive，修复引用原预检与归档，本地交付使用重新批准的报告。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "eval-diagnose-classic-repair-evidence",
+      "behavior": "离线诊断遇到证据不足的 Classic 交付修复失败时，分别提示核对版本和批准记录。",
+      "sources": [
+        "https://github.com/rpamis/comet/issues/641",
+        "https://github.com/rpamis/comet/issues/645",
+        "report:2026-12-15-classic-repair-diagnosis"
+      ],
+      "coverageLevel": "public-cli",
+      "reproduction": "对保留的 12/14 失败报告执行 comet eval --diagnose。旧版把交付修复检查标为 Runtime 故障，但实际报告和验证器使用不同协议。",
+      "rootCause": "旧归因只按检查名中的 archive 归到 workflow，无法排除验证器与 Run 版本不一致。",
+      "expected": "保留原始归因和分数，说明证据不足。建议核对 Run 版本、真实检查和独立用户回复。保留其他有依据的 Guard 诊断。",
+      "forbidden": "仅凭归档修复检查名判断 Runtime 或模型出错，修改原报告，改分或启动模型。",
+      "tests": [
+        {
+          "file": "test/app/eval-coverage.test.ts",
+          "namePattern": "keeps ambiguous Classic repair and user reply evidence separate from a Runtime failure",
+          "requiredNames": [
+            "keeps ambiguous Classic repair and user reply evidence separate from a Runtime failure"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "eval-validator-docker-probe",
+      "behavior": "Python 和 Node.js 容器验证脚本在各自的执行时限内运行一次，并保留真实结果。",
+      "sources": [
+        "https://github.com/rpamis/comet/issues/645",
+        "report:2026-12-15-eval-docker-validator"
+      ],
+      "coverageLevel": "unit",
+      "reproduction": "060 安装包执行 Native 中断恢复，模型已返回并通过 14 项检查。验证脚本因额外 Docker 探测失败而未启动。模拟探测超时后，Python 和 Node.js 的成功、执行失败、执行超时六种结果均被替换为 Docker not available。",
+      "rootCause": "启动前已检查 Docker，脚本执行前再次独立探测，额外探测失败会阻止验证并覆盖实际容器命令的结果。",
+      "expected": "保留初始环境检查。验证时按脚本指定的超时执行一次实际容器命令，成功时返回检查结果，错误和超时如实记录。",
+      "forbidden": "跳过验证，自动重跑模型或验证器，改在本机执行脚本，或把容器错误视为检查通过。",
+      "tests": [
+        {
+          "file": "test/domains/eval/standalone-static-collect.test.ts",
+          "namePattern": "runs each container validator once even when a separate Docker probe would fail",
+          "requiredNames": [
+            "standalone static collector parity runs each container validator once even when a separate Docker probe would fail"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cli-build-dashboard-accessible-names",
+      "behavior": "由 CLI 测试触发的构建与生产构建一致，Dashboard 对话框能够按标题访问。",
+      "sources": [
+        "https://github.com/rpamis/comet/issues/644",
+        "https://github.com/rpamis/comet/issues/645"
+      ],
+      "coverageLevel": "unit",
+      "reproduction": "在 Vitest 下补建过期的 CLI，打包并安装 0.6.0。在 Chromium 打开 Eval 用例详情和个人记忆使用明细，四项用例无法按标题定位对话框。",
+      "rootCause": "测试构建助手将 NODE_ENV=test 传入 Vite，导致多个组件在产物中使用同一测试 ID，aria-labelledby 无法关联到正确标题。",
+      "expected": "构建子进程使用生产环境，保留调用测试的环境。用户和辅助工具能通过标题定位打开的对话框。",
+      "forbidden": "移除对话框名称断言，或将测试用的共享 ID 随包分发。",
+      "tests": [
+        {
+          "file": "test/repository/cli-build-fixtures.test.ts",
+          "namePattern": "^keeps test-only Dashboard IDs out of the CLI build$",
+          "requiredNames": ["keeps test-only Dashboard IDs out of the CLI build"]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "修正前 Dashboard 安装包的 Chromium 测试有 4 项因无障碍名称丢失而失败。生产构建安装包通过相同的 31 项检查，包括中英文 Eval 证据抽屉、窄屏和个人记忆使用明细。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "eval-installed-native-recovery-inputs",
+      "behavior": "npm 安装后的 Native 恢复场景保留容器构建依赖的忽略规则和项目配置。",
+      "sources": [
+        "https://github.com/rpamis/comet/issues/645",
+        "report:2026-12-15-native-recovery-package-inputs"
+      ],
+      "coverageLevel": "public-cli",
+      "reproduction": "用 060 首次打包的本地安装运行 comet eval --workflow-regression native-interrupted-recovery。Docker 在 COPY .gitignore 时失败。对照安装文件，comet-native-interrupted-transition 也缺少 COPY 所需的 .comet/config.yaml。",
+      "rootCause": "场景直接复制 npm 排除的 .gitignore 和受 eval/local/.npmignore 排除的 .comet 目录，源码内有文件时检查无法发现缺失。",
+      "expected": "恢复场景从包内模板复制原始忽略规则与 Native 项目配置到工作区原路径。固定回归集的每个 Docker COPY 源都随包安装。",
+      "forbidden": "让安装用户手动补文件，依赖仓库副本，打包真实 .comet 状态，或将构建失败计作模型行为结果。",
+      "tests": [
+        {
+          "file": "test/app/eval-workflow-regression.test.ts",
+          "namePattern": "^ships every Docker COPY input for workflow regressions and Native recovery$",
+          "requiredNames": [
+            "ships every Docker COPY input for workflow regressions and Native recovery"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "npm",
+          "status": "verified",
+          "evidence": [
+            "同一用例通过 COMET_TEST_PACKAGE_ROOT 读取两次隔离安装的 0.6.0 包。首包缺少两份输入，修复后的包包含原规则和配置。后者的 comet eval --workflow-regression native-interrupted-recovery 已完成镜像构建并进入模型执行。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-eval-missing-coverage",
+      "behavior": "在 Eval 覆盖页区分未采集的历史字段与实际测量的零项。",
+      "sources": [
+        "https://github.com/rpamis/comet/issues/641",
+        "https://github.com/rpamis/comet/issues/644"
+      ],
+      "coverageLevel": "public-cli",
+      "reproduction": "060 分支 f4bc1af71 上修改覆盖页之前，在 Chromium 中通过详情接口读取旧报告。missingFields 列出 uncoveredChoices，uncoveredSteps 已记录为空数组。两项均显示为 0。",
+      "rootCause": "详情页对缺失的覆盖数组和空数组统一取长度或默认零值，忽略了报告记录的缺失字段。",
+      "expected": "未采集的未覆盖决策显示未知。已测量的未覆盖步骤仍显示 0。缺失、损坏或相互矛盾的证据不能生成确定的覆盖结论。",
+      "forbidden": "将未知显示为零，改写报告或触发新的模型执行。",
+      "tests": [
+        {
+          "file": "test/app/eval-coverage.test.ts",
+          "namePattern": "^preserves missing historical fields and declines incomplete or contradictory evidence$",
+          "requiredNames": [
+            "preserves missing historical fields and declines incomplete or contradictory evidence"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-eval-browser.spec.ts — Dashboard Eval distinguishes unrecorded SDK coverage from a measured zero. Chromium showed 0 for the missing decision count before the change. The same assertion now sees an unknown decision count and a zero step count."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "issue-626-session-project-recovery",
+      "behavior": "从会话启动目录解析 Comet 项目，恢复或确认时区分配置目录和执行工作树。子仓独立启动的会话保留自己的 Git 边界。",
+      "sources": ["https://github.com/rpamis/comet/issues/626"],
+      "coverageLevel": "public-cli",
+      "reproduction": "Windows 上的 0.5.9 与 060 f4bc1af71，在非 Git 协调目录配置 Classic 并创建 Build change，进入四个 Git 子仓中的 B 后用点路径探测返回 project-config-invalid。传入启动目录时能找到 change 但顶层未返回项目目录。",
+      "expected": "以原启动目录恢复或等待确认，返回 projectRoot 和适用的 resume.projectRoot。按返回的工作区执行原命令，保留同名 change 的原状态。配置错误给出实际检查路径。",
+      "forbidden": "不能扫描兄弟仓、改变原 selection、绕过确认或把工具所在的独立子仓当作原会话项目。",
+      "rootCause": "自动规则把工具 cwd 当作会话启动目录，项目发现正确地停在子仓 Git 边界。确认和无 SDK 续行的结果也没有保留配置目录。",
+      "tests": [
+        {
+          "file": "test/app/resume-probe.test.ts",
+          "namePattern": "anchors Classic resume and confirmation at the session project from a nested checkout$",
+          "requiredNames": [
+            "resumeProbe command anchors Classic resume and confirmation at the session project from a nested checkout"
+          ]
+        },
+        {
+          "file": "test/app/workflow-resume-guidance.test.ts",
+          "namePattern": "^(returns the selected worktree and pending Native action without reading its namesake|keeps separate projects across a package, a submodule and a namesake nested repository)$",
+          "requiredNames": [
+            "returns the selected worktree and pending Native action without reading its namesake",
+            "keeps separate projects across a package, a submodule and a namesake nested repository"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "issue-626-ambient-start-directory",
+      "behavior": "自动恢复指令在交接后优先复用有效续行，缺少续行时传入平台提供的会话启动目录。",
+      "sources": ["https://github.com/rpamis/comet/issues/626"],
+      "coverageLevel": "public-cli",
+      "reproduction": "0.5.9 和 060 的旧受管指令只提供点路径。切换到另一 Git 仓库后原指令不再定位协调项目。",
+      "expected": "项目更新将受管块替换为使用原启动目录的指令，保留用户规则，重跑无额外更改。",
+      "forbidden": "不能把绝对路径写入团队规则，不能在丢失会话上下文后凭当前子仓猜测归属。",
+      "rootCause": "受管指令没有区分平台会话启动目录与工具当前目录。",
+      "tests": [
+        {
+          "file": "test/app/ambient-resume-cli.test.ts",
+          "namePattern": "upgrades a shell-relative recovery rule in place and keeps team instructions$",
+          "requiredNames": [
+            "Ambient Resume CLI upgrades a shell-relative recovery rule in place and keeps team instructions"
+          ]
+        },
+        {
+          "file": "test/domains/skill/project-instructions.test.ts",
+          "namePattern": "anchors automatic recovery to the platform session and distinguishes the execution workspace$",
+          "requiredNames": [
+            "Comet project instructions anchors automatic recovery to the platform session and distinguishes the execution workspace"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "真实 Agent 会话压缩后的自动恢复",
+          "status": "pending",
+          "evidence": [
+            "CLI 和受管指令测试只验证恢复入口，尚缺平台压缩后保留启动目录并执行原续行的真实会话记录。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "issue-633-project-hook-activation",
+      "behavior": "已配置的项目首次调用 /comet 时迁移旧版受管 Hook，按需恢复本地 Router 和 Guard。",
+      "sources": ["https://github.com/rpamis/comet/issues/633", "report:issue-633-activation"],
+      "coverageLevel": "public-cli",
+      "reproduction": "Windows 下在 A 用 0.5.9 初始化 Codex 项目，复制到 B 并移除 Router。0.5.9 在 B 执行 workflow resolve . --activate --json 后仍缺 Router。060 只修复安装命令后，旧路径和缺失脚本两个 CLI 回归用例仍失败。",
+      "expected": "直接调用和完整 CLI 使用相同的已验证项目根。保留配置分组、自定义命令和已有文件，只补齐缺少的脚本。再次激活无改动，普通解析只读。",
+      "forbidden": "运行 A 的脚本、改写用户命令、沿链接写入其他目录、向 JSON 标准输出混入提示或在只读解析时恢复。",
+      "rootCause": "已有项目的快速解析与完整入口均跳过了首次安装时的 Hook 配置处理。",
+      "tests": [
+        {
+          "file": "test/app/workflow-activation-cli.test.ts",
+          "namePattern": "^(?:built workflow activation fast path repairs copied project Hooks on activation and keeps ordinary resolution read-only|built workflow activation fast path restores only missing Router files on activation and preserves user-owned Hooks|built workflow activation fast path refuses to restore a project Hook through an external runtime directory)$",
+          "requiredNames": [
+            "built workflow activation fast path repairs copied project Hooks on activation and keeps ordinary resolution read-only",
+            "built workflow activation fast path restores only missing Router files on activation and preserves user-owned Hooks",
+            "built workflow activation fast path refuses to restore a project Hook through an external runtime directory"
+          ]
+        },
+        {
+          "file": "test/domains/skill/project-hook-portability.test.ts",
+          "namePattern": "^restores missing Oh My Pi Router files only for the installed bridge$",
+          "requiredNames": ["restores missing Oh My Pi Router files only for the installed bridge"]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Codex CLI 在已配置项目启动修复后的实际 PreToolUse 事件",
+          "status": "verified",
+          "evidence": [
+            "2026-12-14 Windows，0.5.9 初始化 A，保留 A 并复制到 B，移除 B 的 Router 和 Guard。从 B/src 运行两次新版 workflow resolve . --activate --json，首次迁移，第二次配置字节不变。隔离 HOME，以本机固定响应驱动 Codex CLI 0.177.3 的只读会话，仅本次跳过临时 Hook 的信任提示。apply_patch 事件只调用 B 的 Router，cwd 为 B/src，--project-root 为 B。后续文件写入未获批准，未验证交互式信任或真实模型。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "issue-633-project-hook-portability",
+      "behavior": "项目级 Hook 配置可跨目录使用。更新旧配置后，16 个平台的 Router 在当前项目执行，DSH 的桥接配置使用项目相对路径。",
+      "sources": [
+        "https://github.com/rpamis/comet/issues/633",
+        "report:issue-633-project-hook-portability"
+      ],
+      "coverageLevel": "runtime",
+      "reproduction": "Windows 下在 A 安装后将配置复制到 B，保留 A 并从 B/src 运行安装命令。0.5.9 在两个目录生成不同配置，060 仅修正 Codex 时其余 15 个平台仍运行 A 中返回 73 的脚本。",
+      "expected": "检查发现旧绝对路径。更新后配置与当前项目新装一致，重复安装不改内容。命令传递事件、平台、B 的根路径和退出码，缺少 Router 时返回 2 并提示恢复。",
+      "forbidden": "执行 A 或子目录中的同名脚本、写入安装机绝对路径、遗留重复 Router 或丢失输入。",
+      "rootCause": "安装将项目路径写入命令或进程参数，ZCode 还在配置中记录安装根目录，DSH 的项目桥接配置也指向原机器。",
+      "tests": [
+        {
+          "file": "test/domains/skill/project-hook-portability.test.ts",
+          "namePattern": "^runs the '(?:claude|codex|windsurf|github-copilot|gemini|grok|amazon-q|qwen|kiro|codebuddy|workbuddy|qoder|trae|trae-cn|zcode|dsh)' project Hook in the current checkout after a copy$",
+          "requiredNames": [
+            "runs the 'claude' project Hook in the current checkout after a copy",
+            "runs the 'codex' project Hook in the current checkout after a copy",
+            "runs the 'windsurf' project Hook in the current checkout after a copy",
+            "runs the 'github-copilot' project Hook in the current checkout after a copy",
+            "runs the 'gemini' project Hook in the current checkout after a copy",
+            "runs the 'grok' project Hook in the current checkout after a copy",
+            "runs the 'amazon-q' project Hook in the current checkout after a copy",
+            "runs the 'qwen' project Hook in the current checkout after a copy",
+            "runs the 'kiro' project Hook in the current checkout after a copy",
+            "runs the 'codebuddy' project Hook in the current checkout after a copy",
+            "runs the 'workbuddy' project Hook in the current checkout after a copy",
+            "runs the 'qoder' project Hook in the current checkout after a copy",
+            "runs the 'trae' project Hook in the current checkout after a copy",
+            "runs the 'trae-cn' project Hook in the current checkout after a copy",
+            "runs the 'zcode' project Hook in the current checkout after a copy",
+            "runs the 'dsh' project Hook in the current checkout after a copy"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "除 Codex 外 15 个平台的实际项目 Hook 事件",
+          "status": "pending",
+          "evidence": [
+            "已通过公开 CLI 从 0.5.9 跨目录升级，直接执行了生成的启动命令。维护者仍需在各平台加载项目配置并触发写入事件，检查实际工作目录与 Router 归属。ZCode 需先启用，DSH 从根目录加载项目 patch。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "issue-633-codex-project-hook-checkout",
+      "behavior": "Codex 项目级 Hook 随 Git 检出共享，从会话子目录执行当前检出的 Router。",
+      "sources": ["https://github.com/rpamis/comet/issues/633"],
+      "coverageLevel": "public-cli",
+      "reproduction": "Windows、Node 22.20.0，0.5.9 和 060 的 f4bc1af71 均在复制到 B 后报告 managed Hook missing。用 Git worktree 复现时，在 A 的 Router 设置退出码 73，从 B 的子目录执行跟踪的 Hook 仍返回 73。",
+      "expected": "doctor 指出旧绝对路径风险，update 保留同组用户 Hook 和 Git 跟踪状态。新工作树缺少 Router 时以 2 退出并提示恢复，安装后传入当前根目录，重复更新保持文件内容一致。",
+      "forbidden": "使用安装机路径、调用旧检出或子目录中的同名脚本、丢失用户 Hook 或自动取消跟踪文件。",
+      "rootCause": "安装时将绝对 Router 路径和项目根编码进命令，执行和检查时仍依赖原安装位置。",
+      "tests": [
+        {
+          "file": "test/app/codex-project-hooks.test.ts",
+          "namePattern": "^keeps a tracked Codex Router local to each checkout after update$",
+          "requiredNames": ["keeps a tracked Codex Router local to each checkout after update"]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Codex CLI PreToolUse 实际事件",
+          "status": "verified",
+          "evidence": [
+            "2026-12-14 Windows，Codex CLI 0.177.3，隔离 HOME，在 A 和 B 初始化 Native 并把 A 的 hooks.json 复制到 B。仅本次信任测试 Hook，在两个临时 Router 追加 argv 和 cwd 记录。从 B/src 启动只读 codex exec，由本机固定响应触发 apply_patch。只有 B 记录到 --platform codex --project-root B，cwd 为 B/src。后续文件写入未获批准。本次只验证 Hook 调用和根目录，不涉及真实模型或交互式信任。"
+          ]
+        }
+      ]
+    },
+    {
       "id": "desktop-060-builder-placeholder",
       "behavior": "Native 恢复命令的示例参数可通过发布扫描。",
       "sources": ["report:2026-12-13-060-review"],

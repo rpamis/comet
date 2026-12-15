@@ -5,10 +5,13 @@ import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { createDiskApplication } from '../../helpers/workflow-application.js';
+import { writeApplicationCaseEvidence } from '../../helpers/application-evaluation-evidence.js';
 import * as engine from '../../../domains/engine/runtime.js';
 import {
   createCreatorRuntime,
   creatorSummary,
+  compareCreatorPlans,
   listCreatorRuns,
 } from '../../../domains/workflow-creation/index.js';
 import {
@@ -23,6 +26,7 @@ import {
   type ApplicationInstallPreview,
 } from '../../../domains/workflow-application/index.js';
 
+const cli = path.join(process.env.COMET_TEST_PACKAGE_ROOT ?? process.cwd(), 'bin/comet.js');
 let root: string;
 beforeEach(async () => {
   root = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-creator-sdk-'));
@@ -228,7 +232,7 @@ it('v5 requires a whole-flow fixture for new standalone compositions and preserv
   expect(old.waits.at(-1)?.stepId).toBe('confirm-plan');
 });
 
-it('v5 verifies the actual whole-flow fixture before optional Eval and rejects unfinished fixtures', async () => {
+function standaloneAnalysis() {
   const authored = analysis();
   Object.assign(authored.proposal, {
     composition: {
@@ -261,6 +265,172 @@ it('v5 verifies the actual whole-flow fixture before optional Eval and rejects u
       { workflowId: 'chain', input: {}, module: 'tests/workflow.mjs', exportName: 'verify' },
     ],
   });
+  return authored;
+}
+
+it('v6 compares named scenarios and extension code and still waits for local verification and installation decisions', async () => {
+  const authored = standaloneAnalysis();
+  const base = await analyzed(true, 'export', 'codex', '6', authored, 'initial-six');
+  const { manifest } = await createDiskApplication(root);
+  const writer = manifest.skills[0];
+  Object.assign(authored.proposal.manifest, {
+    skills: [{ ...writer, adapter: { ...writer.adapter, kind: 'guidance' } }],
+    bindings: [
+      {
+        workflowId: 'chain',
+        stepId: 'talk',
+        skillId: writer.id,
+        capability: 'title',
+        usage: 'guidance',
+      },
+    ],
+  });
+  const module = 'tests/workflow.mjs';
+  Object.assign(authored.proposal.modules, {
+    [module]:
+      (authored.proposal.modules as Record<string, string>)[module] +
+      "export async function stop({runtime,runId}){await runtime.cancel({runId,reason:'test only'});}",
+  });
+  Object.assign(authored.proposal, {
+    workflowTests: [
+      { workflowId: 'chain', name: 'deliver', module, exportName: 'verify', input: {} },
+      {
+        workflowId: 'chain',
+        name: 'stop',
+        module,
+        exportName: 'stop',
+        expectedStatus: 'cancelled',
+        input: { private: 'no-echo' },
+      },
+    ],
+  });
+  let current = await analyzed(true, 'export', 'codex', '6', authored, 'updated-six');
+  const diff = compareCreatorPlans(current, base);
+  expect(diff?.changes).toMatchObject({
+    skills: { added: ['writer'] },
+    bindings: { added: ['chain/talk'] },
+    modules: { changed: [module] },
+    workflowTests: { removed: ['chain'], added: ['chain/deliver', 'chain/stop'] },
+  });
+  expect(JSON.stringify(diff)).not.toMatch(/no-echo|test only/);
+  expect(JSON.stringify(diff)).not.toContain(writer.root.replaceAll('\\', '\\\\'));
+  expect(JSON.stringify(diff)).not.toContain(writer.contentHash);
+  expect(current.waits.at(-1)?.stepId).toBe('confirm-plan');
+  current = await choose(current, 'approved');
+  expect(current.outputs.verify.value).toMatchObject({
+    artifactVerification: {
+      workflowChecks: [
+        { name: 'deliver', status: 'completed' },
+        { name: 'stop', status: 'cancelled' },
+      ],
+    },
+  });
+  expect(current.waits.at(-1)?.stepId).toBe('confirm-eval');
+  current = await choose(current, 'skip');
+  expect(current.waits.at(-1)?.stepId).toBe('confirm-install');
+  expect(await fs.stat(path.join(root, 'export')).catch(() => null)).toBeNull();
+});
+
+it('suggests a named Creator test only for the compiled revision and never resolves a decision', async () => {
+  const before = await choose(
+    await analyzed(true, 'export', 'codex', '6', standaloneAnalysis(), 'suggest-six'),
+    'approved',
+  );
+  const artifact = before.outputs.compile!.value as { contentHash: string; file: string };
+  const { plan } = before.outputs.prepare!.value as unknown as { plan: WorkflowApplicationPlan };
+  const id = 'matched-application';
+  const dir = path.join(root, '.comet/eval/runs', id);
+  const file = path.join(dir, 'application-result.json');
+  const saved = {
+    schema: 'comet.workflow.application.eval.result.v1',
+    experimentId: id,
+    application: {
+      id: plan.manifest.id,
+      version: plan.manifest.version,
+      contentHash: artifact.contentHash,
+    },
+    status: 'failed',
+    taskNames: ['normal', 'reject'],
+    total: 2,
+    passed: 1,
+    settings: { agent: 'fixture' },
+    executedSteps: [],
+    coveredSteps: [],
+    uncoveredSteps: ['chain/talk'],
+    coveredChoices: [],
+    uncoveredChoices: [],
+    recoveredActions: [],
+  };
+  await writeApplicationCaseEvidence(file, saved);
+  const matrix = JSON.parse(await fs.readFile(path.join(dir, 'expected-case-matrix.json'), 'utf8'));
+  await fs.writeFile(
+    path.join(dir, 'metadata.json'),
+    JSON.stringify({
+      experiment_id: id,
+      expected_case_matrix: {
+        schema: matrix.schema,
+        matrix_hash: matrix.matrix_hash,
+        case_count: 2,
+        path: 'expected-case-matrix.json',
+      },
+    }),
+  );
+  await fs.writeFile(file, JSON.stringify(saved));
+  const suggest = (...args: string[]) =>
+    JSON.parse(
+      execFileSync(
+        process.execPath,
+        [cli, 'creator', 'suggest', before.runId, '--project', root, '--json', ...args],
+        { encoding: 'utf8', windowsHide: true },
+      ),
+    );
+  expect(suggest()).toMatchObject({ status: 'missing', suggestions: [] });
+  const preview = suggest('--eval-run', id);
+  expect(preview).toMatchObject({
+    readOnly: true,
+    status: 'available',
+    evalRunId: id,
+    revision: before.revision,
+    suggestions: expect.arrayContaining([
+      expect.objectContaining({
+        kind: 'step',
+        target: 'chain/talk',
+        test: expect.objectContaining({ workflowId: 'chain', name: expect.any(String) }),
+      }),
+    ]),
+    findings: [expect.objectContaining({ caseId: 'reject_report.json' })],
+  });
+  expect(JSON.stringify(preview)).not.toMatch(
+    /proposalHash|claimToken|export async function|analysis-claim/,
+  );
+  expect(suggest('--eval-run', id)).toEqual(preview);
+  const compiled = await fs.readFile(artifact.file);
+  await fs.writeFile(artifact.file, Buffer.concat([compiled, Buffer.from(' ')]));
+  expect(suggest('--eval-run', id)).toMatchObject({ status: 'stale', suggestions: [] });
+  await fs.writeFile(artifact.file, compiled);
+  expect(suggest('--eval-run', id)).toEqual(preview);
+  await fs.writeFile(
+    path.join(dir, 'dashboard-run.json'),
+    JSON.stringify({
+      schema: 'comet.eval.managed-run.v1',
+      id,
+      config: { targetType: 'application' },
+      origin: 'dashboard',
+      status: 'completed',
+      targetId: saved.application.id,
+      contentHash: artifact.contentHash,
+    }),
+  );
+  expect(suggest('--eval-run', id)).toMatchObject({ status: 'available' });
+  saved.application.contentHash = 'different';
+  await fs.writeFile(file, JSON.stringify(saved));
+  expect(suggest('--eval-run', id)).toMatchObject({ status: 'stale', suggestions: [] });
+  expect(await createCreatorRuntime(root).inspect(before.runId)).toEqual(before);
+  expect(await fs.stat(path.join(root, 'export')).catch(() => null)).toBeNull();
+}, 60_000);
+
+it('v5 verifies the actual whole-flow fixture before optional Eval and rejects unfinished fixtures', async () => {
+  const authored = standaloneAnalysis();
   let run = await analyzed(true, 'export', 'codex', '5', authored, 'verified-five');
   run = await choose(run, 'approved');
   expect(run.waits.at(-1)?.stepId).toBe('confirm-eval');
@@ -413,8 +583,10 @@ it('shows the complete authored documents and binds their contents in the actual
 it('requires a new plan approval after the authored business Rule changes', async () => {
   const runtime = createCreatorRuntime(root);
   let run = await analyzed();
+  expect(creatorSummary(run).planDiff).toBeNull();
   const old = run.waits.at(-1)!;
   run = await choose(run, 'revise');
+  expect(creatorSummary(run).planDiff).toBeNull();
   const action = run.actions.at(-1)!;
   await runtime.claim({
     runId: run.runId,
@@ -443,6 +615,20 @@ it('requires a new plan approval after the authored business Rule changes', asyn
   run = (await runtime.runUntilBlocked({ runId: run.runId, executorId: 'creator-local' })).run;
   const current = run.waits.at(-1)!;
   expect(current.proposalHash).not.toBe(old.proposalHash);
+  const diff = creatorSummary(run).planDiff;
+  expect(diff).toMatchObject({
+    changes: { documents: { added: [], removed: [], changed: ['rules/workflow-guard.md'] } },
+  });
+  expect(JSON.stringify(diff)).not.toContain('reviewed date');
+  const cliDiff = JSON.parse(
+    execFileSync(
+      process.execPath,
+      [cli, 'creator', 'diff', run.runId, '--project', root, '--json'],
+      { encoding: 'utf8' },
+    ),
+  );
+  expect(cliDiff).toEqual(diff);
+  expect((await runtime.inspect(run.runId)).revision).toBe(run.revision);
   await expect(
     runtime.resolveWait({
       runId: run.runId,
@@ -455,6 +641,30 @@ it('requires a new plan approval after the authored business Rule changes', asyn
   expect(creatorSummary(run).documents).toMatchObject({
     'rules/workflow-guard.md': { content: output.proposal.documents['rules/workflow-guard.md'] },
   });
+});
+
+it('compares two prepared Creator Runs and omits the source, fixture data and claim tokens', async () => {
+  const base = await analyzed();
+  const output = analysis();
+  output.proposal.documents['SKILL.md'] += 'Confidential text.\n';
+  const current = await analyzed(true, 'exports/preview', 'codex', '3', output, 'other');
+  const args = [cli, 'creator', 'diff', current.runId, '--base', base.runId, '--project', root];
+  const diff = JSON.parse(
+    execFileSync(process.execPath, [...args, '--json'], { encoding: 'utf8' }),
+  );
+  expect(diff).toMatchObject({
+    base: { runId: base.runId },
+    current: { runId: current.runId },
+    changes: { documents: { changed: ['SKILL.md'] }, settings: { changed: ['installTarget'] } },
+  });
+  expect(JSON.stringify(diff)).not.toMatch(/Confidential text|analysis-claim|proposalHash/);
+  const text = execFileSync(process.execPath, args, { encoding: 'utf8' });
+  expect(text).toContain('documents · changed: SKILL.md');
+  expect(text).toContain('settings · changed: installTarget');
+  expect(text).not.toMatch(/Confidential text|analysis-claim|proposalHash/);
+  const runtime = createCreatorRuntime(root);
+  expect((await runtime.inspect(base.runId)).revision).toBe(base.revision);
+  expect((await runtime.inspect(current.runId)).revision).toBe(current.revision);
 });
 
 it('allows revise and rejection of a current plan missing authored documents while refusing approval', async () => {

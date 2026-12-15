@@ -1,4 +1,5 @@
 import { t, localized, getDashboardLocale } from './dashboard-i18n.js';
+import { EvalFindings, CoverageChanges } from './workflow-insights.jsx';
 import { useDashboardLanguage } from './dashboard-language.jsx';
 import { useDashboardViewState } from './dashboard-view-state.js';
 import React, { useEffect, useState } from 'react';
@@ -396,6 +397,7 @@ export function EvalOverview({ run }) {
           </div>
         </Card>
       </div>
+      <EvalFindings findings={run.diagnosis?.findings} />
       <div className="dashboard-eval-evidence-strip">
         <div>
           <Text className="dashboard-eval-section-label">{t('样本质量')}</Text>
@@ -744,6 +746,7 @@ export function EvalCaseEvidence({ value, onArtifact }) {
 
 function CoverageList({ values, missing = false }) {
   useDashboardLanguage();
+  if (!Array.isArray(values)) return <Text type="secondary">{t('未知')}</Text>;
   return values?.length ? (
     <ul
       className={`dashboard-eval-coverage-list ${missing ? 'dashboard-eval-coverage-missing' : ''}`}
@@ -762,14 +765,34 @@ function CoverageList({ values, missing = false }) {
 
 export function EvalCoverage({ run }) {
   useDashboardLanguage();
-  const coverage = run.coverage;
-  if (!coverage) return <Empty description={t('实际 SDK 执行覆盖证据尚未生成')} />;
+  const saved = run.coverage;
+  if (!saved) return <Empty description={t('实际 SDK 执行覆盖证据尚未生成')} />;
+  const guidance = run.coverageGuidance;
+  const coverage = Object.fromEntries(
+    [
+      'coveredSteps',
+      'uncoveredSteps',
+      'executedSteps',
+      'coveredChoices',
+      'uncoveredChoices',
+      'recoveredActions',
+    ].map((key) => [
+      key,
+      guidance?.status === 'unavailable' ||
+      saved.missingFields?.includes(key) ||
+      guidance?.missingFields?.includes(key)
+        ? null
+        : guidance && Object.hasOwn(guidance, key)
+          ? guidance[key]
+          : saved[key],
+    ]),
+  );
   return (
     <div className="dashboard-eval-stack">
       <div className="dashboard-eval-evidence-strip dashboard-eval-coverage-summary">
-        <Metric label={t('已覆盖步骤')} value={coverage.coveredSteps?.length ?? 0} />
-        <Metric label={t('未覆盖步骤')} value={coverage.uncoveredSteps?.length ?? 0} />
-        <Metric label={t('未覆盖决策')} value={coverage.uncoveredChoices?.length ?? 0} />
+        <Metric label={t('已覆盖步骤')} value={coverage.coveredSteps?.length ?? t('未知')} />
+        <Metric label={t('未覆盖步骤')} value={coverage.uncoveredSteps?.length ?? t('未知')} />
+        <Metric label={t('未覆盖决策')} value={coverage.uncoveredChoices?.length ?? t('未知')} />
       </div>
       <Alert type="info" showIcon message={t('少量用例通过不代表完整验收，请同时检查未覆盖路径')} />
       <EvalSection
@@ -785,7 +808,7 @@ export function EvalCoverage({ run }) {
               </div>
             ))
           ) : (
-            <Text type="secondary">{t('暂无证据')}</Text>
+            <Text type="secondary">{t(coverage.executedSteps ? '暂无证据' : '未知')}</Text>
           )}
         </div>
       </EvalSection>
@@ -811,12 +834,17 @@ export function EvalCoverage({ run }) {
           </div>
         </Card>
       </div>
+      {guidance?.observedOnly?.length > 0 && (
+        <EvalSection title={t('仅到达')}>
+          <CoverageList values={guidance.observedOnly} />
+        </EvalSection>
+      )}
       <EvalSection title={t('恢复行为')}>
         <CoverageList values={coverage.recoveredActions} />
       </EvalSection>
       <Text type="secondary">
         {t('实际模型：')}
-        {coverage.actualModels?.join('、') || t('未采集')}
+        {saved.actualModels?.join('、') || t('未采集')}
       </Text>
     </div>
   );
@@ -987,6 +1015,7 @@ export function EvalComparison({ value }) {
           description={value.reasons.map((item) => t(item)).join('\n')}
         />
       )}
+      <CoverageChanges comparison={value.coverageComparison} />
       <div className="dashboard-eval-comparison-summary">
         <Metric
           label={t('基线通过')}

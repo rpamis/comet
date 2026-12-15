@@ -36,15 +36,40 @@ comet state record-check <change-name> <build|verify> --command "<actual command
 comet guard <change-name> <phase> --apply
 comet handoff <change-name> design --write
 comet archive <change-name>
-comet resume-probe . --stdin --json
+comet resume-probe "<agent-session-start-directory>" --stdin --json
 comet classic intent route --stdin
 ```
 
 ## Workspace location and recovery
 
+- Resume from the platform's session start directory. Use `comet resume-probe . --stdin --json` only after confirming the tool is still in that directory. Locate the project using `projectRoot` and enter the execution workspace indicated by `resume.projectRoot` or the current continuation.
+- When you need to check the scope of a multi-repository task, run `comet workflow workspace "<projectRoot>" --json` to inspect the project root and its direct child checkouts. Repeat `--repository <dir>` to limit inspection to specific checkouts. Listing them leaves the current selection, write permissions, and delivery scope unchanged.
+
 - Run `workspace prepare` for a new change, then initialize and select in the returned `projectRoot`.
 - Reuse the current continuation when the workspace and selection are valid. If selection is needed and the bound directory is known, run `comet state select <change-name> --json` there and continue from the response. Run `comet state next <change-name> --json` in the same directory only when a valid continuation is missing.
 - If the bound directory is unknown, consult the previous `agent.workspace.cwd`, recovery guidance, or a verified Git worktree record. Enter the bound directory explicitly for an SDK change. Use `comet classic workspace resolve <change-name> --json` to locate a Compat change when needed, then enter the returned `projectRoot` before selecting it. Resolve ambiguous ownership before selection.
+
+### Read-only progress and repository delivery
+
+When the user only asks for progress, run `comet status "<projectRoot>" --json`. Use `progress` to explain settled steps, current executors, blockers and the next safe step. Steps follow scheduling order. Do not infer completion times, claim work or make decisions for the user.
+
+For work across repositories, identify the requirements, implementation and read-only reference repositories in the plan. After confirmation, save the checklist under `.comet/repository-plans/<workflow>/<change>.yaml` at a project root you may write to. Single-repository tasks need no checklist.
+
+```yaml
+schema: comet.repository-plan.v1
+workflow: classic
+change: refund
+repositories:
+  - path: ../orders
+    role: implementation
+    purpose: Refund API
+    paths: [src/refund.ts]
+    checks: [{ name: unit, result: passed, evidence: unit.log }]
+  - { path: contracts, role: reference, purpose: Payment contract }
+  - { path: ., role: requirements, purpose: Refund requirements }
+```
+
+During Build, Verify and delivery, review the checklist with `comet workflow workspace "<projectRoot>" --delivery classic/refund --json`. Add `--repository ../orders` to inspect that external repository explicitly. Substitute actual names and evidence. List individual files in `paths`, record observed results in `checks` and document confirmed delivery in `delivery`. Report unplanned edits and unverified items separately. The checklist grants no write or cross-repository commit authority.
 
 ## Queries and results
 

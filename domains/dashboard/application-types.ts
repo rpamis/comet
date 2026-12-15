@@ -134,6 +134,10 @@ export interface DashboardApplicationDefinition {
   steps?: DashboardApplicationDefinitionStep[];
 }
 export interface DashboardApplicationRunDetail extends DashboardApplicationRunSummary {
+  revisionPreview?: Awaited<
+    ReturnType<typeof import('../workflow-creation/revision-suggestions.js').previewCreatorRevision>
+  >;
+  progress?: import('../engine/runtime-inspection.js').RuntimeProgress;
   readAt: string;
   sequence: number | null;
   workflow: { id: string; version: string } | null;

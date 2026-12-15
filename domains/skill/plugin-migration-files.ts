@@ -39,11 +39,12 @@ export function installedMigrationHook(
   hook: { command?: unknown; args?: unknown } | null,
   roots: string[],
   platform: string,
+  areaRoot: string,
 ) {
   if (!migrationHook(hook) || typeof hook?.command !== 'string') return false;
   const args = Array.isArray(hook.args)
-    ? hook.args
-    : (readNodeHookArguments(hook.command) ?? parseCommandTokens(hook.command)?.slice(1));
+    ? (readNodeHookArguments(hook.command, areaRoot, hook.args) ?? hook.args)
+    : (readNodeHookArguments(hook.command, areaRoot) ?? parseCommandTokens(hook.command)?.slice(1));
   if (!args || typeof args[0] !== 'string' || !path.isAbsolute(args[0])) return false;
   const [script, ...flags] = args;
   for (let i = 0; i < flags.length; i += 2) {

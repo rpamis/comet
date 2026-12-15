@@ -880,13 +880,47 @@ describe('startDashboardServer', () => {
     expect(first.items).toHaveLength(5);
     expect(first.items.every((item) => item.status === 'active')).toBe(true);
     expect(first.items[0]).not.toHaveProperty('artifacts');
+    expect(first.items[0]).not.toHaveProperty('repositoryPlan');
     expect(first.nextCursor).toEqual(expect.any(String));
 
-    const detailResponse = await request(
-      handle.port,
-      `${base}/native-change?status=active&changeLocator=${encodeURIComponent(first.items[0].locator)}`,
+    const planDir = path.join(projectDir, '.comet', 'repository-plans', 'native');
+    await fs.mkdir(planDir, { recursive: true });
+    const planPath = path.join(planDir, first.items[0].name + '.yaml');
+    await fs.writeFile(
+      planPath,
+      JSON.stringify({
+        schema: 'comet.repository-plan.v1',
+        workflow: 'native',
+        change: first.items[0].name,
+        repositories: [
+          { path: '.', role: 'implementation', purpose: 'CLI', paths: ['feature.txt'] },
+          { path: '../sibling', role: 'reference', purpose: 'Interface' },
+        ],
+      }),
     );
+    await fs.writeFile(path.join(projectDir, 'feature.txt'), 'uncommitted');
+    const detailPath = `${base}/native-change?status=active&changeLocator=${encodeURIComponent(first.items[0].locator)}`;
+    const detailResponse = await request(handle.port, detailPath);
     expect(detailResponse.status).toBe(200);
+    const plan = JSON.parse(detailResponse.body).repositoryPlan;
+    expect(plan?.repositories[0]).toMatchObject({ role: 'implementation', paths: ['feature.txt'] });
+    expect(plan.repositories[0]).not.toHaveProperty('observed');
+    const inspected = await request(handle.port, detailPath + '&delivery=1');
+    expect(JSON.parse(inspected.body).repositoryPlan).toMatchObject({
+      readOnly: true,
+      repositories: [
+        {
+          observed: { plannedChanges: ['feature.txt'] },
+          remaining: expect.arrayContaining(['check-evidence']),
+        },
+        { observed: null, remaining: ['explicit-checkout-required'] },
+      ],
+    });
+    await fs.writeFile(planPath, 'invalid');
+    expect(JSON.parse((await request(handle.port, detailPath)).body)).toMatchObject({
+      name: first.items[0].name,
+      repositoryPlan: { unavailable: true },
+    });
     expect(JSON.parse(detailResponse.body)).toMatchObject({
       name: first.items[0].name,
       locator: first.items[0].locator,

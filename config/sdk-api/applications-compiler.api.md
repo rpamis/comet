@@ -46,8 +46,10 @@ export interface ApplicationArtifactVerification {
     // (undocumented)
     workflowChecks?: {
         workflowId: string;
-        status: 'completed';
+        name?: string;
+        status: 'completed' | 'failed' | 'cancelled';
         childRuns: number;
+        choices?: ApplicationWorkflowTestCase['expectedChoices'];
     }[];
     // (undocumented)
     workflowTestsHash?: string;
@@ -106,12 +108,20 @@ export interface ApplicationExtensionPlan {
 
 // @public
 export interface ApplicationWorkflowTestCase {
+    expectedChoices?: readonly {
+        workflowId: string;
+        stepId: string;
+        choice: string;
+    }[];
+    // (undocumented)
+    expectedStatus?: 'completed' | 'failed' | 'cancelled';
     // (undocumented)
     exportName: string;
     // (undocumented)
     input: RuntimeValue;
     // (undocumented)
     module: string;
+    name?: string;
     // (undocumented)
     workflowId: string;
 }
@@ -152,6 +162,12 @@ export interface CompileWorkflowApplicationOptions {
 
 // @public
 export function hashWorkflowApplicationPlanContent(plan: unknown, dependencyRoot?: string): Promise<string>;
+
+// @public
+export function matchesWorkflowVerification(tests: readonly ApplicationWorkflowTestCase[], report: {
+    workflowChecks?: unknown;
+    workflowTestsHash?: unknown;
+}): boolean;
 
 // @public
 export function prepareWorkflowApplicationExample(options: {

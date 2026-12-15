@@ -10,6 +10,7 @@ const COMPACT_OBJECT_FIELDS = new Set([
   'changedPaths',
   'artifactRefs',
   'artifacts',
+  'checks',
 ]);
 
 /** 可逆的 JSON 展示投影；不修改领域数据、证据摘要或可提交的 Request 模板。 */
@@ -20,7 +21,13 @@ export function compactCliJson(value: Record<string, unknown>): Record<string, u
   const requestCache = new WeakMap<object, boolean>();
   const escape = (key: string): string => key.replace(/~/gu, '~0').replace(/\//gu, '~1');
   const request = (key: string, item: unknown): boolean =>
-    /requests?$/iu.test(key) || (item !== null && typeof item === 'object' && 'operation' in item);
+    /(?:requests?|resultTemplate)$/iu.test(key) ||
+    (item !== null && typeof item === 'object' && 'operation' in item);
+  // A submission template must be usable as returned. Point duplicate reports back to it.
+  const data = value.data as { resultTemplate?: { output?: { checks?: unknown } } } | undefined;
+  const checks = data?.resultTemplate?.output?.checks;
+  if (Array.isArray(checks) && checks.length > 0)
+    seen.set(JSON.stringify(checks), '/data/resultTemplate/output/checks');
   // 每个对象最多检查一次；Request 模板内部不遍历、不投影。
   const containsRequest = (item: unknown): boolean => {
     if (item === null || typeof item !== 'object') return false;

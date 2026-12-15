@@ -27,6 +27,7 @@ it.skipIf(process.platform === 'win32')(
       );
       const script = path.join(project, '.agents/skills/comet/scripts/comet-hook-router.mjs');
       await fs.mkdir(path.dirname(script), { recursive: true });
+      await fs.mkdir(path.join(project, '.git'));
       await fs.writeFile(script, 'console.log(JSON.stringify(process.argv.slice(2)))');
       const command = buildHookCommand(project, '.agents', 'comet/scripts/comet-hook-router.mjs', {
         platformId: 'codex',
@@ -37,6 +38,7 @@ it.skipIf(process.platform === 'win32')(
         isManagedHookCommand(command + '; echo user', ['comet/scripts/comet-hook-router.mjs']),
       ).toBe(false);
       const result = spawnSync('/bin/sh', ['-c', command], {
+        cwd: path.dirname(script),
         encoding: 'utf8',
         env: { ...process.env, COMET_AUDIT_MARKER: 'wrong' },
       });

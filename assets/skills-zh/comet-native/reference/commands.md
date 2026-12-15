@@ -6,7 +6,37 @@ Runtime 不再以 PID、进程创建身份或线程绑定决定恢复。进程�
 
 ## SDK Run
 
+需要解释阻塞、待决问题或恢复路径时，运行 `comet runtime inspect <change> --application native --project-root <项目> --json`。它只读原 Run，不领取任务。结果未知时先核对原执行者和副作用。
+
+### 只读进度与多仓交付
+
+用户只问进度时，运行 `comet status "<projectRoot>" --json`，从 `progress` 说明已处理步骤、当前执行者、阻塞和下一步。步骤按调度顺序排列，不能推断完成时间。不要为回答进度领取任务或替用户决定。
+
+涉及多个仓库时，在方案中列出需求、实施和只读参考仓。经确认后，在有权写入的项目根目录用 `.comet/repository-plans/<workflow>/<change>.yaml` 保存清单。单仓任务无需创建清单。
+
+```yaml
+schema: comet.repository-plan.v1
+workflow: native
+change: refund
+repositories:
+  - path: ../orders
+    role: implementation
+    purpose: Refund API
+    paths: [src/refund.ts]
+    checks: [{ name: unit, result: passed, evidence: unit.log }]
+  - { path: contracts, role: reference, purpose: Payment contract }
+  - { path: ., role: requirements, purpose: Refund requirements }
+```
+
+Build、Verify 和交付时用 `comet workflow workspace "<projectRoot>" --delivery native/refund --json` 核对。项目外仓库另加 `--repository ../orders` 单独查看。把示例中的名称和证据换成实际值，`paths` 逐文件列出，`checks` 只记录实际结果，`delivery` 记录已确认的交付。分别报告未计划的改动和未验证项。清单不授予写入或跨仓提交权限。
+
 ### 任务结果回报
+
+长交接可在原命令的 `--json` 后加 `--compact`。按 `outputView.references` 的 JSON Pointer 在同一响应中还原重复字段。保留完整 `resultTemplate`，无需重跑领取命令。
+
+验收时先看 `task.acceptanceEvidence.review`。按 `needsAttentionIds` 核对异常，按 `missingEvidenceIds` 补证。`unlinkedChecks` 是没有显式关联的检查数。`linkedAcceptanceIds` 只标明关联，每项结论仍须独立判断。旧记录没有摘要时逐项读 `items`。
+
+Verifier 在验收后可在 `checks[]` 中用 `usage` 标明 `new`、`reused`、`rerun` 或 `invalidated`。引用 Builder 时带上从 0 开始的 `buildCheckIndex`，复用时保留原名称、结果和证据。失效检查不能报通过。用 `reason` 说明范围和调整原因，范围外问题标 `scope: out-of-scope`，不要擅自扩大修复范围。仅有实测时在验收结果的 `timing` 中填写 `checksMs`、`waitingMs`、`verificationMs`，重叠区间不相加。核对 `acceptanceEvidence.activity`，旧候选的结果只用于回顾。
 
 新建内置 SDK 的普通任务与 Supervisor 任务用 `comet native next <change> --session <实际会话标识> --json` 领取。当前响应是 `comet.native.task-result.v1` 时直接使用 `task`、`resultTemplate` 和 `next.commandArgs`；`--details` 才附带完整 SDK 状态。按模板填写实际 `status`、`output` 和需要的业务字段。有标准输入时改用 `--result -`，传入一个 UTF-8 JSON 对象。使用文件时以项目外的临时路径替换占位符。保留命令中绑定原任务的 `--action` 和绑定实际领取者的 `--session`。
 

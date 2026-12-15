@@ -8,6 +8,7 @@ import {
   compileWorkflowApplication,
   verifyWorkflowApplicationArtifactContracts,
   assertWorkflowVerificationCases,
+  matchesWorkflowVerification,
   type WorkflowApplicationProposal,
   prepareWorkflowApplicationExample,
 } from '../../../domains/workflow-generation/index.js';
@@ -230,6 +231,172 @@ it('rejects a fixture that returns while the child approval is still pending', a
     }),
   ).rejects.toThrow(/完整流程.*未完成/);
 });
+
+function scenarioProposal(): WorkflowApplicationProposal {
+  const p = conversationProposal();
+  if (p.composition.kind !== 'standalone') throw new Error('expected standalone');
+  const child = p.composition.workflows[1];
+  child.steps.discard = { type: 'handoff', ref: 'discard' };
+  child.transitions!.push({ from: 'approve', to: 'discard', on: 'rejected' });
+  p.manifest.artifactContracts = [
+    ...p.manifest.artifactContracts!,
+    {
+      workflowId: 'conversation',
+      stepId: 'discard',
+      artifacts: [],
+      noArtifactsReason: '取消交付，不写入产物。',
+    },
+  ];
+  const original = p.workflowTests![0];
+  p.modules = {
+    ...p.modules,
+    'tests/scenarios.mjs': `import {finish} from '../tools/session.mjs';
+      import fs from 'node:fs/promises';
+      import path from 'node:path';
+      export async function cancel({runtime,runId,projectRoot}) {
+        await fs.writeFile(path.join(projectRoot,'marker'),'local',{flag:'wx'});
+        await runtime.cancel({runId,reason:'fixture'});
+      }
+      export async function reject({runtime,runId}) {
+        await finish(runtime,runId);
+        const w=(await runtime.inspect(runId)).waits.find(w=>w.status==='pending');
+        await runtime.resolveWait({runId,waitId:w.id,proposalHash:w.proposalHash,decisionId:'fixture-rejection',choice:'rejected'});
+        await finish(runtime,runId);
+      }
+      export async function fail({runtime,runId}) {
+        const a=(await runtime.inspect(runId)).actions[0];
+        const claimed=await runtime.claim({runId,actionId:a.id,attempt:a.attempt,inputHash:a.inputHash,executorId:'local',capabilities:[]});
+        await runtime.recordOutcome({runId,outcome:{actionId:a.id,attempt:a.attempt,inputHash:a.inputHash,claimToken:claimed.actions[0].claim.token,outcomeId:'failed',status:'failed',output:null}});
+      }`,
+  };
+  const scenario = { ...original, module: 'tests/scenarios.mjs' };
+  p.workflowTests = [
+    {
+      ...original,
+      name: 'accept',
+      expectedChoices: [{ workflowId: 'conversation', stepId: 'approve', choice: 'approved' }],
+    },
+    { ...scenario, name: 'cancel', exportName: 'cancel', expectedStatus: 'cancelled' },
+    { ...scenario, name: 'cancel again', exportName: 'cancel', expectedStatus: 'cancelled' },
+    {
+      ...scenario,
+      name: 'reject',
+      workflowId: 'conversation',
+      exportName: 'reject',
+      expectedChoices: [{ workflowId: 'conversation', stepId: 'approve', choice: 'rejected' }],
+    },
+    {
+      ...scenario,
+      name: 'fail',
+      workflowId: 'conversation',
+      exportName: 'fail',
+      expectedStatus: 'failed',
+    },
+  ];
+  return p;
+}
+
+it('checks named workflows in isolated projects using observed decisions and terminal states', async () => {
+  const { plan, compiled } = await compile(scenarioProposal());
+  assertWorkflowVerificationCases(plan, true);
+  const report = await verifyWorkflowApplicationArtifactContracts({
+    plan,
+    file: compiled.file,
+    packageHash: compiled.contentHash,
+  });
+  expect(report.workflowChecks).toEqual([
+    {
+      workflowId: 'chain',
+      name: 'accept',
+      status: 'completed',
+      childRuns: 1,
+      choices: [{ workflowId: 'conversation', stepId: 'approve', choice: 'approved' }],
+    },
+    { workflowId: 'chain', name: 'cancel', status: 'cancelled', childRuns: 0 },
+    { workflowId: 'chain', name: 'cancel again', status: 'cancelled', childRuns: 0 },
+    {
+      workflowId: 'conversation',
+      name: 'reject',
+      status: 'completed',
+      childRuns: 0,
+      choices: [{ workflowId: 'conversation', stepId: 'approve', choice: 'rejected' }],
+    },
+    { workflowId: 'conversation', name: 'fail', status: 'failed', childRuns: 0 },
+  ]);
+  const tests = plan.workflowTests!;
+  const checks = report.workflowChecks!;
+  expect(matchesWorkflowVerification(tests, report)).toBe(true);
+  expect(
+    matchesWorkflowVerification(tests, {
+      ...report,
+      workflowChecks: [checks[0], ...checks.slice(2)],
+    }),
+  ).toBe(false);
+  expect(
+    matchesWorkflowVerification(tests, {
+      ...report,
+      workflowChecks: [checks[0], checks[2], ...checks.slice(2)],
+    }),
+  ).toBe(false);
+  expect(
+    matchesWorkflowVerification(tests, {
+      ...report,
+      workflowChecks: [{ ...checks[0], choices: [] }, ...checks.slice(1)],
+    }),
+  ).toBe(false);
+  expect(
+    matchesWorkflowVerification(
+      [{ ...tests[0], input: { updated: true } }, ...tests.slice(1)],
+      report,
+    ),
+  ).toBe(false);
+});
+
+it('rejects duplicate or ambiguous names and requires a successful root path', async () => {
+  const { plan } = await compile(conversationProposal());
+  const single = plan.workflowTests![0];
+  const first = { ...single, name: 'first' };
+  for (const workflowTests of [
+    [first, first],
+    [single, first],
+    [{ ...single, name: '  ' }],
+    [
+      {
+        ...first,
+        expectedChoices: [{ workflowId: 'conversation', stepId: 'approve', choice: 'typo' }],
+      },
+    ],
+  ]) {
+    expect(() => assertWorkflowVerificationCases({ ...plan, workflowTests }, true)).toThrow(
+      /完整流程验收样例无效/,
+    );
+  }
+  expect(() =>
+    assertWorkflowVerificationCases(
+      { ...plan, workflowTests: [{ ...first, expectedStatus: 'failed' }] },
+      true,
+    ),
+  ).toThrow(/完整流程验收样例.*chain/);
+});
+
+it.each([
+  { expectedStatus: 'failed' as const },
+  { expectedChoices: [{ workflowId: 'conversation', stepId: 'approve', choice: 'rejected' }] },
+])(
+  'refuses a named scenario when a declared expectation does not match the SDK record %j',
+  async (expectation) => {
+    const p = conversationProposal();
+    p.workflowTests = [{ ...p.workflowTests![0], name: 'mismatch', ...expectation }];
+    const { plan, compiled } = await compile(p);
+    await expect(
+      verifyWorkflowApplicationArtifactContracts({
+        plan,
+        file: compiled.file,
+        packageHash: compiled.contentHash,
+      }),
+    ).rejects.toThrow(/mismatch/);
+  },
+);
 
 it('rejects test modules outside the fixed package even when a raw plan declares them', async () => {
   const { plan } = await compile(conversationProposal());

@@ -439,8 +439,8 @@ export function nativeSdkEvidenceInstruction(
 ): string {
   if (verifier)
     return language === 'zh-CN'
-      ? '独立核对每条验收项。用 checks[].acceptanceIds 关联实际检查，新增或重跑的检查在 checks[].reason 说明原因。结果不明、超时和未运行可分别记录 unknown、timeout、not-run。'
-      : 'Independently assess every criterion. Link observed checks using checks[].acceptanceIds. For added or repeated checks state why in checks[].reason. Record unknown, timeout, and not-run when applicable.';
+      ? '独立核对每条验收项。先看 acceptanceEvidence.review 中的异常和缺口，核对未关联的检查再补证据。用 checks[].acceptanceIds 关联实际检查，新增或重跑的检查在 checks[].reason 说明原因。可用 usage 标注 new、reused、rerun 或 invalidated，引用 Builder 时填写从 0 开始的 buildCheckIndex。范围外标 scope: out-of-scope，实测耗时可填 timing。结果不明、超时和未运行可分别记录 unknown、timeout、not-run。'
+      : 'Independently assess every criterion. Start with gaps and concerns in acceptanceEvidence.review and check unlinked reports first. Link observed checks using checks[].acceptanceIds. For added or repeated checks state why in checks[].reason. Optional usage is new, reused, rerun or invalidated. Include zero-based buildCheckIndex for Builder references. Mark scope: out-of-scope when applicable and report only measured timing. Record unknown, timeout, and not-run when applicable.';
   return language === 'zh-CN'
     ? '用 checks[].acceptanceIds 将实际检查关联到验收项。填写可选的 acceptanceReview 时，记录范围内各项的 id、status、evidence、note。'
     : 'Link actual checks using checks[].acceptanceIds. When supplying optional acceptanceReview, use id, status, evidence, and note for each criterion in scope.';

@@ -78,6 +78,7 @@ export interface VerifySummary {
 }
 
 export interface NextAction {
+  progress?: import('../engine/runtime-inspection.js').RuntimeProgress;
   command: string | null;
   reason: string;
   description: string;
@@ -91,6 +92,7 @@ export interface ArchiveInfo {
 }
 
 export interface ChangeDashboardItem {
+  repositoryPlan?: import('./repository-delivery.js').DashboardRepositoryPlan;
   id: string;
   locator: string;
   name: string;

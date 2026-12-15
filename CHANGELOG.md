@@ -6,6 +6,12 @@ All notable changes to @rpamis/comet will be documented in this file.
 
 ### Added
 
+- **Multi-repository workspaces**: Inspect the project and its direct child repositories with `comet workflow workspace`. Use `--delivery` to review declared roles, planned files, unplanned edits, check evidence and outstanding delivery work. Select a sibling explicitly with `--repository <dir>`. Inspection preserves the active change and Git index ([#634](https://github.com/rpamis/comet/issues/634), [#642](https://github.com/rpamis/comet/issues/642)).
+- **Runtime inspection**: See recent progress, pending decisions, blockers and safe next steps in `comet status`. Use `comet runtime inspect <run-id>` to check execution, evidence and child Runs without claiming tasks or loading application code ([#635](https://github.com/rpamis/comet/issues/635), [#639](https://github.com/rpamis/comet/issues/639)).
+- **Creator plan comparison and workflow tests**: Compare plans with `comet creator diff` and inspect test suggestions from matching saved Eval results with `comet creator suggest`. Standalone applications can test named scenarios with expected decisions and final states ([#637](https://github.com/rpamis/comet/issues/637), [#643](https://github.com/rpamis/comet/issues/643)).
+- **Offline Eval analysis**: Use `comet eval --diagnose <run>` to inspect failed checks, evidence and possible causes. Use `--coverage <run>` to find untested choices, steps reached without execution and missing recovery evidence. Add `--baseline <run>` to compare shared paths ([#638](https://github.com/rpamis/comet/issues/638), [#641](https://github.com/rpamis/comet/issues/641)).
+- **Dashboard workflow evidence**: Review recorded progress, repository delivery, verification activity, Creator plan changes and Eval findings alongside the selected work. Missing measurements remain unknown ([#644](https://github.com/rpamis/comet/issues/644)).
+
 - **Agent session plugin**: Explicitly enable the bundled headless Agent service to send messages through a trusted adapter. Sessions preserve their original project, worktree, connection, and event history when defaults change. Desktop and browser windows sharing session data protect active chats from deletion, archiving, and branch changes. Stopping a supported CLI during startup cancels the message before submission.
 - **Agent platform connections**: Browse and check all 39 Comet installation platforms from the Agent plugin. Bundled platform logos identify connections in Settings and Chat, even offline. Use Codex, Claude Code, compatible ACP agents, Pi, Oh My Pi, or ZCode from Chat. Connection checks distinguish missing executables, sign-in requirements, missing default models, and unavailable integrations. Codex starts read-only and offers workspace write. Claude Code uses read-only tools. Connections using local CLI permissions require confirmation before the first message.
 
@@ -15,6 +21,8 @@ All notable changes to @rpamis/comet will be documented in this file.
 - **Comet Desktop**: Install the standalone Dashboard and opt-in Agent Chat on x64 and ARM64 Windows, macOS, or Linux. Releases include Windows EXE, macOS DMG, and Linux DEB, RPM, and AppImage downloads. On first launch, Desktop installs the bundled `comet` command for the current user when it cannot find an existing CLI ([#629](https://github.com/rpamis/comet/issues/629)).
 
 ### Changed
+
+- **Native verification**: Review evidence gaps, reused and repeated checks, out-of-scope findings and observed timing for the selected candidate. Verifiers still assess every acceptance item independently. Use `--json --compact` to shorten handoffs while retaining the complete result template and same-response references ([#636](https://github.com/rpamis/comet/issues/636), [#640](https://github.com/rpamis/comet/issues/640)).
 
 - **Ambient Resume**: Choose whether agents should check for unfinished Comet work during project `comet init` or `comet update`. The probe defaults to off without a saved preference. Use `--ambient-resume on` to add managed instructions or `--ambient-resume off` to remove them from `AGENTS.md` and `CLAUDE.md` while keeping team rules ([#627](https://github.com/rpamis/comet/issues/627)).
 
@@ -28,6 +36,9 @@ All notable changes to @rpamis/comet will be documented in this file.
 
 ### Fixed
 
+- **Eval validation**: Native recovery scenarios now ship the project files required to build their Docker images from an npm installation. Python and Node.js validators use their own execution timeout and report the actual container error if validation fails ([#645](https://github.com/rpamis/comet/issues/645)).
+- **Project recovery**: Native and Classic keep the session's starting directory when work moves into a child repository. `comet resume-probe` identifies the original project separately from the execution workspace ([#626](https://github.com/rpamis/comet/issues/626)).
+- **Project Hooks**: Run the Router from the current checkout after a clone, rename, or worktree switch. In configured projects, `/comet` migrates managed Hooks that still point to the old checkout and restores missing Router files from the installed CLI. ZCode retains the Router’s enabled state. Start DSH from the project root with `dsh --patch .dsh/cordis.patch.yml` ([#633](https://github.com/rpamis/comet/issues/633)).
 - **Native Dashboard**: Switching changes no longer leaves duplicate acceptance and verification cards in the details panel.
 - **Native Builder recovery**: When another session owns an ordinary Builder, `next --session` now shows how to report a confirmed failure against the original task. After approval, a new Builder can continue in the same workspace without losing partial work ([#630](https://github.com/rpamis/comet/issues/630)).
 - **Native branch rebind**: Keep an existing delivery branch when continuing a change on a different working branch. Rebind saves the updated workspace and checkpoint immediately. Use `select --rebind --target-branch <branch>` to correct an existing change's delivery target ([#628](https://github.com/rpamis/comet/issues/628)).
@@ -35,6 +46,11 @@ All notable changes to @rpamis/comet will be documented in this file.
 - **Codex plugin Dashboard updates**: The update job now uses the absolute CLI entry validated by `ensureCodexPluginCli()` instead of re-resolving `comet` on PATH, so updates work correctly when the global npm bin directory is not in the plugin process's PATH ([#609](https://github.com/rpamis/comet/issues/609)).
 - **Codex plugin Dashboard update banner**: The version banner now compares against the installed CLI version rather than the plugin bundle's own version, so the banner clears correctly after installation and reflects upgrades while the process is running. The same CLI entry is used for both version checks and update jobs. With `COMET_PLUGIN_SKIP_CLI_INSTALL=1`, version discovery is read-only and confirmation is enabled once the CLI is located ([#609](https://github.com/rpamis/comet/issues/609)).
 - **Claude plugin Dashboard update banner**: The version banner now reports the installed CLI version instead of the bundled plugin version, consistent with the Codex plugin ([#609](https://github.com/rpamis/comet/issues/609)).
+
+### Tests
+
+- **Native workflow regressions**: The recovery scenario now waits for a new session before asking how to resume and requests the original v4 check reports. The independent verification scenario accepts the shared platform guide bundled with the selected CLI while still rejecting extra Skills.
+- **Classic delivery regression**: Run `comet eval --workflow-regression classic-scope-reconfirmation` to check that a repaired delivery keeps its approved paths, runs fresh platform checks and obtains a separate user reply without repeating Archive ([#638](https://github.com/rpamis/comet/issues/638), [#645](https://github.com/rpamis/comet/issues/645)).
 
 ## What's Changed [0.5.9] - 2026-12-09
 

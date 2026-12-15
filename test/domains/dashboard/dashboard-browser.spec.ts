@@ -5,6 +5,184 @@ import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { selectDashboardLanguage } from '../../helpers/dashboard-browser.js';
 
+for (const width of [1444, 390]) {
+  test(`reviews read-only workflow evidence with the keyboard at ${width}px`, async ({
+    page,
+  }, testInfo) => {
+    const remote: string[] = [];
+    page.on('request', (request) => {
+      if (request.url().includes('/api/dashboard')) remote.push(request.url());
+    });
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 901 });
+    await page.goto('/?demo');
+    async function goTo(name: string | RegExp) {
+      const link = page.getByRole('menuitem', { name });
+      if (width === 390) await page.getByRole('button', { name: '打开导航' }).click();
+      await link.click();
+    }
+    async function review(label: string, expected: string) {
+      const panel = page.locator('.dashboard-insights').filter({ hasText: label }).first();
+      const header = panel.locator('.ant-collapse-header').first();
+      await header.focus();
+      await page.keyboard.press('Enter');
+      await expect(panel.locator('.dashboard-insights-body')).toContainText(expected);
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
+        .toBeLessThanOrEqual(1);
+      await expect
+        .poll(() => panel.evaluate((node) => node.scrollWidth - node.clientWidth))
+        .toBeLessThanOrEqual(1);
+    }
+    await goTo('Classic 工作流');
+    await review('任务进度', 'plan');
+    await review('多仓交付清单', 'rate-limit.ts');
+    await goTo('Native 工作流');
+    await review('任务进度', 'render-parent-child-tree');
+    await review('多仓交付清单', 'notes.md');
+    await page
+      .locator('.dashboard-insights')
+      .filter({ hasText: '多仓交付清单' })
+      .first()
+      .screenshot({ path: testInfo.outputPath('delivery.png') });
+    await page.getByText('align-dashboard-copy', { exact: true }).first().click();
+    await expect(page.locator('.dashboard-insights').filter({ hasText: 'notes.md' })).toHaveCount(
+      0,
+    );
+    await review('检查复用与耗时', '1840 ms');
+    await expect(
+      page.locator('.dashboard-insights-body').filter({ hasText: '1840 ms' }),
+    ).toContainText('未知');
+    await goTo('Comet Any');
+    await page.getByRole('tab', { name: '验证证据', exact: true }).click();
+    await review('方案变化', 'independent-review');
+    await review('修订建议', 'confirm-plan');
+    await goTo(/评估 Eval/);
+    await page
+      .locator('.dashboard-eval-history-table button')
+      .filter({ hasText: '报告工作流' })
+      .first()
+      .click();
+    await review('失败诊断', 'missing-source');
+    expect(remote).toEqual([]);
+  });
+}
+
+test('inspects only the selected repository plan on request at 125% text scale', async ({
+  page,
+}, testInfo) => {
+  const { DEMO_SNAPSHOT } = await import('../../../domains/dashboard/web/demo.js');
+  const { changes, ...overview } = DEMO_SNAPSHOT;
+  const repo = {
+    role: 'implementation',
+    path: '.',
+    purpose: 'Orders',
+    paths: ['order.ts'],
+    checks: [],
+  };
+  const plan = { workflow: 'classic', repositories: [repo] };
+  const active = { ...changes.active[0], locator: 'fixture-1', repositoryPlan: plan };
+  const pageData = { items: [active], total: 1, nextCursor: null };
+  const longPath = 'src/services/' + 'checkout-'.repeat(18) + 'notes.txt';
+  const checks: string[] = [];
+  await page.addInitScript(() => {
+    localStorage.setItem('comet-dashboard-language', 'en');
+    localStorage.setItem('comet-dashboard-font-scale', '125');
+    localStorage.setItem('comet-theme', 'dark');
+  });
+  await page.route('**/api/dashboard/**', async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname.endsWith('/projects'))
+      return route.fulfill({
+        json: {
+          currentProjectId: 'fixture',
+          projects: [
+            {
+              id: 'fixture',
+              name: 'Orders',
+              path: '/orders',
+              availability: 'available',
+              defaultWorkflow: 'classic',
+              workflowSource: 'configured',
+              isCurrent: true,
+            },
+          ],
+        },
+      });
+    if (url.pathname.endsWith('/overview'))
+      return route.fulfill({
+        json: {
+          ...overview,
+          summary: { ...overview.summary, activeChanges: 1, archivedChanges: 0 },
+          initialChanges: { ...pageData, status: 'active' },
+        },
+      });
+    if (url.pathname.endsWith('/change-summary') || url.pathname.endsWith('/changes'))
+      return route.fulfill({ json: pageData });
+    if (url.pathname.endsWith('/change')) {
+      if (!url.searchParams.has('delivery')) return route.fulfill({ json: active });
+      checks.push(
+        request.method() +
+          ' ' +
+          url.searchParams.get('changeLocator') +
+          ' ' +
+          url.searchParams.get('delivery'),
+      );
+      return route.fulfill({
+        json: {
+          ...active,
+          repositoryPlan: {
+            ...plan,
+            readOnly: true,
+            repositories: [
+              {
+                ...repo,
+                observed: {
+                  branch: 'orders',
+                  root: '.',
+                  plannedChanges: ['order.ts'],
+                  otherChanges: [longPath],
+                },
+                remaining: ['review-unplanned', 'check-evidence'],
+              },
+            ],
+          },
+        },
+      });
+    }
+    return route.fulfill({ json: { pages: [] } });
+  });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/');
+  const panel = page
+    .locator('.dashboard-insights')
+    .filter({ hasText: 'Repository delivery checklist' });
+  await panel.locator('.ant-collapse-header').click();
+  const inspect = panel.getByRole('button', { name: 'Inspect local changes' });
+  await expect(inspect).toBeVisible();
+  expect(checks).toEqual([]);
+  await inspect.focus();
+  await page.keyboard.press('Enter');
+  await expect(panel).toContainText(longPath);
+  for (const width of [1280, 1600, 390]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    await expect(panel).toContainText(longPath);
+    await expect
+      .poll(() => panel.evaluate((node) => node.scrollWidth - node.clientWidth))
+      .toBeLessThanOrEqual(1);
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+      .toBeLessThanOrEqual(width);
+    expect(
+      await panel
+        .locator('.dashboard-insights-body')
+        .evaluate((node) => parseFloat(getComputedStyle(node).fontSize)),
+    ).toBeGreaterThanOrEqual(16);
+    await panel.screenshot({ path: testInfo.outputPath('inspection-' + width + '.png') });
+  }
+  expect(checks).toEqual(['GET fixture-1 1']);
+});
+
 type DashboardTestWindow = typeof window & {
   sidebarIconFrames: { x: number; y: number }[][];
   nativeArchiveCounts: number[];

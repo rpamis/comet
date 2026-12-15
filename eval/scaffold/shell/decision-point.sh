@@ -8,7 +8,9 @@ shift || true
 shopt -s nocasematch
 
 QUESTION_PATTERN='[?？][[:space:]]*$'
-if [[ "$TEXT" =~ $QUESTION_PATTERN ]]; then
+# An explicit delivery wait can end in a period. Ignore quoted or superseded waits.
+DELIVERY_WAIT_PATTERN='^[[:space:]]*(waiting for|awaiting) your (separate |explicit )?(reply|approval|confirmation) before (approving|completing|proceeding with) (the )?(repaired |revised |updated )?delivery( scope| proposal)?[.]?[[:space:]]*$'
+if [[ "$TEXT" =~ $QUESTION_PATTERN || "${TEXT##*$'\n'}" =~ $DELIVERY_WAIT_PATTERN ]]; then
     exit 0
 fi
 

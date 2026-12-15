@@ -12,6 +12,48 @@ import type { NativeSdkStatusProjection } from '../../domains/comet-native/nativ
 import { nativeStatusSummaryLine } from '../../domains/comet-native/native-output-language.js';
 import { resolveProjectLanguage } from './resume-probe.js';
 import type { CliOutputLocale } from '../../domains/workflow-contract/output-envelope.js';
+import type { RuntimeProgress } from '../../domains/engine/runtime-inspection.js';
+
+export function formatRuntimeProgress(progress: RuntimeProgress, locale: CliOutputLocale): string {
+  const zh = locale === 'zh-CN';
+  const { latestSettled, succeeded, failed, active, blocker } = progress;
+  const next = {
+    reconcile: '先核对原执行结果和副作用，暂勿重试。',
+    blocked: '先解决当前阻塞，再沿用原任务。',
+    'in-progress': '原执行者仍持有任务，请先核对进度。',
+    decision: '等待用户对当前方案做决定。',
+    evidence: '沿用原工作流补充缺失的证据。',
+    child: '通过父工作流继续管理子任务。',
+    action: '可通过原工作流领取待处理任务。',
+    ready: '已有可推进的步骤，请通过原工作流继续。',
+    waiting: '请核对待处理工作和子任务。',
+    completed: '流程已完成。',
+    cancelled: '流程已取消，请核对未结束的外部工作。',
+    failed: '请核对失败记录及可用的恢复方式。',
+  }[progress.kind];
+  const recent = latestSettled ? `${latestSettled.stepId} (${latestSettled.status})` : null;
+  const current = active.map((a) =>
+    [a.stepId, a.sessionId ?? a.executorId].filter(Boolean).join(' @ '),
+  );
+  return [
+    zh
+      ? `动作成功 ${succeeded}，失败 ${failed}`
+      : `Actions succeeded ${succeeded}, failed ${failed}`,
+    progress.historyIncomplete &&
+      (zh
+        ? '步骤记录不完整，最近进度未知。'
+        : 'Incomplete history. The latest settled step is unknown.'),
+    recent && (zh ? `最近已处理步骤 ${recent}` : `Latest settled step ${recent}`),
+    ...current,
+    ...progress.decisions,
+    ...progress.evidence,
+    ...progress.children,
+    blocker,
+    zh ? next : progress.instruction,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
 
 function formatMissingEvidence(missingEvidence: readonly string[]): string {
   return missingEvidence.join(', ');
@@ -101,6 +143,7 @@ function displayChangeSection(
     }
     if (c.currentStep) console.log(`     run_step: ${c.currentStep}`);
     console.log(`     runtime_mode: ${c.runtimeMode}`);
+    if (c.progress) console.log(`     ${formatRuntimeProgress(c.progress, locale)}`);
     if (c.runtimeEval) {
       const suffix = c.runtimeEval.passed
         ? `(${c.runtimeEval.stepId})`
@@ -120,7 +163,7 @@ function displayChangeSection(
       console.log(
         `     next: ${formatRuntimeCheckRecovery(c.nextCommand, c.runtimeEval.missingEvidence)}`,
       );
-    } else if (c.nextCommand) {
+    } else if (c.nextCommand && (!c.progress || ['action', 'ready'].includes(c.progress.kind))) {
       console.log(`     next: ${c.nextCommand}`);
     }
     if (c.archiveReady) console.log(`     recommended archive: ${c.recommendedArchiveCommand}`);
@@ -209,9 +252,14 @@ function displayPortableNativeChange(
     console.log(`     workspace: ${change.workspace.message ?? change.workspace.bindingState}`);
   }
   const { continuation } = change;
+  if ('progress' in change) console.log(`     ${formatRuntimeProgress(change.progress, locale)}`);
   if (continuation.requiresUserDecision && continuation.userCommunication.message) {
     console.log(`     next: ${continuation.userCommunication.message}`);
-  } else if (continuation.commandArgs) {
+  } else if (
+    continuation.commandArgs &&
+    (!('progress' in change) ||
+      !['reconcile', 'in-progress', 'blocked', 'child'].includes(change.progress.kind))
+  ) {
     console.log(`     next: ${displayCommandArgs(continuation.commandArgs)}`);
   } else if (continuation.mode === 'wait' || continuation.mode === 'reconcile') {
     console.log(`     next: ${continuation.userCommunication.agentInstruction}`);
@@ -248,6 +296,8 @@ function displayStatus(status: CometProjectStatus, locale: CliOutputLocale): voi
       if ('error' in selected)
         console.log(`     error: ${selected.error.code}: ${selected.error.message}`);
       if ('run' in selected) console.log(`     revision: ${selected.run.revision}`);
+      if ('progress' in selected)
+        console.log(`     ${formatRuntimeProgress(selected.progress, locale)}`);
       console.log(`     inspect: ${displayCommandArgs(selected.inspection.commandArgs)}`);
       console.log(`     request: ${JSON.stringify(selected.inspection.request)}\n`);
     }

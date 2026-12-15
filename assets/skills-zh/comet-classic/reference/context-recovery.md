@@ -4,6 +4,8 @@
 
 ## 阶段入口与按需恢复
 
+SDK Run 的阻塞原因不清楚时，用 `comet runtime inspect <change-name> --application <classic-full|classic-hotfix|classic-tweak> --project-root <项目> --json` 只读核对当前执行、待决问题与恢复建议。选择原 Run 对应的应用。预览不会推进流程或代替用户决定。
+
 先按 scripts.md 确认公开 CLI 和所选工作区。正常进入下一阶段时，优先按成功结果中的 `agent.continuation` 继续，并使用入口返回的状态信息；信息仍有效时不重复 next、select 或 check。只有这些信息缺失或失效时，才运行一次入口检查：
 
 ```bash
@@ -36,7 +38,9 @@ comet state check <change-name> <phase> --recover --details --json
 
 ## Ambient Resume
 
-用户未明确调用 Classic，但仓库可能存在未归档的 change 时，按 scripts.md 将当前请求通过 stdin 传给 `comet resume-probe . --stdin --json`。返回 auto_resume 才自动恢复；返回 ask_user 时按 `reason` 选择下面的问题，按 `comet-classic/reference/decision-point.md` 调用匹配的卡片并展示实际可选动作；返回 out_of_scope/none 时不进入流程。
+压缩或交接后，已有 continuation 仍能定位原工作流、change 和执行工作区时直接复用。否则，用户未明确调用 Classic 且可能需要恢复时，将平台提供的会话启动目录代入 `comet resume-probe "<agent-session-start-directory>" --stdin --json`，通过 stdin 传入用户原话。仅在确认工具仍在启动目录时可用 `comet resume-probe . --stdin --json`。缺少启动目录时不猜测其他仓库，明确请求恢复时说明缺少目录，普通任务按原规则处理。
+
+用 `projectRoot` 查配置和 change，按 `resume.projectRoot` 或当前 Runtime 的工作区执行。子仓内的 Git 和编译操作不改变项目归属。返回 auto_resume 才自动恢复。返回 ask_user 时按 `reason` 选择下面的问题，按 `comet-classic/reference/decision-point.md` 调用匹配的卡片并展示实际可选动作。返回 out_of_scope/none 时不进入流程。
 
 | reason                          | 问题与选项                                                                                                             |
 | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |

@@ -4,6 +4,12 @@
 
 ## 编辑与检查
 
+[检查结果解析](../../domains/comet-native/native-portable-state.ts)接受可选的 `usage` 和 `scope`。普通 Verifier 在 `output.checks`、Supervisor 子任务在 `evidence.checks` 报告。新增检查用 `new`。复用、重跑或失效的检查分别填 `reused`、`rerun` 或 `invalidated`，以从零开始的 `buildCheckIndex` 指向当前候选的 Builder 记录。复用保留原名称、结果与完整证据，同一来源只能计作一次复用。失效记录不能通过。`reason` 说明原因，`scope: out-of-scope` 标记范围外问题，不扩展修复权限。
+
+与 `checks` 同级的 `timing` 可记录实测的 `checksMs`、`waitingMs`、`verificationMs`。各项以毫秒计，区间可能重叠，不相加或推算。未采集的时间保持未知。[验收证据](../../domains/comet-native/native-sdk-acceptance-evidence.ts)通过 `activity` 展示报告本身。旧记录没有来源时不按名称猜测复用。退回 Build 的候选只在 `previousCandidate` 中回顾。
+
+[`native-sdk-acceptance-evidence.ts`](../../domains/comet-native/native-sdk-acceptance-evidence.ts) 从当前候选投影 `acceptanceEvidence.review`，列出已关联检查的验收项、需关注的异常、证据缺口和未关联检查数。不同候选、不同子任务的报告分别核对。[`compact-output.ts`](../../domains/workflow-contract/compact-output.ts) 在 `--compact --json` 下保留完整提交模板，用 `outputView.references` 指向重复内容。默认响应仍展开全部内容。
+
 Agent 对照需求、实际修改和真实结果判断影响。普通文件变化不撤回批准，不自动回到 Build 或重新验收。需求或授权有实质变化时，请求受影响的用户决定；实现需要修复时，通过原 Runtime 修订候选。
 
 Agent 在平台工具中执行检查，保留命令、工作目录、真实结果和日志引用，再向原 Action 提交报告。是否复用已有结果由 Agent 判断；Comet 不运行检查、生成进程收据或核对日志内容。最新真实失败不能被更早的成功覆盖，一次性命令和未知执行不能自动重放。

@@ -1,5 +1,5 @@
 import {
-  buildNodeHookCommand,
+  buildRouterHookCommand,
   readNodeHookArguments,
 } from '../../../platform/process/hook-command.js';
 import { readSkillWithCompat } from '../../helpers/skill-content.js';
@@ -1138,7 +1138,7 @@ describe('skills', () => {
       baseDir = tmpDir,
       scope: 'project' | 'global' = 'project',
     ) =>
-      buildNodeHookCommand([
+      buildRouterHookCommand([
         path.join(baseDir, skillsDir, 'skills', ...currentCometScript.split('/')),
         '--platform',
         platformId,
@@ -1238,11 +1238,14 @@ describe('skills', () => {
         type: 'command',
         command: 'node',
         args: [
-          path.join(tmpDir, '.claude', 'skills', 'comet', 'scripts', 'comet-hook-router.mjs'),
+          '-e',
+          expect.stringContaining('spawnSync'),
+          '--',
+          './.claude/skills/comet/scripts/comet-hook-router.mjs',
           '--platform',
           'claude',
           '--project-root',
-          tmpDir,
+          '.',
         ],
       });
     });
@@ -1296,7 +1299,7 @@ describe('skills', () => {
 
       const patch = await fs.readFile(path.join(tmpDir, '.dsh', 'cordis.patch.yml'), 'utf8');
       expect(patch).toContain('dsh-hooks-claude-code');
-      expect(patch).toContain(path.join(tmpDir, '.dsh', 'hooks.json').replaceAll('\\', '/'));
+      expect(patch).toContain('./.dsh/hooks.json');
     });
 
     it('installs the Native Copilot Hook with a write matcher and structured denial output', async () => {
@@ -1975,11 +1978,14 @@ describe('skills', () => {
         type: 'command',
         command: 'node',
         args: [
-          path.join(tmpDir, '.claude', 'skills', 'comet', 'scripts', 'comet-hook-router.mjs'),
+          '-e',
+          expect.stringContaining('spawnSync'),
+          '--',
+          './.claude/skills/comet/scripts/comet-hook-router.mjs',
           '--platform',
           'claude',
           '--project-root',
-          tmpDir,
+          '.',
         ],
       });
 
@@ -2288,11 +2294,14 @@ describe('skills', () => {
               type: 'process',
               command: 'node',
               args: [
-                path.join(tmpDir, '.zcode', 'skills', 'comet', 'scripts', 'comet-hook-router.mjs'),
+                '-e',
+                expect.stringContaining('spawnSync'),
+                '--',
+                './.zcode/skills/comet/scripts/comet-hook-router.mjs',
                 '--platform',
                 'zcode',
                 '--project-root',
-                tmpDir,
+                '.',
               ],
               timeoutMs: 60000,
               enabled: false,

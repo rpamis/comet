@@ -11,6 +11,7 @@ import {
 } from '../../platform/install/platforms.js';
 import type { InstallScope } from '../../platform/install/types.js';
 import { fileExists } from '../../platform/fs/file-system.js';
+import { replacesAbsoluteProjectHook } from '../../platform/process/hook-command.js';
 import {
   buildHookCommand,
   buildHookInvocation,
@@ -210,7 +211,10 @@ function zcodeMatcherMatchesWriteOrEdit(matcher: unknown): boolean {
   return zcodeMatcherCoversRouter(matcher, 'Write') || zcodeMatcherCoversRouter(matcher, 'Edit');
 }
 
+const absolutePathError = 'Comet Router uses an absolute path that can point to another checkout';
+
 function inspectZcodeHookConfig(
+  baseDir: string,
   config: Record<string, unknown>,
   expectedHooks: ExpectedHookDescriptor[],
   legacyGuard: HookInvocation,
@@ -256,27 +260,35 @@ function inspectZcodeHookConfig(
   const routers = expectedHooks.map((expected) => {
     const invocation = { command: expected.command, args: expected.args ?? [] };
     const matcher = resolveInstalledHookMatcher(platform, expected.matcher);
+    let absolute = false;
     let owned = 0;
     let configured = false;
     let enabled = false;
     for (const entry of handlers) {
       const { hook } = entry;
-      if (!matchesZcodeRouterInvocation(hook, invocation, skillsDir, recordedProjectRoot)) continue;
+      if (
+        !matchesZcodeRouterInvocation(
+          hook,
+          invocation,
+          skillsDir,
+          recordedProjectRoot,
+          path.resolve(baseDir),
+        )
+      )
+        continue;
       owned++;
+      const legacyPath = scope === 'project' && Array.isArray(hook.args) && hook.args[0] !== '-e';
+      absolute ||= legacyPath;
       const handlerEnabled = isEnabled(hook);
       if (entry.matchesWriteOrEdit) {
         managedWriteEditEnabled ||= handlerEnabled;
         malformedEnabled ||= isMalformedEnabled(hook.enabled);
       }
-      if (
-        !zcodeMatcherCoversRouter(entry.matcher, matcher) ||
-        !matchesZcodeHookInvocation(hook, invocation)
-      )
-        continue;
+      if (!zcodeMatcherCoversRouter(entry.matcher, matcher) || legacyPath) continue;
       configured = true;
       enabled ||= handlerEnabled;
     }
-    return { owned, configured, enabled };
+    return { owned, configured, enabled, absolute };
   });
   const routerEnabled =
     routers.length > 0 && routers.every((router) => router.configured && router.enabled);
@@ -300,6 +312,7 @@ function inspectZcodeHookConfig(
       ...(!present && managedPresent ? { managedPresent: true } : {}),
       ...(legacyPresent ? { legacyPresent: true } : {}),
       ...(duplicatePresent ? { duplicatePresent: true } : {}),
+      ...(!duplicatePresent && routers.some((r) => r.absolute) ? { error: absolutePathError } : {}),
       ...(activationMessage ? { activationRequired: true, activationMessage } : {}),
     },
   };
@@ -378,6 +391,7 @@ export async function inspectZcodeFileHookSources(
         }),
       }));
       const config = inspectZcodeHookConfig(
+        baseDir,
         result.value,
         expected,
         buildLegacyZcodeGuardInvocation(baseDir, skillsDir),
@@ -552,6 +566,24 @@ async function inspectSingleHookJson(
   if (result.status === 'missing') return { present: false };
   if (result.status === 'error') return { present: false, error: result.error };
   const managedCommands = collectManagedCommands(result.value);
+  if (
+    expectedHooks.some((expected) =>
+      managedCommands.some((candidate) =>
+        replacesAbsoluteProjectHook(
+          expected,
+          typeof candidate === 'object' && candidate !== null
+            ? (candidate as CollectedHookCommand)
+            : { command: candidate },
+        ),
+      ),
+    )
+  ) {
+    return {
+      present: false,
+      managedPresent: true,
+      error: absolutePathError,
+    };
+  }
   const managedScriptPaths = [
     ...new Set([
       ...expectedHooks.map(({ scriptRelPath }) => scriptRelPath),
@@ -605,6 +637,8 @@ async function inspectKiroHooks(
       then && typeof then === 'object' && !Array.isArray(then)
         ? (then as Record<string, unknown>).command
         : undefined;
+    if (replacesAbsoluteProjectHook(expected, { command }))
+      return { present: false, managedPresent: true, error: absolutePathError };
     if (isManagedHookCommand(command, managedScriptPaths)) {
       managedPresent = true;
       if (
@@ -748,7 +782,7 @@ export async function inspectCometHooksForPlatform(
           activationRequired: true,
           activationMessage:
             scope === 'project'
-              ? 'DSH bridge configuration is loadable; restart dsh with --patch .dsh/cordis.patch.yml to activate it'
+              ? 'DSH bridge configuration is loadable; restart dsh from the project root with --patch .dsh/cordis.patch.yml to activate it'
               : 'DSH bridge configuration is loadable in existing profiles; restart DSH to activate it. Run comet update again after adding a profile',
         };
       }
@@ -843,6 +877,7 @@ export async function inspectCometHooksForPlatform(
       if (result.status === 'missing') return { present: false };
       if (result.status === 'error') return { present: false, error: result.error };
       inspection = inspectZcodeHookConfig(
+        baseDir,
         result.value,
         expectedHooks,
         buildLegacyZcodeGuardInvocation(baseDir, skillsDir),

@@ -26,13 +26,13 @@ SDK Skill 应用包含完整入口 Skill 与由 SDK 推进的 Runtime。宿主 A
 
 ## 阶段产物与本地验收
 
-新创作使用 Creator v5，必须在 `manifest.artifactContracts` 中逐阶段声明必需文件及内容条件，或者用 `noArtifactsReason` 说明不产生文件的原因。独立流程覆盖执行步骤；Native、Classic 覆盖新增或替换的 Skill，保留原领域检查。契约绑定真实 `workflowId/stepId`，支持固定相对 `ref`、从输出读取路径的 `refFrom`、同步 JSON Schema、必需文本和 Markdown 章节。文件默认非空，完成回报必须携带实际 SHA-256；SDK 本地执行端口自动收集文件证据。
+新创作使用 Creator v6，必须在 `manifest.artifactContracts` 中逐阶段声明必需文件及内容条件，或者用 `noArtifactsReason` 说明不产生文件的原因。独立流程覆盖执行步骤；Native、Classic 覆盖新增或替换的 Skill，保留原领域检查。契约绑定真实 `workflowId/stepId`，支持固定相对 `ref`、从输出读取路径的 `refFrom`、同步 JSON Schema、必需文本和 Markdown 章节。文件默认非空，完成回报必须携带实际 SHA-256；SDK 本地执行端口自动收集文件证据。
 
 业务条件由 Agent 编写固定验证器，例如检查来源与结论是否对应、清单记录是否完整。`artifactTests` 为每个必需产物步骤提供正常文件和输出；有业务验证器时，还须提供通过通用文件和输出结构检查的 `invalidCases`。Creator 在无宿主凭据的独立 Node 进程和临时项目中运行检查，自动补充缺失、空文件、内容不符与摘要变化样例。扩展的业务验证器单独验收，原 Native/Classic 候选和审批约束继续由实际领域 Run 核对。
 
-独立组合还须为每个根流程提供一个 `workflowTests` 样例，沿固定原图运行主要路径，包含实际涉及的会话步骤、子流程和审批；不要求遍历全部分支。每项声明 `workflowId`、启动 `input`、固定测试模块 `module` 与 `exportName`。模块须写入 `proposal.modules`，例如 `tests/workflow.mjs`；导出的异步函数接收 `{ runtime, runId, projectRoot, application }`。根 Run 已启动，使用 `runtime.inspect/next/claim/recordOutcome/resolveWait/execute` 推进，可以调用交付包的辅助模块；`application.store` 仅支持只读查询。Skill 结果及审批使用样例，文件仅写入隔离项目。
+独立组合的每个根流程至少提供一条 `workflowTests` 完成路径，包括实际涉及的会话步骤、子流程和审批。每项声明 `workflowId`、启动 `input`、固定测试模块 `module` 与 `exportName`。同一流程下有多个样例时，分别提供唯一 `name`。模块写入 `proposal.modules`，导出的异步函数接收 `{ runtime, runId, projectRoot, application }`。根 Run 已启动，可使用 `runtime.inspect/next/claim/recordOutcome/resolveWait/execute/cancel` 推进。每个样例使用单独的临时项目和内存 Store，`application.store` 仅支持只读查询。
 
-测试模块返回“通过”不构成证据。SDK 重新加载固定应用定义，读取隔离内存 Store 中的根 Run 及其实际子 Run，全部完成才接受；报告绑定当前方案样例和固定包。该检查不访问网络、宿主凭据或用户级 Runtime，不验证持久化、CLI 进程和真实模型行为。现有 Creator v3/v4 Run 继续沿原定义恢复，不追加此要求。运行 `comet creator guide --json` 查看字段示例。
+`expectedStatus` 默认为 `completed`，另可声明 `failed` 或 `cancelled`。`expectedChoices` 逐项给出根或子流程的 `workflowId`、`stepId` 和 `choice`，例如 `rejected`。SDK 重新加载固定应用，读取真实根 Run 及实际启动的子 Run。完成路径要求全部完成，异常路径的子流程须已完成或处于对应终态。模块自报成功或仍在等待决定均不能通过。报告逐项绑定当前方案样例和固定包。样例中的决定只在隔离项目有效，不能替代正式审批、持久化、CLI 或模型验收。Creator v3/v4 Run 继续沿原定义恢复。运行 `comet creator guide --json` 查看字段示例。
 
 本地验收失败进入 `review-verification`，可以 retry、revise 或 rejected，没有 skip。通过后才进入可选模型 Eval；安装预览再次核对验收报告是否属于当前固定包。实际应用在完成阶段、领取下游动作及接受下游结果时复验文件与原 Action 证据。修复步骤通过同一流程的 `replaces` 声明重做的产物，接受新结果后替代旧证据；未声明的文件变化保持阻塞。完整字段与样例见发布包 `comet-any/reference/sdk-creation.md`。
 
@@ -45,6 +45,8 @@ SDK Skill 应用包含完整入口 Skill 与由 SDK 推进的 Runtime。宿主 A
 重新创作时保留旧方案和应用包用于核对。Creator 新 Run 不会自动导入旧 Eval；若需要严格复用旧用例，可通过应用 Eval 的公开接口传入原 `taskSet` 作为 `reuseTaskSet`，重新预览并确认。原用例与输入快照的摘要必须匹配，不能把旧报告改成新 Run 的评估结果。
 
 ## 证据范围
+
+[修订预览](../../domains/workflow-creation/revision-suggestions.ts)用最近成功的编译结果核对已保存的应用 Eval。报告不可用、方案已更新但未重新编译，或应用身份不匹配时，保留方案差异和原因，不生成针对当前候选的测试草案。可用的独立应用样例按工作流和决定建议新的 `workflowTests` 名称。原样例没有名称时先为它命名。用真实输入、模块、导出函数和预期终态补全草案。子流程需从所属根流程到达。由用户选择 `revise` 后，沿用现有 Creator Run 展示差异与完整方案，分别取得所需决定。
 
 定向测试、生成 Runtime、真实 npm 包消费者、真实宿主 Skill/交接与模型执行分别记录。本地加载通过只能证明当前包和注册实现满足本地契约；用户可见报告明确真实宿主、模型及完整业务样本中尚未执行的部分。凭据仅从执行上下文注入，不写入包、Run、报告或生成配置。
 

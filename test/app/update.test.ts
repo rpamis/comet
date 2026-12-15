@@ -691,7 +691,7 @@ describe('update command helpers', () => {
       '# Personal\n',
     );
     const hooks = JSON.parse(await fs.readFile(path.join(tmpDir, '.codex', 'hooks.json'), 'utf8'));
-    expect(readNodeHookArguments(hooks.hooks.PreToolUse[0].hooks[0].command)).toEqual([
+    expect(readNodeHookArguments(hooks.hooks.PreToolUse[0].hooks[0].command, tmpDir)).toEqual([
       path.join(tmpDir, '.agents/skills/comet/scripts/comet-hook-router.mjs'),
       '--platform',
       'codex',

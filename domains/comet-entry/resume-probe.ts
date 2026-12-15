@@ -80,6 +80,8 @@ export interface CometEntryResumeProbeCandidate {
 }
 
 export interface CometEntryResumeProbeResult {
+  /** Configuration owner. A continuation can execute in another worktree. */
+  projectRoot?: string;
   schema_version: typeof COMET_RESUME_PROBE_SCHEMA_VERSION;
   workflow: CometWorkflow | null;
   skill: CometEntrySkill | null;
@@ -1024,44 +1026,64 @@ async function resolveCometEntryResumeProbeImpl(
     });
   }
 
-  let projectRoot: string;
+  let projectRoot = path.resolve(startPath);
   let entry: Awaited<ReturnType<typeof resolveCometEntry>>;
   try {
     projectRoot = await discoverCachedNativeProject(startPath);
     if ((await readCometCurrentSelection(projectRoot)).status === 'none') {
-      return result({
-        action: 'out_of_scope',
-        confidence: 'high',
-        reasonCode: 'no-change-selected',
-        reason:
-          'This workspace explicitly has no selected Comet change. To resume Native work, run comet native select <name>.',
-      });
+      return {
+        projectRoot,
+        ...result({
+          action: 'out_of_scope',
+          confidence: 'high',
+          reasonCode: 'no-change-selected',
+          reason:
+            'This workspace explicitly has no selected Comet change. To resume Native work, run comet native select <name>.',
+        }),
+      };
     }
     // Read config once here; the cached read is reused by resolveCometEntry
     // and the per-workflow resolvers below, instead of each re-opening the
     // file. Check ambient_resume on the same cached config.
     const ambientConfig = await readCachedProjectConfig(projectRoot);
     if (ambientConfig !== null && !ambientConfig.ambient_resume) {
-      return result({
-        action: 'out_of_scope',
-        confidence: 'none',
-        reasonCode: 'ambient-resume-disabled',
-        reason: 'Ambient Resume is disabled by .comet/config.yaml',
-        evidence: [{ source: 'state', quote: 'ambient_resume: false' }],
-      });
+      return {
+        projectRoot,
+        ...result({
+          action: 'out_of_scope',
+          confidence: 'none',
+          reasonCode: 'ambient-resume-disabled',
+          reason: 'Ambient Resume is disabled by .comet/config.yaml',
+          evidence: [{ source: 'state', quote: 'ambient_resume: false' }],
+        }),
+      };
     }
     entry = await resolveCometEntry(projectRoot);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return result({
-      action: 'ask_user',
-      confidence: 'low',
-      reasonCode: 'project-config-invalid',
-      reason: message,
-      evidence: [{ source: 'state', quote: message }],
-    });
+    const message = `${projectRoot}: ${error instanceof Error ? error.message : String(error)}`;
+    return {
+      projectRoot,
+      ...result({
+        action: 'ask_user',
+        confidence: 'low',
+        reasonCode: 'project-config-invalid',
+        reason: message,
+        evidence: [{ source: 'state', quote: message }],
+      }),
+    };
   }
 
+  const decision = await probeConfiguredProject(projectRoot, entry, input, intent);
+  return { ...decision, projectRoot };
+}
+
+async function probeConfiguredProject(
+  projectRoot: string,
+  entry: Awaited<ReturnType<typeof resolveCometEntry>>,
+  input: CometEntryResumeProbeInput,
+  intent: ResumeIntent,
+): Promise<CometEntryResumeProbeResult> {
+  const utterance = input.utterance.trim();
   if (entry.workflow === 'classic') {
     const classicInput: ClassicResumeProbeInput = {
       schema_version: CLASSIC_RESUME_PROBE_SCHEMA_VERSION,

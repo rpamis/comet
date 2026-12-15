@@ -59,6 +59,18 @@ const run = {
       artifacts: [],
     },
   ],
+  diagnosis: {
+    findings: [
+      {
+        caseId: 'missing-source',
+        check: '报告必须包含可核对的来源',
+        category: 'inconclusive',
+        basis: 'insufficient',
+        evidence: [],
+        artifacts: ['summary.md'],
+      },
+    ],
+  },
   coverage: {
     executedSteps: ['draft', 'approve', 'publish'],
     coveredSteps: ['draft', 'approve', 'publish'],

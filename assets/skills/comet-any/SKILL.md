@@ -35,6 +35,10 @@ The host investigates and authors during `analyze`. When delegation is needed, c
 
 ## Confirmation, validation, and delivery
 
+For standalone applications, include a [workflow test](reference/sdk-creation.md#workflow-tests) that completes each root workflow. Add rejection, failure, or cancellation scenarios where the risks warrant them. After a revision, explain the changes using `planDiff` before showing the complete plan. Previewing a diff grants no approval.
+
+When asked to analyze an Eval or add regression scenarios, follow [revision suggestions](reference/sdk-creation.md#user-decisions) to read evidence matching the current application. Suggestions do not start a revision or retry.
+
 1. When `next` reaches plan confirmation, show the complete documents, content hashes, actual steps, Skill bindings, artifacts, checks, failure paths, and capability limits. Explain that Eval is optional after compilation.
 2. After the user explicitly approves the current plan, submit the user decision for the current `confirm-plan`. A hash only identifies the plan; having a hash does not grant authorization. Rejection preserves the current work; use `revise` for plan changes and repeat affected confirmation and validation.
 3. Continue calling `next` to compile, load the application, and verify required artifacts. In isolated directories, the SDK checks that positive cases complete and automatically constructs missing-file, empty-file, and changed-content cases, verifying that rejected results preserve the original Action. Actual business validators must reject their negative cases. These local checks must pass before installation; skipping model Eval does not skip them. On failure, preserve the current work, correct the plan or artifacts, and resume the original Action.

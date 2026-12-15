@@ -162,9 +162,32 @@ const workflow = program
 
 if (requestedArgs.includes('workflow')) {
   workflow
+    .command('workspace [path]')
+    .description(
+      'Inspect the Comet project and its Git checkouts without activating or selecting a change',
+    )
+    .option(
+      '--repository <dir>',
+      'Inspect only this checkout root, relative to the project. Repeat for multiple roots.',
+      collect,
+      [],
+    )
+    .option(
+      '--delivery [workflow/change]',
+      'Review a repository plan and outstanding delivery work for the selected or named change',
+    )
+    .option('--json', 'Output as JSON')
+    .action(async (targetPath = '.', options) => {
+      const { workflowWorkspaceCommand } = await import('../commands/workflow.js');
+      await workflowWorkspaceCommand(targetPath, options);
+    });
+  workflow
     .command('resolve [path]')
     .description('Resolve /comet to its permanent Native or Classic entry')
-    .option('--activate', 'Create project configuration from global defaults when missing')
+    .option(
+      '--activate',
+      'Create missing project configuration or repair existing managed project Hooks',
+    )
     .option('--task <text>', '当前任务，用于自动选择个人记忆上下文')
     .option('--path <path>', '当前任务目标路径')
     .option('--phase <phase>', '当前工作阶段，例如 build 或 verify')
@@ -614,7 +637,16 @@ program
     'Select a fixed Native/Classic workflow regression case; list with --collect',
   )
   .option('--compare <run>', 'Compare a saved Eval run with a baseline without executing Eval')
-  .option('--baseline <run>', 'Baseline run ID for --compare (defaults to the saved baseline)')
+  .option('--diagnose <run>', 'Explain failed checks in a saved Eval run without executing Eval')
+  .option(
+    '--coverage <run>',
+    'Inspect saved SDK coverage and suggest scenarios without executing Eval',
+  )
+  .option('--json', 'Output saved coverage, comparison or diagnosis as JSON')
+  .option(
+    '--baseline <run>',
+    'Baseline run ID for --coverage or --compare (defaults to the saved baseline for --compare)',
+  )
   .option(
     '--baseline-context-cost <file>',
     'Attach an exported Classic phase context report to the baseline case',
@@ -894,6 +926,27 @@ if (requestedArgs.includes('creator')) {
       await creatorStatusCommand(name, options);
     });
 
+  creator
+    .command('diff <name>')
+    .description('Compare prepared Creator plans without advancing or approving the Run')
+    .option('--project <dir>', 'Project root', '.')
+    .option('--base <name>', 'Compare with another Creator Run instead of the previous plan')
+    .option('--json', 'Output as JSON')
+    .action(async (name, options) => {
+      const { creatorDiffCommand } = await import('../commands/creator.js');
+      await creatorDiffCommand(name, options);
+    });
+
+  creator
+    .command('suggest <name>')
+    .description('Preview test and revision suggestions from a matching saved application Eval')
+    .option('--project <dir>', 'Project root', '.')
+    .option('--eval-run <id>', 'Use this saved Eval instead of the Creator Run’s recorded result')
+    .option('--json', 'Output as JSON')
+    .action(async (name, options) => {
+      const { creatorSuggestCommand } = await import('../commands/creator.js');
+      await creatorSuggestCommand(name, options);
+    });
   creator
     .command('next <name>')
     .description('Advance local Creator steps until blocked by a host Action or user decision')

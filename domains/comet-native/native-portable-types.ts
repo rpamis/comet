@@ -74,6 +74,9 @@ export interface NativePortableAcceptanceState {
 }
 
 export interface NativeBuilderCheckSummary {
+  usage?: 'new' | 'reused' | 'rerun' | 'invalidated';
+  build_check_index?: number;
+  scope?: 'in-scope' | 'out-of-scope';
   name: NativePortableText;
   result: (typeof import('./native-input-enum.js').NATIVE_REPORTED_CHECK_RESULTS)[number];
   note: NativePortableText | null;
@@ -128,6 +131,7 @@ export interface NativePortableCheckSummary {
 }
 
 export interface NativePortableVerificationState {
+  timing?: { checksMs?: number; waitingMs?: number; verificationMs?: number };
   candidate_id: string;
   identity_provider: string;
   verifier_execution_ref: string;

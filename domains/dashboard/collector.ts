@@ -1,7 +1,10 @@
+import { dashboardRepositoryPlan } from './repository-delivery.js';
+import { inspectRuntimeExecution } from '../engine/runtime-inspection.js';
 import { resolveClassicStateFile } from '../workflow-contract/classic-state-file.js';
 import { inspectClassicProjectTarget } from '../comet-classic/classic-protected-path.js';
 import {
   classicSdkNextAction,
+  inspectClassicSdkRunDiagnostics,
   hasClassicManagedRunMarker,
   inspectClassicSdkRun,
 } from '../comet-classic/classic-sdk-status.js';
@@ -330,19 +333,24 @@ async function classicDashboardNextAction(change: BuildChangeInput): Promise<Nex
     const sdk = await readClassicDashboardRun(change);
     if (!sdk) return unavailable;
     const { run } = sdk;
-    if (!run || run.status === 'failed') return unavailable;
+    if (!run) return unavailable;
+    const diagnostics = await inspectClassicSdkRunDiagnostics(change.projectRoot, run);
+    const progress = inspectRuntimeExecution(run, { diagnostics }).progress;
+    if (run.status === 'failed' || progress.kind === 'blocked') return { ...unavailable, progress };
     if (run.status === 'completed' || run.status === 'cancelled')
-      return { command: null, reason: '当前 Run 已结束。', description: '' };
+      return { command: null, reason: '当前 Run 已结束。', description: '', progress };
     const next = classicSdkNextAction(run);
-    switch (next?.kind) {
+    switch (progress.kind === 'reconcile' ? 'reconcile' : next?.kind) {
       case 'decision':
         return {
+          progress,
           command: null,
           reason: '等待用户确认当前提案。',
           description: '核对当前提案和授权范围，按原工作流记录用户决定。',
         };
       case 'reconcile':
         return {
+          progress,
           command: null,
           reason: '需要核对原执行结果。',
           description: '保留原任务，等待或核对已领取动作的实际结果。',
@@ -350,12 +358,16 @@ async function classicDashboardNextAction(change: BuildChangeInput): Promise<Nex
       case 'action':
       case 'evidence':
         return {
-          command: sdk.builtIn ? `comet state next ${change.name} --json` : null,
+          progress,
+          command:
+            sdk.builtIn && progress.kind !== 'in-progress'
+              ? `comet state next ${change.name} --json`
+              : null,
           reason: '原工作流有待处理步骤。',
           description: '在所示工作区沿用当前 Run 的继续指引。',
         };
       default:
-        return unavailable;
+        return { ...unavailable, progress };
     }
   } catch {
     return unavailable;
@@ -451,15 +463,17 @@ async function collectDashboardOverviewUncached(
 export async function collectDashboardChangeDetail(
   projectPath: string,
   locatorOrId: string,
+  inspectDelivery = false,
 ): Promise<ChangeDashboardItem | null> {
   return withDashboardReadScope(projectPath, () =>
-    collectDashboardChangeDetailUncached(projectPath, locatorOrId),
+    collectDashboardChangeDetailUncached(projectPath, locatorOrId, inspectDelivery),
   );
 }
 
 async function collectDashboardChangeDetailUncached(
   projectPath: string,
   locatorOrId: string,
+  inspectDelivery = false,
 ): Promise<ChangeDashboardItem | null> {
   const requestedRoot = path.resolve(projectPath);
   const sources = collectDashboardWorkspaceSources(requestedRoot);
@@ -482,7 +496,7 @@ async function collectDashboardChangeDetailUncached(
   ) {
     return null;
   }
-  return buildChangeItem({
+  const detail = await buildChangeItem({
     name: location.name,
     dir,
     status: location.status,
@@ -491,6 +505,14 @@ async function collectDashboardChangeDetailUncached(
     workspace: dashboardWorkspaceIdentity(source),
     locator: encodeDashboardChangeLocator(source.id, `classic:${id}`),
   });
+  if (location.status === 'active')
+    detail.repositoryPlan = await dashboardRepositoryPlan(
+      source.projectRoot,
+      'classic',
+      location.name,
+      inspectDelivery,
+    );
+  return detail;
 }
 
 const classicCandidateCollections = new Map<string, Promise<ClassicCandidateCollection>>();

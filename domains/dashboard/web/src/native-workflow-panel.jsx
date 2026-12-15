@@ -1,3 +1,4 @@
+import { RunProgress, RepositoryDelivery, VerificationActivity } from './workflow-insights.jsx';
 import { GitSidebar } from './git-review.jsx';
 import { SummaryFilterBar, WorkflowSummaryCard } from './workflow-summary.jsx';
 import { t, localized, getDashboardLocale } from './dashboard-i18n.js';
@@ -944,6 +945,8 @@ const NativeChangeDetail = React.memo(function NativeChangeDetail({
             <p className="text-sm leading-relaxed text-fg-2">{change.migration.message}</p>
           )}
         <NativePhaseStepper change={change} />
+        <RunProgress progress={change.progress} />
+        <RepositoryDelivery change={change} />
         <NativeArtifactList artifacts={change.artifacts} onPreview={onPreview} />
         <div className="change-detail-panels grid min-w-0 gap-4">
           <NativeLoopRecoveryCard change={change} />
@@ -1164,6 +1167,11 @@ function NativeAcceptanceCard({ change }) {
         <AcceptanceMetric label={t('阻塞')} value={acceptance?.blocked ?? 0} />
         <AcceptanceMetric label={t('待验证')} value={acceptance?.pending ?? 0} />
       </div>
+      {evidence && (
+        <div className="mt-4">
+          <VerificationActivity evidence={evidence} />
+        </div>
+      )}
       {previous && <p className="mt-4 text-sm text-muted">{t('上一个候选的验收结果')}</p>}
       {items.length > 0 && (
         <ul className="mt-4 space-y-2 border-t border-border-soft pt-4">

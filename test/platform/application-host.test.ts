@@ -9,6 +9,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { promises as fs } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import {
+  buildNodeHookCommand,
+  readNodeHookArguments,
+} from '../../platform/process/hook-command.js';
+import {
   previewApplicationHostIntegration,
   installApplicationHostIntegration,
   type ApplicationHostIntegrationOptions,
@@ -115,6 +119,7 @@ describe('SDK application host integration', () => {
     expect(entry.command).toBe('node');
     expect(entry.args).toContain('--project-root');
     const invocation = spawnSync(entry.command, entry.args, {
+      cwd: root,
       input: JSON.stringify({
         cwd: root,
         tool_name: 'Write',
@@ -155,7 +160,21 @@ describe('SDK application host integration', () => {
       await readFile(path.join(root, '.claude/settings.local.json'), 'utf8'),
     );
     expect(config.hooks.PreToolUse).toHaveLength(1);
-    expect(config.hooks.PreToolUse[0].hooks).toEqual([handler]);
+    expect(config.hooks.PreToolUse[0].hooks).toEqual([
+      {
+        ...handler,
+        args: [
+          '-e',
+          expect.stringContaining('spawnSync'),
+          '--',
+          './.claude/skills/comet/scripts/comet-hook-router.mjs',
+          '--platform',
+          'claude',
+          '--project-root',
+          '.',
+        ],
+      },
+    ]);
   });
 
   it('loads the shipped shared router through the installed Claude configuration', async () => {
@@ -172,6 +191,7 @@ describe('SDK application host integration', () => {
     );
     const handler = config.hooks.PreToolUse[0].hooks[0];
     const invocation = spawnSync(handler.command, handler.args, {
+      cwd: root,
       input: JSON.stringify({
         cwd: root,
         tool_name: 'Write',
@@ -298,6 +318,7 @@ describe('SDK application host integration', () => {
     );
     const handler = settings.hooks.PreToolUse[0].hooks[0];
     const invocation = spawnSync(handler.command, handler.args, {
+      cwd: root,
       input: JSON.stringify({ tool_input: { file_path: 'blocked.txt' } }),
       encoding: 'utf8',
     });
@@ -349,6 +370,7 @@ describe('SDK application host integration', () => {
     const settings = JSON.parse(await readFile(path.join(root, '.codex/hooks.json'), 'utf8'));
     expect(settings.hooks.PreToolUse[0].matcher).toContain('apply_patch');
     const invocation = spawnSync(settings.hooks.PreToolUse[0].hooks[0].command, {
+      cwd: root,
       shell: true,
       input: JSON.stringify({ tool_name: 'apply_patch', tool_input: { file_path: 'blocked.txt' } }),
       encoding: 'utf8',
@@ -372,6 +394,7 @@ describe('SDK application host integration', () => {
     await installApplicationHostIntegration({ ...scoped, preview });
     const settings = JSON.parse(await readFile(path.join(nested, '.codex/hooks.json'), 'utf8'));
     const invocation = spawnSync(settings.hooks.PreToolUse[0].hooks[0].command, {
+      cwd: nested,
       shell: true,
       input: JSON.stringify({ tool_name: 'Write', tool_input: { file_path: 'blocked.txt' } }),
       encoding: 'utf8',
@@ -450,6 +473,40 @@ describe('SDK application host integration', () => {
         preview: changed,
       }),
     ).rejects.toThrow(/conflict/i);
+  });
+
+  it('updates a copied Windows Codex Hook without adopting the previous checkout', async () => {
+    const scoped = {
+      ...options,
+      platformId: 'codex',
+      skillsRoot: path.join(root, '.agents/skills'),
+    };
+    const file = path.join(root, '.codex/hooks.json');
+    const command = buildNodeHookCommand([
+      'D:\\old\\.agents\\skills\\comet\\scripts\\comet-hook-router.mjs',
+      '--platform',
+      'codex',
+      '--project-root',
+      'D:\\old',
+    ]);
+    await mkdir(path.dirname(file));
+    await writeFile(
+      file,
+      JSON.stringify({
+        hooks: { PreToolUse: [{ matcher: 'Write|Edit', hooks: [{ type: 'command', command }] }] },
+      }),
+    );
+    const preview = await previewApplicationHostIntegration(scoped);
+    await installApplicationHostIntegration({ ...scoped, preview });
+    const groups = JSON.parse(await readFile(file, 'utf8')).hooks.PreToolUse;
+    expect(groups).toHaveLength(1);
+    expect(readNodeHookArguments(groups[0].hooks[0].command)).toEqual([
+      './.agents/skills/comet/scripts/comet-hook-router.mjs',
+      '--platform',
+      'codex',
+      '--project-root',
+      '.',
+    ]);
   });
 
   it('upgrades the existing Codex shared shell Hook and preserves adjacent user handlers', async () => {

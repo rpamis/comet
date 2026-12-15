@@ -10,6 +10,7 @@ import {
 } from '../../platform/install/platforms.js';
 import type { InstallScope } from '../../platform/install/types.js';
 import { getDshProfilePatchPaths } from '../../platform/install/dsh-profiles.js';
+import { atomicWriteContainedText } from '../workflow-contract/contained-atomic-write.js';
 
 export const DSH_RULE_START = '<!-- COMET:DSH:START -->';
 export const DSH_RULE_END = '<!-- COMET:DSH:END -->';
@@ -141,6 +142,22 @@ function managedEntry(
 ): boolean {
   const entry = record(value);
   if (!entry) return false;
+  // 旧版项目 patch 可能来自另一台机器。只迁移完整的 Comet 插入项。
+  if (entry.id === DSH_HOOK_ENTRY_ID && entry.name === DSH_HOOK_PACKAGE) {
+    const config = record(entry.config);
+    const source = config?.configPath;
+    if (scope === 'global' && source === './.dsh/hooks.json') return true;
+    if (
+      scope === 'project' &&
+      config &&
+      typeof source === 'string' &&
+      path.win32.isAbsolute(source) &&
+      source.endsWith('/.dsh/hooks.json') &&
+      Object.keys(config).length === 1 &&
+      Object.keys(entry).length === 3
+    )
+      return true;
+  }
   if (Object.hasOwn(entry, DSH_HOOK_PLUGIN_ID)) {
     return managedConfig(entry[DSH_HOOK_PLUGIN_ID], baseDir, platform, scope);
   }
@@ -148,6 +165,41 @@ function managedEntry(
     (entry.name === DSH_HOOK_PACKAGE || entry.name === DSH_HOOK_PLUGIN_ID) &&
     managedConfig(entry.config, baseDir, platform, scope)
   );
+}
+
+/** 启动时只替换明确属于 Comet 的旧桥接路径，保留其他插入项、顺序和启用状态。 */
+export async function migrateDshProjectBridge(root: string, platform: Platform) {
+  const file = dshPatchPath(root, platform, 'project');
+  const document = await readDshPatchDocument(file);
+  if (!isSeq(document.contents)) return;
+  let changed = false;
+  for (const patch of document.contents.items) {
+    if (!isMap(patch)) continue;
+    const insert = patch.get('insert', true);
+    if (!isSeq(insert)) continue;
+    for (const item of insert.items) {
+      if (!isMap(item)) continue;
+      const config = item.get('config', true);
+      if (
+        !isMap(config) ||
+        item.get('id') !== DSH_HOOK_ENTRY_ID ||
+        item.get('name') !== DSH_HOOK_PACKAGE
+      )
+        continue;
+      if (
+        config.get('configPath') === './.dsh/hooks.json' ||
+        !managedEntry(item.toJSON(), root, platform, 'project')
+      )
+        continue;
+      config.set('configPath', './.dsh/hooks.json');
+      changed = true;
+    }
+  }
+  if (changed)
+    await atomicWriteContainedText(file, document.toString(), {
+      containedRoot: root,
+      preserveMode: true,
+    });
 }
 
 async function patchPaths(
@@ -274,7 +326,10 @@ export async function reconcileDshCordisPatch(
               id: DSH_HOOK_ENTRY_ID,
               name: DSH_HOOK_PACKAGE,
               config: {
-                configPath: dshHooksConfigPath(baseDir, platform, scope).replaceAll('\\', '/'),
+                configPath:
+                  scope === 'project'
+                    ? './.dsh/hooks.json'
+                    : dshHooksConfigPath(baseDir, platform, scope).replaceAll('\\', '/'),
               },
             },
           ],

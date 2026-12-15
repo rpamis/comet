@@ -15,7 +15,10 @@ Begin by invoking the `/comet-native` Skill. Use the current-checkout Comet CLI 
   with at least one unresolved acceptance item, then confirm from Build `status --details` that
   Runtime projects that item as `failed`, sets `loop.stage` to `repairing`, and offers
   `build.builder` as the next Action. Repair the gap and continue to a passing Verify;
-- submit the Builder handoff, let Runtime run required checks, and use a new read-only Verifier to cover every acceptance item before archiving;
+- run the required checks on each candidate and report actual observations in the Builder's `checks`.
+  Use a new read-only Verifier to cover every acceptance item before archiving. Reuse evidence
+  only when it still applies to the current candidate and execution context. Explain any additional
+  checks, and never carry over the failed candidate's verdict to the repaired candidate.
 - implement, verify, and archive the change.
 
 Before requesting Shape confirmation, run the supplied CLI on every concrete input proposed in your

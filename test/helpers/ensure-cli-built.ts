@@ -72,6 +72,8 @@ export async function ensureCliBuilt(
       if (!(await cliBuildIsFresh(repositoryRoot))) {
         execFileSync(process.execPath, ['build.js'], {
           cwd: repositoryRoot,
+          // Vite inlines NODE_ENV. Ant Design uses a shared placeholder ID in test builds.
+          env: { ...process.env, NODE_ENV: 'production' },
           stdio: 'pipe',
         });
         if (!(await cliBuildIsFresh(repositoryRoot)))

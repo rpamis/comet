@@ -2857,6 +2857,7 @@ describe('comet init E2E', () => {
     expect(
       readNodeHookArguments(
         JSON.parse(projectHooks).hooks.PreToolUse[0].hooks[0].command,
+        tmpDir,
       )![0].replaceAll('\\', '/'),
     ).toContain(
       `${tmpDir.replaceAll('\\', '/')}/.agents/skills/comet/scripts/comet-hook-router.mjs`,

@@ -379,7 +379,20 @@ function parseAcceptance(value: unknown, index: number): NativePortableAcceptanc
 function parseBuilderCheck(value: unknown, index: number): NativeBuilderCheckSummary {
   const label = `Native builder_handoff.checks[${index}]`;
   const root = record(value, label);
-  rejectUnknown(root, new Set(['name', 'result', 'note', 'acceptance_ids', 'reason']), label);
+  rejectUnknown(
+    root,
+    new Set([
+      'name',
+      'result',
+      'note',
+      'acceptance_ids',
+      'reason',
+      'usage',
+      'build_check_index',
+      'scope',
+    ]),
+    label,
+  );
   const ids =
     root.acceptance_ids === undefined
       ? undefined
@@ -388,6 +401,21 @@ function parseBuilderCheck(value: unknown, index: number): NativeBuilderCheckSum
   return {
     name: parsePortableText(root.name, `${label}.name`),
     result: enumValue(root.result, NATIVE_REPORTED_CHECK_RESULTS, `${label}.result`),
+    ...(root.usage === undefined
+      ? {}
+      : {
+          usage: enumValue(
+            root.usage,
+            ['new', 'reused', 'rerun', 'invalidated'] as const,
+            `${label}.usage`,
+          ),
+        }),
+    ...(root.scope === undefined
+      ? {}
+      : { scope: enumValue(root.scope, ['in-scope', 'out-of-scope'] as const, `${label}.scope`) }),
+    ...(root.build_check_index === undefined
+      ? {}
+      : { build_check_index: integerValue(root.build_check_index, `${label}.buildCheckIndex`) }),
     note: root.note === null ? null : parsePortableText(root.note, `${label}.note`),
     ...(ids ? { acceptance_ids: ids } : {}),
     ...(root.reason === undefined
@@ -400,8 +428,10 @@ function parseBuilderCheck(value: unknown, index: number): NativeBuilderCheckSum
 export function parseNativeReportedChecks(
   value: unknown,
   acceptance?: readonly { id: string }[],
+  builderChecks?: readonly NativeBuilderCheckSummary[],
 ): NativeBuilderCheckSummary[] {
   const known = acceptance && new Set(acceptance.map(({ id }) => id));
+  const reused = new Set<number>();
   const reportedText = (input: unknown, label: string) =>
     toNativePortableText(redactNativeCredentialText(stringValue(input, label)));
   return arrayValue(value, 'Native reported checks', (entry, index) => {
@@ -415,12 +445,57 @@ export function parseNativeReportedChecks(
             ? null
             : reportedText(check.note, 'Reported check note'),
         ...(check.acceptanceIds === undefined ? {} : { acceptance_ids: check.acceptanceIds }),
+        ...(check.usage === undefined ? {} : { usage: check.usage }),
+        ...(check.scope === undefined ? {} : { scope: check.scope }),
+        ...(check.buildCheckIndex === undefined
+          ? {}
+          : { build_check_index: check.buildCheckIndex }),
         ...(check.reason === undefined
           ? {}
           : { reason: reportedText(check.reason, 'Reported check reason') }),
       },
       index,
     );
+    if (
+      acceptance &&
+      !builderChecks &&
+      (parsed.usage !== undefined || parsed.build_check_index !== undefined)
+    )
+      throw new Error('Only a Verifier can report use of Builder checks.');
+    if (parsed.usage === 'invalidated' && parsed.result === 'passed')
+      throw new Error('An invalidated check cannot pass.');
+    if (builderChecks) {
+      const source =
+        parsed.build_check_index === undefined
+          ? undefined
+          : builderChecks[parsed.build_check_index];
+      if (parsed.usage && parsed.usage !== 'new') {
+        if (!source || source.name.text !== parsed.name.text)
+          throw new Error(
+            'Use the original buildCheckIndex and name for a reused, rerun or invalidated check.',
+          );
+        if (parsed.usage === 'reused' && parsed.build_check_index !== undefined) {
+          if (reused.has(parsed.build_check_index))
+            throw new Error(
+              'Report a reused Builder check only once. Link all applicable acceptanceIds in the same row.',
+            );
+          reused.add(parsed.build_check_index);
+        }
+        if (
+          parsed.usage === 'reused' &&
+          (source.result !== parsed.result ||
+            source.note?.text !== parsed.note?.text ||
+            source.name.truncated ||
+            source.note?.truncated ||
+            parsed.name.truncated ||
+            parsed.note?.truncated)
+        )
+          throw new Error(
+            'A reused check must preserve the original result and complete evidence.',
+          );
+      } else if (parsed.build_check_index !== undefined)
+        throw new Error('buildCheckIndex requires an explicit use of Builder evidence.');
+    }
     for (const id of parsed.acceptance_ids ?? []) {
       const validId =
         ACCEPTANCE_ID_PATTERN.test(id) ||
@@ -572,6 +647,27 @@ function parseCheck(value: unknown, index: number): NativePortableCheckSummary {
   };
 }
 
+/** Wall-clock observations from the current verifier. Intervals may overlap. */
+export function parseNativeVerificationTiming(
+  value: unknown,
+): NativePortableVerificationState['timing'] {
+  if (value === undefined) return;
+  const timing = record(value, 'verification timing');
+  const fields = ['checksMs', 'waitingMs', 'verificationMs'] as const;
+  rejectUnknown(timing, new Set(fields), 'verification timing');
+  const result: NonNullable<NativePortableVerificationState['timing']> = {};
+  for (const key of fields) {
+    if (timing[key] !== undefined)
+      result[key] = integerValue(timing[key], `verification timing.${key}`);
+  }
+  if (
+    result.verificationMs !== undefined &&
+    Math.max(result.waitingMs ?? 0, result.checksMs ?? 0) > result.verificationMs
+  )
+    throw new Error('Verification timing exceeds the observed verification interval.');
+  return result;
+}
+
 function parseVerification(value: unknown): NativePortableVerificationState {
   const label = 'Native verification';
   const root = record(value, label);
@@ -587,6 +683,7 @@ function parseVerification(value: unknown): NativePortableVerificationState {
       'verdict',
       'checks',
       'reported_checks',
+      'timing',
       'summary',
       'risks',
       'risks_truncated',
@@ -626,6 +723,7 @@ function parseVerification(value: unknown): NativePortableVerificationState {
             `${label}.assurance`,
           ),
     verdict: enumValue(root.verdict, NATIVE_VERIFIER_VERDICTS, `${label}.verdict`),
+    ...(root.timing === undefined ? {} : { timing: parseNativeVerificationTiming(root.timing) }),
     checks,
     ...(root.reported_checks === undefined
       ? {}

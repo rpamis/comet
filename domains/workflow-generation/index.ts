@@ -16,6 +16,7 @@ export {
   verifyWorkflowApplicationArtifactContracts,
   assertArtifactVerificationCases,
   assertWorkflowVerificationCases,
+  matchesWorkflowVerification,
 } from './artifact-verification.js';
 export type {
   ApplicationArtifactTestCase,

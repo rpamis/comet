@@ -36,15 +36,40 @@ comet state record-check <change-name> <build|verify> --command "<实际命令>"
 comet guard <change-name> <phase> --apply
 comet handoff <change-name> design --write
 comet archive <change-name>
-comet resume-probe . --stdin --json
+comet resume-probe "<agent-session-start-directory>" --stdin --json
 comet classic intent route --stdin
 ```
 
 ## 工作区定位与恢复
 
+- 恢复时沿用平台会话启动目录。仅在确认工具仍在启动目录时可用 `comet resume-probe . --stdin --json`。按 `projectRoot` 定位项目，按 `resume.projectRoot` 或当前续行进入执行工作区。
+- 多仓任务需要核对参与范围时，运行 `comet workflow workspace "<projectRoot>" --json` 查看根目录与直接子仓。重复传 `--repository <dir>` 只查指定仓库。仓库列表不改变选择、写入权限或交付范围。
+
 - 新 change 先执行 `workspace prepare`，再在返回的 `projectRoot` 初始化并选择。
 - 已绑定且选择仍有效时，复用当前续行。需要重新选择且绑定目录已知时，在该目录直接执行 `comet state select <change-name> --json`，从返回的续行继续。只有缺少有效续行才在同一目录执行 `comet state next <change-name> --json`。
 - 不知道绑定目录时，先使用先前的 `agent.workspace.cwd`、恢复指引或已核对的 Git worktree 记录。SDK change 需要显式进入其绑定目录。Compat 需要定位时可运行 `comet classic workspace resolve <change-name> --json`，进入返回的 `projectRoot` 再选择。归属有歧义时先确定目标。
+
+### 只读进度与多仓交付
+
+用户只问进度时，运行 `comet status "<projectRoot>" --json`，从 `progress` 说明已处理步骤、当前执行者、阻塞和下一步。步骤按调度顺序排列，不能推断完成时间。不要为回答进度领取任务或替用户决定。
+
+涉及多个仓库时，在方案中列出需求、实施和只读参考仓。经确认后，在有权写入的项目根目录用 `.comet/repository-plans/<workflow>/<change>.yaml` 保存清单。单仓任务无需创建清单。
+
+```yaml
+schema: comet.repository-plan.v1
+workflow: classic
+change: refund
+repositories:
+  - path: ../orders
+    role: implementation
+    purpose: Refund API
+    paths: [src/refund.ts]
+    checks: [{ name: unit, result: passed, evidence: unit.log }]
+  - { path: contracts, role: reference, purpose: Payment contract }
+  - { path: ., role: requirements, purpose: Refund requirements }
+```
+
+Build、Verify 和交付时用 `comet workflow workspace "<projectRoot>" --delivery classic/refund --json` 核对。项目外仓库另加 `--repository ../orders` 单独查看。把示例中的名称和证据换成实际值，`paths` 逐文件列出，`checks` 只记录实际结果，`delivery` 记录已确认的交付。分别报告未计划的改动和未验证项。清单不授予写入或跨仓提交权限。
 
 ## 查询与回报
 

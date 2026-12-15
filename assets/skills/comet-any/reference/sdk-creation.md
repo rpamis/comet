@@ -83,7 +83,27 @@ The SDK report preset supplies its corresponding contracts and fixtures. Source 
 
 Local verification failures reach `review-verification`: retry reruns local checks, revise returns to analysis and plan confirmation, and rejected stops while preserving the work. This Wait has no skip choice; optional model Eval cannot bypass required local checks.
 
+## Workflow tests
+
+For a standalone application, include at least one completed path per root workflow in `proposal.workflowTests`. Cover its actual child workflows and key decisions. A single test for a workflow may omit `name`. Multiple tests for the same workflow each need a unique name. Each test uses a fixed module in its own temporary project and in-memory Store. This example requires an actual rejection at the approval step followed by completion of the rejection branch.
+
+```json
+{
+  "workflowId": "report",
+  "name": "reject-publication",
+  "input": {},
+  "module": "tests/report.mjs",
+  "exportName": "reject",
+  "expectedStatus": "completed",
+  "expectedChoices": [{ "workflowId": "report", "stepId": "approve", "choice": "rejected" }]
+}
+```
+
+Include the module in `proposal.modules`. Its async function receives `{ runtime, runId, projectRoot, application }` and uses the SDK to advance the root Run that has already started. The default `expectedStatus` is `completed`. You can also specify `failed` or `cancelled`. The SDK checks the terminal state and declared decisions against the actual Runs. An unresolved wait cannot pass. Fixture decisions apply only within the isolated project.
+
 ## User decisions
+
+Use `comet creator diff <name> --project <project> --json` to compare the current plan with the previous prepared revision. Add `--base <other-name>` to compare against another Creator Run. To check progress without advancing the Run, use `comet runtime inspect <name> --creator --project-root <project> --json`.
 
 Only a pending Wait in the current `waits` accepts a decision. After obtaining the user's explicit choice, submit `operation: resolve-wait`, preserving `runId`, `waitId`, and `proposalHash`, with a unique decisionId and a choice supported by that Wait. Do not approve or skip for the user.
 
@@ -94,6 +114,10 @@ After compilation and validation, confirm-eval accepts evaluate / skip / revise.
 install-target is a project-local export directory, separate from SDK-managed directories and platform Skill entries. After approval, Creator exports the fixed bytes and uses formal SDK installation for the project entry, Rule/Hook, and Runtime dependencies; no private application installer is needed. Use the SDK distribution entry for user-scope installation, upgrades, and uninstall.
 
 Read-only preview failure reaches review-install with reason and noFilesWritten. retry generates a new preview and waits for a new confirm-install; revise returns to analyze; rejected stops and preserves the current work. Reconcile existing writes or uncertain results as described below.
+
+For a saved application Eval, use `comet eval --coverage <run> --project <project> --json` to find steps that were reached but never executed, untested choices, and gaps in recovery evidence. Add `--baseline <run>` to see coverage changes for comparable paths. Keep unknowns explicit. Suggestions are advisory. Starting or retrying an Eval requires explicit user authorization.
+
+To explain a failure, run `comet eval --diagnose <run> --project <project> --json`. Check the case, failed checks and evidence. Leave conflicting or insufficient evidence inconclusive and preserve the original scores. Run `comet creator suggest <name> --project <project> --json` for revision suggestions matching the current build. Use `--eval-run <run>` to select a saved Eval. Discard stale or unavailable suggestions. Supply the fixture input, module, export and expected final status. Check existing scenario names and child workflow ownership. Revise only after the user chooses `revise`. Show `planDiff` first and obtain separate decisions for the plan, evaluation and installation through the original workflow.
 
 ## Interruption and uncertain results
 

@@ -1,5 +1,9 @@
 import { spawnSync } from 'node:child_process';
-import { readNodeHookArguments } from '../../platform/process/hook-command.js';
+import {
+  buildNodeHookCommand,
+  buildRouterHookCommand,
+  readNodeHookArguments,
+} from '../../platform/process/hook-command.js';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -77,6 +81,142 @@ describe('built workflow activation fast path', () => {
     );
   });
 
+  it('repairs copied project Hooks on activation and keeps ordinary resolution read-only', async () => {
+    for (const cli of [publicCli, fullCli]) {
+      const { root, project, env } = await fixture();
+      await writeProjectConfig(project, defaultProjectConfig('docs', 'en'));
+      const old = path.join(root, 'A');
+      const rel = '.agents/skills/comet/scripts/comet-hook-router.mjs';
+      await fs.mkdir(path.dirname(path.join(old, rel)), { recursive: true });
+      await fs.writeFile(path.join(old, rel), 'process.exit(73)');
+      const args = [path.join(old, rel), '--platform', 'codex', '--project-root', old];
+      const legacy = buildNodeHookCommand(args);
+      const user = { type: 'command', command: buildNodeHookCommand([...args, '--team-option']) };
+      const file = path.join(project, '.codex/hooks.json');
+      await fs.mkdir(path.dirname(file));
+      const settings = {
+        hooks: {
+          PreToolUse: [
+            {
+              matcher: 'Write|Edit',
+              hooks: [user, { type: 'command', command: legacy, timeout: 20 }],
+            },
+          ],
+        },
+      };
+      await fs.writeFile(file, JSON.stringify(settings));
+      const nested = path.join(project, 'src');
+      await fs.mkdir(nested);
+      const before = await snapshot(project);
+      const plain = spawnSync(process.execPath, [cli, 'workflow', 'resolve', '.', '--json'], {
+        cwd: nested,
+        env,
+        encoding: 'utf8',
+      });
+      expect(plain.status, plain.stderr).toBe(0);
+      expect(await snapshot(project)).toEqual(before);
+      const first = run(cli, nested, env);
+      expect(first.status, first.stderr).toBe(0);
+      expect(JSON.parse(first.stdout)).toEqual(JSON.parse(plain.stdout));
+      const command = JSON.parse(await fs.readFile(file, 'utf8')).hooks.PreToolUse[0].hooks[1]
+        .command;
+      expect(command).not.toBe(legacy);
+      settings.hooks.PreToolUse[0].hooks[1].command = command;
+      expect(JSON.parse(await fs.readFile(file, 'utf8'))).toEqual(settings);
+      const result = spawnSync(command, {
+        cwd: nested,
+        env,
+        shell: true,
+        encoding: 'utf8',
+        input: JSON.stringify({
+          cwd: nested,
+          tool_name: 'Write',
+          tool_input: { file_path: 'test.txt' },
+        }),
+      });
+      expect(result.status, result.stderr).toBe(0);
+      expect(await fs.readFile(path.join(old, rel), 'utf8')).toBe('process.exit(73)');
+      const after = await snapshot(project);
+      const again = run(cli, nested, env);
+      expect(again).toEqual({ ...first, stderr: '' });
+      expect(await snapshot(project)).toEqual(after);
+    }
+  }, 45_000);
+
+  it('restores only missing Router files on activation and preserves user-owned Hooks', async () => {
+    const { project, env } = await fixture();
+    await writeProjectConfig(project, defaultProjectConfig('docs', 'en'));
+    const file = path.join(project, '.codex/hooks.json');
+    const router = path.join(project, '.agents/skills/comet/scripts/comet-hook-router.mjs');
+    const guard = router.replace('router.mjs', 'router-guard.mjs');
+    const command = buildRouterHookCommand([
+      router,
+      '--platform',
+      'codex',
+      '--project-root',
+      project,
+    ]);
+    await fs.mkdir(path.dirname(file));
+    const handlers = [{ type: 'command', command: command + ' && echo team' }];
+    const settings = { hooks: { PreToolUse: [{ matcher: 'Write|Edit', hooks: handlers }] } };
+    await fs.writeFile(file, JSON.stringify(settings));
+    const before = await snapshot(project);
+    expect(run(publicCli, project, env).status).toBe(0);
+    expect(await snapshot(project)).toEqual(before);
+    handlers.push({ type: 'command', command });
+    const bytes = JSON.stringify(settings);
+    await fs.writeFile(file, bytes);
+    await fs.mkdir(path.dirname(router), { recursive: true });
+    await fs.writeFile(guard, '// existing guard');
+    const result = run(publicCli, project, env);
+    expect(result.status, result.stderr).toBe(0);
+    expect(await fs.readFile(router)).toEqual(
+      await fs.readFile(
+        path.join(repositoryRoot, 'assets/skills/comet/scripts/comet-hook-router.mjs'),
+      ),
+    );
+    expect(await fs.readFile(guard, 'utf8')).toBe('// existing guard');
+    expect(await fs.readFile(file, 'utf8')).toBe(bytes);
+    await fs.unlink(guard);
+    expect(run(publicCli, project, env).status).toBe(0);
+    expect(await fs.readFile(guard)).toEqual(
+      await fs.readFile(
+        path.join(repositoryRoot, 'assets/skills/comet/scripts/comet-hook-router-guard.mjs'),
+      ),
+    );
+  }, 30_000);
+
+  it('refuses to restore a project Hook through an external runtime directory', async () => {
+    const { project, root, env } = await fixture();
+    await writeProjectConfig(project, defaultProjectConfig('docs', 'en'));
+    const outside = path.join(root, 'outside');
+    await fs.mkdir(outside);
+    await fs.symlink(
+      outside,
+      path.join(project, '.agents'),
+      process.platform === 'win32' ? 'junction' : 'dir',
+    );
+    const file = path.join(project, '.codex/hooks.json');
+    await fs.mkdir(path.dirname(file));
+    const old = path.join(root, 'old');
+    const command = buildNodeHookCommand([
+      path.join(old, '.agents/skills/comet/scripts/comet-hook-router.mjs'),
+      '--platform',
+      'codex',
+      '--project-root',
+      old,
+    ]);
+    const settings = JSON.stringify({
+      hooks: { PreToolUse: [{ matcher: 'Write|Edit', hooks: [{ type: 'command', command }] }] },
+    });
+    await fs.writeFile(file, settings);
+    const result = run(publicCli, project, env);
+    expect(result.stderr).toContain('Could not repair');
+    expect(result.stderr).toContain('comet init');
+    expect(await fs.readdir(outside)).toEqual([]);
+    expect(await fs.readFile(file, 'utf8')).toEqual(settings);
+  }, 30_000);
+
   it('matches the full facade on configured projects and does not mutate their files', async () => {
     const { project, env } = await fixture();
     await writeProjectConfig(project, defaultProjectConfig('docs', 'en'));
@@ -152,11 +292,14 @@ describe('built workflow activation fast path', () => {
     expect(projectConfig.hooks.events.PreToolUse[0].hooks[0]).toMatchObject({
       enabled: false,
       args: [
-        path.join(project, '.zcode/skills/comet/scripts/comet-hook-router.mjs'),
+        '-e',
+        expect.stringContaining('spawnSync'),
+        '--',
+        './.zcode/skills/comet/scripts/comet-hook-router.mjs',
         '--platform',
         'zcode',
         '--project-root',
-        project,
+        '.',
       ],
     });
     expect.soft(await fs.readFile(configPath, 'utf8')).toBe(legacyBefore);
@@ -210,7 +353,7 @@ describe('built workflow activation fast path', () => {
         ),
       );
       const hooks = JSON.parse(await fs.readFile(path.join(project, '.codex/hooks.json'), 'utf8'));
-      expect(readNodeHookArguments(hooks.hooks.PreToolUse[0].hooks[0].command)).toEqual([
+      expect(readNodeHookArguments(hooks.hooks.PreToolUse[0].hooks[0].command, project)).toEqual([
         router,
         '--platform',
         'codex',

@@ -142,6 +142,23 @@ export function renderNativeVerificationReport(
     )
     .join('\n');
   const reported = state.verification.reported_checks;
+  const timing = state.verification.timing;
+  const ms = (v?: number) => (v === undefined ? localized('Unknown', '未知') : `${v} ms`);
+  const measurements = timing
+    ? [
+        `${localized('Checks', '检查')} ${ms(timing.checksMs)}`,
+        `${localized('Waiting', '等待')} ${ms(timing.waitingMs)}`,
+        `${localized('Verification', '验收')} ${ms(timing.verificationMs)}`,
+      ].join(' · ')
+    : '';
+  const usage =
+    reported?.flatMap((check) =>
+      check.usage || check.scope
+        ? [
+            `- ${display(check.name)} · ${check.usage ?? localized('Unknown', '未知')}${check.build_check_index === undefined ? '' : ' · Builder #' + check.build_check_index}${check.scope ? ' · ' + check.scope : ''}`,
+          ]
+        : [],
+    ) ?? [];
   const extendedChecks = reported?.some((check) => check.reason || check.acceptance_ids?.length);
   const checks = reported
     ? [
@@ -249,7 +266,7 @@ ${acceptance}
 
 ## ${heading('checks')}
 
-${checks}
+${[checks, measurements, usage.join('\n')].filter(Boolean).join('\n\n')}
 
 ${builderEvidence}
 

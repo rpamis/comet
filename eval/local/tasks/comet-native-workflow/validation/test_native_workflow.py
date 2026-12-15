@@ -15,6 +15,7 @@ import yaml
 
 
 WORKSPACE = Path("/workspace")
+HOST_CHECK_REFERENCE = Path("/opt/comet-current/assets/skills/comet/reference/host-check.md")
 RESULTS_FILE = os.environ.get("BENCH_TEST_RESULTS", "_test_results.json")
 
 
@@ -370,6 +371,27 @@ def check_loop():
     return passed("loop")
 
 
+def _is_native_host_reference(skills_root: Path) -> bool:
+    """Match the single documentation file installed by setup_test_context."""
+    shared = skills_root / "comet"
+    reference = shared / "reference"
+    guide = reference / "host-check.md"
+    entry = skills_root / "comet-native/SKILL.md"
+    try:
+        return (
+            not shared.is_symlink()
+            and list(shared.iterdir()) == [reference]
+            and not reference.is_symlink()
+            and list(reference.iterdir()) == [guide]
+            and not guide.is_symlink()
+            and guide.is_file()
+            and b"../comet/reference/host-check.md" in entry.read_bytes()
+            and guide.read_bytes() == HOST_CHECK_REFERENCE.read_bytes()
+        )
+    except OSError:
+        return False
+
+
 def check_isolation():
     comet_config_dir = WORKSPACE / ".comet"
     hidden_entries = (
@@ -402,6 +424,8 @@ def check_isolation():
     skills_root = WORKSPACE / ".claude" / "skills"
     if skills_root.exists():
         installed = {path.name for path in skills_root.iterdir() if path.is_dir()}
+        if "comet" in installed and _is_native_host_reference(skills_root):
+            installed.remove("comet")
         if installed != {"comet-native"}:
             return failed("native_isolation", f"Unexpected installed Skills: {sorted(installed)}")
     return passed("native_isolation")

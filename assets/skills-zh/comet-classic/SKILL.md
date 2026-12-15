@@ -15,9 +15,10 @@ Classic 分为 Open → Design → Build → Verify → Archive 五个阶段。O
 
 开始或恢复前，按 `comet-classic/reference/classic-layout.md` 解析产物路径，并执行 `comet-classic/reference/scripts.md` 的“CLI 引导”。使用公开 Comet CLI 和 OpenSpec 适配器。所有参考按当前动作读取相关章节，复用上下文中仍有效的规则。
 
-- 未明确调用 Classic、需要判定是否恢复已有工作时：读取 `comet-classic/reference/context-recovery.md` 的 Ambient Resume，按 `comet resume-probe . --stdin --json` 结果处理；只有 `auto_resume` 自动进入，`ask_user` 按 `reason` 使用 Ambient Resume 表格中的问题与选项提问，`out_of_scope`/`none` 不进入。
+- 未明确调用 Classic 且缺少有效续行时，按 `comet-classic/reference/context-recovery.md` 的 Ambient Resume 将会话启动目录代入 `comet resume-probe "<agent-session-start-directory>" --stdin --json`。仅在确认工具仍在启动目录时可用 `comet resume-probe . --stdin --json`。只有 `auto_resume` 自动进入，`ask_user` 按 `reason` 使用表格中的问题与选项提问，`out_of_scope`/`none` 不进入。用返回的 `projectRoot` 定位原项目，按 `resume.projectRoot` 执行续行。
 - 启动新需求或目标 change 尚不明确时：读取 `comet-classic/reference/intent-frame.md` 的最小示例与目标选择规则，获取未归档的 change 列表后填写 CometIntentFrame，运行 `comet classic intent route --stdin`。Agent 只负责按证据填写意图字段，路由由 Runtime 计算；以返回结果为准，不另写一套自然语言评分规则。
 - 已明确并初始化目标 change 时，沿用有效的工作区、选择和续行。需要选择且已知绑定工作区时，直接在该目录运行 `comet state select <change-name> --json`。绑定目录缺失时按 [工作区定位与恢复](reference/scripts.md#工作区定位与恢复) 处理。有多个候选且目标未选定时先确定目标。真正的新 change 交给 `/comet-open` 或对应预设 Skill，先准备工作区再初始化。
+- 用户只问进度或需要规划、核对多仓交付时，按[只读进度与多仓交付](reference/scripts.md#只读进度与多仓交付)处理。
 - SDK 新 change 使用 `comet-state.yaml`，历史 `.comet.yaml` 原地读写，compat 初始化仍使用旧名。按 CLI 返回的 Runtime 归属恢复。
 
 同一 change 同时存在 `comet-state.yaml` 和 `.comet.yaml` 时（包括其中一个是失效符号链接）必须停止，保留两个文件并核对来源；不得静默择一、覆盖或自动改名。

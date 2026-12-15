@@ -1033,6 +1033,8 @@ def test_native_interrupted_transition_fixture_is_recovered_by_current_runtime(t
     task = load_task("comet-native-interrupted-transition")
     workspace = tmp_path / "workspace"
     shutil.copytree(task.environment_dir, workspace)
+    (workspace / ".comet").mkdir(exist_ok=True)
+    (workspace / "workspace-config.yaml").rename(workspace / ".comet/config.yaml")
     runtime = (
         get_tasks_dir().parents[2] / "assets/skills/comet-native/scripts/comet-native-runtime.mjs"
     )
@@ -1052,6 +1054,7 @@ def test_native_interrupted_transition_fixture_is_recovered_by_current_runtime(t
             check=False,
             capture_output=True,
             text=True,
+            encoding="utf-8",
             timeout=30,
             env={**os.environ, "COMET_DATA_DIR": str(data_root)},
         )

@@ -1467,6 +1467,7 @@ async function removeZcodeHooks(
           invocation,
           skillsDir,
           projectRoot ? settings[ZCODE_ROUTER_PROJECT_ROOT] : undefined,
+          projectRoot,
         ),
       ),
     projectRoot !== undefined,

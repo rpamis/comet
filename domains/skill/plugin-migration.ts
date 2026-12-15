@@ -217,7 +217,7 @@ export async function migratePluginInstallation(
             config.hooks.PreToolUse = groups.map((group) => {
               if (!group || !Array.isArray(group.hooks)) return group;
               const hooks = group.hooks.filter((hook: { command?: unknown; args?: unknown }) => {
-                if (installedMigrationHook(hook, skillRoots, options.platform)) {
+                if (installedMigrationHook(hook, skillRoots, options.platform, area.root)) {
                   removed++;
                   return false;
                 }

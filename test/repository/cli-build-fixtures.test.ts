@@ -43,6 +43,7 @@ async function fixture() {
 const files=['app/cli/index','domains/example/index'];
 for(const name of files){fs.mkdirSync('dist/'+name.split('/').slice(0,-1).join('/'),{recursive:true});for(const ext of ['.js','.js.map','.d.ts','.d.ts.map'])fs.writeFileSync('dist/'+name+ext,'built');}
 fs.appendFileSync('build-count.txt','build\\n');
+fs.writeFileSync('build-env.txt', process.env.NODE_ENV ?? '');
 `,
   );
   await fs.writeFile(path.join(root, 'dist/app/cli/index.js'), 'partial build');
@@ -71,6 +72,18 @@ it('rebuilds when a fresh CLI entry is missing compiled SDK modules', async () =
   await ensureCliBuilt(root);
   expect(await fs.readFile(path.join(root, 'build-count.txt'), 'utf8')).toBe('build\n');
   expect(await fs.readFile(path.join(root, 'dist/domains/example/index.js'), 'utf8')).toBe('built');
+});
+
+it('keeps test-only Dashboard IDs out of the CLI build', async () => {
+  const root = await fixture();
+  vi.stubEnv('NODE_ENV', 'test');
+  try {
+    await ensureCliBuilt(root);
+    expect(await fs.readFile(path.join(root, 'build-env.txt'), 'utf8')).toBe('production');
+    expect(process.env.NODE_ENV).toBe('test');
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
 
 it('rejects a successful build process that still leaves compiled modules incomplete', async () => {

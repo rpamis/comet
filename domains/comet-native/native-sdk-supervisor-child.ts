@@ -3,7 +3,12 @@ import { runGitCommand } from '../../platform/process/git.js';
 import type { RuntimeValidator } from '../engine/runtime.js';
 import { parseNativeBuilderAcceptanceReview } from './native-builder-acceptance-review.js';
 import { nativeSupervisorContractRef } from './native-children-contract.js';
-import { parseNativeReportedChecks, parseNativePortableState } from './native-portable-state.js';
+import {
+  parseNativeReportedChecks,
+  parseNativePortableState,
+  parseNativeVerificationTiming,
+} from './native-portable-state.js';
+import { currentChildCandidate } from './native-sdk-acceptance-evidence.js';
 import { nativeSdkRequiresIndependentReview } from './native-sdk-review.js';
 import { currentNativeSdkSupervisorContract } from './native-sdk-supervisor-prepare.js';
 import { supervisorAcceptanceScope } from './native-supervisor-model.js';
@@ -140,7 +145,14 @@ export const nativeSdkSupervisorVerifierValidator: RuntimeValidator = {
         );
       }
       const scope = supervisorAcceptanceScope(plan.contract, activation.child);
-      const reported = parseNativeReportedChecks(evidence.checks, scope);
+      const candidate = currentChildCandidate(run, state, activation.child);
+      const matched =
+        candidate.candidateCommit === activation.candidateCommit &&
+        candidate.worktree === activation.worktree &&
+        candidate.builder?.claim?.sessionId === activation.builderSessionId;
+      const checks = matched ? parseNativeReportedChecks(candidate.output?.checks ?? []) : [];
+      const reported = parseNativeReportedChecks(evidence.checks, scope, checks);
+      parseNativeVerificationTiming(evidence.timing);
       const acceptance = parseNativeVerifierAcceptance(evidence.acceptance);
       validateAndScopeNativeVerifierFinalResult(
         { verdict: output.verdict as 'pass' | 'fail' | 'blocked', acceptance },

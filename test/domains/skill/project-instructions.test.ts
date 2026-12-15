@@ -32,6 +32,20 @@ describe('Comet project instructions', () => {
     }
   });
 
+  it('anchors automatic recovery to the platform session and distinguishes the execution workspace', async () => {
+    for (const language of ['zh', 'en'] as const) {
+      await installCometProjectInstructions(tmpDir, language);
+      const content = await fs.readFile(path.join(tmpDir, 'AGENTS.md'), 'utf8');
+      expect(content).toContain(
+        'comet resume-probe "<agent-session-start-directory>" --stdin --json',
+      );
+      expect(content).toContain('projectRoot');
+      expect(content).toContain('resume.projectRoot');
+      expect(content).toContain('continuation');
+      expect(content).not.toContain(tmpDir);
+    }
+  });
+
   it('creates AGENTS.md and CLAUDE.md with managed XML blocks', async () => {
     const result = await installCometProjectInstructions(tmpDir, 'zh');
 

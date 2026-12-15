@@ -826,6 +826,38 @@ test.describe('Dashboard Eval', () => {
     expect(calls).toBeGreaterThanOrEqual(3);
   });
 
+  test('distinguishes unrecorded SDK coverage from a measured zero', async ({ page }) => {
+    await page.route('**/eval/runs/eval-one', (route) =>
+      route.fulfill({
+        json: {
+          ...run,
+          coverage: {
+            ...run.coverage,
+            uncoveredChoices: [],
+            uncoveredSteps: [],
+            missingFields: ['uncoveredChoices'],
+          },
+          coverageGuidance: {
+            status: 'partial',
+            missingFields: ['uncoveredChoices'],
+            uncoveredChoices: null,
+            uncoveredSteps: [],
+            suggestions: [],
+          },
+        },
+      }),
+    );
+    await page.getByRole('button', { name: 'writer', exact: true }).click();
+    await page.getByRole('tab', { name: 'SDK 覆盖' }).click();
+    const summary = page.locator('.dashboard-eval-coverage-summary');
+    await expect(
+      summary.locator('.dashboard-eval-metric').filter({ hasText: '未覆盖决策' }),
+    ).toContainText('未知');
+    await expect(
+      summary.locator('.dashboard-eval-metric').filter({ hasText: '未覆盖步骤' }),
+    ).toContainText('0');
+  });
+
   test('shows project history, result evidence, SDK coverage and reports', async ({ page }) => {
     await page.getByRole('button', { name: 'writer', exact: true }).click();
     await expect(page.getByText('已知用例费用', { exact: true })).toBeVisible();

@@ -23,6 +23,10 @@ Native 在项目中保存需求和验收结论。先确认 change 的运行格�
 
 ## 开始或恢复
 
+压缩或交接后优先复用仍能定位原工作流、change 和执行工作区的 continuation。经恢复探针进入时，用 `projectRoot` 查原项目，按 `resume.projectRoot` 或当前 Runtime 指定的工作区执行。进入子仓编辑或编译时保留会话启动目录。仅在需要核对多仓范围时运行 `comet workflow workspace "<projectRoot>" --json`，重复传 `--repository <dir>` 可只查指定仓库。发现仓库不代表获准修改或交付。
+
+用户只问进度或需要规划、核对多仓交付时，按[只读进度与多仓交付](reference/commands.md#只读进度与多仓交付)处理。
+
 首次开始任务或更换 Agent 平台时，核对公开 CLI 和结果回报能力。
 
 1. 当前响应已包含工作区、任务和下一步时直接继续。缺少这些信息时，已知名称运行 `comet native select <change-name> --json`，否则运行 `comet native status --json`。active change 已存在时进入 `workspace.projectRoot`；工作区有歧义时才让用户选择。Run 记录丢失时读取[故障恢复](reference/recovery.md#故障恢复)。
@@ -104,6 +108,8 @@ Build、Verify 和 Archive 由 Agent 对照实际文件和用户要求判断变�
 完成标准：实现和相关检查可供验收，Runtime 接受 Builder 交接并进入 Verify。
 
 ## Verify
+
+先用当前任务的 `acceptanceEvidence` 对照全部验收项、候选和检查记录。已知有效的检查直接复用。缺少关联不等于没执行，先查原报告，再补确有缺口的检查。较新的失败、超时或结果未知不能被旧成功覆盖。一次性操作先核对原执行，不能为补证据重放。只有缺少必要信息时才读取详情或再次查询状态。
 
 用户要求独立验收、当前 Action 的 `sessionRequirements.independent` 为 `true`，或决定安排独立验收时，先按[平台能力核对](../comet/reference/host-check.md)确认能启动、跟踪并收集独立会话的结果。允许且选择当前会话验收时，直接完成当前任务。Compat 按下方的独立 Verifier 协议处理。
 

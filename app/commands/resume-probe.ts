@@ -31,6 +31,7 @@ function formatText(result: CometEntryResumeProbeResult): string {
     `confidence: ${result.confidence}`,
     `reason: ${result.reason}`,
   ];
+  if (result.projectRoot) lines.push(`project: ${result.projectRoot}`);
   if (result.workflow) lines.push(`workflow: ${result.workflow}`);
   if (result.skill) lines.push(`skill: ${result.skill}`);
   if (result.entrySource) lines.push(`entry_source: ${result.entrySource}`);
