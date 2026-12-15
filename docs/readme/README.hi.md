@@ -38,33 +38,14 @@
 <a href="https://trendshift.io/repositories/38989?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-38989" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/38989" alt="rpamis%2Fcomet | Trendshift" width="250" height="55"/></a>
 </p>
 
-## 💎 प्रायोजक
-
 > [Bilibili पर वीडियो](https://www.bilibili.com/video/BV1y4Gi6CEo1/?spm_id_from=333.1387.homepage.video_card.click&vd_source=d22726fe6b108647dbebf1c5d8817377)
 > [Douyin](https://www.douyin.com/search/comet?aid=cd8fcc82-498b-4d59-8860-617deb719412&modal_id=7646429015808936293&type=general)
 
-इस परियोजना को [Cubence](https://cubence.com?source=comet) का सहयोग मिलता है।
+## 💎 प्रायोजक
 
-> [यहाँ अपना नाम देखना चाहते हैं?](mailto:benyuanming@gmail.com)
+व्यक्ति और टीमें Comet को प्रायोजित करके इसके निरंतर विकास, दस्तावेज़ों के रखरखाव और मॉडल मूल्यांकन में योगदान दे सकती हैं।
 
-<details open>
-<summary>विवरण समेटें</summary>
-
-<table width="100%">
-  <tr>
-    <td width="25%" align="center" valign="middle">
-      <a href="https://cubence.com?source=comet">
-        <img src="https://github.com/rpamis/comet/blob/master/img/Cubence.png" alt="प्रायोजक Cubence" width="180">
-      </a>
-    </td>
-    <td width="75%" align="left" valign="middle">
-      <p>Cubence एक स्थिर और कुशल गेटवे है जो प्रमुख बड़े भाषा मॉडलों की API को एक जगह उपलब्ध कराता है। किफ़ायती दरों पर Claude Code और Codex जैसे लोकप्रिय विकास उपकरणों के लिए समर्पित समूह भी मिलते हैं।</p>
-      <p><a href="https://cubence.com?source=comet">रिचार्ज पर 10% की छूट पाने के लिए <code>COMET</code> कूपन का उपयोग करें।</a></p>
-    </td>
-  </tr>
-</table>
-
-</details>
+[प्रायोजन के स्तर और लाभ देखें](https://docs.comet.rpamis.com/en/sponsor) · [प्रायोजन के लिए ईमेल करें](mailto:benyuanming@gmail.com)
 
 ## Comet क्या है?
 

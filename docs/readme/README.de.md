@@ -38,33 +38,14 @@
 <a href="https://trendshift.io/repositories/38989?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-38989" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/38989" alt="rpamis%2Fcomet | Trendshift" width="250" height="55"/></a>
 </p>
 
-## 💎 Sponsoren
-
 > [Video auf Bilibili](https://www.bilibili.com/video/BV1y4Gi6CEo1/?spm_id_from=333.1387.homepage.video_card.click&vd_source=d22726fe6b108647dbebf1c5d8817377)
 > [Douyin](https://www.douyin.com/search/comet?aid=cd8fcc82-498b-4d59-8860-617deb719412&modal_id=7646429015808936293&type=general)
 
-[Cubence](https://cubence.com?source=comet) unterstützt dieses Projekt.
+## 💎 Sponsoren
 
-> [Möchtest du hier erscheinen?](mailto:benyuanming@gmail.com)
+Einzelpersonen und Teams können Comet sponsern und so die Weiterentwicklung, die Dokumentation und die Bewertung von Modellen unterstützen.
 
-<details open>
-<summary>Abschnitt einklappen</summary>
-
-<table width="100%">
-  <tr>
-    <td width="25%" align="center" valign="middle">
-      <a href="https://cubence.com?source=comet">
-        <img src="https://github.com/rpamis/comet/blob/master/img/Cubence.png" alt="Sponsor Cubence" width="180">
-      </a>
-    </td>
-    <td width="75%" align="left" valign="middle">
-      <p>Cubence bündelt die APIs der gängigen großen Sprachmodelle in einem stabilen, leistungsfähigen Gateway. Es bietet günstige Preise und eigene Gruppen für Entwicklungswerkzeuge wie Claude Code und Codex.</p>
-      <p><a href="https://cubence.com?source=comet">Mit dem Gutscheincode <code>COMET</code> erhältst du 10 % Rabatt auf Aufladungen.</a></p>
-    </td>
-  </tr>
-</table>
-
-</details>
+[Sponsoring-Stufen und Vorteile ansehen](https://docs.comet.rpamis.com/en/sponsor) · [Sponsoring per E-Mail besprechen](mailto:benyuanming@gmail.com)
 
 ## Was ist Comet?
 

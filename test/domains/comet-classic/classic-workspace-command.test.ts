@@ -3,7 +3,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { parse } from 'yaml';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { classicWorkspaceCommand } from '../../../domains/comet-classic/classic-workspace-command.js';
 import { runClassicCli } from '../../../domains/comet-classic/classic-cli.js';
@@ -417,6 +417,79 @@ describe('classicWorkspaceCommand', () => {
     ).rejects.toThrow('Classic state changed during explicit checkout validation');
   });
 
+  it('guards explicit recovery and writes until the replacement is selected', async () => {
+    await ensureCliBuilt(path.resolve('.'));
+    const name = 'selected';
+    const original = '00000000-0000-4000-8000-000000000618';
+    const replacement = '00000000-0000-4000-8000-000000000619';
+    await seedChange(root, name, 'main');
+    const state = path.join(root, 'openspec', 'changes', name, '.comet.yaml');
+    const selection = path.join(root, '.comet', 'current-change.json');
+    const select = (id: string) =>
+      publicCli(root, 'state', 'select', name, '--checkout', root, '--change-id', id);
+    await fs.appendFile(state, 'change_id: ' + original + '\n');
+    expect(select(original).status).toBe(0);
+    const selected = await fs.readFile(selection);
+    await fs.writeFile(state, (await fs.readFile(state, 'utf8')).replace(original, replacement));
+    const replaced = await fs.readFile(state);
+    const commands = [
+      ['check', name, 'build', '--recover'],
+      ['set', name, 'language', 'en'],
+    ];
+    for (const args of commands) {
+      const refused = publicCli(root, 'state', ...args);
+      expect(refused.status).not.toBe(0);
+      expect(refused.stdout).toMatch(/requested change_id/);
+      expect(JSON.parse(refused.stdout).data).not.toHaveProperty('continuation');
+      expect(await fs.readFile(state)).toEqual(replaced);
+      expect(await fs.readFile(selection)).toEqual(selected);
+    }
+    expect(select(replacement).status).toBe(0);
+    expect(JSON.parse(await fs.readFile(selection, 'utf8')).changeId).toBe(replacement);
+    for (const args of commands) {
+      const allowed = publicCli(root, 'state', ...args);
+      expect(allowed.status, allowed.stdout + allowed.stderr).toBe(0);
+    }
+    expect(parse(await fs.readFile(state, 'utf8')).language).toBe('en');
+  });
+
+  it('isolates explicit next from old archives but still rejects active conflicts', async () => {
+    await ensureCliBuilt(path.resolve('.'));
+    const name = 'active';
+    const identity = '00000000-0000-4000-8000-000000000619';
+    await seedChange(root, name, 'main');
+    const changes = path.join(root, 'openspec', 'changes');
+    const active = path.join(changes, name);
+    const state = path.join(active, '.comet.yaml');
+    await fs.appendFile(state, 'change_id: ' + identity + '\n');
+    const source = await fs.readFile(state, 'utf8');
+    const archived = path.join(changes, 'archive', '2026-01-01-' + name);
+    await fs.mkdir(archived, { recursive: true });
+    const old = source
+      .replace(identity, '00000000-0000-4000-8000-000000000618')
+      .replace('archived: false', 'archived: true');
+    for (const file of ['.comet.yaml', 'comet-state.yaml']) {
+      await fs.writeFile(path.join(archived, file), old);
+    }
+    const next = () => publicCli(root, 'state', 'next', name, '--details');
+    expect(next().status).not.toBe(0);
+    const scope = [name, '--checkout', root, '--change-id', identity];
+    expect(publicCli(root, 'classic', 'workspace', 'resolve', ...scope).status).toBe(0);
+    expect(publicCli(root, 'state', 'select', ...scope).status).toBe(0);
+    const selection = path.join(root, '.comet', 'current-change.json');
+    const selected = await fs.readFile(selection);
+    const current = next();
+    expect(current.status, current.stdout + current.stderr).toBe(0);
+    expect(JSON.parse(current.stdout).data).toMatchObject({ change: name, phase: 'build' });
+    await fs.writeFile(path.join(active, 'comet-state.yaml'), source);
+    const conflict = next();
+    expect(conflict.status).not.toBe(0);
+    expect(conflict.stdout).toContain('comet-state.yaml');
+    expect(conflict.stdout).toContain('.comet.yaml');
+    expect(await fs.readFile(state, 'utf8')).toBe(source);
+    expect(await fs.readFile(selection)).toEqual(selected);
+  });
+
   it('rejects a replacement state when reading an explicit Classic selection', async () => {
     await ensureCliBuilt(path.resolve('.'));
     const name = 'replacement';
@@ -474,6 +547,7 @@ describe('classicWorkspaceCommand', () => {
     ['a malformed', 'malformed'],
     ['an unreadable', 'unreadable'],
   ])('preserves %s selection instead of selecting implicitly', async (_description, kind) => {
+    await ensureCliBuilt(path.resolve('.'));
     const name = 'selection-read';
     await seedChange(root, name, 'main');
     const selection = path.join(root, '.comet', 'current-change.json');
@@ -508,6 +582,7 @@ describe('classicWorkspaceCommand', () => {
   ])(
     'uses target project %s for legacy explicit next and prefers saved state',
     async (field, fallback, saved) => {
+      await ensureCliBuilt(path.resolve('.'));
       const name = 'legacy-default';
       const identity = '00000000-0000-4000-8000-000000000618';
       const target = path.join(root, 'target');
@@ -558,79 +633,85 @@ describe('classicWorkspaceCommand', () => {
     },
   );
 
-  it('reports completed explicit archive delivery without runnable continuation', async () => {
-    const name = 'archive-complete';
-    const identity = '00000000-0000-4000-8000-000000000618';
-    await seedChange(root, name, 'main');
-    const directory = path.join(root, 'openspec', 'changes', name);
-    const state = path.join(directory, '.comet.yaml');
-    await fs.writeFile(
-      state,
-      (await fs.readFile(state, 'utf8'))
-        .replace('phase: build', 'phase: archive')
-        .replace('verify_result: pending', 'verify_result: pass') +
-        'change_id: ' +
-        identity +
-        '\ncreated_at: 2026-01-01\nbase_ref: ' +
-        git(root, 'rev-parse', 'HEAD') +
-        '\n',
-    );
-    const selected = publicCli(
-      root,
-      'state',
-      'select',
-      name,
-      '--checkout',
-      root,
-      '--change-id',
-      identity,
-    );
-    expect(selected.status, selected.stdout + selected.stderr).toBe(0);
-    const input = path.join(root, 'delivery-input.json');
-    await fs.writeFile(input, '{"action":"local","targetBranch":"main"}\n');
-    const authorized = publicCli(root, 'state', 'delivery', name, '--file', input);
-    expect(authorized.status, authorized.stdout + authorized.stderr).toBe(0);
+  describe('completed explicit archive delivery', () => {
+    beforeAll(async () => {
+      await ensureCliBuilt(path.resolve('.'));
+    });
 
-    const archive = path.join(root, 'openspec', 'changes', 'archive', '2026-01-01-' + name);
-    await fs.mkdir(path.dirname(archive));
-    await fs.writeFile(
-      state,
-      (await fs.readFile(state, 'utf8')).replace('archived: false', 'archived: true'),
-    );
-    await fs.rename(directory, archive);
-    const read = (command: 'next' | 'select') => {
-      const result = publicCli(root, 'state', command, name);
-      expect(result.status, result.stdout + result.stderr).toBe(0);
-      return JSON.parse(result.stdout);
-    };
-    for (const command of ['next', 'select'] as const) {
-      expect(read(command).data).toMatchObject({
-        nextAction: { kind: 'delivery' },
-        continuation: { kind: 'delivery', skill: 'comet-archive' },
+    it('reports completed explicit archive delivery without runnable continuation', async () => {
+      const name = 'archive-complete';
+      const identity = '00000000-0000-4000-8000-000000000618';
+      await seedChange(root, name, 'main');
+      const directory = path.join(root, 'openspec', 'changes', name);
+      const state = path.join(directory, '.comet.yaml');
+      await fs.writeFile(
+        state,
+        (await fs.readFile(state, 'utf8'))
+          .replace('phase: build', 'phase: archive')
+          .replace('verify_result: pending', 'verify_result: pass') +
+          'change_id: ' +
+          identity +
+          '\ncreated_at: 2026-01-01\nbase_ref: ' +
+          git(root, 'rev-parse', 'HEAD') +
+          '\n',
+      );
+      const selected = publicCli(
+        root,
+        'state',
+        'select',
+        name,
+        '--checkout',
+        root,
+        '--change-id',
+        identity,
+      );
+      expect(selected.status, selected.stdout + selected.stderr).toBe(0);
+      const input = path.join(root, 'delivery-input.json');
+      await fs.writeFile(input, '{"action":"local","targetBranch":"main"}\n');
+      const authorized = publicCli(root, 'state', 'delivery', name, '--file', input);
+      expect(authorized.status, authorized.stdout + authorized.stderr).toBe(0);
+
+      const archive = path.join(root, 'openspec', 'changes', 'archive', '2026-01-01-' + name);
+      await fs.mkdir(path.dirname(archive));
+      await fs.writeFile(
+        state,
+        (await fs.readFile(state, 'utf8')).replace('archived: false', 'archived: true'),
+      );
+      await fs.rename(directory, archive);
+      const read = (command: 'next' | 'select') => {
+        const result = publicCli(root, 'state', command, name);
+        expect(result.status, result.stdout + result.stderr).toBe(0);
+        return JSON.parse(result.stdout);
+      };
+      for (const command of ['next', 'select'] as const) {
+        expect(read(command).data).toMatchObject({
+          nextAction: { kind: 'delivery' },
+          continuation: { kind: 'delivery', skill: 'comet-archive' },
+        });
+      }
+      git(root, 'add', '--', archive);
+      git(root, 'commit', '-m', 'Finish fixture archive delivery');
+      const done = read('next');
+      expect(done.data).toMatchObject({
+        changeId: identity,
+        nextAction: { kind: 'done' },
+        delivery: { verification: { status: 'complete' } },
       });
-    }
-    git(root, 'add', '--', archive);
-    git(root, 'commit', '-m', 'Finish fixture archive delivery');
-    const done = read('next');
-    expect(done.data).toMatchObject({
-      changeId: identity,
-      nextAction: { kind: 'done' },
-      delivery: { verification: { status: 'complete' } },
+      expect(done.data).not.toHaveProperty('continuation');
+      expect(done.agent.continuation).toMatchObject({ kind: 'done' });
+      expect(done.agent.continuation).not.toHaveProperty('skill');
+      expect(done.next).toBeUndefined();
+      const reselected = read('select');
+      expect(reselected.data).toMatchObject({
+        changeId: identity,
+        nextAction: { kind: 'done' },
+        delivery: { verification: { status: 'complete' } },
+      });
+      expect(reselected.data).not.toHaveProperty('continuation');
+      expect(reselected.agent.continuation).toMatchObject({ kind: 'done' });
+      expect(reselected.agent.continuation).not.toHaveProperty('skill');
+      expect(reselected.next).toBeUndefined();
     });
-    expect(done.data).not.toHaveProperty('continuation');
-    expect(done.agent.continuation).toMatchObject({ kind: 'done' });
-    expect(done.agent.continuation).not.toHaveProperty('skill');
-    expect(done.next).toBeUndefined();
-    const reselected = read('select');
-    expect(reselected.data).toMatchObject({
-      changeId: identity,
-      nextAction: { kind: 'done' },
-      delivery: { verification: { status: 'complete' } },
-    });
-    expect(reselected.data).not.toHaveProperty('continuation');
-    expect(reselected.agent.continuation).toMatchObject({ kind: 'done' });
-    expect(reselected.agent.continuation).not.toHaveProperty('skill');
-    expect(reselected.next).toBeUndefined();
   });
 
   it('retains explicit identity when rebinding and resuming pending archive delivery', async () => {

@@ -46,7 +46,7 @@ comet classic intent route --stdin
 - 已绑定且选择仍有效时，复用当前续行。需要重新选择且绑定目录已知时，在该目录直接执行 `comet state select <change-name> --json`，从返回的续行继续。只有缺少有效续行才在同一目录执行 `comet state next <change-name> --json`。
 - 不知道绑定目录时，先使用先前的 `agent.workspace.cwd`、恢复指引或已核对的 Git worktree 记录。SDK change 需要显式进入其绑定目录。Compat 需要定位时可运行 `comet classic workspace resolve <change-name> --json`，进入返回的 `projectRoot` 再选择。归属有歧义时先确定目标。
 
-已知同一 Git 仓库中的目标 checkout 和既有 Compat 状态的 `change_id` 时，可以在 resolve 和 select 上同时传入 `--checkout <path> --change-id <id>`。路径可用绝对路径或相对当前 Comet 项目根的路径。显式模式只验证所选工作区的配置、唯一状态文件及当前分支绑定；身份不匹配时停止选择。省略这两个参数时仍执行原工作区发现。
+已知同一 Git 仓库中的目标 checkout 和既有 Compat 状态的 `change_id` 时，可以在 resolve 和 select 上同时传入 `--checkout <path> --change-id <id>`。路径可用绝对路径或相对当前 Comet 项目根的路径。显式模式只验证所选工作区的配置、唯一状态文件及当前分支绑定；身份不匹配时停止选择。省略这两个参数时，若当前 checkout 已显式选择同名变更，`comet state select <change-name>` 会保留并校验已选的 `change_id`，不按名称改选其他身份。其他情况仍按原规则发现工作区。
 
 显式模式支持带 `.git` 目录的主 checkout 和可核对 Git 反向指针的 linked worktree。通过 `git init --separate-git-dir` 建立的主 checkout 暂不支持。
 

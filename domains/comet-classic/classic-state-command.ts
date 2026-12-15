@@ -1244,6 +1244,8 @@ async function next(
     output.stdout.push(envelope.summary, 'NEXT: ' + hint, ...(skill ? ['SKILL: ' + skill] : []));
     return;
   }
+  // Explicit checkout validation above already checked the selected directory.
+  await inspectClassicStateFileCandidates(projectRoot, name);
   const owner = readOnly
     ? await readChangeRuntimeOwner(projectRoot, 'classic', name, { readOnly: true })
     : await resolveClassicChangeRuntimeOwner(projectRoot, name);
@@ -2367,7 +2369,6 @@ const MUTATING_STATE_COMMANDS = new Set([
 const CHANGE_SCOPED_STATE_COMMANDS = new Set([
   ...MUTATING_STATE_COMMANDS,
   'get',
-  'next',
   'artifacts',
   'tasks',
   'checkpoint',
@@ -2387,7 +2388,16 @@ async function assertStateChangeNotSdkOwned(
   const name = args[0];
   if (!name) return;
   validateChangeName(name);
-  await inspectClassicStateFileCandidates(classicCommandProjectRoot(), name);
+  const projectRoot = classicCommandProjectRoot();
+  if (
+    subcommand === 'set' ||
+    subcommand === 'transition' ||
+    (subcommand === 'check' && args.includes('--recover'))
+  ) {
+    const selection = await readExplicitClassicSelection(projectRoot, name);
+    if (selection) await resolveExplicitClassicSelection(projectRoot, selection);
+  }
+  await inspectClassicStateFileCandidates(projectRoot, name);
   if (['tasks', 'task-complete', 'sync-plan', 'checkpoint'].includes(subcommand)) {
     await resolveClassicChangeRuntimeOwner(classicCommandProjectRoot(), name);
     return;
@@ -2401,7 +2411,6 @@ async function assertStateChangeNotSdkOwned(
     subcommand === 'repair-delivery' ||
     subcommand === 'decide-delivery-repair' ||
     subcommand === 'reopen-verification' ||
-    subcommand === 'next' ||
     subcommand === 'restore' ||
     subcommand === 'get' ||
     subcommand === 'set' ||
@@ -3104,9 +3113,6 @@ export const classicStateCommand: ClassicCommandHandler = withProjectContext(
       } else if (subcommand === 'transition') {
         required(rest, 2, 'Usage: comet state transition <change-name> <event>');
         const projectRoot = classicCommandProjectRoot();
-        const explicitSelection = await readExplicitClassicSelection(projectRoot, rest[0]);
-        if (explicitSelection)
-          await resolveExplicitClassicSelection(projectRoot, explicitSelection);
         const owner = await resolveClassicChangeRuntimeOwner(projectRoot, rest[0]);
         const workspace =
           owner?.format === 'compat' ? null : await findClassicSdkWorkspace(projectRoot, rest[0]);

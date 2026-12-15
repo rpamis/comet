@@ -11,6 +11,55 @@ import { compareSemverVersions, parseSemver } from '../version/version.js';
 
 const execute = promisify(execFile);
 
+/**
+ * Read-only discovery of an already-installed `@rpamis/comet` CLI without
+ * installing or upgrading anything. Returns the entry and version if a usable
+ * installation is found, or null if the package is absent or its self-report
+ * does not match the recorded version.
+ *
+ * Used when `COMET_PLUGIN_SKIP_CLI_INSTALL=1` so the update banner and spawn
+ * command still use the same installation instead of falling back to PATH.
+ */
+export async function discoverCodexPluginCli(options: {
+  pluginRoot: string;
+  env?: NodeJS.ProcessEnv;
+}): Promise<{ version: string; entry: string } | null> {
+  const env = { ...process.env, ...options.env, COMET_NO_HINTS: '1' };
+  const cwd = path.resolve(options.pluginRoot);
+  const launch = resolveNpmCommand(['root', '--global'], { cwd, env });
+  let globalRoot: string;
+  try {
+    const result = await execute(launch.command, launch.args, {
+      cwd,
+      env: launch.env ?? env,
+      windowsHide: true,
+      timeout: 30_000,
+      maxBuffer: 1024 * 1024,
+    });
+    globalRoot = path.resolve(result.stdout.trim());
+  } catch {
+    return null;
+  }
+  const installedRoot = path.join(globalRoot, '@rpamis/comet');
+  try {
+    const installed = JSON.parse(
+      await fs.readFile(path.join(installedRoot, 'package.json'), 'utf8'),
+    );
+    if (installed.name !== '@rpamis/comet' || typeof installed.version !== 'string') return null;
+    const entry = path.join(installedRoot, 'bin/comet.js');
+    const result = await execute(process.execPath, [entry, '--version'], {
+      cwd,
+      env,
+      windowsHide: true,
+      timeout: 30_000,
+    });
+    if (result.stdout.trim() !== installed.version) return null;
+    return { version: installed.version as string, entry };
+  } catch {
+    return null;
+  }
+}
+
 export async function ensureCodexPluginCli(options: {
   pluginRoot: string;
   env?: NodeJS.ProcessEnv;

@@ -59368,6 +59368,83 @@
       ]
     },
     {
+      "id": "issue-609-codex-plugin-dashboard-update-spawn",
+      "behavior": "Codex 插件托管的 Dashboard 通过 spawnInstalledCometCommand 解析 PATH 上的 comet 触发更新；在 npm 全局 bin 不在 PATH 中或存在同名命令时，更新任务失败或调用了错误的安装。",
+      "sources": ["https://github.com/rpamis/comet/issues/609"],
+      "coverageLevel": "unit",
+      "reproduction": "Dashboard 通过插件进程启动时，spawnCometCommand 因找不到相对入口而回退到 PATH 查找；在省略全局 npm bin 的 PATH 下触发更新，旧代码调用错误的 comet 或报错退出，新代码使用 ensureCodexPluginCli() 返回的绝对 cli.entry。",
+      "expected": "更新任务由 ensureCodexPluginCli() 验证过的绝对入口启动；CLI 准备完成前回退到 spawnInstalledCometCommand，准备完成后始终使用绝对路径。",
+      "forbidden": "更新任务通过 PATH 查找 comet（即 spawnInstalledCometCommand 在 ensureCodexPluginCli() 已解析后仍被调用）；入口与版本检查所用的 CLI 安装不一致。",
+      "rootCause": "mcp-server.ts 把 spawnInstalledCometCommand 硬编码为 spawnUpdateCommand，ensureCodexPluginCli() 返回的绝对入口从未传入更新逻辑。",
+      "tests": [
+        {
+          "file": "test/platform/comet-command.test.ts",
+          "namePattern": "^uses the absolute entry path and Node executable without a PATH lookup$",
+          "requiredNames": [
+            "uses the absolute entry path and Node executable without a PATH lookup"
+          ]
+        },
+        {
+          "file": "test/platform/comet-command.test.ts",
+          "namePattern": "^falls back to the installed comet command when no relative CLI entry exists$",
+          "requiredNames": [
+            "falls back to the installed comet command when no relative CLI entry exists"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "Packaged plugin (test/scripts/claude-plugin-build.test.ts > runs a confirmed Dashboard update through the Comet CLI on PATH from the relocated plugin): update job submitted through the Dashboard API completed with exit code 0; the CLI invocation record confirmed args ['update', '--all-projects', '--yes', '--target-version', '99.0.0'] and cwd matched the project path."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "issue-609-codex-plugin-dashboard-update-banner-version",
+      "behavior": "Codex 插件的 Dashboard 更新横幅与插件 bundle 自带版本而非已安装 CLI 版本比较，导致插件刚安装时横幅持续提示更新，或 CLI 升级后横幅不消失。",
+      "sources": ["https://github.com/rpamis/comet/issues/609"],
+      "coverageLevel": "unit",
+      "reproduction": "在 Codex 插件进程中，resolvedCliVersion 在 ensureCodexPluginCli() 完成前为 undefined，checkForUpdate 回退到进程自带版本；旧代码从未把已安装版本注入横幅比较逻辑。",
+      "expected": "ensureCodexPluginCli() 完成后，cliVersionProvider 返回已安装 CLI 的真实版本；横幅比较使用该版本而非 bundle 版本。",
+      "forbidden": "横幅始终与 bundle 版本（getCurrentVersion()）比较；cliVersionProvider 解析完成后仍返回 undefined。",
+      "rootCause": "mcp-server-entry.ts 未把 ensureCodexPluginCli() 返回的 cli.version 注入 cliVersionProvider thunk；mcp-server.ts 未把 cliVersionProvider 传入 createDashboardUpdateService。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/update-service.test.ts",
+          "namePattern": "^Dashboard update confirmation and logs reports no update when the injected cli version already matches npm latest$",
+          "requiredNames": [
+            "Dashboard update confirmation and logs reports no update when the injected cli version already matches npm latest"
+          ]
+        },
+        {
+          "file": "test/domains/dashboard/update-service.test.ts",
+          "namePattern": "^Dashboard update confirmation and logs reports an update when the injected cli version is behind npm latest$",
+          "requiredNames": [
+            "Dashboard update confirmation and logs reports an update when the injected cli version is behind npm latest"
+          ]
+        },
+        {
+          "file": "test/domains/dashboard/update-service.test.ts",
+          "namePattern": "^Dashboard update confirmation and logs falls back to checkForUpdate version when cliVersionProvider returns undefined$",
+          "requiredNames": [
+            "Dashboard update confirmation and logs falls back to checkForUpdate version when cliVersionProvider returns undefined"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "Chromium via packaged plugin (test/scripts/claude-plugin-build.test.ts > runs a confirmed Dashboard update through the Comet CLI on PATH from the relocated plugin): MCP server process kept running throughout; Dashboard reported hasUpdate true with installed version 98.0.0 behind npm latest 99.0.0; after confirming the update, the CLI upgraded and the job completed with exit code 0; 'Check for updates' reflects the new target version and the update prompt clears."
+          ]
+        }
+      ]
+    },
+    {
       "id": "classic-explicit-checkout-local-state",
       "behavior": "指定 Classic checkout 时使用该 checkout 的唯一活动 Compat 状态，拒绝身份或分支不匹配。",
       "sources": ["https://github.com/rpamis/comet/issues/618"],
@@ -59623,9 +59700,9 @@
       "tests": [
         {
           "file": "test/domains/comet-classic/classic-workspace-command.test.ts",
-          "namePattern": "^classicWorkspaceCommand reports completed explicit archive delivery without runnable continuation$",
+          "namePattern": "^classicWorkspaceCommand completed explicit archive delivery reports completed explicit archive delivery without runnable continuation$",
           "requiredNames": [
-            "classicWorkspaceCommand reports completed explicit archive delivery without runnable continuation"
+            "classicWorkspaceCommand completed explicit archive delivery reports completed explicit archive delivery without runnable continuation"
           ]
         }
       ]
@@ -59643,6 +59720,113 @@
       "forbidden": "无条件回退到英文或改写状态。",
       "rootCause": "显式 next 将缺省字段直接传入 locale 映射。",
       "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-workspace-command.test.ts",
+          "namePattern": "^classicWorkspaceCommand uses target project language for legacy explicit next and prefers saved state$",
+          "requiredNames": [
+            "classicWorkspaceCommand uses target project language for legacy explicit next and prefers saved state"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-explicit-checkout-recover-identity",
+      "behavior": "恢复前校验显式选择的 change_id。",
+      "sources": ["https://github.com/rpamis/comet/pull/619#issuecomment-7685622664"],
+      "coverageLevel": "public-cli",
+      "reproduction": "显式选择 A，只把同名同分支状态的 change_id 换成 B，执行 state check <name> build --recover。",
+      "expected": "拒绝恢复并保留状态和选择文件的原始字节；显式改选 B 后恢复成功。",
+      "forbidden": "为未选中的 B 返回续行。",
+      "rootCause": "恢复只按名称查找，未校验已选身份。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-workspace-command.test.ts",
+          "namePattern": "^classicWorkspaceCommand guards explicit recovery and writes until the replacement is selected$",
+          "requiredNames": [
+            "classicWorkspaceCommand guards explicit recovery and writes until the replacement is selected"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-explicit-checkout-set-identity",
+      "behavior": "字段写入前校验显式选择的 change_id。",
+      "sources": ["https://github.com/rpamis/comet/pull/619#issuecomment-7685622664"],
+      "coverageLevel": "public-cli",
+      "reproduction": "显式选择 A，仅将状态的 change_id 改为 B，执行 state set <name> language en。",
+      "expected": "拒绝操作且状态和选择文件字节不变；显式改选 B 后写入生效。",
+      "forbidden": "选择仍为 A 时写入 B。",
+      "rootCause": "字段写入遗漏显式选择校验。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-workspace-command.test.ts",
+          "namePattern": "^classicWorkspaceCommand guards explicit recovery and writes until the replacement is selected$",
+          "requiredNames": [
+            "classicWorkspaceCommand guards explicit recovery and writes until the replacement is selected"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-explicit-checkout-active-scope",
+      "behavior": "显式 next 只校验目标活动状态，不受同名旧归档冲突干扰。",
+      "sources": ["https://github.com/rpamis/comet/pull/619#issuecomment-7685622664"],
+      "coverageLevel": "public-cli",
+      "reproduction": "旧归档同时含两种状态文件；显式解析并选择有效的同名活动状态，再执行 state next <name> --details。",
+      "expected": "返回活动状态的下一步；活动目录自身冲突时拒绝，选择文件不变。",
+      "forbidden": "因无关旧归档拒绝有效选择，或忽略目标自身冲突。",
+      "rootCause": "命令预检在解析显式选择前扫描了全部同名归档。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-workspace-command.test.ts",
+          "namePattern": "^classicWorkspaceCommand isolates explicit next from old archives but still rejects active conflicts$",
+          "requiredNames": [
+            "classicWorkspaceCommand isolates explicit next from old archives but still rejects active conflicts"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-explicit-checkout-cold-cli",
+      "behavior": "归档、选择和配置回落用例可从无 dist 的工作区独立运行。",
+      "sources": [
+        "https://github.com/rpamis/comet/pull/619#discussion_r4907074117",
+        "https://github.com/rpamis/comet/pull/619#issuecomment-7685622664"
+      ],
+      "coverageLevel": "public-cli",
+      "reproduction": "分别在无 dist 的独立目录中只运行归档、选择或配置用例。",
+      "expected": "每组自行准备公开 CLI，分别命中并通过 1、2、2 项。",
+      "forbidden": "依赖先前用例遗留的编译产物。",
+      "rootCause": "部分公开 CLI 用例没有自行调用 ensureCliBuilt。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-workspace-command.test.ts",
+          "namePattern": "^classicWorkspaceCommand completed explicit archive delivery reports completed explicit archive delivery without runnable continuation$",
+          "requiredNames": [
+            "classicWorkspaceCommand completed explicit archive delivery reports completed explicit archive delivery without runnable continuation"
+          ]
+        },
+        {
+          "file": "test/domains/comet-classic/classic-workspace-command.test.ts",
+          "namePattern": "^classicWorkspaceCommand preserves a malformed selection instead of selecting implicitly$",
+          "requiredNames": [
+            "classicWorkspaceCommand preserves a malformed selection instead of selecting implicitly"
+          ]
+        },
+        {
+          "file": "test/domains/comet-classic/classic-workspace-command.test.ts",
+          "namePattern": "^classicWorkspaceCommand preserves an unreadable selection instead of selecting implicitly$",
+          "requiredNames": [
+            "classicWorkspaceCommand preserves an unreadable selection instead of selecting implicitly"
+          ]
+        },
+        {
+          "file": "test/domains/comet-classic/classic-workspace-command.test.ts",
+          "namePattern": "^classicWorkspaceCommand uses target project auto_transition for legacy explicit next and prefers saved state$",
+          "requiredNames": [
+            "classicWorkspaceCommand uses target project auto_transition for legacy explicit next and prefers saved state"
+          ]
+        },
         {
           "file": "test/domains/comet-classic/classic-workspace-command.test.ts",
           "namePattern": "^classicWorkspaceCommand uses target project language for legacy explicit next and prefers saved state$",
