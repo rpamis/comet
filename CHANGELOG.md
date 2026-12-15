@@ -4,6 +4,10 @@ All notable changes to @rpamis/comet will be documented in this file.
 
 ## What's Changed [0.6.0] - 2026-12-10
 
+### Added
+
+- **Classic checkout selection**: Opt in to an exact checkout and change ID with `--checkout` and `--change-id`. Classic resolve and Compat select validate that checkout without scanning sibling worktrees. Selection keeps the change ID when reading the next step ([#618](https://github.com/rpamis/comet/issues/618)).
+
 ### Fixed
 
 - **Codex plugin Dashboard updates**: The update job now uses the absolute CLI entry validated by `ensureCodexPluginCli()` instead of re-resolving `comet` on PATH, so updates work correctly when the global npm bin directory is not in the plugin process's PATH ([#609](https://github.com/rpamis/comet/issues/609)).

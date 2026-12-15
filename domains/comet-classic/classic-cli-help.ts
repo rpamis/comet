@@ -122,7 +122,7 @@ export function classicCommandHelp(command: string, args: readonly string[]): st
     validate: ['comet classic validate <change-name>'],
     workspace: [
       'comet classic workspace prepare <change-name> --isolation <current|branch|worktree> [--change-branch <branch>] [--target-branch <branch>] [--worktree-path <path>]',
-      'comet classic workspace resolve <change-name>',
+      'comet classic workspace resolve <change-name> [--checkout <path> --change-id <id>]',
     ],
   };
   const stateDetails: Record<string, string[]> = {
@@ -136,7 +136,7 @@ export function classicCommandHelp(command: string, args: readonly string[]): st
       'SDK JSON includes recovery paths, configuration, compact task state and current Run handles. --details expands tasks, checkpoint content and full Run history.',
     ],
     select: [
-      'comet state select <change-name> [--details]',
+      'comet state select <change-name> [--details] [--checkout <path> --change-id <id>]',
       'Writes the current change selection used by workflow routing.',
       'SDK JSON includes recovery paths, configuration, compact task state and current Run handles. --details expands tasks, checkpoint content and full Run history.',
     ],

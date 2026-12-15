@@ -62,6 +62,8 @@ flowchart TD
 
 ## 内置工作流
 
+Classic Compat 显式使用 `--checkout <path> --change-id <id>` 时，Runtime 只验证同一 Git 仓库中的目标 checkout。`workspace resolve` 只读取目标，`state select` 在读取目标的下一步后写入该 checkout 的 `.comet/current-change.json`。该文件保存显式选择的 change ID。同名重选时省略参数仍校验已选 ID。若同名状态换成其他 ID，恢复、字段写入和阶段转换都会被拒绝，直到显式选择新身份。查询下一步时，已验证的活动状态不受同名旧归档影响；活动目录自身的状态文件冲突仍会阻止续行。确定隔离方式前，可以选择尚未绑定分支的 Compat 状态。
+
 ```mermaid
 flowchart TD
     Select[选择工作流与 Change] --> Native[Native Shape]

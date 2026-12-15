@@ -3,13 +3,15 @@ import { classicCommandProjectRoot, withProjectContext } from './classic-command
 import {
   classicWorkspaceCommandResult,
   prepareClassicWorkspace,
+  resolveClassicCheckout,
   resolveClassicWorkspace,
+  takeClassicCheckoutScope,
   type ClassicWorkspaceIsolation,
 } from './classic-workspace.js';
 
 function usage(): never {
   throw new Error(
-    'Usage: comet classic workspace prepare <change-name> --isolation <current|branch|worktree> [--change-branch <branch>] [--target-branch <branch>] [--worktree-path <path>] | comet classic workspace resolve <change-name>',
+    'Usage: comet classic workspace prepare <change-name> --isolation <current|branch|worktree> [--change-branch <branch>] [--target-branch <branch>] [--worktree-path <path>] | comet classic workspace resolve <change-name> [--checkout <path> --change-id <id>]',
   );
 }
 
@@ -27,10 +29,15 @@ export const classicWorkspaceCommand: ClassicCommandHandler = withProjectContext
     const [action, name, ...rest] = args;
     if (!action || !name) usage();
     if (action === 'resolve') {
-      if (rest.length > 0) usage();
+      const args = [name, ...rest];
+      const scope = takeClassicCheckoutScope(args);
+      if (args.length !== 1) usage();
+      const projectRoot = classicCommandProjectRoot();
       return classicWorkspaceCommandResult(
         'resolve',
-        await resolveClassicWorkspace({ projectRoot: classicCommandProjectRoot(), name }),
+        scope
+          ? (await resolveClassicCheckout(projectRoot, name, scope)).workspace
+          : await resolveClassicWorkspace({ projectRoot, name }),
         options.json,
       );
     }
