@@ -2,6 +2,95 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "classic-592-openspec-planning-scope",
+      "behavior": "Classic Open 在需求项目写产物，实施仓不在 OpenSpec 编辑范围时仍可继续合法的规划动作。",
+      "sources": ["https://github.com/rpamis/comet/issues/592"],
+      "coverageLevel": "public-cli",
+      "reproduction": "需求仓使用 docs 布局，前后端为同级独立 Git 仓。OpenSpec 1.14.1 和 2.4.1 的 status 只允许编辑需求仓 docs。原适配器只提示继续执行命令，且对错误的产物根仍给出续行。",
+      "rootCause": "产物写入边界和业务代码实施范围没有分开说明，也未在下发下一步前比对上游规划目录。",
+      "expected": "原样保留上游响应，明确产物目录和实施时须核对的权限。目录、change、编辑范围或产物路径不符时停止规划续行。",
+      "forbidden": "扩大上游授权、因外部实施仓拒绝合法产物，或把指向另一 change 的产物交给下一步。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-openspec-command.test.ts",
+          "namePattern": "separates Classic planning from implementation without granting sibling edits|withholds Classic planning actions for mismatched OpenSpec roots and outputs|checks the output directory before following an OpenSpec instruction through a linked folder|identifies OpenSpec artifact instructions independently of option order",
+          "requiredNames": [
+            "Classic OpenSpec adapter separates Classic planning from implementation without granting sibling edits",
+            "Classic OpenSpec adapter identifies OpenSpec artifact instructions independently of option order",
+            "Classic OpenSpec adapter withholds Classic planning actions for mismatched OpenSpec roots and outputs",
+            "Classic OpenSpec adapter checks the output directory before following an OpenSpec instruction through a linked folder"
+          ]
+        },
+        {
+          "file": "test/domains/skill/classic-sdk-skill-routing.test.ts",
+          "namePattern": "keeps OpenSpec planning local and reviews implementation repositories separately in",
+          "requiredNames": [
+            "Classic Chinese Skill SDK routing keeps OpenSpec planning local and reviews implementation repositories separately in skills-zh",
+            "Classic Chinese Skill SDK routing keeps OpenSpec planning local and reviews implementation repositories separately in skills"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Classic Open 多仓真实模型续行",
+          "status": "verified",
+          "evidence": [
+            "OpenSpec 1.11.0、1.14.1 和 2.4.1 的真实 CLI 在 docs 与 legacy 两种布局均通过了独立三仓的产物、strict validate 和 Open 预检。此检查不证明模型会遵循原有选择。",
+            "使用 comet eval 的 comet-classic-repository-planning 场景、Claude Code 和 workbuddy/deepseek-v4.1-flash。comet-eval-90add18c-d987-4ef1-8ba6-a811e9053049 因镜像缺少 python 入口而未执行容器断言，保留为环境失败。修正镜像后 comet-eval-f90e8caf-a8f0-4864-85b2-b19118f99a56 在 OpenSpec 2.4.1 上通过 15/15 项，保留原 Open Action 并请求产物审批，未重新询问项目根，未修改两个业务仓。",
+            "comet-eval-3a873e11-fad9-413b-a1f8-4832bf7e9835 第一个样本在 Open 提前写了交付清单，旧评分未检出。新增的校验器对同一交互记录拒绝通过。Open 只在产物内说明分工，full 在 Design 获批后再写交付清单。",
+            "增加清单时机断言后，OpenSpec 1.14.1 的安装包场景 comet-eval-9e9d48df-40ce-4c53-a0b9-ec28a3c56c9c 与 2.4.1 的源码场景 comet-eval-9065ae07-b6ab-4e18-bb93-762fc5029430 各 3 个样本，均为 63/63。最终 npm 包在空项目使用自带场景和 2.4.1，comet-eval-0ab37b1b-fa5f-4b39-8cd3-252a16b770d1 为 21/21。7 份交互均通过原 Run、产物、审批和业务仓状态断言，未提前写交付清单。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-592-implementation-checks",
+      "behavior": "Classic SDK 分别在 Build 和 Verify 接收每个计划实施仓的检查报告。",
+      "sources": ["https://github.com/rpamis/comet/issues/592"],
+      "coverageLevel": "runtime",
+      "reproduction": "0.6.0 的清单列出 API 和 Web 两个实施仓时，原 Build 只用一条不区分仓库的通过报告就能推进。",
+      "rootCause": "原报告不标注仓库，接收阶段未对照当前 change 的实施目标。",
+      "expected": "每个实施仓至少有一条带证据的通过报告。遗漏、只读仓冒用或未通过时保留原 Action，补齐后在原 Run 继续。",
+      "forbidden": "复用其他仓的结果、将未运行记为通过、依赖清单自报代替实际报告，或因清单变化而重复执行已完成的 Build。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-agent-checks.test.ts",
+          "namePattern": "requires separate Classic Build and Verify reports for every planned implementation checkout",
+          "requiredNames": [
+            "requires separate Classic Build and Verify reports for every planned implementation checkout"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "workspace-592-sibling-delivery-evidence",
+      "behavior": "逐仓核对实施基线、提交和工作区，区分未查仓库与已检查仓库。",
+      "sources": ["https://github.com/rpamis/comet/issues/592"],
+      "coverageLevel": "public-cli",
+      "reproduction": "两个独立实施仓提交后工作区都干净，0.6.0 的交付清单未核对提交所属仓库或漏交文件，无法记录实施前的提交。",
+      "rootCause": "原检查仅读取未提交改动和字符串形式的交付记录。",
+      "expected": "只读核对指定仓库的基线和 HEAD，列出缺失、额外和未检查的内容。正确匹配时清除该仓的交付待办。",
+      "forbidden": "扫描未指定的项目外目录、将干净工作区当成交付、跨仓借用提交或忽略缺失路径。",
+      "tests": [
+        {
+          "file": "test/app/resume-probe.test.ts",
+          "namePattern": "checks each sibling delivery against its own Git history without treating a clean tree as delivery",
+          "requiredNames": [
+            "resumeProbe command checks each sibling delivery against its own Git history without treating a clean tree as delivery"
+          ]
+        },
+        {
+          "file": "test/domains/workflow-contract/repository-plan.test.ts",
+          "namePattern": "matches scoped directories in (classic|native) across arbitrary Git roots without claiming adjacent paths|rejects ambiguous targets, unsafe files and malformed repository evidence at the plan boundary",
+          "requiredNames": [
+            "matches scoped directories in classic across arbitrary Git roots without claiming adjacent paths",
+            "matches scoped directories in native across arbitrary Git roots without claiming adjacent paths",
+            "rejects ambiguous targets, unsafe files and malformed repository evidence at the plan boundary"
+          ]
+        }
+      ]
+    },
+    {
       "id": "classic-eval-implementation-paths",
       "behavior": "Classic v2 修复场景在归档提案和重新确认时仅选择本次实现及测试文件。",
       "sources": [

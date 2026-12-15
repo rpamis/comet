@@ -1,6 +1,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { inspectGitStatusPaths, runGitCommand } from '../process/git.js';
+import { inspectGitDeliveryStatus, runGitCommand } from '../process/git.js';
 import { samePath } from './git-worktree.js';
 
 async function hasGitMarker(directory: string): Promise<boolean> {
@@ -49,9 +49,9 @@ export async function inspectGitCheckout(directory: string) {
 }
 
 /** Preserve the leading space on unstaged entries. Never refresh or lock the user's index. */
-export async function inspectDeliveryCheckout(directory: string) {
+export async function inspectDeliveryCheckout(directory: string, baseCommit?: string) {
   const checkout = await inspectGitCheckout(directory);
-  return { ...checkout, changedPaths: await inspectGitStatusPaths(checkout.root) };
+  return { ...checkout, ...(await inspectGitDeliveryStatus(checkout.root, baseCommit)) };
 }
 
 /** A coordinator may be a checkout itself. Never recurse or follow directory links. */

@@ -263,6 +263,152 @@ describe('resumeProbe command', () => {
     }
   }, 60_000);
 
+  it('checks each sibling delivery against its own Git history without treating a clean tree as delivery', async () => {
+    const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-implementation-'));
+    try {
+      const git = (cwd: string, ...args: string[]) => {
+        const result = spawnSync(
+          'git',
+          ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', ...args],
+          {
+            cwd,
+            encoding: 'utf8',
+          },
+        );
+        expect(result.status, result.stderr).toBe(0);
+        return result.stdout.trim();
+      };
+      const repositories = [];
+      for (const name of ['backend', 'frontend']) {
+        const cwd = path.join(workspace, name);
+        await fs.mkdir(cwd);
+        git(cwd, 'init', '-q', '-b', 'main');
+        git(cwd, 'commit', '-qm', name, '--allow-empty');
+        const baseCommit = git(cwd, 'rev-parse', 'HEAD');
+        const file = name + ' api.ts';
+        await fs.writeFile(path.join(cwd, file), name);
+        git(cwd, 'add', '--', file);
+        git(cwd, 'commit', '-qm', 'deliver');
+        repositories.push({
+          path: path.relative(tmpDir, cwd),
+          role: 'implementation',
+          purpose: name,
+          paths: [file],
+          checks: [{ name: 'unit', result: 'passed', evidence: name + '.log' }],
+          baseCommit,
+          delivery: git(cwd, 'rev-parse', 'HEAD'),
+        });
+      }
+      const dir = path.join(tmpDir, '.comet/repository-plans/classic');
+      await fs.mkdir(dir, { recursive: true });
+      const file = path.join(dir, activeChange + '.yaml');
+      const save = () =>
+        fs.writeFile(
+          file,
+          stringify({
+            schema: 'comet.repository-plan.v1',
+            workflow: 'classic',
+            change: activeChange,
+            repositories,
+          }),
+        );
+      await save();
+      const inspect = (...paths: string[]) => {
+        const output = runCli(tmpDir, [
+          'workflow',
+          'workspace',
+          '.',
+          '--delivery',
+          'classic/' + activeChange,
+          ...paths.flatMap((ref) => ['--repository', ref]),
+          '--json',
+        ]);
+        expect(output.status, output.stderr).toBe(0);
+        return JSON.parse(output.stdout).delivery;
+      };
+      const [api, web] = repositories;
+      expect(
+        inspect().repositories.every((row: { observed: unknown }) => row.observed === null),
+      ).toBe(true);
+      expect(inspect(api.path)).toMatchObject({
+        uninspected: [web.path],
+        repositories: [
+          {
+            observed: {
+              head: api.delivery,
+              committed: { plannedChanges: api.paths, otherChanges: [] },
+            },
+            remaining: [],
+          },
+        ],
+      });
+      const pendingDir = path.resolve(tmpDir, api.path, 'src');
+      await fs.mkdir(pendingDir);
+      const pending = Array.from({ length: 20 }, (_, i) => 'src/pending-' + i + '.ts');
+      await Promise.all(
+        pending.map((ref) => fs.writeFile(path.resolve(tmpDir, api.path, ref), 'pending')),
+      );
+      api.paths.push('src/');
+      await save();
+      const command = [
+        'workflow',
+        'workspace',
+        '.',
+        '--delivery',
+        'classic/' + activeChange,
+        '--repository',
+        api.path,
+      ];
+      const brief = runCli(tmpDir, command);
+      expect(brief.status, brief.stderr).toBe(0);
+      expect(brief.stdout).toContain('20 paths (use --json for the full list)');
+      expect(brief.stdout).toContain('Uninspected checkouts: ' + web.path);
+      const full = JSON.parse(runCli(tmpDir, [...command, '--json']).stdout);
+      expect(full.repositories[0]).not.toHaveProperty('committed');
+      expect(full.repositories[0]).not.toHaveProperty('plannedChanges');
+      expect(full.repositories[0]).not.toHaveProperty('otherChanges');
+      expect(full.delivery.repositories[0].observed).toMatchObject({
+        plannedChanges: pending.sort(),
+        committed: { missingPaths: ['src/'] },
+      });
+      await Promise.all(pending.map((ref) => fs.unlink(path.resolve(tmpDir, api.path, ref))));
+      api.paths.pop();
+      web.delivery = api.delivery;
+      await save();
+      expect(inspect(api.path, web.path).repositories).toMatchObject([
+        { remaining: [] },
+        { remaining: ['review-delivery'] },
+      ]);
+      const cwd = path.resolve(tmpDir, web.path);
+      web.delivery = git(cwd, 'rev-parse', 'HEAD');
+      web.paths.push('missing.ts');
+      await save();
+      expect(inspect(web.path).repositories[0]).toMatchObject({
+        observed: { committed: { missingPaths: ['missing.ts'] } },
+        remaining: ['review-delivery'],
+      });
+      web.paths.pop();
+      await fs.writeFile(path.join(cwd, 'extra.ts'), 'unrelated');
+      git(cwd, 'add', '--', 'extra.ts');
+      git(cwd, 'commit', '-qm', 'separate change');
+      await save();
+      expect(inspect(web.path).repositories[0]).toMatchObject({
+        observed: { committed: { otherChanges: ['extra.ts'] } },
+        remaining: ['review-unplanned', 'review-delivery'],
+      });
+      web.baseCommit = api.baseCommit;
+      web.delivery = git(cwd, 'rev-parse', 'HEAD');
+      await save();
+      expect(inspect(web.path).repositories[0]).toMatchObject({
+        observed: { head: web.delivery, committed: null },
+        remaining: ['review-delivery'],
+      });
+      expect(git(cwd, 'status', '--porcelain')).toBe('');
+    } finally {
+      await fs.rm(workspace, { recursive: true, force: true });
+    }
+  }, 60_000);
+
   it('lists direct repositories and only inspects explicit deeper paths without activating them', async () => {
     const broken = path.join(tmpDir, 'unavailable');
     await fs.mkdir(broken);

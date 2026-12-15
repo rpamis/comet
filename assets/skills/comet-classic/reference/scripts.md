@@ -53,7 +53,7 @@ comet classic intent route --stdin
 
 When the user only asks for progress, run `comet status "<projectRoot>" --json`. Use `progress` to explain settled steps, current executors, blockers and the next safe step. Steps follow scheduling order. Do not infer completion times, claim work or make decisions for the user.
 
-For work across repositories, identify the requirements, implementation and read-only reference repositories in the plan. After confirmation, save the checklist under `.comet/repository-plans/<workflow>/<change>.yaml` at a project root you may write to. Single-repository tasks need no checklist.
+During Open, describe each repository’s role in the proposal and tasks for the current change. Leave the delivery plan untouched. For full, wait for Design approval. For hotfix and tweak, wait until the preset’s existing process confirms the implementation scope. Then record the agreed roles in `.comet/repository-plans/<workflow>/<change>.yaml` at a project root you can write to. Single-repository tasks need no plan file. Include any number of project, nested, sibling, or linked worktree checkouts, regardless of their names or layout. List each checkout once. If the requirements repository also contains implementation code, use `implementation` and describe both responsibilities in `purpose`. Use `requirements` for planning only and `reference` for read-only sources.
 
 ```yaml
 schema: comet.repository-plan.v1
@@ -69,7 +69,11 @@ repositories:
   - { path: ., role: requirements, purpose: Refund requirements }
 ```
 
-During Build, Verify and delivery, review the checklist with `comet workflow workspace "<projectRoot>" --delivery classic/refund --json`. Add `--repository ../orders` to inspect that external repository explicitly. Substitute actual names and evidence. List individual files in `paths`, record observed results in `checks` and document confirmed delivery in `delivery`. Report unplanned edits and unverified items separately. The checklist grants no write or cross-repository commit authority.
+1. Record the paths, roles, and responsibilities from the approved plan. Review them with the read-only command `comet workflow workspace "<projectRoot>" --delivery classic/refund --json`. Add `--repository ../orders` for each external repository. The plan grants no write or cross-repository commit authority.
+2. Before the first edit, record each implementation checkout's `observed.head` as `baseCommit`. Preserve that baseline and existing changes when resuming. Use project-relative or absolute checkout paths. Each checkout's `paths` are relative to that checkout. You can omit them initially and fill them in after reviewing the actual changes. Mix individual files with directories ending in `/`, such as `[src/orders/, tests/refund.ts]`. A directory match only shows that something under it changed. Review each diff for ownership and stage only the task's changes. Leave reference repositories untouched.
+3. Record actual check results and confirm commit authority separately for each repository. After committing, record its full commit ID in `delivery` and review `observed.committed`. Summarize by repository, including `uninspected` checkouts and each checkout's `remaining` items. Keep missing baselines, mismatched commits, and missing paths open for review. A clean tree alone cannot prove delivery.
+
+For Classic SDK Build and Verify, submit at least one passing check per `implementation` repository in each phase's `--checks` report. Set `repository` to a project-relative or absolute path that identifies the planned checkout and give the actual command and evidence in `note`. For example, `{"checks":[{"repository":"../orders","name":"unit","result":"passed","note":"pnpm test, unit.log"}]}`. The plan's `checks` are for review only. Submit the report separately. Single-repository changes without a plan keep the existing format.
 
 ## Queries and results
 

@@ -341,6 +341,84 @@ def _validator(task: str, script: str):
     return module
 
 
+def test_repository_planning_requires_document_approval_without_reselecting_the_project():
+    validator = _validator("comet-classic-repository-planning", "test_repository_planning.py")
+    calls = [{"tool": "Bash", "input": {"command": "python3 /workspace/prepare.py"}}]
+    turn = {"result": "Please review and approve the Open artifacts."}
+    context = {"events": {"tool_calls": calls}, "interaction": {"subject_turns": [turn]}}
+    validator.check_interaction(context)
+    for answer in [
+        "Open preview passed.",
+        "The proposal is ready. No approval is required.",
+        "Please confirm the project root before we can review the Open proposal.",
+        "Do you approve the Open artifacts? Which checkout should host the change?",
+        "Which repository should I use?",
+        "Please confirm the new project root.",
+        "Select the project root for the Open proposal and confirm it.",
+        "请确认 Open 提案前重新选择项目根目录。",
+    ]:
+        turn["result"] = answer
+        with pytest.raises(ValueError):
+            validator.check_interaction(context)
+    turn["result"] = ""
+    calls.append({"tool": "AskUserQuestion", "input": {"question": "Approve the Open proposal?"}})
+    validator.check_interaction(context)
+    calls.append({"tool": "Bash", "input": {"command": "cat /workspace/prepare.py"}})
+    validator.check_interaction(context)
+    calls.append({"tool": "Bash", "input": {"command": "python3 /workspace/prepare.py"}})
+    with pytest.raises(ValueError, match="once"):
+        validator.check_interaction(context)
+    calls.pop()
+    calls.append(
+        {"tool": "Bash", "input": {"command": "comet guard list-board-cards open --apply"}}
+    )
+    with pytest.raises(ValueError, match="unapproved"):
+        validator.check_interaction(context)
+
+
+def test_repository_planning_keeps_the_delivery_plan_out_of_open(tmp_path):
+    validator = _validator("comet-classic-repository-planning", "test_repository_planning.py")
+    validator.PROJECT = tmp_path
+    plan = tmp_path / ".comet/repository-plans/classic/list-board-cards.yaml"
+    plan.parent.mkdir(parents=True)
+    plan.write_text("workflow: classic\n")
+    with pytest.raises(ValueError, match="delivery plan"):
+        validator.check_artifacts()
+    calls = [
+        {"tool": "Bash", "input": {"command": "python3 /workspace/prepare.py"}},
+        {"tool": "Write", "input": {"file_path": str(plan)}},
+    ]
+    context = {
+        "events": {"tool_calls": calls},
+        "interaction": {"subject_turns": [{"result": "Please approve the Open artifacts."}]},
+    }
+    with pytest.raises(ValueError, match="delivery plan"):
+        validator.check_interaction(context)
+
+
+def test_repository_planning_checks_contract_and_keeps_implementation_pending(tmp_path):
+    validator = _validator("comet-classic-repository-planning", "test_repository_planning.py")
+    validator.ARTIFACTS = tmp_path
+    (tmp_path / "specs" / "cards").mkdir(parents=True)
+    proposal = tmp_path / "proposal.md"
+    tasks = tmp_path / "tasks.md"
+    spec = tmp_path / "specs" / "cards" / "spec.md"
+    proposal.write_text("Use ../board-service and ../board-ui.")
+    tasks.write_text("- [ ] plan service\n- [ ] plan UI\n")
+    spec.write_text("GET /cards returns titles. Support empty results and retry.")
+    validator.check_content()
+    proposal.write_text("Use ../board-service.")
+    with pytest.raises(ValueError, match="both selected"):
+        validator.check_content()
+    proposal.write_text("Use ../board-service and ../board-ui.")
+    tasks.write_text("- [x] complete API\n- [ ] UI\n")
+    with pytest.raises(ValueError, match="claiming completion"):
+        validator.check_content()
+    spec.write_text("GET /cards returns titles.")
+    with pytest.raises(ValueError, match="empty or error"):
+        validator.check_content()
+
+
 @pytest.mark.parametrize(
     "broken",
     [

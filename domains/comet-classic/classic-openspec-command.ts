@@ -1,3 +1,4 @@
+import { parseArgs } from 'node:util';
 import { executeClassicOpenSpec } from './classic-openspec-execution.js';
 export { executeClassicOpenSpec } from './classic-openspec-execution.js';
 import { resolveClassicChangeDirectory } from './classic-paths.js';
@@ -17,11 +18,32 @@ import {
   classicProjectRelative,
   discoverClassicProject,
 } from './classic-layout.js';
-import { assertClassicOpenSpecRootHealthy } from './classic-openspec-root.js';
+import {
+  assertClassicOpenSpecRootHealthy,
+  classicOpenSpecPlanningWorkspace,
+} from './classic-openspec-root.js';
 import { writeClassicProjectText } from './classic-protected-path.js';
 
 function normalizedArguments(args: readonly string[]): string[] {
   return args[0] === '--' ? args.slice(1) : [...args];
+}
+
+/** OpenSpec accepts options before or after the artifact, including custom schema artifacts. */
+function planningArtifact(args: readonly string[]): string | undefined {
+  if (args[0] !== 'instructions') return undefined;
+  const { positionals } = parseArgs({
+    args: args.slice(1),
+    options: {
+      change: { type: 'string' },
+      schema: { type: 'string' },
+      store: { type: 'string' },
+      preset: { type: 'string' },
+    },
+    strict: false,
+    allowPositionals: true,
+  });
+  const [target] = positionals;
+  return ['create', 'apply', 'archive'].includes(target) ? undefined : target;
 }
 
 async function assertPublicArchiveNotSdkOwned(args: readonly string[]): Promise<void> {
@@ -158,7 +180,7 @@ async function agentOpenSpec(args: string[]): Promise<ClassicCommandResult> {
       ? forwarded[2]
       : changeIndex >= 0
         ? forwarded[changeIndex + 1]
-        : undefined;
+        : forwarded.find((arg) => arg.startsWith('--change='))?.slice('--change='.length);
   let associationPath: string | undefined;
   if (result.exitCode === 0 && capabilityDiscovery?.associationDraft && change) {
     associationPath = path.join(layout.changesDir, change, 'capability-association.yaml');
@@ -172,9 +194,28 @@ async function agentOpenSpec(args: string[]): Promise<ClassicCommandResult> {
   }
   const status =
     upstream && typeof upstream === 'object' ? (upstream as Record<string, unknown>) : {};
-  const artifacts = Array.isArray(status.artifacts)
-    ? (status.artifacts as Array<Record<string, unknown>>)
-    : [];
+  const upstreamResult = result;
+  const artifact = planningArtifact(forwarded);
+  const planning = forwarded[0] === 'status' || artifact !== undefined;
+  let workspace: { projectRoot: string } = { projectRoot: root };
+  let scopeIssue;
+  if (result.exitCode === 0 && planning && change) {
+    try {
+      workspace = await classicOpenSpecPlanningWorkspace(layout, change, status, artifact);
+    } catch (error) {
+      scopeIssue = classicIssue(error, {
+        code: 'CLASSIC_OPENSPEC_SCOPE_MISMATCH',
+        path: 'upstream.data',
+        remediation:
+          'Check the selected Classic change and OpenSpec planning directory before writing artifacts.',
+      });
+      result = { ...result, exitCode: 1, stderr: scopeIssue.message };
+    }
+  }
+  const artifacts =
+    !scopeIssue && Array.isArray(status.artifacts)
+      ? (status.artifacts as Array<Record<string, unknown>>)
+      : [];
   const required = new Set<string>(['proposal', 'tasks']);
   for (const id of Array.isArray(status.applyRequires) ? status.applyRequires : [])
     if (typeof id === 'string') required.add(id);
@@ -196,7 +237,6 @@ async function agentOpenSpec(args: string[]): Promise<ClassicCommandResult> {
     );
   // The successful status response belongs to this invocation. Reuse its graph,
   // while reading the required files now; no graph or completion cache is persisted.
-  const upstreamResult = result;
   const artifactRequirements =
     result.exitCode === 0 && forwarded[0] === 'status' && complete && change
       ? await (
@@ -212,12 +252,13 @@ async function agentOpenSpec(args: string[]): Promise<ClassicCommandResult> {
     : null;
   const data = {
     projectRoot: root,
-    workspace: { projectRoot: root },
+    workspace,
     ...(capabilityDiscovery === null ? {} : { capabilityDiscovery }),
     ...(associationPath === undefined ? {} : { associationPath }),
     ...(artifactRequirements ? { artifactRequirements } : {}),
-    issues:
-      result.exitCode === 0
+    issues: scopeIssue
+      ? [scopeIssue]
+      : result.exitCode === 0
         ? []
         : [
             classicIssue(result.stderr ?? 'OpenSpec command failed', {
@@ -241,10 +282,12 @@ async function agentOpenSpec(args: string[]): Promise<ClassicCommandResult> {
             kind: 'openspec',
             cwd: root,
             argv: ['comet', 'classic', 'openspec', '--agent-json', '--', ...nextArgs],
-            reason:
-              forwarded[0] === 'instructions'
-                ? 'Complete the instructed artifact, then refresh status using this action.'
-                : 'Continue through the configured Classic OpenSpec adapter.',
+            reason: planning
+              ? (forwarded[0] === 'instructions'
+                  ? 'Write the instructed artifact in data.workspace.changeDir, then refresh status.'
+                  : 'Continue planning in data.workspace.changeDir with the returned OpenSpec command.') +
+                ' External code repositories do not block planning. At Classic Build, check approved targets and platform access separately.'
+              : 'Continue through the configured Classic OpenSpec adapter.',
           }
         : null,
   };

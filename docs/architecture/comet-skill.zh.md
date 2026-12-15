@@ -78,7 +78,10 @@ flowchart LR
     Probe --> Project[projectRoot 定位配置和选择]
     Project --> View[workflow workspace 只读查看仓库]
     Plan[按工作流和 change 保存的仓库清单] --> View
-    View -->|显式查看交付| Delivery[分仓核对改动、检查与待办]
+    View -->|显式查看交付| Delivery[分仓核对工作区、提交与待办]
+    Project -->|Classic Open| Planning[在 OpenSpec change 中写需求产物]
+    Plan -->|实施仓路径| Reports[Classic SDK 逐仓核对 Build 和 Verify 报告]
+    Planning -->|沿用同一个 Run 和批准流程| Reports
     Project --> Confirm[核对原流程和确认要求]
     Confirm --> Execution[按 resume.projectRoot 或 Runtime 续行执行]
 ```
@@ -87,7 +90,9 @@ flowchart LR
 
 运行 `comet workflow workspace <启动目录> --json` 查看配置、当前选择、项目本身和直接子目录中的 Git 检出。自动发现时，Git 元数据损坏的检出列入 `unavailable`，其他检出仍可查看。可重复指定 `--repository frontend --repository services/api` 只查指定检出，相对路径从解析出的项目根目录计算。显式指定的路径必须是可读取的检出根。
 
-需要跨仓交付时，按[仓库清单](../../domains/workflow-contract/repository-plan.ts)在项目根目录写入 `.comet/repository-plans/<workflow>/<change>.yaml`。先确认参与仓库、每个仓库的用途和文件范围。单仓流程可省略。以下示例把需求留在当前项目，代码改在明确指定的兄弟仓，协议仓只读。
+Classic 的 [OpenSpec 适配器](../../domains/comet-classic/classic-openspec-command.ts)在 `--agent-json` 模式下完整保留上游响应。[规划目录校验](../../domains/comet-classic/classic-openspec-root.ts)核对当前 change、配置路径、上游编辑范围和产物输出。`instructions` 的产物名可放在选项之前或之后。`create`、`apply` 和 `archive` 保持上游操作语义。Open 阶段按 `data.workspace.changeDir` 写产物。即使 `actionContext.allowedEditRoots` 只有需求项目的 `docs`，也可以为其他仓库规划工作。实施时分别核对方案、用户授权和平台访问权限。OpenSpec 的编辑范围不扩大，原 change 和 Run 不迁移。
+
+需要跨仓交付时，按[仓库清单](../../domains/workflow-contract/repository-plan.ts)在项目根目录写入 `.comet/repository-plans/<workflow>/<change>.yaml`。Classic Open 只在提案和任务中记录分工。full 在 Design 获批后、预设在原流程确认实施范围后再写清单，Agent 随实施补齐文件范围。单仓流程可省略。清单按检出目录区分目标，支持当前项目、子仓、同级仓、关联工作树和绝对路径。需求仓也承接实现时，只需把它列为 `implementation` 并在 `purpose` 写清职责。以下示例把需求留在当前项目，代码改在明确指定的兄弟仓，协议仓只读。
 
 ```yaml
 schema: comet.repository-plan.v1
@@ -98,12 +103,16 @@ repositories:
   - path: ../orders
     role: implementation
     purpose: 退款接口
-    paths: [src/refund.ts]
+    paths: [src/refund/, tests/refund.ts]
     checks: [{ name: unit, result: passed, evidence: unit.log }]
   - { path: contracts, role: reference, purpose: 支付协议 }
 ```
 
-Build、Verify 和交付时使用 `comet workflow workspace . --delivery native/refund --json` 查看清单。省略 `native/refund` 时读取当前选择。Classic 使用 `classic/<change>`。项目外的仓库要显式加 `--repository ../orders`。计划路径按仓库根目录逐文件填写。检查结果可为 `passed`、`failed`、`blocked` 或 `not-run`，已确认的交付可写入 `delivery`。Git 观察只显示当前工作区中计划内外的路径，不能判断作者或验证日志真伪。缺少检查证据、清单不可用、参考仓有改动等情况须单独核对。清单不授予写入或交付权限。
+Build、Verify 和交付时使用 `comet workflow workspace . --delivery native/refund --json` 查看清单。省略 `native/refund` 时读取当前选择。Classic 使用 `classic/<change>`。项目外仓库显式加 `--repository ../orders`，可重复指定。本次没有检查到的仓库列入 `uninspected`。清单不授予写入或交付权限。
+
+- 实施前把该仓的 `observed.head` 记为 `baseCommit`，恢复时保留原基线。按仓库相对路径填写 `paths`。用结尾的 `/` 表示整个目录，其他条目精确匹配文件。`src/refund/` 能匹配子目录内的文件，不会命中 `src/refund-old.ts`。只要目录下有净变更就算命中该范围，必须单独核实的文件应同时逐项声明。目录命中不能证明每个文件的归属或完成情况。文本输出按终端宽度汇总长列表，`--json` 保留完整明细。
+- 清单中的检查结果可为 `passed`、`failed`、`blocked` 或 `not-run`。Classic SDK 的 [检查报告入口](../../domains/comet-classic/classic-sdk-application.ts)在 Build 和 Verify 分别核对当前计划的 `implementation` 仓。每仓至少提交一条带 `repository`、`name`、`result: passed` 和实际命令与证据 `note` 的结果。报告可用项目相对路径或绝对路径指向同一检出，存入原 SDK 报告时在检查名称前标明仓库。清单中的检查记录不能替代阶段报告。复用原 Build 回执时只比较已接受的结果。
+- 经授权提交后，将该仓完整提交 ID 填入 `delivery`。[Git 观察](../../platform/process/git.ts)分别返回当前工作区和从该仓基线到当前 HEAD 的净变更。`observed.committed` 将路径分为计划内、计划外和缺失三组。基线丢失或不属于当前历史时返回 `null`，保留工作区观察。即使工作区干净，缺少有效提交或计划文件时仍须核对 `remaining`。Git 不能判断作者、验证日志真伪或确认远端交付。Classic 的 `complete-delivery` 仍只核对选中项目的归档交付。
 
 [工作区查询](../../domains/comet-entry/workflow-workspace.ts)通过 [Git 本地元数据](../../platform/paths/git-checkouts.ts)区分普通仓库、关联工作树和子模块，返回检出根、分支、共用 Git 目录和项目配置是否存在。共用 Git 目录相同的工作树属于同一仓库。查询不进入子仓的 Comet 流程，不选择、绑定、提交或交付代码。
 

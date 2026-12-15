@@ -634,6 +634,7 @@ export async function classicSdkVerifyGuard(options: {
           (() => {
             throw new Error('Classic Verify requires --checks <checks-json-file>');
           })(),
+        change,
       )
     : {};
   if (argv?.length)

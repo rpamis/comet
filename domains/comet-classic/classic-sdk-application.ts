@@ -35,8 +35,15 @@ import {
 import { normalizeWorkflowRelativePath } from '../workflow-contract/project-config.js';
 import {
   inspectProtectedProjectPath,
+  protectedProjectFileExists,
   readProtectedProjectFile,
 } from '../workflow-contract/protected-project-path.js';
+import {
+  readRepositoryPlan,
+  repositoryCheckoutRef,
+  repositoryPlanFile,
+  sameRepositoryCheckout,
+} from '../workflow-contract/repository-plan.js';
 import { archivedClassicDocumentRef } from './classic-archive-annotation.js';
 import {
   classicArchivedRequirementsProblems,
@@ -2260,7 +2267,11 @@ export function assertClassicAgentCheckReports(output: {
     );
   }
 }
-export async function readClassicAgentCheckReports(projectRoot: string, ref: string) {
+export async function readClassicAgentCheckReports(
+  projectRoot: string,
+  ref: string,
+  change?: string,
+) {
   const value = JSON.parse(
     (
       await readFileRaceSafe(path.resolve(projectRoot, ref), Number.MAX_SAFE_INTEGER, {
@@ -2272,6 +2283,7 @@ export async function readClassicAgentCheckReports(projectRoot: string, ref: str
       name: string;
       result: string;
       note?: string;
+      repository?: string;
     }>;
     checksReason?: string;
   };
@@ -2289,15 +2301,54 @@ export async function readClassicAgentCheckReports(projectRoot: string, ref: str
         typeof check.name !== 'string' ||
         typeof check.result !== 'string' ||
         (check.note !== undefined && typeof check.note !== 'string') ||
-        Object.keys(check).some((key) => !['name', 'result', 'note'].includes(key)),
+        (check.repository !== undefined &&
+          (typeof check.repository !== 'string' ||
+            !check.repository.trim() ||
+            /[\r\n]/u.test(check.repository) ||
+            check.repository.includes('\0') ||
+            !check.note?.trim())) ||
+        Object.keys(check).some((key) => !['name', 'result', 'note', 'repository'].includes(key)),
     )
   )
     throw new Error(
-      'Classic checks file must contain checks with name/result/note and optional checksReason',
+      'Classic checks require name/result. For a repository check include the planned repository path and a note with the command and evidence.',
     );
   assertClassicAgentCheckReports(value);
+  // Only new Build and Verify outcomes use the current implementation plan.
+  // Replays and archive repairs are bound to their original accepted scope.
+  if (change !== undefined) {
+    const file = repositoryPlanFile('classic', change);
+    const repositories = (await protectedProjectFileExists(projectRoot, file, {
+      label: 'Classic repository plan',
+    }))
+      ? (await readRepositoryPlan(projectRoot, 'classic', change)).repositories
+      : [];
+    const targets = repositories
+      .filter((repo) => repo.role === 'implementation')
+      .map((repo) => repo.path);
+    const pending = new Set(targets);
+    for (const check of value.checks) {
+      const { repository } = check;
+      if (repository === undefined) continue;
+      const target = targets.find((ref) => sameRepositoryCheckout(projectRoot, ref, repository));
+      if (!target)
+        throw new Error(
+          `Classic check repository is not an implementation target in ${file}: ${repository}`,
+        );
+      if (check.result === 'passed') pending.delete(target);
+    }
+    if (pending.size)
+      throw new Error(
+        `Classic requires a passing check with repository and note for: ${[...pending].join(', ')}`,
+      );
+  }
+  // Project the checkout into the existing SDK v2 report without changing pinned Run definitions.
   return {
-    checks: value.checks,
+    checks: value.checks.map(({ repository, ...check }) =>
+      repository
+        ? { ...check, name: `[${repositoryCheckoutRef(projectRoot, repository)}] ${check.name}` }
+        : check,
+    ),
     ...(value.checksReason === undefined ? {} : { checksReason: value.checksReason }),
   };
 }

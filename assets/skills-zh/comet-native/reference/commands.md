@@ -12,7 +12,7 @@ Runtime 不再以 PID、进程创建身份或线程绑定决定恢复。进程�
 
 用户只问进度时，运行 `comet status "<projectRoot>" --json`，从 `progress` 说明已处理步骤、当前执行者、阻塞和下一步。步骤按调度顺序排列，不能推断完成时间。不要为回答进度领取任务或替用户决定。
 
-涉及多个仓库时，在方案中列出需求、实施和只读参考仓。经确认后，在有权写入的项目根目录用 `.comet/repository-plans/<workflow>/<change>.yaml` 保存清单。单仓任务无需创建清单。
+涉及多仓时，按实际任务确认各仓职责。由 Agent 在有权写入的项目根目录用 `.comet/repository-plans/<workflow>/<change>.yaml` 保存清单。单仓任务无需创建清单。仓库数量、名称和层级不限，可混用当前项目、子仓、同级仓和独立工作树。每个检出只写一次。需求仓也实施代码时用 `implementation`，在 `purpose` 中写明两种职责。纯需求仓用 `requirements`，只读仓用 `reference`。
 
 ```yaml
 schema: comet.repository-plan.v1
@@ -28,7 +28,9 @@ repositories:
   - { path: ., role: requirements, purpose: Refund requirements }
 ```
 
-Build、Verify 和交付时用 `comet workflow workspace "<projectRoot>" --delivery native/refund --json` 核对。项目外仓库另加 `--repository ../orders` 单独查看。把示例中的名称和证据换成实际值，`paths` 逐文件列出，`checks` 只记录实际结果，`delivery` 记录已确认的交付。分别报告未计划的改动和未验证项。清单不授予写入或跨仓提交权限。
+1. 先按已确认的方案记录路径、角色和职责。使用 `comet workflow workspace "<projectRoot>" --delivery native/refund --json` 只读核对。项目外仓库显式加 `--repository ../orders`，可重复指定。清单不授予写入或跨仓提交权限。
+2. 首次改动前把各实施仓的 `observed.head` 记为该仓的 `baseCommit`，恢复时保留原基线和已有改动。路径以选定的项目根为基准，可用绝对路径。清单中的 `paths` 则相对于各仓，开始时可省略，实施后由 Agent 核对并补齐。可以混用文件和以斜杠结尾的目录，如 `[src/orders/, tests/refund.ts]`。目录命中只说明该范围内有改动。逐项检查差异和归属，不整目录提交。只读参考仓不写入。
+3. 记录各仓实际检查结果，逐仓核对提交授权。提交后把该仓的完整提交 ID 记为 `delivery`，再查 `observed.committed`。按仓概括结果，报告 `uninspected` 中未检查的仓库和每仓的 `remaining`。基线缺失、提交不符或路径遗漏时保留待办。工作区干净不能证明已交付。
 
 ### 任务结果回报
 

@@ -38,7 +38,11 @@ it.each(['full', 'hotfix', 'tweak'] as const)(
   },
 );
 
-async function checkClassicBuild(profile: 'hotfix' | 'tweak', interrupt: boolean) {
+async function checkClassicBuild(
+  profile: 'hotfix' | 'tweak',
+  interrupt: boolean,
+  multiRepo = false,
+) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'classic-agent-checks-'));
   roots.push(root);
   await prepareClassicLegacyProject(root);
@@ -113,6 +117,53 @@ async function checkClassicBuild(profile: 'hotfix' | 'tweak', interrupt: boolean
     }),
   );
   const completion = ['state', 'complete-build', 'demo', '--checks', 'checks.json'];
+  const reports = ['../api', '../web'].map((repository) => ({
+    repository,
+    name: 'unit',
+    result: 'passed',
+    note: 'pnpm test exited 0',
+  }));
+  const submit = (checks: unknown[]) =>
+    fs.writeFile(path.join(root, 'checks.json'), JSON.stringify({ checks }));
+  const planFile = path.join(root, '.comet/repository-plans/classic/demo.yaml');
+  if (multiRepo) {
+    await fs.mkdir(path.dirname(planFile), { recursive: true });
+    await fs.writeFile(
+      planFile,
+      JSON.stringify({
+        schema: 'comet.repository-plan.v1',
+        workflow: 'classic',
+        change: 'demo',
+        repositories: [
+          { path: '.', role: 'requirements', purpose: 'Requirements' },
+          ...reports.map(({ repository }) => ({
+            path: repository,
+            role: 'implementation',
+            purpose: 'Code',
+          })),
+          { path: '../docs', role: 'reference', purpose: 'Reference' },
+        ],
+      }),
+    );
+    for (const checks of [
+      [{ name: 'unit', result: 'passed' }],
+      reports.slice(0, 1),
+      [reports[0], { ...reports[0], repository: path.resolve(root, '../api') }],
+      [reports[0], { ...reports[1], result: 'not-run' }],
+      [reports[0], { ...reports[1], note: '' }],
+      [...reports, { ...reports[0], repository: '../docs' }],
+      [...reports, { ...reports[0], repository: '../unknown' }],
+    ]) {
+      await submit(checks);
+      const refused = await cli(...completion);
+      expect(refused.exitCode, JSON.stringify(checks)).not.toBe(0);
+      expect((await inspectClassicSdkRun(root, 'demo')).run).toEqual(before);
+    }
+    await submit([
+      { ...reports[0], repository: path.resolve(root, '../api') },
+      { ...reports[1], repository: '../web/.' },
+    ]);
+  }
   if (interrupt) {
     const { run, runtime } = await inspectClassicSdkRun(root, 'demo');
     const action = run.actions.find(({ stepId }) => stepId === profile + '.build.execute')!;
@@ -137,25 +188,41 @@ async function checkClassicBuild(profile: 'hotfix' | 'tweak', interrupt: boolean
     profile + '.verify.run',
   );
   expect(completed.data.checksMode).toBe('agent');
+  if (multiRepo) {
+    const build = next.actions.find((a) => a.stepId === profile + '.build.execute');
+    expect(build?.outcome?.output).toMatchObject({
+      checks: [{ name: '[../api] unit' }, { name: '[../web] unit' }],
+    });
+  }
+  const savedPlan = multiRepo ? await fs.readFile(planFile) : null;
+  if (multiRepo) await fs.writeFile(planFile, 'invalid: changed after Build');
   const replayed = await cli(...completion);
   expect(replayed.exitCode, replayed.stderr).toBe(0);
   expect((await inspectClassicSdkRun(root, 'demo')).run).toEqual(next);
+  if (savedPlan) {
+    await submit(reports.slice(0, 1));
+    expect((await cli(...completion)).exitCode).not.toBe(0);
+    expect((await inspectClassicSdkRun(root, 'demo')).run).toEqual(next);
+    await fs.writeFile(planFile, savedPlan);
+  }
   const reportRef = 'docs/superpowers/reports/demo.md';
   await fs.mkdir(path.dirname(path.join(root, reportRef)), { recursive: true });
   await fs.writeFile(
     path.join(root, reportRef),
     '# Verification\nAll scoped acceptance items were reviewed.\n',
   );
-  const verified = await cli(
-    'guard',
-    'demo',
-    'verify',
-    '--report',
-    reportRef,
-    '--apply',
-    '--checks',
-    'checks.json',
-  );
+  const verify = () =>
+    cli('guard', 'demo', 'verify', '--report', reportRef, '--apply', '--checks', 'checks.json');
+  if (multiRepo) {
+    await submit(reports.slice(1));
+    expect((await verify()).exitCode).not.toBe(0);
+    expect((await inspectClassicSdkRun(root, 'demo')).run).toEqual(next);
+    await submit([
+      { ...reports[0], repository: '../api/.' },
+      { ...reports[1], repository: path.resolve(root, '../web') },
+    ]);
+  }
+  const verified = await verify();
   expect(verified.exitCode, verified.stderr).toBe(0);
   const final = (await inspectClassicSdkRun(root, 'demo')).run;
   expect((final.state as { phase: string }).phase).toBe('archive');
@@ -163,7 +230,15 @@ async function checkClassicBuild(profile: 'hotfix' | 'tweak', interrupt: boolean
   expect(final.actions.find((action) => action.status === 'pending')?.stepId).toBe(
     profile + '.archive.prepare',
   );
+  if (multiRepo) {
+    const verification = final.actions.find((a) => a.stepId === profile + '.verify.run');
+    expect(verification?.outcome?.output).toMatchObject({
+      checks: [{ name: '[../api] unit' }, { name: '[../web] unit' }],
+    });
+  }
 }
+it('requires separate Classic Build and Verify reports for every planned implementation checkout', () =>
+  checkClassicBuild('hotfix', false, true));
 it('continues a new Classic Run with platform check reports and rejects failed reports before claiming', () =>
   checkClassicBuild('hotfix', false));
 it('recovers an interrupted Classic Build claim through complete-build', () =>

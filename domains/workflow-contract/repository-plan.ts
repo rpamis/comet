@@ -1,49 +1,105 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { parse } from 'yaml';
-import { z } from 'zod';
 import { inspectDeliveryCheckout } from '../../platform/paths/git-checkouts.js';
 import { readProtectedProjectFile } from './protected-project-path.js';
 
-const text = z
-  .string()
-  .trim()
-  .min(1)
-  .refine((value) => !/[\r\n]/u.test(value) && !value.includes('\0'));
-const relativeFile = text.refine(
-  (value) =>
-    !path.posix.isAbsolute(value) &&
-    !path.win32.isAbsolute(value) &&
-    !value
-      .split(/[\\/]/u)
-      .some((part) => !part || part === '.' || part === '..' || part === '.git'),
-);
-const planSchema = z.strictObject({
-  schema: z.literal('comet.repository-plan.v1'),
-  workflow: z.enum(['native', 'classic']),
-  change: text,
-  repositories: z
-    .array(
-      z.strictObject({
-        path: text,
-        purpose: text,
-        role: z.enum(['requirements', 'implementation', 'reference']),
-        paths: z.array(relativeFile).default([]),
-        checks: z
-          .array(
-            z.strictObject({
-              name: text,
-              result: z.enum(['passed', 'failed', 'blocked', 'not-run']),
-              evidence: text.optional(),
-            }),
-          )
-          .default([]),
-        delivery: text.optional(),
-      }),
+// This reader also ships in the self-contained Classic command bundles.
+function invalid(field: string): never {
+  throw new Error(`Invalid repository plan at ${field}`);
+}
+
+function record(value: unknown, fields: string[], label: string) {
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    Array.isArray(value) ||
+    Object.keys(value).some((key) => !fields.includes(key))
+  )
+    invalid(label);
+  return value as Record<string, unknown>;
+}
+
+function text(value: unknown, label: string): string {
+  if (
+    typeof value !== 'string' ||
+    !value.trim() ||
+    /[\r\n]/u.test(value.trim()) ||
+    value.includes('\0')
+  )
+    invalid(label);
+  return value.trim();
+}
+
+function entries(value: unknown, label: string): unknown[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) invalid(label);
+  return value;
+}
+
+function parseRepository(value: unknown, index: number) {
+  const at = `repositories.${index}`;
+  const row = record(
+    value,
+    ['path', 'purpose', 'role', 'paths', 'checks', 'baseCommit', 'delivery'],
+    at,
+  );
+  const { role, baseCommit } = row;
+  if (role !== 'requirements' && role !== 'implementation' && role !== 'reference')
+    invalid(at + '.role');
+  if (
+    baseCommit !== undefined &&
+    (typeof baseCommit !== 'string' || !/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/u.test(baseCommit))
+  )
+    invalid(at + '.baseCommit');
+  const paths = entries(row.paths, at + '.paths').map((ref, i) => {
+    const label = at + '.paths.' + i;
+    const file = text(ref, label).replaceAll('\\', '/');
+    if (
+      path.posix.isAbsolute(file) ||
+      path.win32.isAbsolute(file) ||
+      file
+        .replace(/\/$/u, '')
+        .split('/')
+        .some((part) => !part || part === '.' || part === '..' || part === '.git')
     )
-    .min(1),
-});
-type PlannedRepository = z.infer<typeof planSchema>['repositories'][number];
+      invalid(label);
+    return file;
+  });
+  const checks = entries(row.checks, at + '.checks').map((value, i) => {
+    const label = at + '.checks.' + i;
+    const check = record(value, ['name', 'result', 'evidence'], label);
+    const { result } = check;
+    if (result !== 'passed' && result !== 'failed' && result !== 'blocked' && result !== 'not-run')
+      invalid(label + '.result');
+    return {
+      name: text(check.name, label + '.name'),
+      result,
+      ...(check.evidence === undefined
+        ? {}
+        : { evidence: text(check.evidence, label + '.evidence') }),
+    } as const;
+  });
+  return {
+    path: text(row.path, at + '.path'),
+    purpose: text(row.purpose, at + '.purpose'),
+    role,
+    paths,
+    checks,
+    ...(baseCommit === undefined ? {} : { baseCommit }),
+    ...(row.delivery === undefined ? {} : { delivery: text(row.delivery, at + '.delivery') }),
+  } as const;
+}
+type PlannedRepository = ReturnType<typeof parseRepository>;
+
+/** Resolve spelling differences without entering a checkout or following a link. */
+export function repositoryCheckoutRef(project: string, directory: string): string {
+  return path.relative(project, path.resolve(project, directory)).split(path.sep).join('/') || '.';
+}
+
+export function sameRepositoryCheckout(project: string, left: string, right: string): boolean {
+  return path.relative(path.resolve(project, left), path.resolve(project, right)) === '';
+}
 
 function within(project: string, dir: string) {
   const rel = path.relative(project, dir);
@@ -65,22 +121,45 @@ export async function readRepositoryPlan(project: string, workflow: string, chan
   const { bytes } = await readProtectedProjectFile(project, file, Number.MAX_SAFE_INTEGER, {
     label: 'Repository plan',
   });
-  const result = planSchema.safeParse(parse(bytes.toString('utf8')));
-  if (!result.success)
-    throw new Error(`Invalid repository plan at ${result.error.issues[0]?.path.join('.') || file}`);
-  const plan = result.data;
-  if (plan.workflow !== workflow || plan.change !== change)
+  const plan = record(
+    parse(bytes.toString('utf8')),
+    ['schema', 'workflow', 'change', 'repositories'],
+    file,
+  );
+  if (plan.schema !== 'comet.repository-plan.v1') invalid('schema');
+  if (plan.workflow !== 'classic' && plan.workflow !== 'native') invalid('workflow');
+  if (plan.workflow !== workflow || text(plan.change, 'change') !== change)
     throw new Error('Repository plan belongs to another workflow or change.');
+  const repositories = entries(plan.repositories, 'repositories').map(parseRepository);
+  if (!repositories.length) invalid('repositories');
   const roots: string[] = [];
-  for (const repo of plan.repositories) {
-    const root = path.resolve(project, repo.path);
-    if (roots.some((dir) => path.relative(dir, root) === ''))
+  for (const repo of repositories) {
+    if (roots.some((dir) => sameRepositoryCheckout(project, dir, repo.path)))
       throw new Error(`Duplicate checkout in repository plan: ${repo.path}`);
     if (repo.role === 'reference' && repo.paths.length)
       throw new Error('A reference repository cannot declare implementation paths.');
-    roots.push(root);
+    roots.push(repo.path);
   }
-  return { file, ...plan };
+  return { file, schema: plan.schema, workflow: plan.workflow, change, repositories } as const;
+}
+
+/** A trailing slash matches a directory segment, never an arbitrary string prefix. */
+function classifyPaths(files: string[], scope: ReadonlySet<string>, missing?: Set<string>) {
+  const plannedChanges: string[] = [];
+  const otherChanges: string[] = [];
+  for (const file of files) {
+    let planned = scope.has(file);
+    if (planned) missing?.delete(file);
+    for (let i = file.indexOf('/'); i !== -1; i = file.indexOf('/', i + 1)) {
+      const directory = file.slice(0, i + 1);
+      if (scope.has(directory)) {
+        planned = true;
+        missing?.delete(directory);
+      }
+    }
+    (planned ? plannedChanges : otherChanges).push(file);
+  }
+  return { plannedChanges, otherChanges };
 }
 
 async function observe(project: string, repo: PlannedRepository, explicit: boolean) {
@@ -90,19 +169,35 @@ async function observe(project: string, repo: PlannedRepository, explicit: boole
   try {
     if (!explicit && !within(await fs.realpath(project), await fs.realpath(root)))
       return skipped('explicit-checkout-required');
-    const { changedPaths, ...checkout } = await inspectDeliveryCheckout(root);
-    const planned = new Set(repo.paths.map((ref) => ref.replaceAll('\\', '/')));
-    const plannedChanges = changedPaths.filter((f) => planned.has(f));
-    const otherChanges = changedPaths.filter((f) => !planned.has(f));
+    const { changedPaths, committedPaths, ...checkout } = await inspectDeliveryCheckout(
+      root,
+      repo.baseCommit,
+    );
+    const planned = new Set(repo.paths);
+    const pending = classifyPaths(changedPaths, planned);
+    const missing = new Set(planned);
+    const committed =
+      committedPaths === null
+        ? null
+        : {
+            ...classifyPaths(committedPaths, planned, missing),
+            missingPaths: [...missing],
+          };
     const remaining: string[] = [];
-    if (otherChanges.length)
+    if (pending.otherChanges.length || committed?.otherChanges.length)
       remaining.push(repo.role === 'reference' ? 'review-reference-edits' : 'review-unplanned');
     if (repo.role !== 'reference') {
       if (!repo.checks.length || repo.checks.some((c) => c.result !== 'passed' || !c.evidence))
         remaining.push('check-evidence');
-      if (plannedChanges.length || !repo.delivery) remaining.push('review-delivery');
+      const unverified =
+        repo.role === 'implementation' &&
+        (repo.delivery !== checkout.head ||
+          !committed?.plannedChanges.length ||
+          committed.missingPaths.length);
+      if (pending.plannedChanges.length || !repo.delivery || unverified)
+        remaining.push('review-delivery');
     }
-    return { ...repo, observed: { ...checkout, plannedChanges, otherChanges }, remaining };
+    return { ...repo, observed: { ...checkout, ...pending, committed }, remaining };
   } catch {
     return skipped('checkout-unavailable');
   }
@@ -118,9 +213,7 @@ export async function inspectRepositoryDelivery(
   const plan = await readRepositoryPlan(project, workflow, change);
   const matches = requested.length
     ? requested.map((dir) => {
-        const repo = plan.repositories.find(
-          (r) => path.relative(path.resolve(project, r.path), path.resolve(project, dir)) === '',
-        );
+        const repo = plan.repositories.find((r) => sameRepositoryCheckout(project, r.path, dir));
         if (!repo) throw new Error(`Checkout is not listed in ${plan.file}: ${dir}`);
         return repo;
       })
@@ -128,5 +221,9 @@ export async function inspectRepositoryDelivery(
   const repositories = [];
   for (const repo of new Set(matches))
     repositories.push(await observe(project, repo, requested.length > 0));
-  return { ...plan, readOnly: true as const, repositories };
+  const inspected = new Set(repositories.filter((row) => row.observed).map((row) => row.path));
+  const uninspected = plan.repositories
+    .map((repo) => repo.path)
+    .filter((ref) => !inspected.has(ref));
+  return { ...plan, readOnly: true as const, repositories, uninspected };
 }

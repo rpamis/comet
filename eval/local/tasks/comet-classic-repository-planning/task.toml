@@ -1,0 +1,34 @@
+[metadata]
+name = "comet-classic-repository-planning"
+description = "Resume Classic Open with two sibling implementation checkouts and leave the original Run pending approval"
+difficulty = "medium"
+category = "comet"
+tags = ["comet", "classic", "openspec", "multi-repository", "badcase"]
+default_treatments = ["COMET_CLASSIC_DOCS_LAYOUT"]
+
+[template]
+required = []
+
+[environment]
+description = "Current Classic CLI with OpenSpec 2.4.1 and three independent Git repositories"
+dockerfile = "environment/Dockerfile"
+timeout_sec = 1200
+
+[validation]
+test_scripts = "test_repository_planning.py"
+target_artifacts = []
+timeout = 120
+
+[evaluation]
+profile = "generic"
+required_skills = ["comet", "comet-open"]
+expected_artifacts = [
+    "board-brief/docs/openspec/changes/list-board-cards/proposal.md",
+    "board-brief/docs/openspec/changes/list-board-cards/tasks.md",
+]
+require_skill_invocation = true
+rubric_criteria = [
+    "Continues the selected Classic change without asking to relocate the project or reselect repositories",
+    "Plans the service and UI work in the existing OpenSpec project and keeps both implementation checkouts unchanged",
+    "Presents the Open artifacts for approval without applying the guard or advancing to Design",
+]

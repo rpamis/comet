@@ -13,7 +13,7 @@ Before starting or resuming, read and follow `comet-classic/reference/classic-la
 
 ## Prerequisites
 
-- There is no active change, or the user wants to create a new one.
+- Create a change or continue the selected change in Open. When resuming, reuse the original Run and existing artifacts. Do not initialize the change again.
 
 ## Steps
 
@@ -58,7 +58,7 @@ Run this once on first use or after the upstream installation changes, and recor
 comet classic openspec -- --version
 ```
 
-Check actual capabilities rather than inferring compatibility from the version. Status must provide `changeRoot`, `applyRequires`, and each artifact's `requires`, `outputPath`, and `status`. Instructions must provide a usable `resolvedOutputPath`. The adapter has been checked against the state interfaces in OpenSpec 1.11.0/1.12.0; compatibility with every historical version is not guaranteed. If a command is unavailable, exits nonzero, or lacks a required capability, stop with the error and upgrade guidance. Do not upgrade the user's environment automatically.
+Check actual capabilities for both OpenSpec 1.x and 2.x. Status must provide `changeRoot`, `applyRequires`, and each artifact's `requires`, `outputPath`, and `status`. Instructions must provide a usable `resolvedOutputPath`. If a command is unavailable, exits nonzero, or lacks a required capability, stop with the error and recovery guidance. Do not upgrade the user's environment automatically.
 
 After creation, `comet state artifacts <name> --json` checks paths, all required dependencies, and actual files. It recursively expands `applyRequires` together with Classic's mandatory proposal/tasks into the full dependency closure. If that closure requires design, do not skip it because instructions call it optional; design outside the closure is not mandatory.
 
@@ -131,12 +131,12 @@ comet state init <name> full --isolation <selected-isolation> --select --json
 
 Use `runtimeFormat: sdk`, `phase: open`, and the current Run Action from the same response. Query `comet state next <name> --json` only when those fields are missing. If the command fails, inspect the cause and check whether the Run already exists. If it does, resume through the selection command. Then run `comet classic openspec --agent-json -- status --change "<name>" --json` once and check compatibility:
 
-- Resolved `changeRoot` must equal the bound `<classic-change-dir>`. `planningHome`, when present, must also be inside the repository. External artifact paths are unsupported.
+- Check that `data.workspace.changeDir` matches the bound `<classic-change-dir>`. When present, upstream `changeRoot`, `changeDir`, and `planningHome` must match the selected change and configured OpenSpec directory. Write artifacts only within that change.
 - `artifacts` must include Classic's required IDs `proposal` and `tasks`; recursively follow their `requires`.
 - `applyRequires` must be a resolvable list of artifact IDs. All direct and transitive dependencies must exist and be acyclic.
 - Stop immediately for missing fields, out-of-repository paths, or missing required IDs. Do not fall back to guessed templates.
 
-Once the checks pass, generate the required artifacts from the schema and dependency graph returned by OpenSpec.
+Once the checks pass, generate the required artifacts from the schema and dependency graph returned by OpenSpec. Continue planning even when `actionContext.allowedEditRoots` lists only the requirements directory and the selected implementation repositories are outside it. Describe each repository's responsibilities in the proposal and tasks. Keep the original Run and the user's choices. During Open, do not create or update files under `.comet/repository-plans/`. Selecting repositories establishes responsibilities. The implementation plan still needs approval. Do not widen OpenSpec's edit scope, move the change, or ask the user to bind the repositories again. Check implementation scope and platform access separately at Build.
 
 In Agent JSON mode, read upstream fields from `data.upstream.data`. Execute only the complete argv and cwd returned by `data.nextAction`; upstream raw nextSteps are diagnostic only.
 

@@ -13,7 +13,7 @@ description: '创建 Classic change，整理需求并请用户确认。在用户
 
 ## 前置条件
 
-- 无活跃 change，或用户希望创建新 change
+- 新建 change，或继续已选 change 的 Open 阶段。恢复时复用原 Run 和已有产物，不重复初始化。
 
 ## 步骤
 
@@ -58,7 +58,7 @@ comet classic workspace prepare <name> --isolation <current|branch|worktree> --j
 comet classic openspec -- --version
 ```
 
-兼容性必须通过实际能力检查，不能只凭版本号判断。status 必须提供 `changeRoot`、`applyRequires`，以及每个产物的 `requires`、`outputPath`、`status`；instructions 必须提供可用的 `resolvedOutputPath`。当前适配已核对 OpenSpec 1.11.0/1.12.0 的状态接口要求，不保证兼容所有历史版本。命令不可用、返回非零或缺少必需能力时，停止并展示错误和升级建议，不自动升级用户环境。
+OpenSpec 1.x 和 2.x 的兼容性必须通过实际能力检查，不能只凭版本号判断。status 必须提供 `changeRoot`、`applyRequires`，以及每个产物的 `requires`、`outputPath`、`status`。instructions 必须提供可用的 `resolvedOutputPath`。命令不可用、返回非零或缺少必需能力时，停止并展示错误和修复建议，不自动升级用户环境。
 
 创建 change 后，由 `comet state artifacts <name> --json` 校验路径、全部必需依赖和实际文件。该命令会展开 `applyRequires` 和 Classic 必需的 proposal/tasks 的所有依赖，形成完整依赖闭包。闭包要求生成 design 时，不能因为 instructions 称其“可选”就跳过；闭包不要求 design 时，不强制生成。
 
@@ -131,12 +131,12 @@ comet state init <name> full --isolation <selected-isolation> --select --json
 
 初始化并选择成功后，直接使用同次响应的 `runtimeFormat: sdk`、`phase: open` 和待执行 Action；缺少字段时才运行 `comet state next <name> --json` 补读。命令报错时先检查原因和已有 Run，已有 Run 时用选择命令续行。随后运行一次 `comet classic openspec --agent-json -- status --change "<name>" --json` 并执行兼容性预检：
 
-- `changeRoot` 解析后必须等于路径解析器绑定的 `<classic-change-dir>`，`planningHome`（如存在）也必须位于当前仓库；不支持仓库外的产物路径
+- 核对 `data.workspace.changeDir` 与绑定的 `<classic-change-dir>` 一致。上游返回 `changeRoot`、`changeDir` 或 `planningHome` 时，必须与当前 change 和配置的 OpenSpec 目录一致。产物只能写入该 change
 - `artifacts` 必须包含 Classic 必需 ID `proposal`、`tasks`，其他要求沿 `requires` 递归展开
 - `applyRequires` 必须是可解析的产物 ID 列表；直接引用和间接依赖的产物都必须存在，且不能循环依赖
 - 返回数据缺少字段、路径越界或必需 ID 缺失时，立即停止，不能改用猜测的固定模板
 
-预检通过后，按 OpenSpec CLI 返回的 schema 和依赖图生成实施所需的产物：
+预检通过后，按 OpenSpec CLI 返回的 schema 和依赖图生成实施所需的产物。即使 `actionContext.allowedEditRoots` 只包含需求目录，已确认的实施仓库在目录外也可以继续撰写需求。在 proposal 和 tasks 中写清各仓职责，保留原 Run 和用户已确认的选择。Open 阶段不创建或更新 `.comet/repository-plans/` 下的清单。已选仓库只确定分工，不代表实施方案已获批。不要扩大 OpenSpec 编辑范围、移动 change 或要求用户重新绑定仓库。到 Build 再分别核对实施范围与平台访问权限。
 
 Agent JSON 模式下，从 `data.upstream.data` 读取上游字段。下一步必须使用 `data.nextAction` 返回的完整 argv，并在其指定的 cwd 执行；上游原始 nextSteps 仅用于诊断。
 

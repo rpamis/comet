@@ -35,6 +35,8 @@ SDK 新 change 使用 `comet-state.yaml`，历史 `.comet.yaml` 原地保留。�
 
 ## Design
 
+涉及多仓时，在同一方案中说明各仓职责、接口依赖和逐仓验收方式。沿用已明确的仓库选择，只澄清缺失或冲突的范围。方案获批后按[多仓交付](scripts.md#只读进度与多仓交付)记录，不要求用户逐文件填表。
+
 读取当前 proposal、tasks、delta specs 和已有设计中与本轮有关的内容；摘要被截断或缺少验收正文时补读原文。行为需求以 OpenSpec 为准，技术设计引用需求，不创建第二份规格。已确认需求不重新询问。
 
 **立即执行：** 使用 Skill 工具加载 Superpowers brainstorming 技能。禁止跳过此步骤。
@@ -46,6 +48,8 @@ SDK 新 change 使用 `comet-state.yaml`，历史 `.comet.yaml` 原地保留。�
 批准后完善唯一 Design Doc：已有引用优先沿用，否则使用当前 change 的 design.md；项目明确要求独立文档时，OpenSpec design.md 仅保存摘要和链接。frontmatter 仅含 `comet_change: <change-name>`、`role: technical-design`、`canonical_spec: openspec`。设计覆盖方案、取舍、风险和测试策略，正文与已批准提案一致后提交。中断后读取已保存摘要、源文件与当前 Wait，只补未完成工作。
 
 ## Build
+
+涉及多仓时，先按[多仓交付](scripts.md#只读进度与多仓交付)核对实施仓、平台权限、原有改动与基线。进入各获准的工作目录实施和检查，回到原项目提交逐仓报告。某仓无法访问时说明具体限制，保留其余进度。
 
 Build 的 TDD、调试和最终检查均使用平台工具，保留可复核的结果。
 
@@ -89,6 +93,8 @@ autonomous 直接制定计划。其他策略需要编写计划时：
 
 ## Verify
 
+多仓验收按[多仓交付](scripts.md#只读进度与多仓交付)逐仓核对本次候选和检查证据，再验证跨仓接口。不能用需求仓的检查或单个仓库通过代替其他仓的结果。
+
 核对任务完成、实际改动范围、构建与相关测试、安全问题、目标及全部验收场景，并检查实现与当前规格和技术设计一致。风险决定深度，不以文件数直接决定全量测试；tweak 的 delta spec 是正常产物，存在时必须验证规格一致性。
 
 review_mode 为 standard 或 thorough 时，由独立 reviewer 对最终 diff 完成唯一最终集成审查；覆盖当前输入的有效审查可以复用，输入变化只补受影响部分。off 时记录跳过原因；full autonomous 仍要求独立审查。autonomous 不依赖外部验证或审查 Skill，其他策略进入实际验证时：
@@ -127,9 +133,13 @@ tweak 使用 direct，并采用 OpenSpec apply 方法：
 
 技能加载后，通过 `comet classic openspec -- status --change <name> --json` 和 `comet classic openspec -- instructions apply --change <name> --json` 获取或复用有效结果，读取列出的 contextFiles 与全部 apply 指令，逐项实现并勾选同一 tasks.md，保留格式检查、相关测试与回归结果。路径使用 `<classic-*>` 根目录。full 不使用此预设 apply 路径。
 
+如果 apply 明确排除了某个实施仓，停止对该仓的写入，说明受限范围并走原 Run 的预设范围复核。需要改为 full 时先取得用户决定。Open 的产物检查通过不能扩大 apply 权限。
+
 新增功能、公共 API、schema、跨模块协调或深层架构变化时，请用户决定继续预设或升级 full。hotfix 超过 4 个、tweak 超过 6 个交付文件只触发范围复核，不自动升级。仅文件数超限且范围、验收与风险不变时，可复用当前 change 的 rulings.md：`status: active`、匹配 workflow、`decision: continue-on-file-count-only`、已确认 scope、`allowed-file-categories: implementation, tests, user-docs, config, generated`、`authorization-basis: user-explicit` 和 reason。首次无有效授权时先询问；已有授权时报告总数、分类、范围对应关系及记录位置后继续。范围、风险、验收、workflow 或文件类别改变时标为 invalidated，再请用户决定。SDK 使用主 Skill 的 escalation Wait，升级保留同一 Run 与工作区，进入 full Design，不执行 Compat 的状态清空命令。
 
 ## Archive 与 Git 交付
+
+多仓时，`complete-delivery` 只核对当前项目的归档交付。按[多仓交付](scripts.md#只读进度与多仓交付)分别核对实施仓的授权与实际提交。其他仓未交付时单列待办，不能宣告全部完成。
 
 使用当前验证证据、绑定分支、remote 和 PR base，展示归档影响与本 change 的改动归属。已有授权覆盖相同目标时沿用，只补未完成的交付；目标变化或授权缺失时再问。local 只归档并提交，push 再推送，pr 推送后创建 PR；reverify 回 Verify，later 保留当前工作。target branch 与 PR base 分别核对，不能混用。
 

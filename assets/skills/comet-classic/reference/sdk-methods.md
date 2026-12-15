@@ -35,6 +35,8 @@ After the skill loads, run commands through `comet classic openspec -- <args...>
 
 ## Design
 
+For multiple repositories, describe their responsibilities, interface dependencies, and acceptance checks in one proposal. Reuse the chosen repositories and clarify only gaps or conflicts. After approval, follow [repository delivery](scripts.md#read-only-progress-and-repository-delivery) to record the plan. The user need not list individual files.
+
 Read the current proposal, tasks, delta specs, and relevant existing design. Expand source text when summaries omit acceptance requirements. OpenSpec remains the behavior authority; technical design references it rather than creating another specification. Reuse confirmed requirements.
 
 **Immediately execute:** Use the Skill tool to load the Superpowers brainstorming skill. Skipping this step is prohibited.
@@ -46,6 +48,8 @@ Use file tools to ensure `<classic-change-dir>/.comet/handoff/` exists and keep 
 After approval, update the single Design Doc: reuse its recorded reference, otherwise prefer the change's design.md. If project convention requires a separate document, the OpenSpec design contains only a summary and link. Frontmatter contains only `comet_change: <change-name>`, `role: technical-design`, and `canonical_spec: openspec`. Cover the solution, tradeoffs, risks, and testing, matching the approved proposal before submission. Resume from saved summaries, sources, and the current Wait; complete only missing work.
 
 ## Build
+
+For multiple repositories, follow [repository delivery](scripts.md#read-only-progress-and-repository-delivery) to review implementation targets, platform access, pre-existing edits, and baselines first. Implement and check in each approved working directory. Return to the original project to submit per-repository reports. Explain any access limits and preserve progress elsewhere.
 
 Use platform tools for TDD, debugging, and final checks, retaining verifiable results.
 
@@ -89,6 +93,8 @@ Evaluate changed goals, public behavior, acceptance, and risk. Repair omissions 
 
 ## Verify
 
+For multiple repositories, follow [repository delivery](scripts.md#read-only-progress-and-repository-delivery) to check the current candidate and evidence in each repository, then verify their interfaces together. A check in the requirements project or one implementation repository cannot cover the others.
+
 Inspect completed tasks, actual diff scope, compilation and relevant tests, security, goals, every acceptance scenario, and agreement with current specifications and technical design. Risk determines depth; file count alone does not require the full repository suite. Tweak delta specs are normal artifacts whose consistency must be verified.
 
 Standard or thorough review requires an independent reviewer for the final diff and the single final integration review. Reuse a valid review covering current inputs; supplement affected parts after changes. Record off-mode omissions; full autonomous still requires independence. Autonomous does not depend on external verification or review Skills. When other strategies begin actual verification:
@@ -127,9 +133,13 @@ Tweak uses direct and OpenSpec apply methods:
 
 After the skill loads, obtain or reuse valid `comet classic openspec -- status --change <name> --json` and `comet classic openspec -- instructions apply --change <name> --json` results. Read all contextFiles and apply instructions, implement and check off the same tasks.md, retaining formatting, relevant tests, and regressions. Use bound `<classic-*>` paths. Full does not use this preset apply route.
 
+If apply explicitly excludes an implementation checkout, stop writing to that checkout. Explain the restriction and review the preset scope in the original Run. Get the user’s decision before switching to full. Passing the Open artifact checks cannot expand the scope of apply.
+
 Ask whether to continue the preset or upgrade to full for new functionality, public APIs, schemas, cross-module coordination, or deep architectural changes. More than 4 hotfix or 6 tweak delivery files triggers scope review, not automatic escalation. A file-count-only overage with unchanged scope, acceptance, and risk can reuse this change's rulings.md: status active, matching workflow, decision continue-on-file-count-only, confirmed scope, allowed-file-categories implementation/tests/user-docs/config/generated, authorization-basis user-explicit, and reason. Ask first without valid authorization; with it, report count, categories, scope mapping, and record location before continuing. Invalidate on changed scope, risk, acceptance, workflow, or file categories and ask again. SDK uses the main Skill's escalation Wait, preserving the same Run and workspace into full Design rather than executing Compat state-clearing commands.
 
 ## Archive and Git delivery
+
+For multiple repositories, `complete-delivery` verifies the current project's archive delivery only. Follow [repository delivery](scripts.md#read-only-progress-and-repository-delivery) to review approval and actual commits for each implementation repository. List outstanding deliveries separately before claiming overall completion.
 
 Use current verification evidence, bound branch, remote, and PR base. Explain archive effects and this change's files. Reuse existing authorization for the same target and complete missing delivery; ask when authorization is missing or the target changes. Local archives and commits; push additionally pushes; pr pushes and creates the PR; reverify returns to Verify; later preserves work. Distinguish the delivery branch from PR base.
 

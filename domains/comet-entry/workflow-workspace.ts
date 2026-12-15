@@ -55,12 +55,19 @@ export async function inspectWorkflowWorkspace(
     if (owner.length !== 2 || !owner[0] || !owner[1])
       throw new Error('Select a change or use --delivery native/<change> or classic/<change>.');
     checklist = await inspectRepositoryDelivery(projectRoot, owner[0], owner[1], requested);
-    for (const row of checklist.repositories)
-      if (row.observed)
-        repositories.push({
-          ...row.observed,
-          configured: await hasProjectConfig(row.observed.root),
-        });
+    for (const row of checklist.repositories) {
+      if (!row.observed) continue;
+      // Match discovery output. Keep paths and evidence in the delivery row only.
+      const { root, kind, branch, commonDirectory, superprojectRoot } = row.observed;
+      repositories.push({
+        root,
+        kind,
+        branch,
+        commonDirectory,
+        superprojectRoot,
+        configured: await hasProjectConfig(root),
+      });
+    }
   }
   return {
     schema: 'comet.workflow-workspace.v1',

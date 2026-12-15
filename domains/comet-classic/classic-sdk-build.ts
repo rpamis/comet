@@ -467,6 +467,7 @@ export async function completeClassicSdkBuild(options: {
             (() => {
               throw new Error('Classic Build requires --checks <checks-json-file>');
             })(),
+          replay ? undefined : change,
         )
       : {};
   const output = { event: 'build-complete', ...reports };

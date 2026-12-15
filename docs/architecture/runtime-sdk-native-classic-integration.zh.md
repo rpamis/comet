@@ -123,6 +123,12 @@ Native Supervisor 的 SDK 路径沿用同一个父 change 的 Run。`children.ya
 
 冷恢复由 Native 应用函数实现，公开 `native archive <change> --recover` 已能在确认原宿主停止后处理唯一的 `unknown` Supervisor 交付、归档或清理 Action。交付恢复只在目标分支仍精确指向已验证集成提交时提交原 Action 的结果；目标分支漂移或尚未交付时拒绝，绝不重新执行快进。若目标分支引用锁使快进未提交、但 Git 已暂存候选树，`--recover` 仍拒绝将其当作已交付。解除锁并核对原尝试未执行后，可按 SDK reconciliation 协议重试；只有索引精确匹配已验证集成提交且工作区没有额外改动时，Git 才继续快进，无关文件会阻止交付并保留现场。交付和部分清理后的 CLI 恢复已在临时 Git 项目的完整 Supervisor 路径验证；真实平台宿主是否正确判断原执行已停止，仍需平台层验收。
 
+## 多仓检查与交付
+
+Native 和 Classic 共享[逐仓核对方式](comet-skill.zh.md#项目恢复探针)。清单按 workflow 和 change 隔离，记录参与仓库、实施范围和交付证据。选择、审批和推进仍归原 Run。`--delivery` 只读检查指定检出，不会进入另一个项目的工作流。
+
+Classic SDK 在 [Build](../../domains/comet-classic/classic-sdk-build.ts) 和 [Verify](../../domains/comet-classic/classic-sdk-guard.ts) 接受新的检查报告前，按清单核对每个实施仓。Agent 在各仓执行检查，Runtime 将检出路径写入原 v2 检查名称。重放已完成的 Build 时比对原结果。归档修复仍以原批准的项目交付为准，其他仓库的交付另行核对。
+
 ## Classic 具名冷恢复
 
 已知 Classic change 的绑定目录且需要重新选择时，在该目录执行 `comet state select <change-name> --json`。SDK 返回当前 Run 和续行。只有响应缺少有效续行时才在同一目录执行 `comet state next <change-name> --json`。已选且上下文仍有效时直接复用续行。SDK 的目录来自当前续行、恢复指引或已核对的工作区记录。Compat 绑定目录未知时仍可用 `comet classic workspace resolve <change-name> --json` 定位。
