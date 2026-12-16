@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { parseDocument } from 'yaml';
 import { runNativeCli } from '../../../domains/comet-native/native-cli.js';
+import { workflowPlan } from '../../../domains/comet-entry/workflow-plan.js';
 import {
   readProjectConfig,
   writeProjectConfig,
@@ -578,6 +579,18 @@ it.each([
 
 it('records the archive event when the native facade closes Verify and Archive', async () => {
   const f = await builderFixture('source', 'archive-learning', 'automatic');
+  const owner = 'native/' + f.name;
+  await workflowPlan(
+    f.root,
+    'save',
+    owner,
+    JSON.stringify({
+      schema: 'comet.repository-plan.v1',
+      workflow: 'native',
+      change: f.name,
+      repositories: [{ path: '../api', role: 'implementation', purpose: 'API', paths: ['src/'] }],
+    }),
+  );
   const built = await f.submit(f.builder.task.actionId, {
     summary: 'Implemented.',
     addressedAcceptanceIds: ['A1'],
@@ -621,6 +634,18 @@ it('records the archive event when the native facade closes Verify and Archive',
   const run = await f.runtime.inspect(f.name);
   expect(run.status).toBe('completed');
   expect(run.state).toMatchObject({ phase: 'archive', archived: true });
+  const plan = await workflowPlan(f.root, 'show', owner);
+  expect(plan).toMatchObject({
+    revision: 1,
+    file: expect.stringMatching(/^docs\/comet\/archive\//u),
+  });
+  const [archive] = await fs.readdir(path.join(f.root, 'docs/comet/archive'));
+  const final = parseDocument(
+    await fs.readFile(path.join(f.root, 'docs/comet/archive', archive, 'comet-state.yaml'), 'utf8'),
+  );
+  expect(final.getIn(['workspace_checkpoint', 'plan', 'value', 'repositories', 0, 'path'])).toBe(
+    '../api',
+  );
   const store = new JsonFilePluginStorageStore(path.join(os.homedir(), '.comet/plugins/storage'));
   const journal = new StorageAgentExperienceJournalStore(
     await store.open('comet.agent-learning', 'project', resolveStableProjectId(f.root)),

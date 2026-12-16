@@ -1,3 +1,4 @@
+import { assignment, classicChildAction } from './classic-supervisor-model.js';
 import { upgradeClassicRun } from './classic-sdk-run-upgrade.js';
 export { inspectClassicSdkRunDiagnostics } from './classic-sdk-diagnostics.js';
 export { hasClassicManagedRunMarker } from './classic-state.js';
@@ -32,13 +33,23 @@ export const classicSdkAgentDeliveryCheckInstruction =
   '提交本次交付修复的 Agent 平台检查报告，保留原 Run、归档和批准的路径，不运行受管命令或重放 Archive。随后展示交付范围并取得当前提案的明确批准。';
 
 /** 仅投影本次读取或提交的 Run；后续操作仍须重新校验版本与证据。 */
+export { readClassicChildOrigin } from './classic-supervisor-changes.js';
+export { classicSupervisorSummary } from './classic-supervisor-model.js';
+export { readClassicSupervisorCheckpoint } from './classic-supervisor-checkpoint.js';
 export function classicSdkNextAction(run: WorkflowRun) {
   if (run.status === 'completed') return { kind: 'done' } as const;
   const unresolved = run.actions.find(
     (action) => action.status === 'running' || action.status === 'unknown',
   );
   const pending = run.actions.find((action) => action.status === 'pending');
-  const action = unresolved ?? pending;
+  // A blocked Child must not hide a different ready lane or cause the running lane to be sent again.
+  const ready =
+    pending && classicChildAction(pending)
+      ? run.actions.find(
+          (a) => a.status === 'pending' && classicChildAction(a) && !assignment(a).blocked,
+        )
+      : undefined;
+  const action = ready ?? unresolved ?? pending;
   if (action) {
     const profile = (run.state as ClassicState | undefined)?.workflow;
     // 只调整宿主收到的 Skill 路由；保留旧 Run 固定的定义、Action 和输入哈希。
@@ -51,7 +62,7 @@ export function classicSdkNextAction(run: WorkflowRun) {
         ? `comet-${profile}`
         : action.ref;
     return {
-      kind: unresolved ? 'reconcile' : 'action',
+      kind: action === unresolved ? 'reconcile' : 'action',
       stepId: action.stepId,
       actionId: action.id,
       attempt: action.attempt,

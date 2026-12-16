@@ -3,6 +3,7 @@ import { getCurrentVersion } from '../../platform/version/version.js';
 import { COMET_TAGLINE } from './comet-banner.js';
 import { registerRuntimeCommand, reportRuntimeCliFailure } from './runtime-command.js';
 import { commandUsageForError, configureCommandUsageErrors } from './command-usage.js';
+import { registerWorkflowRecords } from '../commands/workflow-records.js';
 
 // Command handlers are imported lazily inside each `.action()` so that running
 // `comet status` does not load the dashboard/eval/creator/bundle modules (and
@@ -161,6 +162,7 @@ const workflow = program
   .description('Resolve whether /comet should use the configured Native or Classic workflow');
 
 if (requestedArgs.includes('workflow')) {
+  registerWorkflowRecords(workflow);
   workflow
     .command('workspace [path]')
     .description(

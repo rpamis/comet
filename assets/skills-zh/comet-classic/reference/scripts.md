@@ -53,7 +53,11 @@ comet classic intent route --stdin
 
 用户只问进度时，运行 `comet status "<projectRoot>" --json`，从 `progress` 说明已处理步骤、当前执行者、阻塞和下一步。步骤按调度顺序排列，不能推断完成时间。不要为回答进度领取任务或替用户决定。
 
-Open 期间将分工写进当前 change 的 proposal 和 tasks，不创建或更新交付清单。full 在 Design 方案获批后、hotfix 和 tweak 在各自实施范围按原流程确认后，再由 Agent 在有权写入的项目根目录用 `.comet/repository-plans/<workflow>/<change>.yaml` 保存清单。单仓任务无需创建清单。仓库数量、名称和层级不限，可混用当前项目、子仓、同级仓和独立工作树。每个检出只写一次。需求仓也实施代码时用 `implementation`，在 `purpose` 中写明两种职责。纯需求仓用 `requirements`，只读仓用 `reference`。
+Open 期间将分工写进当前 change 的 proposal 和 tasks，不创建或更新交付清单。full 在 Design 方案获批后、hotfix 和 tweak 在各自实施范围按原流程确认后，再由 Agent 在绑定工作区使用 Runtime 保存清单。单仓任务无需创建清单。仓库数量、名称和层级不限，可混用当前项目、子仓、同级仓和独立工作树。每个检出只写一次。需求仓也实施代码时用 `implementation`，在 `purpose` 中写明两种职责。纯需求仓用 `requirements`，只读仓用 `reference`。
+
+首次保存时将下方 YAML 或等价 JSON 通过标准输入交给 `comet workflow plan save classic/<change> --file - --json`。也可用 `--file <临时文件>`。恢复时先用 `comet workflow plan show classic/<change> --json` 读取，保留原基线和进度。返回 `revision: 0` 时用 `comet workflow plan import classic/<change> --json` 接管旧 `.comet/repository-plans/classic/<change>.yaml`，保留旧文件。后续修改使用同一 save 命令，加 `--revision <当前版本>` 提交完整清单正文。不要手写状态文件或让用户维护清单。
+
+换会话时读取原记录。换机时使用用户同步的项目配置和 change 文档，从原 `comet-state.yaml` 或历史 `.comet.yaml` 恢复。逐仓核对实际路径、基线和未提交改动，位置变化时先确认对应检出，再保留原基线更新清单。记录不能代替源码或交付证据。归档前保存最新范围和检查结果。归档后追加的交付记录仅保存在本机（`portable: false`）。按当前检出重新核对交付，不能仅凭原记录重放提交。
 
 ```yaml
 schema: comet.repository-plan.v1

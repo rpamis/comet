@@ -77,7 +77,9 @@ flowchart LR
     Session[平台会话启动目录] --> Probe[只读恢复探针]
     Probe --> Project[projectRoot 定位配置和选择]
     Project --> View[workflow workspace 只读查看仓库]
-    Plan[按工作流和 change 保存的仓库清单] --> View
+    Project -->|workflow plan save| Plan[Runtime 按工作流与 change 实例保存清单]
+    State[已有 change 状态] -->|换机后恢复| Plan
+    Plan --> View
     View -->|显式查看交付| Delivery[分仓核对工作区、提交与待办]
     Project -->|Classic Open| Planning[在 OpenSpec change 中写需求产物]
     Plan -->|实施仓路径| Reports[Classic SDK 逐仓核对 Build 和 Verify 报告]
@@ -92,7 +94,9 @@ flowchart LR
 
 Classic 的 [OpenSpec 适配器](../../domains/comet-classic/classic-openspec-command.ts)在 `--agent-json` 模式下完整保留上游响应。[规划目录校验](../../domains/comet-classic/classic-openspec-root.ts)核对当前 change、配置路径、上游编辑范围和产物输出。`instructions` 的产物名可放在选项之前或之后。`create`、`apply` 和 `archive` 保持上游操作语义。Open 阶段按 `data.workspace.changeDir` 写产物。即使 `actionContext.allowedEditRoots` 只有需求项目的 `docs`，也可以为其他仓库规划工作。实施时分别核对方案、用户授权和平台访问权限。OpenSpec 的编辑范围不扩大，原 change 和 Run 不迁移。
 
-需要跨仓交付时，按[仓库清单](../../domains/workflow-contract/repository-plan.ts)在项目根目录写入 `.comet/repository-plans/<workflow>/<change>.yaml`。Classic Open 只在提案和任务中记录分工。full 在 Design 获批后、预设在原流程确认实施范围后再写清单，Agent 随实施补齐文件范围。单仓流程可省略。清单按检出目录区分目标，支持当前项目、子仓、同级仓、关联工作树和绝对路径。需求仓也承接实现时，只需把它列为 `implementation` 并在 `purpose` 写清职责。以下示例把需求留在当前项目，代码改在明确指定的兄弟仓，协议仓只读。
+需要跨仓交付时，Agent 用 [`comet workflow plan save <workflow>/<change> --file - --json`](../../app/commands/workflow-records.ts) 从标准输入保存[仓库清单](../../domains/workflow-contract/repository-plan.ts)。Classic Open 只在提案和任务中记录分工。full 在 Design 获批后、预设在原流程确认实施范围后再保存清单。单仓流程可省略。恢复时用 `plan show` 读取，后续更新随完整内容提供 `--revision <版本>`。若返回版本 0，先用 `plan import` 接管旧 `.comet/repository-plans/<workflow>/<change>.yaml`，保留原文件。
+
+清单按检出目录区分目标，支持当前项目、子仓、同级仓、关联工作树和绝对路径。需求仓也承接实现时，只需把它列为 `implementation` 并在 `purpose` 写清职责。以下示例把需求留在当前项目，代码改在明确指定的兄弟仓，协议仓只读。
 
 ```yaml
 schema: comet.repository-plan.v1
@@ -164,12 +168,18 @@ flowchart TD
     NV -->|按归档策略| NA[Archive]
     Classic --> CD[Design]
     CD --> CB[Build]
-    CB --> CV[Verify]
+    CB -->|普通| CV[Verify]
+    CB -->|Supervisor 计划生效| CS[为每个 Child 创建独立 OpenSpec change]
+    CS --> CC[就绪 Child 在独立 worktree 实现和验收]
+    CC --> CI[串行集成并检查]
+    CI --> CU[逐个归档子变更并记录提交]
+    CU -->|依赖已满足| CC
+    CU -->|全部子变更归档| CV
     CV -->|需要修正| CB
     CV --> CA[Archive]
 ```
 
-图中是普通单 Change 和 Classic full 主路径。Native Supervisor 使用独立 Child 与 worktree，父级协调集成、验收与交付。Classic 的 `hotfix`、`tweak` 使用各自的预置路径，保有领域批准和产物检查。Router 使用当前选择路由一个 Guard，Agent 平台安装同一套共享 Rule 和平台支持的 Hook 入口。平台安装、Hook、领域状态与 SDK 的边界见 [Native/Classic 接入设计](runtime-sdk-native-classic-integration.zh.md)。
+Native 和 Classic full 都可以使用 Supervisor Change。父级协调独立 Child 的工作区、依赖、集成、验收与交付。Classic 为父级和各子变更分别建立 OpenSpec change。子变更保留分配的范围、规格快照、独立任务和验收记录。正式规格只由父级发布。用户确认拆分与推进方式后，按[Classic 拆分计划](../../assets/skills-zh/comet-open/reference/batch-changes.md)写入 `children.yaml`。已有旧批次沿原清单逐项恢复。Classic 的 `hotfix`、`tweak` 使用各自的预置路径，保有领域批准和产物检查。Router 使用当前选择路由一个 Guard，Agent 平台安装同一套共享 Rule 和平台支持的 Hook 入口。平台安装、Hook、领域状态与 SDK 的边界见 [Native/Classic 接入设计](runtime-sdk-native-classic-integration.zh.md)。
 
 | 职责                     | 源码入口                                                                                                                                                                                                                               |
 | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

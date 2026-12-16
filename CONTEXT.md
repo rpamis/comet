@@ -7,6 +7,12 @@ Comet 复用 Agent 平台的推理与工具执行循环，提供可持久化的 
 **Run**：一份工作流定义的一次执行实例，可以跨越多个 Agent 会话。
 _Avoid_: 用 Agent Session 代指工作流实例。
 
+**Supervisor Change**：父 Change 统筹多个独立命名的 Child Change。各子变更按依赖实施、验收和归档。父级 Run 记录分工与审批，负责串行集成和整体验收。Classic 在 OpenSpec 中为父级和每个 Child 分别保留产物，父级统一发布正式规格。
+
+**Batch**：旧版 Classic 已确认的一组独立 Change。Runtime 记录原顺序、各项 Open 进度和用户选定的起点。成员各自保留原 Run。
+
+**Repository Plan**：一个 Change 涉及的检出目录、职责、实施范围、基线与检查结果。Runtime 把清单随该 Change 的状态保存。实际写入和交付仍需相应授权。
+
 **Action**：工作流允许执行的一项工作，具有独立身份、输入绑定和执行尝试。
 _Avoid_: 再引入一套与 Action 同义的 Task 名称。
 

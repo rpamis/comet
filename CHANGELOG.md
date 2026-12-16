@@ -2,10 +2,12 @@
 
 All notable changes to @rpamis/comet will be documented in this file.
 
-## What's Changed [0.6.0] - 2026-12-10
+## What's Changed [0.6.0] - 2026-12-16
 
 ### Added
 
+- **Classic Supervisor Changes**: Coordinate independently named OpenSpec changes under one parent, inspect their progress in the Dashboard tree, and verify and archive each child before the parent publishes the combined specs. Choose one session or multiple sessions. Existing batches keep their independent Runs.
+- **Workspace recovery**: Native and Classic save repository plans with the existing change state. Classic also preserves the order, progress and selection of an existing batch. Resume in another session or sync the change documents to another device without committing local tracking files. Sync uncommitted source changes separately.
 - **Multi-repository workspaces**: Use `comet workflow workspace` to inspect the project and its direct child checkouts. Repeat `--repository <dir>` to select siblings, nested repositories or linked worktrees. `--delivery` compares each implementation checkout with its starting commit. Mix directory scopes with individual files, review missing or unexpected changes, and see which checkouts still need inspection. Long file lists are summarized in the terminal and available in full with `--json` ([#634](https://github.com/rpamis/comet/issues/634), [#642](https://github.com/rpamis/comet/issues/642)).
 - **Runtime inspection**: See recent progress, pending decisions, blockers and safe next steps in `comet status`. Use `comet runtime inspect <run-id>` to check execution, evidence and child Runs without claiming tasks or loading application code ([#635](https://github.com/rpamis/comet/issues/635), [#639](https://github.com/rpamis/comet/issues/639)).
 - **Creator plan comparison and workflow tests**: Compare plans with `comet creator diff` and inspect test suggestions from matching saved Eval results with `comet creator suggest`. Standalone applications can test named scenarios with expected decisions and final states ([#637](https://github.com/rpamis/comet/issues/637), [#643](https://github.com/rpamis/comet/issues/643)).

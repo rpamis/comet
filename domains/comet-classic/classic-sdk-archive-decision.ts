@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { WorkflowRun } from '../engine/runtime.js';
 import { liveGitBranch } from './classic-branch-binding.js';
+import { assertVerifiedClassicIntegration } from './classic-supervisor-evidence.js';
 import { assertVerifyEvidenceCurrent } from './classic-sdk-archive-preflight.js';
 import { inspectClassicSdkRun } from './classic-sdk-status.js';
 
@@ -115,6 +116,7 @@ export async function decideClassicSdkArchive(options: {
   if (!['reverify', 'later'].includes(options.choice)) {
     try {
       await assertVerifyEvidenceCurrent(run, state);
+      await assertVerifiedClassicIntegration(options.projectRoot, run);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       throw new Error(

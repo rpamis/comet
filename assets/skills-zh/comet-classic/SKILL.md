@@ -37,6 +37,10 @@ Classic 分为 Open → Design → Build → Verify → Archive 五个阶段。O
 
 ## 2. 载入当前阶段
 
+用户要求继续旧批次时，先按[旧 Batch 恢复](../comet-open/reference/batch-changes.md#仅恢复旧-batch)用 `comet workflow batch list --json` 查找已确认的拆分。已有选择时直接恢复原 change，不重新拆分或要求用户再选一次。
+
+大型需求可在 Open 推荐 Classic Supervisor Change。一个父变更统筹多个 OpenSpec 子变更。用户点名子变更时，进入父级集成工作区。准备前用 `comet state next <parent> --json` 查看计划，准备后用 `comet state next <child> --json` 查看范围和状态，按 `supervisorParent` 回到原父级调度。`data.supervisor` 存在且有 `supervisor.child.*` Action 时，先读[Supervisor 协作](reference/sdk-methods.md#supervisor-change)，从已记录的角色和实际工作区继续。每个 Child 有独立产物和归档。Runtime 在集成通过后逐个归档，正式规格由父级统一发布。
+
 同一组任务复用命令结果和已有上下文；响应含当前状态与 `agent.continuation` 时直接继续。只有字段缺失、工作区切换、恢复时丢失上下文或外部状态变化时才重新查询。按改动风险选择检查，Verify 负责一次最终集成审查。
 
 绑定工作区并取得 phase 后，以及阶段切换、换 Agent 或上下文恢复时，读取并执行 [任务上下文与产物语言](reference/scripts.md#任务上下文与产物语言)，先查适用偏好和规则，只补缺失资料。显式检索才用当前 continuation 或已领取 Action 的 `contextRequest`，无需每阶段执行。按配置确定产物语言；根据 Context Manifest（上下文清单）中的摘要，只展开当前步骤还缺少的内容。实际使用某条内容后如实记录使用结果，任务结束时保存检查点。

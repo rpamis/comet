@@ -11,6 +11,8 @@ After entry returns layout, follow the [shared phase entry](../comet-classic/ref
 
 ## SDK Run path
 
+With `data.supervisor`, include each Child’s scope and acceptance responsibilities in the parent configuration and plan. Follow [Supervisor coordination](../comet-classic/reference/sdk-methods.md#supervisor-change) first for `supervisor.child.*`. Check each integrated Child Change’s separate archive. Only when all children are archived and `full.build.execute` appears, reconcile remaining parent tasks, prepare overall verification and submit Build results. Include the actual `--session` with parent `complete-build`.
+
 First follow [ordinary commands and checks](../comet/reference/platform-execution.md). New and upgraded Runs use platform tools and submit actual reports to the original Run. Automatic upgrades do not restore old check executors. Phase preparation, user choices, task completion, and acceptance requirements remain in force.
 
 On first entering the current SDK phase, handing off to a new Agent, or restoring context, read [phase entry and recovery](../comet-classic/reference/sdk-methods.md#phase-entry-and-recovery) and the current phase's section in that reference. Reuse them when already available and still valid in this session. Continue with the phase below; recovery routes based on `nextAction.kind` apply only to older responses without a continuation mode.

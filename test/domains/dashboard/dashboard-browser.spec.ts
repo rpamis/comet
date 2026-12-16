@@ -5771,6 +5771,137 @@ test('keeps personal memory context and application history easy to scan', async
   await expect(knowledgeInspector.getByRole('heading', { name: '应用条件' })).toBeVisible();
 });
 
+for (const width of [1444, 390]) {
+  test(`shows the same Supervisor tree and child detail in Classic at ${width}px`, async ({
+    page,
+  }, testInfo) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 901 });
+    await page.goto('/?demo');
+    if (width === 390) await page.getByRole('button', { name: '打开导航' }).click();
+    await page.getByRole('menuitem', { name: 'Classic 工作流' }).click();
+    const list = page.locator('.classic-changes-explorer');
+    const row = list
+      .locator('.native-change-list-item')
+      .filter({ hasText: 'migrate-config-to-yaml' });
+    const toggle = row.locator('.native-change-disclosure');
+    await expect(toggle).toHaveAccessibleName('收起 migrate-config-to-yaml 的子变更');
+    await expect(row.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '33');
+    await expect(row).toContainText('1/3 子变更');
+    const children = row.locator('.native-child-change-row');
+    await expect(children).toHaveCount(3);
+    await expect(children.first()).toContainText('已集成');
+    await expect(children.nth(1)).toContainText('进行中');
+    await expect(children.last()).toContainText('等待依赖');
+    await toggle.press('Enter');
+    await expect(children).toHaveCount(0);
+    await toggle.click();
+    await children.first().click();
+    const detail = page.locator('.classic-change-detail');
+    await expect(detail).toContainText('Supervisor · migrate-config-to-yaml');
+    await expect(detail).toContainText('config-mapping.test.ts');
+    await expect(detail).toContainText('100% 已处理');
+    await expect(children.first()).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByText('多仓交付清单')).toHaveCount(0);
+    await expect(detail.getByText('任务进度', { exact: true })).toHaveCount(0);
+    await children.nth(1).click();
+    await expect(detail).toContainText('汇合依赖：map-config-keys');
+    await expect(detail).not.toContainText('config-mapping.test.ts');
+    await row.locator('.native-change-row').click();
+    await expect(detail).not.toContainText('Supervisor ·');
+    await expect(detail).toContainText('33% 已处理');
+    await expect(page.getByText('当前没有持久化阻塞项。', { exact: true })).toBeVisible();
+    await children.last().click();
+    await expect(detail).toContainText('等待依赖');
+    await expect(page.getByText('当前没有持久化阻塞项。', { exact: true })).toBeVisible();
+    await row.locator('.native-change-row').click();
+    await expect(detail.getByText('任务进度', { exact: true })).toHaveCount(0);
+    await detail.getByRole('button').filter({ hasText: 'migrate-config-files' }).click();
+    await expect(children.nth(1)).toHaveAttribute('aria-pressed', 'true');
+    await expect(detail).toContainText('0% 已处理');
+    await row.locator('.native-change-row').click();
+    await toggle.click();
+    if (width === 1444) {
+      await page.getByPlaceholder('搜索变更、产物或文件…').fill('document-config-migration');
+      await expect(children).toHaveCount(3);
+      await expect(list.locator('.dashboard-change-row')).toHaveCount(0);
+    } else await toggle.click();
+    await children.nth(1).click();
+    await expect(detail).toContainText('migrate-config-files');
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
+      .toBeLessThanOrEqual(1);
+    await page.screenshot({
+      path: testInfo.outputPath('classic-supervisor-' + width + '.png'),
+      fullPage: true,
+    });
+    if (width === 1444) {
+      await selectDashboardLanguage(page, 'English');
+      await expect(row).toContainText('1/3');
+      await expect(detail).toContainText('Acceptance status');
+      await expect(children.nth(1)).toHaveAttribute('aria-pressed', 'true');
+    }
+    expect(errors).toEqual([]);
+  });
+}
+
+test('matches Native Supervisor row, heading, lifecycle and artifact geometry for a Classic Child change', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1444, height: 901 });
+  await page.goto('/?demo');
+  async function measure(workflow: 'Classic' | 'Native', name: string) {
+    await page.getByRole('menuitem', { name: workflow + ' 工作流' }).click();
+    const child = page.locator('.native-child-change-row:visible').filter({ hasText: name });
+    await child.click();
+    const detail = page.locator('.' + workflow.toLowerCase() + '-change-detail:visible');
+    await expect(detail).toContainText(name);
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+    });
+    const row = await child.boundingBox();
+    const section = detail.getByRole('heading', { name: '关键产物', exact: true });
+    await expect(section).toBeVisible();
+    const head = await detail.getByRole('heading', { name, exact: true }).boundingBox();
+    const phase = await detail
+      .getByRole('heading', { name: '生命周期阶段', exact: true })
+      .boundingBox();
+    const artifacts = await section.boundingBox();
+    const box = await detail.boundingBox();
+    return [
+      row!.x,
+      row!.height,
+      row!.width,
+      head!.x,
+      head!.y - box!.y,
+      phase!.x,
+      phase!.y - box!.y,
+      artifacts!.x,
+      artifacts!.y - box!.y,
+      box!.width,
+    ];
+  }
+  const native = await measure('Native', 'render-parent-child-tree');
+  const classic = await measure('Classic', 'migrate-config-files');
+  for (const [i, value] of classic.entries())
+    expect(Math.abs(value - native[i])).toBeLessThanOrEqual(1);
+  const detail = page.locator('.classic-change-detail');
+  await expect(detail.getByText('OpenSpec', { exact: true })).toBeVisible();
+  await detail.getByRole('button').filter({ hasText: 'proposal' }).click();
+  const preview = page.locator('.dashboard-artifact-preview-panel');
+  await expect(
+    preview.getByRole('heading', { name: 'migrate-config-files', exact: true }),
+  ).toBeVisible();
+  await expect(preview).toContainText('迁移脚本');
+  await expect(preview).not.toContainText('config-mapping.test.ts');
+  await page.keyboard.press('Escape');
+  await expect(preview).toBeHidden();
+  await expect(detail.getByText('任务状态', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: '任务状态', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '当前阻塞', exact: true })).toBeVisible();
+});
+
 test('keeps the demo Native detail visible after selecting a child change', async ({ page }) => {
   const consoleErrors: string[] = [];
   page.on('console', (message) => {
@@ -6549,27 +6680,42 @@ test('keeps the next-step alert clear of its neighboring detail sections', async
 test('keeps a useful center-panel empty state when the Native change filter has no results', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1728, height: 1000 });
-  await page.goto('/?demo');
-  await page.getByRole('menuitem', { name: 'Native 工作流' }).click();
-  const detail = page.locator('.native-change-detail');
-  await expect(detail.locator('h3.truncate')).toBeVisible();
-  const before = (await detail.boundingBox())!;
-  await page.getByPlaceholder('搜索变更、产物或文件…').fill('does-not-match-any-native-change');
+  for (const width of [1600, 1728]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.goto('/?demo');
+    await page.getByRole('menuitem', { name: 'Native 工作流' }).click();
+    const detail = page.locator('.native-change-detail');
+    await expect(detail.locator('h3.truncate')).toBeVisible();
+    const before = (await detail.boundingBox())!;
+    await page.getByPlaceholder('搜索变更、产物或文件…').fill('does-not-match-any-native-change');
 
-  const emptyState = page
-    .getByRole('heading', { name: '没有匹配的 Native change' })
-    .locator('xpath=ancestor::section[1]');
-  await expect(emptyState).toBeVisible();
+    const emptyState = page
+      .getByRole('heading', { name: '没有匹配的 Native change' })
+      .locator('xpath=ancestor::section[1]');
+    await expect(emptyState).toBeVisible();
 
-  const emptyBox = await emptyState.boundingBox();
-  if (!emptyBox) throw new Error('Expected Native center empty state to have measurable bounds');
-  // The empty state fills the same center track as the selected change.
-  const workspace = (await page.locator('.dashboard-workspace-region').boundingBox())!;
-  expect(Math.abs(emptyBox.width - (workspace.width - 2 * 320 - 2 * 18))).toBeLessThanOrEqual(1);
-  expect(Math.abs(emptyBox.width - before.width)).toBeLessThanOrEqual(1);
-  expect(Math.abs(emptyBox.x - before.x)).toBeLessThanOrEqual(1);
-  expect(await emptyState.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    const emptyBox = await emptyState.boundingBox();
+    if (!emptyBox) throw new Error('Expected Native center empty state to have measurable bounds');
+    // The empty state fills the same center track as the selected change.
+    const workspace = (await page.locator('.dashboard-workspace-region').boundingBox())!;
+    if (width === 1600) {
+      expect(workspace.width).toBeLessThanOrEqual(1368);
+      expect(Math.abs(emptyBox.width - (workspace.width - 2 * 320 - 2 * 18))).toBeLessThanOrEqual(
+        1,
+      );
+    } else {
+      expect(workspace.width).toBeGreaterThan(1368);
+      // The wide layout scales all three columns in the 320:692:320 ratio.
+      expect(
+        Math.abs(emptyBox.width - ((workspace.width - 2 * 18) * 692) / (1368 - 36)),
+      ).toBeLessThanOrEqual(1);
+    }
+    expect(Math.abs(emptyBox.width - before.width)).toBeLessThanOrEqual(1);
+    expect(Math.abs(emptyBox.x - before.x)).toBeLessThanOrEqual(1);
+    expect(await emptyState.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(
+      1,
+    );
+  }
 });
 
 test('keeps Classic and Native three-pane workspaces during empty and loading views', async ({

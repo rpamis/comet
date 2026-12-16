@@ -2,6 +2,8 @@
 
 Read this reference only when creating a change. Existing changes use their saved workspace binding and enter the returned `projectRoot`.
 
+For an approved Supervisor Change, use `comet classic workspace prepare <name> --isolation worktree --json` to create a parent integration workspace for both execution modes. Honor an explicitly chosen dedicated integration branch. Runtime creates each Child worktree from the current integration commit. Only the parent writes OpenSpec artifacts and archives in the integration workspace. The following choices apply to ordinary changes.
+
 Check the confirmed workspace preference first. The current request, project configuration and existing bindings take precedence. Apply the preference when direct selection is allowed. When the workflow still requires confirmation, use it to recommend an allowed option and wait for the user.
 
 For explicit parallel, simultaneous, or multi-session work, select `worktree` directly without asking the three-way question again. When isolation is unspecified and parallel intent is not explicit, ask only if one of these applies:

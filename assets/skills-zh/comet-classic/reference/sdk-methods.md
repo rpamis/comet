@@ -22,7 +22,7 @@ SDK 新 change 使用 `comet-state.yaml`，历史 `.comet.yaml` 原地保留。�
 
 1. 先核对当前目录、Runtime 归属和已有 OpenSpec change。已有 SDK Run 时直接恢复其当前 Action，补齐缺失产物，不再执行 OpenSpec `new change` 或 `state init`。
 2. 真正的新 change 先创建 OpenSpec 基础目录；仅在此分支加载下面的新建 Skill。已有基础目录但初始化中断时，用 OpenSpec `status --change <name> --json` 核对实际产物，确认属于当前需求后补做初始化，保留文件。
-3. 基础目录创建成功后，运行 `comet state init <name> <full|hotfix|tweak> --isolation <selected-isolation> --select --json`，用同次响应继续 Open。OpenSpec `new change` 先于 Runtime 初始化执行。初始化失败时保留 OpenSpec 目录，恢复时只补未完成步骤。
+3. 基础目录创建成功后，Supervisor Change 先按[拆分计划](../../comet-open/reference/batch-changes.md#classic-supervisor-change)写 `children.yaml` 并在初始化命令附加确认的 `--supervisor <single-session|multi-session>`。运行 `comet state init <name> <full|hotfix|tweak> --isolation <selected-isolation> --select --json`，用同次响应继续 Open。OpenSpec `new change` 先于 Runtime 初始化执行。初始化失败时保留 OpenSpec 目录，恢复时只补未完成步骤。
 4. SDK Run 已存在后，通过 `status` 和 `instructions` 填充当前需要的产物，再按阶段入口预览 Open 并取得用户批准。已有目录无法确认归属时先停止核对，不覆盖或新建第二份 Run。
 
 真正的新 change 创建基础目录时：
@@ -90,6 +90,18 @@ autonomous 直接制定计划。其他策略需要编写计划时：
 技能加载后，按当前已确认任务执行。tdd 先确认测试因待实现行为而失败，再实施并记录转绿结果。已有有效证据无需重演，不回退代码伪造 RED。按风险运行相关检查；Build 做任务级或分段审查，Verify 做唯一最终集成审查。必须解决 CRITICAL/IMPORTANT 问题；无法完成所需独立审查时报告阻塞，不用实现者自评代替。任务实际完成后勾选同一 tasks.md，由 Run 提交实现结果和检查证据。
 
 需求变化时判断实际范围、公开行为、验收和风险；原范围内遗漏直接修复，实质扩大范围或需要重新设计时，按[需求变化后的重新确认](decision-point.md#需求变化后的重新确认)请用户决定。任务数和文件数不单独触发 full 流程重启。异常先复现、定位根因，再修复并验证；需要外部方法时按 debug-gate.md 加载相应 Skill，仍沿用当前 Run。
+
+## Supervisor Change
+
+一个 Supervisor 父级 SDK Run 协调多个 OpenSpec Child Change。先按父级返回的 `agent.workspace.cwd` 进入父级集成工作区。准备前用 `comet state next <parent> --json` 查看计划，准备后用 `comet state next <child> --json` 单独查看子变更。找不到状态时先按[工作区定位与恢复](scripts.md#工作区定位与恢复)核对父级工作区，不在 Child 实现目录初始化新 Run。推进时仍使用父级的 `data.supervisor`。读 `mode`、`readyChildren` 和全部 `actions`。按 `actionId` 区分同名步骤。操作命令在父级绑定的 `projectRoot` 执行，由父 Agent 串行写 Run。Child 只在分配的 worktree 工作，不改父级状态、tasks、审批或其他 Child。恢复时沿用推进方式、worktree 和原会话，不能用目录或聊天状态推断完成。
+
+1. 遇到 `supervisor.child.prepare` 执行 `comet state supervisor <name> prepare --json`。核对父工作区里每个子变更的 `relativePath`、提案、设计、任务和规格快照。`changeDir` 相对父工作区，`worktree` 是实际实现目录。遇到名称冲突保留既有目录，不覆盖、不接管。只派发待领取的角色，首次派发的 Builder 必须在 `readyChildren` 中。没有就绪工作时核对依赖和运行中任务，禁止自行创建分支或补派。
+2. `multi-session` 按用户已选方式创建用户可见的独立聊天或 Agent Teams，只有已授权才退回 subagent。`single-session` 依次处理。交付已批准的父级目标与约束、Child 的 `summary`、`covers`、依赖结果、角色、工作目录、基线和候选。取得真实会话标识后，先执行 `comet state supervisor <name> claim --action <actionId> --session <sessionId> --json`，成功后才开始该角色的工作。禁止同时写同一工作区。
+3. Builder 在当前 Child 工作区实现、检查并提交。Verifier 按当前 Action 的 `sessionRequirements.independent` 和用户要求选择会话。多会话、thorough 或已要求独立验收时，使用未参与该 Child 实现的独立会话。单会话允许时由原会话切换到只读验收。每次都核对同一干净候选和分配的全部验收项。父级领取 `integrate` 前核对 `integrationBase`、实际分支和暂存区。领取时 Runtime 将已验收的候选串行合入绑定的集成分支，父级运行集成检查。冲突或结果未知时保留现场，沿用原 Action 和会话核对，不能重复合并。
+4. 把实际结果写到父工作区内的临时 JSON。运行 `comet state supervisor <name> report --action <actionId> --session <sessionId> --result <result-file> --json`。各角色使用 `summary`、`verdict`（`pass`、`fail`、`blocked`）和 `checks` 数组，每项含 `name`、`result`（`passed`、`failed`、`not-run`）和必要的 `note`。成功至少有一项检查且全部通过。Builder 与 Verifier 填 `candidateCommit`。用户要求独立验收时，Builder 回报加 `requireIndependentReview: true`，后续返修仍保留此要求。Verifier 另交 `acceptance`，每项的 `id` 原样取自 `covers`，`result` 为 `passed`、`failed` 或 `blocked`。集成时填实际 `integrationCommit`。通过后 Runtime 会在 `archive/<日期>-<child>` 保存该子变更的产物、验收记录和集成提交，并单独提交归档。如果停在 `supervisor.child.archive`，先核对同一 Action 的归档目录和提交，按返回指引执行 `comet state supervisor <name> archive --json` 恢复。禁止重复提交或为 Child 另跑 OpenSpec Archive。
+5. 验收未通过，按当前 Child 的新 Builder Action 在原 worktree 返修。`blocked` 先说明原因，解除后才能领取同一 Child 的新待处理 Action，按 `feedback` 继续。已领取、仍运行或结果未明时沿用原会话，不重新派发。平台等待超时不能当作执行失败。只有集成检查和该子变更的归档都成功才解锁后续依赖。Runtime 在各子变更归档时更新自己的 `tasks.md`。父级核实已完成的交付后更新父级的任务清单，整体验收覆盖所有场景。
+6. 全部集成后，先提交父级本次新增的实现或返修，保留无关改动。在父级执行 `complete-build` 时加 `--session <builder-session-id>`。父级 Verify 按 `data.supervisor.sessionRequirements.independent` 和用户要求选择会话。多会话或启用集成审查时使用未参与实现或集成的独立会话。命令加 `--session <verifier-session-id>`。`--checks` JSON 保留实际检查并至少有一项通过，另交 `supervisor.candidateCommit`（父级当前 HEAD）和 `supervisor.acceptance` 数组。每项如 `{"child":"api","id":"返回列表","result":"passed"}`，按原计划的 Child 名与 `covers` 逐条核对，所有组合各交一次。未通过时按 Verify 返修，不能提交通过报告。候选变动后重新验收。
+7. 只有父级完成验收、获准归档且已交付后才执行 `comet state supervisor <name> cleanup --json`。工作区脏、提交或路径变化时保留现场。恢复先读 `comet state next <name> --json`，核对原结果后仅重试未完成的清理。
 
 ## Verify
 

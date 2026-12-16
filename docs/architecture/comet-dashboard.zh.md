@@ -29,6 +29,11 @@ flowchart LR
     Update --> Npm[npm 最新版本元数据]
     Update --> Changelog[Comet 官网中英文更新日志]
     Collect --> Changes[Native / Classic 状态与 Git]
+    Changes --> Tree[Supervisor 父级与 Child 摘要]
+    Tree --> Files[每个子变更的独立产物与归档]
+    Tree -->|按工作区和父级定位| Child[所选 Child 详情]
+    Tree --> UI
+    Child --> UI
     Collect --> Any[Creator 和应用只读观察]
     Collect --> Eval[Eval 查询入口]
     Changes --> Insights[验收记录、方案变化与评估结果]
@@ -131,6 +136,8 @@ Release Action 为 Windows、macOS 和 Linux 分别构建 x64、ARM64 安装包�
 更新窗口打开且 npm 有更新时，浏览器请求 `/api/dashboard/update/release-notes`。简体中文界面读取中文更新说明，其他界面语言读取英文更新说明。服务端从 `rpamis/comet-website-docs` 的 `master` 分支读取对应语言的 `changelog/index.mdx`，展示当前版本之后、直至 npm 最新版的条目，按版本从新到旧排列。官网暂未收录目标版本或日志读取失败时，弹窗提供对应语言的官网日志链接，更新确认仍可使用。再次点击「检查新版本」会重新读取日志，显示官网补发或更正的说明。
 
 ## 读模型
+
+Native 与 Classic 复用 [Supervisor 父子树、详情标题、阶段、验收卡和执行侧栏](../../domains/dashboard/web/src/supervisor-tree.jsx)。Classic 以一个父 change 计数和分页，按子任务名称、范围或验收项搜索时保留父级。子项由工作区、父级路径和 Child 名共同定位。[采集器](../../domains/dashboard/collector.ts)按需读取[父 Run 的只读投影](../../domains/comet-classic/classic-supervisor-model.ts)，归档记录从[原检查点](../../domains/comet-classic/classic-supervisor-checkpoint.ts)读取。子项使用所属工作区的独立 change 目录，凭 `supervisor.md` 中的父级、子变更和准备动作核对来源。归档后按子变更自己的归档路径预览产物，不复用父级文件。父级可预览 `children.yaml` 并按子变更查看验收进度。阻塞栏显示已记录的阻塞、错误和缺失的 Supervisor 材料，正常等待依赖或验收只显示在对应阶段。子项详情展示各角色的检查、验收与集成结果，提交新候选后清空旧验收进度，历史报告仍可查看。浏览时不恢复 Run、不领取任务，也不创建 worktree。
 
 ```mermaid
 erDiagram

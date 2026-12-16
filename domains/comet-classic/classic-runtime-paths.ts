@@ -57,6 +57,12 @@ async function readChangeIdentity(projectRoot: string, changeDir: string) {
   return { source, document, id: id as string | undefined };
 }
 
+/** Use the same legacy identity when attaching workspace records and when opening the local Run. */
+export function classicLegacyIdentity(runId: unknown, archiveRef?: string): string {
+  if (typeof runId === 'string' && runId) return derivedIdentity(`classic-run:${runId}`);
+  return archiveRef ? derivedIdentity(`classic-archive:${archiveRef}`) : randomUUID();
+}
+
 async function changeIdentity(projectRoot: string, changeDir: string): Promise<string> {
   const file = await resolveClassicStateFile(changeDir);
   const relative = path.relative(projectRoot, file).replaceAll('\\', '/');
@@ -65,13 +71,10 @@ async function changeIdentity(projectRoot: string, changeDir: string): Promise<s
   if (initial.id) return initial.id;
   const { source, document } = initial;
   const runId = document.get('run_id');
-  const next =
-    typeof runId === 'string' && runId ? derivedIdentity(`classic-run:${runId}`) : randomUUID();
   // 已封存的旧 YAML 不重写；旧 Run ID 或完整 Archive 路径已是便携稳定身份。
   if (document.get('archived') === true || path.basename(path.dirname(changeDir)) === 'archive')
-    return typeof runId === 'string' && runId
-      ? next
-      : derivedIdentity(`classic-archive:${relative}`);
+    return classicLegacyIdentity(runId, relative);
+  const next = classicLegacyIdentity(runId);
   document.set('change_id', next);
   await atomicWriteContainedText(file, document.toString(), {
     containedRoot: projectRoot,

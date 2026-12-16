@@ -2,7 +2,15 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { parse } from 'yaml';
 import { inspectDeliveryCheckout } from '../../platform/paths/git-checkouts.js';
-import { readProtectedProjectFile } from './protected-project-path.js';
+import { protectedProjectFileExists, readProtectedProjectFile } from './protected-project-path.js';
+import {
+  latestWorkspaceRecord,
+  nextWorkspaceRecord,
+  parseWorkspaceCheckpoint,
+  readWorkspaceData,
+  writeWorkspaceData,
+  type WorkspaceChange,
+} from './workspace-checkpoint.js';
 
 // This reader also ships in the self-contained Classic command bundles.
 function invalid(field: string): never {
@@ -121,11 +129,17 @@ export async function readRepositoryPlan(project: string, workflow: string, chan
   const { bytes } = await readProtectedProjectFile(project, file, Number.MAX_SAFE_INTEGER, {
     label: 'Repository plan',
   });
-  const plan = record(
-    parse(bytes.toString('utf8')),
-    ['schema', 'workflow', 'change', 'repositories'],
-    file,
-  );
+  return parseRepositoryPlan(project, workflow, change, parse(bytes.toString('utf8')), file);
+}
+
+export function parseRepositoryPlan(
+  project: string,
+  workflow: string,
+  change: string,
+  value: unknown,
+  file: string,
+) {
+  const plan = record(value, ['schema', 'workflow', 'change', 'repositories'], file);
   if (plan.schema !== 'comet.repository-plan.v1') invalid('schema');
   if (plan.workflow !== 'classic' && plan.workflow !== 'native') invalid('workflow');
   if (plan.workflow !== workflow || text(plan.change, 'change') !== change)
@@ -141,6 +155,101 @@ export async function readRepositoryPlan(project: string, workflow: string, chan
     roots.push(repo.path);
   }
   return { file, schema: plan.schema, workflow: plan.workflow, change, repositories } as const;
+}
+
+function planRef(target: WorkspaceChange) {
+  return 'plans/' + target.owner.workflow + '/' + target.owner.change + '.json';
+}
+
+async function storedPlan(project: string, target: WorkspaceChange) {
+  const local = await readWorkspaceData(project, planRef(target));
+  if (local === undefined)
+    return { plan: target.checkpoint.plan, managed: target.checkpoint.plan !== undefined };
+  const instance = (local as { instance?: unknown })?.instance;
+  if (typeof instance !== 'string') invalid('instance');
+  const { plan } = parseWorkspaceCheckpoint(local, { ...target.owner, instance });
+  if (!plan) invalid('plan');
+  // A file left behind after adoption must not enroll a later, same-named change.
+  return {
+    managed: true,
+    plan: latestWorkspaceRecord(
+      target.checkpoint.plan,
+      instance === target.owner.instance ? plan : undefined,
+    ),
+  };
+}
+
+/** A legacy file is only a fallback until this change has a Runtime record. */
+export async function findRepositoryPlan(
+  project: string,
+  workflow: string,
+  change: string,
+  target?: WorkspaceChange | null,
+) {
+  const file = repositoryPlanFile(workflow, change);
+  if (target) {
+    const { plan: saved, managed } = await storedPlan(project, target);
+    if (saved)
+      return {
+        ...parseRepositoryPlan(project, workflow, change, saved.value, target.ref),
+        revision: saved.revision,
+        portable: target.checkpoint.plan?.revision === saved.revision,
+      };
+    if (managed) return null;
+  }
+  if (!(await protectedProjectFileExists(project, file, { label: 'Repository plan' }))) return null;
+  return { ...(await readRepositoryPlan(project, workflow, change)), revision: 0 };
+}
+
+export async function saveRepositoryPlan(
+  project: string,
+  target: WorkspaceChange,
+  input: unknown,
+  expected?: number,
+) {
+  const { workflow, change } = target.owner;
+  const { schema, repositories } = parseRepositoryPlan(
+    project,
+    workflow,
+    change,
+    input,
+    target.ref,
+  );
+  // Keep ordinary clones relocatable, including sibling checkouts supplied by absolute path.
+  const value = {
+    schema,
+    workflow,
+    change,
+    repositories: repositories.map((repo) => ({
+      ...repo,
+      path: repositoryCheckoutRef(project, repo.path),
+    })),
+  };
+  const { plan: before } = await storedPlan(project, target);
+  const saved = nextWorkspaceRecord(value, before);
+  if (before !== saved && expected !== undefined && expected !== (before?.revision ?? 0))
+    throw new Error('Repository plan has changed. Read the latest revision before updating.');
+  if (before) {
+    const previous = parseRepositoryPlan(project, workflow, change, before.value, target.ref);
+    for (const repo of previous.repositories) {
+      const next = value.repositories.find((item) =>
+        sameRepositoryCheckout(project, repo.path, item.path),
+      );
+      if (next && repo.baseCommit && next.baseCommit !== repo.baseCommit)
+        throw new Error('Preserve the original baseCommit for ' + repo.path);
+    }
+  }
+  await target.publish('plan', saved);
+  await writeWorkspaceData(project, planRef(target), {
+    schema: 'comet.workspace-checkpoint.v1',
+    ...target.owner,
+    plan: saved,
+  });
+  return {
+    ...value,
+    revision: saved.revision,
+    portable: !target.archived || target.checkpoint.plan?.revision === saved.revision,
+  };
 }
 
 /** A trailing slash matches a directory segment, never an arbitrary string prefix. */
@@ -209,8 +318,10 @@ export async function inspectRepositoryDelivery(
   workflow: string,
   change: string,
   requested: readonly string[] = [],
+  target?: WorkspaceChange | null,
 ) {
-  const plan = await readRepositoryPlan(project, workflow, change);
+  const plan = await findRepositoryPlan(project, workflow, change, target);
+  if (!plan) throw new Error('No repository plan for ' + workflow + '/' + change + '.');
   const matches = requested.length
     ? requested.map((dir) => {
         const repo = plan.repositories.find((r) => sameRepositoryCheckout(project, r.path, dir));

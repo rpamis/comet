@@ -1,3 +1,4 @@
+import { classicSupervisorPlan } from './classic-supervisor-model.js';
 import {
   defineWorkflow,
   hashRuntimeValue,
@@ -7,6 +8,7 @@ import {
   type RuntimeValidator,
   type WorkflowRun,
 } from '../engine/runtime.js';
+import { classicSupervisorRevisionValidator } from './classic-supervisor-plan.js';
 import { defineClassicAgentWorkflowApplication } from './classic-sdk-application.js';
 import { assertClassicArchiveRetryable } from './classic-sdk-archive-manifest.js';
 import { withClassicDeliveryRepair } from './classic-sdk-delivery-repair-application.js';
@@ -298,8 +300,9 @@ export function classicSdkRevisionApplication(
   buildContinuation = true,
   workContinuation = true,
   sourceRun?: Readonly<WorkflowRun>,
+  supervisor = Boolean(sourceRun && classicSupervisorPlan(sourceRun)),
 ) {
-  const base = defineClassicAgentWorkflowApplication(profile);
+  const base = defineClassicAgentWorkflowApplication(profile, supervisor);
   const continuationValidator: RuntimeCommandValidator = {
     ...workContinuationValidator,
     async validate(context) {
@@ -358,7 +361,7 @@ export function classicSdkRevisionApplication(
           : []),
       ],
       commands: {
-        ...{},
+        ...base.workflow.commands,
         ...(workContinuation
           ? {
               'continue-work': {
@@ -414,7 +417,7 @@ export function classicSdkRevisionApplication(
       },
     },
     commandValidators: [
-      ...[],
+      ...(supervisor ? [classicSupervisorRevisionValidator] : []),
       ...(workContinuation ? [continuationValidator] : []),
       ...(buildContinuation ? [buildContinuationValidator] : []),
       ...(archiveRepair ? [archiveRepairValidator] : []),
@@ -496,15 +499,23 @@ export function classicSdkApplicationForRun(
     upgradeBuildCheckRecovery?: boolean;
   } = {},
 ) {
+  const supervisor = Boolean(run && classicSupervisorPlan(run));
   const base = {
-    ...defineClassicAgentWorkflowApplication(profile),
-    commandValidators: [] as RuntimeCommandValidator[],
+    ...defineClassicAgentWorkflowApplication(profile, supervisor),
+    commandValidators: supervisor
+      ? [classicSupervisorRevisionValidator]
+      : ([] as RuntimeCommandValidator[]),
   };
   if (!run || run.workflow.hash === hashRuntimeValue(defineWorkflow(base.workflow))) return base;
   const effective = (run.state as unknown as ClassicState).workflow;
   const revised = classicSdkRevisionApplication(
     profile,
     effective === 'full' && profile !== 'full' ? 'full' : true,
+    true,
+    true,
+    true,
+    undefined,
+    supervisor,
   );
   if (run.workflow.hash === hashRuntimeValue(defineWorkflow(revised.workflow))) return revised;
   const repair = withClassicDeliveryRepair(revised, effective);

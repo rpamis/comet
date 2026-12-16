@@ -11,6 +11,8 @@ description: '制定计划、实施并验收 Classic 任务。在用户调用 /c
 
 ## SDK Run 路径
 
+`data.supervisor` 存在时，在父级配置和计划中写明各 Child 的范围与验收分工。收到 `supervisor.child.*` 时，先按[Supervisor 协作](../comet-classic/reference/sdk-methods.md#supervisor-change)处理。逐个核对已集成 Child Change 的独立归档。只有全部子变更归档且出现 `full.build.execute` 后，才核对父级剩余任务、准备整体验收并提交 Build 结果。父级 `complete-build` 必须附上真实的 `--session`。
+
 先读取并执行[普通命令与检查](../comet/reference/platform-execution.md)。新旧 Run 均使用平台工具执行普通命令，在原 Run 提交实际检查报告；自动升级不恢复旧检查执行器。阶段准备、用户选择、任务完成和验收要求继续有效。
 
 首次进入当前 SDK 阶段、换 Agent 或恢复上下文时，读取[阶段入口与恢复](../comet-classic/reference/sdk-methods.md#阶段入口与恢复)及该参考的当前阶段章节；本会话已有且仍有效时直接复用。下文按当前阶段执行；`nextAction.kind` 的恢复路由只适用于没有 continuation mode 的旧响应。

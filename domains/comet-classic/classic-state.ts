@@ -112,6 +112,7 @@ export const RUN_WIRE_KEYS = [
   'run_id',
   'run_checkpoint',
   'application_checkpoint',
+  'workspace_checkpoint',
 ] as const;
 
 const KNOWN_KEYS = new Set<string>([...CLASSIC_WIRE_KEYS, ...RUN_WIRE_KEYS]);

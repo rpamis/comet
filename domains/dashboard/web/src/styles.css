@@ -6126,7 +6126,8 @@ body {
   border-bottom-color: #255ed8;
 }
 
-.native-change-detail {
+.native-change-detail,
+.supervisor-change-detail {
   border-radius: 15px;
 }
 
@@ -6148,6 +6149,7 @@ body {
 }
 
 .native-change-list-item {
+  line-height: 22px;
   margin-block: 3px;
   padding: 3px 8px;
   border-radius: 11px;

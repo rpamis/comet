@@ -54,7 +54,10 @@ export async function inspectWorkflowWorkspace(
       typeof delivery === 'string' ? delivery.split('/') : [target?.workflow, target?.change];
     if (owner.length !== 2 || !owner[0] || !owner[1])
       throw new Error('Select a change or use --delivery native/<change> or classic/<change>.');
-    checklist = await inspectRepositoryDelivery(projectRoot, owner[0], owner[1], requested);
+    const { planOwner, workflowChange } = await import('./workflow-plan.js');
+    const { workflow, change } = planOwner(owner.join('/'));
+    const state = await workflowChange(projectRoot, workflow, change);
+    checklist = await inspectRepositoryDelivery(projectRoot, workflow, change, requested, state);
     for (const row of checklist.repositories) {
       if (!row.observed) continue;
       // Match discovery output. Keep paths and evidence in the delivery row only.

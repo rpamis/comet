@@ -11,6 +11,8 @@ description: '验证 Classic change 并记录结果。在用户调用 /comet-ver
 
 ## SDK Run 路径
 
+Supervisor Change 按 `data.supervisor.sessionRequirements.independent` 和用户要求选择验收会话。父级 Verifier 先核对每个 Child Change 的归档与验收记录，再在实际集成候选上覆盖全部验收项和跨变更场景。提交时附上真实的 `--session`，在 `--checks` JSON 中提供 `supervisor.candidateCommit` 和 `supervisor.acceptance`。按[Supervisor 协作](../comet-classic/reference/sdk-methods.md#supervisor-change)核对实际集成与报告。仅在当前候选和环境仍适用时复用证据。父级失败沿用 Verify 返修流程，保留已集成的结果。
+
 先读取并执行[普通命令与检查](../comet/reference/platform-execution.md)。新旧 Run 均使用平台工具执行普通命令，在原 Run 提交实际检查报告；自动升级不恢复旧检查执行器。阶段准备、用户选择、任务完成和验收要求继续有效。
 
 首次进入当前 SDK 阶段、换 Agent 或恢复上下文时，读取[阶段入口与恢复](../comet-classic/reference/sdk-methods.md#阶段入口与恢复)及该参考的当前阶段章节；本会话已有且仍有效时直接复用。下文按当前阶段执行；`nextAction.kind` 的恢复路由只适用于没有 continuation mode 的旧响应。

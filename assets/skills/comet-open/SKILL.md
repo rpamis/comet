@@ -35,7 +35,7 @@ For a new change, follow Step 2 after creating the basic OpenSpec directory to i
 
 ### 0b. Choose and prepare the workspace before Open
 
-Read `comet-classic/reference/workspace.md` when creating a Classic change. Choose the workspace before creating OpenSpec artifacts or the SDK Run; do not defer this to Build.
+Read `comet-classic/reference/workspace.md` when creating a Classic change. Assess large requests under section 1a first. For an approved Supervisor Change, use a separate parent integration worktree. In both modes, explain that Child Changes are committed separately, merged serially and individually archived. Do not dispatch before approval. For ordinary work, choose the workspace before creating OpenSpec artifacts or the SDK Run. Do not defer this choice to Build.
 
 - If the user explicitly requests parallel work, use `worktree` directly. Prepare the independent workspace before creating OpenSpec artifacts or state.
 - If isolation is unspecified, follow the reference. When a choice is needed, present the available `current`, `branch`, and `worktree` options; a recommendation does not replace the user's choice.
@@ -88,7 +88,7 @@ Reference a full PRD by path and relevant sections rather than copying it. Do no
 
 ### 1a. Confirm whether to split the PRD before creation
 
-When the user provides a large PRD, roadmap, complete product proposal, or multiple independently deliverable goals, read and follow [PRD splitting and batch recovery](reference/batch-changes.md) before creating artifacts. Also read it when resuming a batch recorded in `.comet/batches/<batch-id>.json`. Continue directly for a single change; reuse the approved scope for a confirmed split item.
+For a large PRD, roadmap, full proposal, an explicit Supervisor Change request or multiple independent deliverables, read [Classic Supervisor Change and legacy batch recovery](reference/batch-changes.md) before creating artifacts. Recommend a parent coordinating multiple OpenSpec Child Changes when independent implementation and verification provide a real benefit. Continue directly with ordinary single changes. Use legacy batch recovery only for saved Runtime batches or an existing `.comet/batches/<batch-id>.json`.
 
 ### 1b. Summarize requirements and choose the change name
 
@@ -96,7 +96,7 @@ Before creating artifacts, turn Step 1's findings into a resolved brief containi
 
 - **Continue directly when scope and name are clear.** Do not add a pause solely to approve the summary or name; final review confirms the name, scope, and artifact content together.
 - If the user supplied a name, normalize it to kebab-case and echo it in a progress update. No reconfirmation is needed when normalization preserves meaning.
-- Reuse a confirmed batch item's summary and name. Clarify again only if scope has changed or the list lacks needed information.
+- For a Supervisor Change, name the parent and all children and check OpenSpec directories and Runtime ownership for conflicts. Reuse existing summaries and names for confirmed legacy batch items only.
 - Ask a joint question under `comet-classic/reference/decision-point.md` only when mutually exclusive scope or target-change choices remain. Naming preference alone is not a reason to pause.
 
 OpenSpec change names must use English kebab-case: lowercase letters, digits, and single hyphens. If a name conflicts but the goal is clear, choose a nonconflicting name with the same meaning and continue. Ask the user only when you cannot determine whether to reuse an existing change or create a new one.
@@ -123,6 +123,8 @@ Create the change's initial structure following the loaded skill. If Step 1b alr
 
 Use that resolved brief to populate the artifacts. Return to the skill's questions only if the brief still has ambiguity that would change scope.
 
+For an approved Supervisor Change, write the [Child plan](reference/batch-changes.md#classic-supervisor-change) in the OpenSpec parent directory and add `--supervisor <single-session|multi-session>` to initialization below. Initialize only the parent Run. Runtime creates each OpenSpec Child Change from the approved plan without another approval round per assignment. Keep the ordinary command for other changes.
+
 Initialize a recoverable SDK Run immediately after creating the initial structure; do not wait for every artifact to be generated (the entry check runs once in Step 3, not here):
 
 ```bash
@@ -136,7 +138,7 @@ Use `runtimeFormat: sdk`, `phase: open`, and the current Run Action from the sam
 - `applyRequires` must be a resolvable list of artifact IDs. All direct and transitive dependencies must exist and be acyclic.
 - Stop immediately for missing fields, out-of-repository paths, or missing required IDs. Do not fall back to guessed templates.
 
-Once the checks pass, generate the required artifacts from the schema and dependency graph returned by OpenSpec. Continue planning even when `actionContext.allowedEditRoots` lists only the requirements directory and the selected implementation repositories are outside it. Describe each repository's responsibilities in the proposal and tasks. Keep the original Run and the user's choices. During Open, do not create or update files under `.comet/repository-plans/`. Selecting repositories establishes responsibilities. The implementation plan still needs approval. Do not widen OpenSpec's edit scope, move the change, or ask the user to bind the repositories again. Check implementation scope and platform access separately at Build.
+Once the checks pass, generate the required artifacts from the schema and dependency graph returned by OpenSpec. Continue planning even when `actionContext.allowedEditRoots` lists only the requirements directory and the selected implementation repositories are outside it. Describe each repository's responsibilities in the proposal and tasks. Keep the original Run and the user's choices. During Open, do not create or update Runtime repository plans or legacy files under `.comet/repository-plans/`. Selecting repositories establishes responsibilities. The implementation plan still needs approval. Do not widen OpenSpec's edit scope, move the change, or ask the user to bind the repositories again. Check implementation scope and platform access separately at Build.
 
 In Agent JSON mode, read upstream fields from `data.upstream.data`. Execute only the complete argv and cwd returned by `data.nextAction`; upstream raw nextSteps are diagnostic only.
 
@@ -222,6 +224,7 @@ When user confirmation is needed, present a single-choice question with this sum
 - **Schema artifacts such as specs:** features, requirements, and key acceptance scenarios.
 - **design.md:** high-level architecture decisions and solution choices.
 - **tasks.md:** task count and key tasks.
+- **Supervisor Change only** — present each Child’s scope, dependencies and acceptance responsibilities from `children.yaml` and the chosen mode. For adjustments, revise [the split](reference/batch-changes.md#classic-supervisor-change) first, then repeat preflight and obtain approval.
 
 **Options:**
 

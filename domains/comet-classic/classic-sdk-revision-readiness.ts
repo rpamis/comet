@@ -1,3 +1,6 @@
+import { classicSupervisorPlan } from './classic-supervisor-model.js';
+import { assertClassicSupervisorPlanCurrent } from './classic-supervisor-plan.js';
+import { assertVerifiedClassicIntegration } from './classic-supervisor-evidence.js';
 import type { WorkflowRun } from '../engine/runtime.js';
 import {
   assertClassicPresetRequirementsCurrent,
@@ -26,6 +29,26 @@ export async function inspectClassicSdkRevisionReadiness(
     remediation: string;
     commandArgs: string[];
   }> = [];
+  const supervisor = classicSupervisorPlan(run);
+  if (supervisor && !state.archived && state.phase !== 'archive') {
+    try {
+      await assertClassicSupervisorPlanCurrent(projectRoot, run);
+    } catch (error) {
+      const canRevise =
+        state.phase === 'open' &&
+        run.actions.some((a) => a.stepId === 'full.open' && a.status === 'pending');
+      problems.push({
+        code: 'CLASSIC_SUPERVISOR_PLAN_DRIFT',
+        message: error instanceof Error ? error.message : String(error),
+        remediation: canRevise
+          ? 'Restore children.yaml or confirm the new plan before requesting a new Open approval.'
+          : 'Restore the approved children.yaml before continuing the original Run.',
+        commandArgs: canRevise
+          ? ['comet', 'state', 'supervisor', change, 'revise', '--mode', supervisor.mode]
+          : ['comet', 'state', 'next', change],
+      });
+    }
+  }
   const record = (phase: 'design' | 'plan', message: string) => {
     const command = `revise-${phase}`;
     problems.push({
@@ -160,6 +183,18 @@ export async function inspectClassicSdkRevisionReadiness(
       ],
     });
   };
+  if (
+    supervisor &&
+    state.phase === 'archive' &&
+    !state.archived &&
+    canReopenClassicVerification(run)
+  ) {
+    try {
+      await assertVerifiedClassicIntegration(projectRoot, run);
+    } catch (error) {
+      reverify(error instanceof Error ? error.message : String(error));
+    }
+  }
   if (state.phase === 'verify' && state.verificationReport) {
     const step = `${state.workflow}.verify.run`;
     const action = run.actions

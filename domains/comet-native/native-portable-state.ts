@@ -10,7 +10,11 @@ import { redactNativeCredentialText } from './native-redaction.js';
 
 import { stringify } from 'yaml';
 import { parseRuntimeAction } from '../engine/runtime-action.js';
-import { parseNativeStateDocument } from './native-state-document.js';
+import {
+  nativeWorkspaceFields,
+  parseNativeStateDocument,
+  readNativeWorkspaceCheckpoint,
+} from './native-state-document.js';
 import {
   nativeVerifierActionInput,
   nativeVerifierActionMatchesState,
@@ -74,6 +78,7 @@ const ROOT_KEYS = new Set([
   'run_checkpoint',
   'archive_receipt',
   'application_checkpoint',
+  'workspace_checkpoint',
 ]);
 
 function parseStoredChildren(value: unknown, acceptance: NativePortableAcceptanceState[]) {
@@ -1190,7 +1195,12 @@ export async function writeNativePortableState(
   options: NativeAtomicWriteOptions = {},
 ): Promise<void> {
   const parsed = parseNativePortableState(state);
-  await atomicWriteText(file, stringify(parsed), options);
+  const checkpoint = await readNativeWorkspaceCheckpoint(file, options.containedRoot);
+  await atomicWriteText(
+    file,
+    stringify({ ...parsed, ...nativeWorkspaceFields(parsed, checkpoint) }),
+    options,
+  );
 }
 
 const stateWriteQueues = new Map<string, Promise<void>>();

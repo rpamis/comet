@@ -16,6 +16,26 @@ Classic `comet-state.yaml`（历史 `.comet.yaml` 原地兼容）另保存稳定
 
 项目中仍保留一个被忽略的 `.comet/current-change.json` 入口选择文件，供现有 Router 选择当前工作；本次不改变安装和路由配置布局。协作产物包括配置、brief、spec、验证报告、Native `comet-state.yaml`、Classic `comet-state.yaml`（历史 `.comet.yaml` 原地兼容），以及需要随 change 保存的 handoff 和正式归档/交付凭据。是否应提交 Git 取决于用途，不取决于扩展名；不是所有 JSON 都是可删除缓存。
 
+## 多仓清单与旧批次
+
+多仓清单与已有 Classic 批次由 [Runtime 管理](../../domains/workflow-contract/workspace-checkpoint.ts)。本机记录在当前工作区的 `runtime/workflow-data/` 下，分别使用 `plans/<workflow>/<change>.json` 和 `batches/<batch-id>.json`。单仓普通 change 无需创建这两类记录。
+
+```mermaid
+flowchart LR
+    Agent[Agent 明确保存或接管] --> Records[工作区记录]
+    Records --> Local[当前工作区的 workflow-data]
+    Records --> Change[已有 change 状态中的 workspace_checkpoint]
+    Change -->|用户同步 change| Other[另一台设备]
+    Local -->|同一工作区| Read[按实例与版本恢复]
+    Other --> Read
+    Change --> Read
+    Read --> Check[核实实际检出与独立 Run]
+```
+
+可移植记录写在原状态文件的 `workspace_checkpoint`，和 `run_checkpoint` 并列。Native 使用 change 名与创建时间，Classic 使用 change 名与 `change_id` 核对实例。清单与批次各自计数。读取同一实例时取较新版本，同版本内容冲突时停止并提示核对。只读查询不写本机记录，不选择 change，也不领取或完成 Action。
+
+每个已关联的活跃 Classic 成员都保存批次顺序、已确认的目标、进度和已有选择。恢复某个成员仍需同步该成员自己的 change。若尚未创建首个成员，跨设备时需保留原 `.comet/batches/<batch-id>.json`。归档时保留当时的记录，之后追加的交付观察仅保存在本机，避免为了记录提交 ID 再次改动归档。换机后按实际检出重新核对。
+
 ## Classic 状态文件命名
 
 Classic SDK 新 change 与 Native 一样创建 `comet-state.yaml`。历史 `.comet.yaml` 保持原地读取、写入、恢复与归档，不自动迁移文件名；显式 compat 初始化继续使用 `.comet.yaml`。同一个 change 下两个文件同时存在时（包括其中一个是失效符号链接），入口、SDK Store、Guard、Hook 和诊断都会拒绝歧义，不能静默选择其中一个或覆盖状态。先备份并核对来源，再处理冲突。两种 workflow 的目录与状态 schema 仍各自独立。

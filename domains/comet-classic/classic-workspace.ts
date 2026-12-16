@@ -106,7 +106,7 @@ async function ensureWorkspaceConfig(sourceRoot: string, targetRoot: string): Pr
   );
 }
 
-async function excludeWorktree(primaryRoot: string, worktreeRoot: string): Promise<void> {
+export async function excludeWorktree(primaryRoot: string, worktreeRoot: string): Promise<void> {
   const relative = path.relative(primaryRoot, worktreeRoot).replaceAll('\\', '/');
   if (!relative || relative.startsWith('../') || path.isAbsolute(relative)) return;
   if (/[\r\n]/u.test(relative)) throw new Error('Classic worktree path must not contain newlines');

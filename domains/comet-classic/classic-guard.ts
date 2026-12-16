@@ -1,3 +1,4 @@
+import { classicSupervisorPlan } from './classic-supervisor-model.js';
 import path from 'path';
 import { parseDocument } from 'yaml';
 import type { CliOutputEnvelope } from '../workflow-contract/output-envelope.js';
@@ -754,8 +755,15 @@ export const classicGuardCommand: ClassicCommandHandler = withProjectContext(
         let sessionId: string | undefined;
         if (sessionIndex >= 0 && (sessionSeparator < 0 || sessionIndex < sessionSeparator)) {
           sessionId = args[sessionIndex + 1];
-          if (phase !== 'build' || !sessionId?.trim() || sessionId.startsWith('--'))
-            throw new GuardFailure('--session requires a Builder execution reference');
+          if (
+            (phase !== 'build' &&
+              !(phase === 'verify' && classicSupervisorPlan(sdkWorkspace.run))) ||
+            !sessionId?.trim() ||
+            sessionId.startsWith('--')
+          )
+            throw new GuardFailure(
+              '--session requires a Builder or Supervisor Verifier execution reference',
+            );
           args = args.filter((_, index) => index !== sessionIndex && index !== sessionIndex + 1);
         }
         const localIndex = args.indexOf('--local');
@@ -880,6 +888,7 @@ export const classicGuardCommand: ClassicCommandHandler = withProjectContext(
             invocationCwd: classicCommandInvocationCwd(),
             change,
             reportRef: args[3],
+            sessionId,
             apply,
             reusable,
             checksRef,

@@ -17,6 +17,9 @@ import {
   NATIVE_MANAGED_RUN_MARKER,
   hasNativeManagedRunMarker as hasNativeManagedRunMarkerText,
   parseNativeStateDocument,
+  nativeWorkspaceFields,
+  readNativeWorkspaceCheckpoint,
+  readPortableSource,
 } from './native-state-document.js';
 import {
   commitNativeSdkCancellation,
@@ -46,10 +49,7 @@ import {
   registerSdkChangeOwner,
   readSdkChangeOwner,
 } from '../workflow-contract/change-runtime-owner.js';
-import {
-  inspectProtectedProjectPath,
-  readProtectedProjectFile,
-} from '../workflow-contract/protected-project-path.js';
+import { inspectProtectedProjectPath } from '../workflow-contract/protected-project-path.js';
 import { readProjectConfig } from './native-config.js';
 import { atomicWriteText } from './native-atomic-file.js';
 import { nativeProjectPaths } from './native-paths.js';
@@ -243,16 +243,6 @@ export async function hasNativePortableRunCheckpoint(
   const data = parseNativeStateDocument(source, 'Native state file') as Record<string, unknown>;
   return readPortableRunCheckpoint(data[PORTABLE_RUN_CHECKPOINT_KEY], runId) !== null;
 }
-async function readPortableSource(projectRoot: string, file: string): Promise<string> {
-  return (
-    await readProtectedProjectFile(
-      projectRoot,
-      path.relative(projectRoot, file),
-      Number.MAX_SAFE_INTEGER,
-      { label: 'Native portable state' },
-    )
-  ).bytes.toString('utf8');
-}
 function validatePortableNativeRun(
   paths: NativeProjectPaths,
   data: Record<string, unknown>,
@@ -367,6 +357,7 @@ function serializeNativeManagedRunProjection(
   checkpoint?: EncodedPortableRunCheckpoint,
   archiveReceipt?: unknown,
   applicationIdentity?: ApplicationIdentity,
+  workspaceCheckpoint?: unknown,
 ): string {
   return (
     NATIVE_MANAGED_RUN_MARKER +
@@ -374,6 +365,7 @@ function serializeNativeManagedRunProjection(
       ...parseNativePortableState(state),
       ...(archiveReceipt === undefined ? {} : { archive_receipt: archiveReceipt }),
       ...(applicationIdentity ? { application_checkpoint: applicationIdentity } : {}),
+      ...nativeWorkspaceFields(state, workspaceCheckpoint),
     }) +
     (checkpoint ? `${PORTABLE_RUN_CHECKPOINT_KEY}: ${JSON.stringify(checkpoint)}\n` : '')
   );
@@ -386,9 +378,16 @@ async function writeNativeManagedRunProjection(
   archiveReceipt?: unknown,
   applicationIdentity?: ApplicationIdentity,
 ): Promise<void> {
+  const workspaceCheckpoint = await readNativeWorkspaceCheckpoint(file, containedRoot);
   await atomicWriteText(
     file,
-    serializeNativeManagedRunProjection(state, checkpoint, archiveReceipt, applicationIdentity),
+    serializeNativeManagedRunProjection(
+      state,
+      checkpoint,
+      archiveReceipt,
+      applicationIdentity,
+      workspaceCheckpoint,
+    ),
     { containedRoot },
   );
 }
@@ -558,6 +557,9 @@ export function createNativeSdkStateStore(
       checkpoint,
       archiveReceipt,
       options.identity,
+      source?.includes('workspace_checkpoint')
+        ? parseProjection(file, source).workspace_checkpoint
+        : undefined,
     );
     if (source !== expected)
       await atomicWriteText(file, expected, { containedRoot: paths.nativeRoot });

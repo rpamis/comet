@@ -21,6 +21,8 @@ description: '归档并交付 Classic change。在用户调用 /comet-archive，
 4. 按 SDK 方法参考的 Archive 与 Git 交付章节核对 dirty-worktree，显式暂存本 change 的实现、归档目录、主 spec 及 Design Doc/Plan 标注，检查 staged diff，再创建唯一归档提交。SDK Guard 不代替 Agent 执行 Git；不调用旧 `state set branch_status`、`state delivery` 或 `archive-confirm`。选择 `push` 时推送已批准的 remote/分支；选择 `pr` 时先推送再创建目标匹配的 PR。调用结果未知时先只读核对远端或 PR，不盲目重试。
 5. 使用真实提交 SHA 运行 `comet state complete-delivery <change-name> --commit <sha>`；PR 选择还需附 `--pr-url <url>`。该命令只核对归档提交及已批准的远端/PR 结果并结束 Run，不执行提交、push 或建 PR。验证失败时保留原 Run 与选择，按返回的具体缺口恢复；只有同次结果表明 Run 已完成且 continuation 为 done，才宣告交付完成；结果未提供终态时才运行 `comet state next <change-name> --json` 核对。
 
+Supervisor Change 先核对每个子变更已分别归档并保留验收记录。此处只对父级执行一次 OpenSpec Archive，发布正式规格，保留 `children.yaml` 和全部子变更归档。不要对 Child 的规格快照再次应用 Delta。父级交付完成并核对提交后，按[Supervisor 协作](../comet-classic/reference/sdk-methods.md#supervisor-change)清理已集成的临时 Child 工作区。清理失败时保留现场，只恢复清理，不重复归档或交付。
+
 ## Compat 路径
 
 以下旧 Runtime 步骤仅用于 `runtimeFormat: compat`。必须读取 [Compat 操作](reference/compat.md)，按其中当前阶段继续；SDK 不加载该参考。

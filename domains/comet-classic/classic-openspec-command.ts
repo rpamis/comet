@@ -1,4 +1,5 @@
 import { parseArgs } from 'node:util';
+import { assertNotClassicSupervisorChild } from './classic-supervisor-changes.js';
 import { executeClassicOpenSpec } from './classic-openspec-execution.js';
 export { executeClassicOpenSpec } from './classic-openspec-execution.js';
 import { resolveClassicChangeDirectory } from './classic-paths.js';
@@ -52,7 +53,8 @@ async function assertPublicArchiveNotSdkOwned(args: readonly string[]): Promise<
   const root = await discoverClassicProject(process.cwd());
   const change = forwarded[1];
   if (change && !change.startsWith('-')) {
-    await resolveClassicChangeDirectory(change, root);
+    const { directory } = await resolveClassicChangeDirectory(change, root);
+    await assertNotClassicSupervisorChild(root, directory);
     if (await readSdkChangeOwner(root, 'classic', change)) {
       throw new Error(
         `Classic SDK change '${change}' must use the Comet SDK Archive flow; OpenSpec archive would bypass its Run and leave the change incomplete.`,

@@ -1908,6 +1908,158 @@ DEMO_SNAPSHOT.changes.archived.push(
   ),
 );
 
+const classicSupervisor = DEMO_SNAPSHOT.changes.active.find(
+  (change) => change.name === 'migrate-config-to-yaml',
+);
+classicSupervisor.workflow = 'full';
+const configDelta =
+  '## ADDED Requirements\n\n### Requirement: Configuration migration\nPreserve configuration keys when migrating to YAML.\n';
+classicSupervisor.artifacts.grouped.push({
+  key: 'deltaSpec',
+  label: 'Delta Spec',
+  source: 'openspec',
+  exists: true,
+  path: classicSupervisor.path + '/specs/config/spec.md',
+  content: configDelta,
+});
+classicSupervisor.children = [
+  {
+    name: 'map-config-keys',
+    summary: '配置映射',
+    dependsOn: [],
+    covers: ['配置映射'],
+    status: 'integrated',
+    phase: 'archive',
+    acceptance: [{ id: '配置映射', result: 'passed' }],
+    reports: [
+      {
+        role: 'verifier',
+        summary: '配置映射',
+        verdict: 'pass',
+        checks: [{ name: 'config-mapping.test.ts', result: 'passed' }],
+        acceptance: [{ id: '配置映射', result: 'passed' }],
+      },
+    ],
+  },
+  {
+    name: 'migrate-config-files',
+    summary: '迁移脚本',
+    dependsOn: ['map-config-keys'],
+    covers: ['完成迁移脚本 dry-run'],
+    status: 'active',
+    phase: 'build',
+  },
+  {
+    name: 'document-config-migration',
+    summary: '文档更新',
+    dependsOn: ['migrate-config-files'],
+    covers: ['补充配置迁移文档'],
+    status: 'pending',
+    phase: null,
+  },
+].map((child) => {
+  const archived = child.phase === 'archive';
+  const archiveName = archived ? '2026-08-29-' + child.name : null;
+  const relativePath =
+    'docs/openspec/changes/' + (archiveName ? 'archive/' + archiveName : child.name);
+  const changeStatus = archived ? 'archived' : 'active';
+  const grouped = [
+    [
+      'proposal',
+      '提案',
+      'proposal.md',
+      '# ' + child.name + '\n\n' + child.summary + '\n\nSupervisor · ' + classicSupervisor.name,
+    ],
+    [
+      'design',
+      '设计文档',
+      'design.md',
+      '# ' + child.name + '\n\n' + child.summary + '\n\n' + child.dependsOn.join(', '),
+    ],
+    [
+      'tasks',
+      '任务清单',
+      'tasks.md',
+      child.covers.map((id) => '- [' + (archived ? 'x' : ' ') + '] ' + id).join('\n'),
+    ],
+    ['deltaSpec', 'Delta Spec', 'specs/config/spec.md', configDelta],
+    [
+      'supervisor',
+      'Supervisor',
+      'supervisor.md',
+      '# Classic Supervisor Change\n\n- Parent Run: ' +
+        classicSupervisor.name +
+        '\n- Child Change: ' +
+        child.name,
+    ],
+    ...(archived
+      ? [
+          [
+            'verifyReport',
+            '验证报告',
+            'verification.md',
+            '# ' + child.name + '\n\nconfig-mapping.test.ts · passed',
+          ],
+        ]
+      : []),
+  ].map(([key, label, file, content]) => ({
+    key,
+    label,
+    path: relativePath + '/' + file,
+    content,
+    exists: true,
+    source: ['supervisor', 'verifyReport'].includes(key) ? 'comet' : 'openspec',
+  }));
+  return {
+    ...child,
+    locator: 'demo-classic-child-' + child.name,
+    changeStatus,
+    archiveName,
+    relativePath,
+    actionStatus: child.status === 'active' ? 'running' : archived ? 'succeeded' : null,
+    actor: child.status === 'active' ? 'Builder' : null,
+    branch: child.phase ? 'comet-classic/' + classicSupervisor.name + '/' + child.name : null,
+    detail: {
+      id: relativePath,
+      path: relativePath,
+      relativePath,
+      displayName: child.name,
+      name: child.name,
+      workflow: 'full',
+      status: changeStatus,
+      phase: child.phase ?? 'build',
+      updatedAt: classicSupervisor.updatedAt,
+      risks: [],
+      tasks: {
+        total: child.covers.length,
+        completed: archived ? child.covers.length : 0,
+        incomplete: archived ? [] : child.covers,
+        sections: [],
+      },
+      verify: { result: archived ? 'pass' : 'pending', reportExists: archived },
+      artifacts: { proposal: true, design: true, tasks: true, verifyReport: archived, grouped },
+    },
+  };
+});
+
+classicSupervisor.artifacts.grouped.push({
+  key: 'children',
+  label: 'Supervisor',
+  source: 'comet',
+  exists: true,
+  path: classicSupervisor.path + '/children.yaml',
+  content: [
+    'schema: comet.classic.children.v1',
+    'children:',
+    ...classicSupervisor.children.flatMap((child) => [
+      '  - name: ' + child.name,
+      '    summary: ' + child.summary,
+      '    depends_on: ' + JSON.stringify(child.dependsOn),
+      '    covers: ' + JSON.stringify(child.covers),
+    ]),
+  ].join('\n'),
+});
+
 DEMO_SNAPSHOT.changes.active[0].risks.push(
   ...Array.from({ length: 9 }, (_, index) => ({
     level: index % 3 === 0 ? 'info' : 'warning',

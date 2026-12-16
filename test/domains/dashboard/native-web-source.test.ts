@@ -116,7 +116,10 @@ describe('Native dashboard web source contracts', () => {
 
   it('keeps Native and Classic change summaries on one line', async () => {
     const [nativeSource, classicSource] = await Promise.all([
-      readNativePanelSource(),
+      fs.readFile(
+        path.resolve('domains', 'dashboard', 'web', 'src', 'supervisor-tree.jsx'),
+        'utf8',
+      ),
       fs.readFile(path.resolve('domains', 'dashboard', 'web', 'src', 'main.jsx'), 'utf8'),
     ]);
 
@@ -148,11 +151,23 @@ describe('Native dashboard web source contracts', () => {
   });
 
   it('renders Native parent children as an accessible expandable explorer tree', async () => {
-    const [source, styles] = await Promise.all([
+    const [native, classic, source, styles] = await Promise.all([
       readNativePanelSource(),
+      fs.readFile(path.resolve('domains', 'dashboard', 'web', 'src', 'main.jsx'), 'utf8'),
+      fs.readFile(
+        path.resolve('domains', 'dashboard', 'web', 'src', 'supervisor-tree.jsx'),
+        'utf8',
+      ),
       fs.readFile(path.resolve('domains', 'dashboard', 'web', 'src', 'styles.css'), 'utf8'),
     ]);
-
+    for (const panel of [native, classic]) {
+      expect(panel).toContain('<ChangeTreeRow');
+      expect(panel).toContain('<WorkflowAcceptanceCard');
+      expect(panel).toContain('<WorkflowChangeDetail');
+      expect(panel).toContain('<WorkflowExecutionPanel');
+      expect(panel).toContain('useSupervisorExpansion(');
+    }
+    expect(native).toContain('childChangeReference');
     expect(source).toContain('childChangeReference');
     expect(source).toContain('childrenProgress(change)');
     expect(source).toContain('native-change-disclosure');

@@ -37,6 +37,10 @@ Select a new full change's workspace before Open creates artifacts. Full-workflo
 
 ## 2. Load the Current Phase
 
+When resuming a legacy batch, use `comet workflow batch list --json` and follow [batch recovery](../comet-open/reference/batch-changes.md#recover-existing-batches-only). Resume an existing selection without splitting the work or asking the user to select again.
+
+Open can recommend a Classic Supervisor Change for large requests. One parent coordinates multiple OpenSpec Child Changes. When the user names a Child, enter the parent integration workspace. Read `comet state next <parent> --json` before preparation or `comet state next <child> --json` afterwards. Follow `supervisorParent` back to the original coordinator. When `data.supervisor` includes `supervisor.child.*` Actions, read [Supervisor coordination](reference/sdk-methods.md#supervisor-change) and resume the recorded roles and working directories. Runtime archives each Child separately after integration passes. The parent publishes canonical specs once.
+
 Reuse results and context for the same tasks. Follow returned state and `agent.continuation`; query only for missing fields, workspace or external changes, or lost recovery context. Choose checks by risk; Verify owns the final integrated review.
 
 On workspace or phase changes, handoff or recovery, follow [Task Context and Artifact Language](reference/scripts.md#task-context-and-artifact-language). Fill gaps and use the configured language. Only explicit retrieval needs `contextRequest`, Context Manifest expansion or usage feedback. Save a final checkpoint.

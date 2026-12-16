@@ -2,6 +2,161 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "workspace-plan-change-recovery",
+      "behavior": "Native 和 Classic 从已有 change 文件恢复多仓清单，继续按原实施范围检查。",
+      "sources": ["report:2026-12-16-workspace-recovery"],
+      "coverageLevel": "public-cli",
+      "reproduction": "初始化 change 后记录同级实施仓，在不共享用户目录和本机记录的两个检出之间同步 change 文件。旧版没有 workflow plan 入口，单独同步 change 时丢失项目外置清单。",
+      "rootCause": "旧清单按文件名独立存放，没有绑定具体 change 实例，也没有随状态投影和归档。",
+      "expected": "换会话和设备后保留原基线与范围，Classic Build 和 Verify 均要求逐仓检查。重复保存保持 Run 凭据。归档后新增交付观察不重写归档。",
+      "forbidden": "接受陈旧修改、覆盖同版本冲突、沿用同名旧实例或其他工作树的清单、丢失兼容状态、只读查询推进 Run。",
+      "tests": [
+        {
+          "file": "test/app/workflow-recovery.test.ts",
+          "namePattern": "recovers a Native plan|guards Native plan edits|adopts a Classic compat state|enforces every implementation checkout|isolates linked worktrees",
+          "requiredNames": [
+            "recovers a Native plan across sessions and clean devices from the existing change alone",
+            "guards Native plan edits against stale revisions without rewriting Run evidence",
+            "adopts a Classic compat state in place and isolates another instance with the same name",
+            "enforces every implementation checkout again at Classic Build and Verify after copying only change files",
+            "isolates linked worktrees and refuses different plans at the same saved revision"
+          ]
+        },
+        {
+          "file": "test/domains/comet-native/native-portable-state.test.ts",
+          "namePattern": "keeps a saved plan across a compat state transition",
+          "requiredNames": [
+            "keeps a saved plan across a compat state transition without adding it to the business state"
+          ]
+        },
+        {
+          "file": "test/domains/comet-classic/comet-scripts.test.ts",
+          "namePattern": "validates the Runtime workspace checkpoint",
+          "requiredNames": [
+            "validates the Runtime workspace checkpoint and blocks state set from replacing it"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Installed CLI and OpenSpec Archive",
+          "status": "verified",
+          "evidence": [
+            "使用 npm 打包安装的 CLI 和 OpenSpec 1.14.1、2.4.1 创建并跨工作区恢复 Classic change。两版均按仓检查、归档一次、写出正式规格并保留归档状态中的清单。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-existing-batch-change-recovery",
+      "behavior": "Runtime 接管已确认的 Classic 旧批次并随现有成员状态恢复。",
+      "sources": ["report:2026-12-16-workspace-recovery"],
+      "coverageLevel": "public-cli",
+      "reproduction": "创建两个独立的 Classic change，保存旧批次后仅同步一个再补齐另一个成员。旧版依赖原项目的 .comet/batches 文件，无法从成员目录找回顺序与选择。",
+      "rootCause": "原批次清单由 Agent 另行维护，独立 Run 的状态没有保存批次成员和进度。",
+      "expected": "从现有成员读取原始次序、进度与选择，提示缺失的已关联成员，保留每个 Run。首个成员创建前可先在原机保存，创建后再关联。",
+      "forbidden": "把旧批次合并为 Supervisor、从目录推断成员、重做已完成项、接受多个选择、重复初始化或覆盖用户的旧清单。",
+      "tests": [
+        {
+          "file": "test/app/workflow-recovery.test.ts",
+          "namePattern": "keeps independent Open results|preserves a pending legacy batch|rejects ambiguous legacy membership|recovers legacy Batch order",
+          "requiredNames": [
+            "keeps independent Open results when reattaching a legacy batch and selecting once",
+            "preserves a pending legacy batch without a first change or a project sidecar",
+            "rejects ambiguous legacy membership and premature completion without changing a Run",
+            "recovers legacy Batch order and a Classic repository plan together without reinitializing the Run"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-supervisor-openspec-child-changes",
+      "behavior": "Classic Supervisor 依照已确认计划创建同级、独立命名的 OpenSpec 子变更。",
+      "sources": ["report:classic-supervisor-change-parity"],
+      "coverageLevel": "public-cli",
+      "reproduction": "为 Classic full 确认含 api、views、join 的 Supervisor 计划，批准 Build 后运行生成版 comet-state.mjs supervisor parent prepare，旧实现只生成 worktree，OpenSpec 中只有 parent。",
+      "rootCause": "旧实现将子项限制在父 Run 的工作分配中，未创建各自的 OpenSpec 目录与产物。",
+      "expected": "准备后可在父级集成工作区分别查询三个子变更，待依赖的变更已有自己的范围。从实现工作区查询时提示返回父级，已有同名变更保持原样。",
+      "forbidden": "只留下父级任务列表、给子项重复初始化审批、抢占同名目录或在批准前派发。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-sdk-supervisor.test.ts",
+          "namePattern": "creates real OpenSpec Child changes|binds only a valid Classic full Supervisor",
+          "requiredNames": [
+            "creates real OpenSpec Child changes under one Supervisor and preserves an unrelated change on name collision",
+            "binds only a valid Classic full Supervisor at Open and refuses drift before approval"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "OpenSpec CLI",
+          "status": "verified",
+          "evidence": [
+            "OpenSpec 1.14.1 和 2.4.1 的 list --json 均列出 project-catalog、catalog-api、catalog-view。两个子变更的 status 与 validate --strict 均成功。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-supervisor-child-archive",
+      "behavior": "Classic 按子变更完成验收、串行合并、单独归档并放行依赖。",
+      "sources": ["report:classic-supervisor-change-parity"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在独立 Git worktree 内完成各 Builder 和 Verifier 回报。上一版合并后直接调度后续工作，只在交付时产生父级归档。",
+      "rootCause": "子变更集成与调度之间没有子归档步骤，无法保存每项的独立验收记录。",
+      "expected": "每个成功集成的子变更都有独立归档和提交。归档暂停时保留原 Action 和无关文件，恢复时不重复合并。后续集成和父级验收检查已接受的子归档，避免记录发生变更后继续推进。",
+      "forbidden": "丢失子变更、未经集成和归档就放行依赖、将无关文件纳入归档、重复合并或重复应用正式规格。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-sdk-supervisor.test.ts",
+          "namePattern": "serializes integration, retains parallel claims",
+          "requiredNames": [
+            "serializes integration, retains parallel claims, verifies candidates and unlocks dependents only after integration"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "OpenSpec Archive and Git",
+          "status": "verified",
+          "evidence": [
+            "OpenSpec 1.14.1 与 2.4.1 在独立临时仓库完成两个候选的验收、合并、归档及父级交付，清理后存在带日期的三个独立目录，正式规格只由父级归档发布一次。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-supervisor-dashboard-child-detail",
+      "behavior": "Classic 和 Native 使用相同的 Supervisor 树和详情布局，子项预览属于自己的实际变更。",
+      "sources": ["report:classic-supervisor-change-parity"],
+      "coverageLevel": "runtime",
+      "reproduction": "点击 Classic 树中的 api，旧详情相对路径为 openspec/changes/parent，产物为空。相同宽度下的演示页缺少 Native 的生命周期标题、关键产物和执行侧栏。",
+      "rootCause": "列表复用了树行，详情复用父级路径并清空产物，只有部分页面组件与 Native 共享。",
+      "expected": "点击各子项分别读取其提案、设计和任务，父级只列一次。标题、生命周期、子行和关键产物对齐，刷新后能继续查看归档。",
+      "forbidden": "用父级文件替代子项、重复列出独立条目、浏览时推进工作流，或切换子项后展示上一项证据。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/classic-supervisor.test.ts",
+          "namePattern": "opens each scoped Classic Child|lists the Classic parent once",
+          "requiredNames": [
+            "opens each scoped Classic Child change with its own artifacts and never borrows the parent directory",
+            "lists the Classic parent once, locates Child work by workspace and parent, and observes real claims without advancing"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Dashboard browser",
+          "status": "verified",
+          "evidence": [
+            "dashboard-browser.spec.ts 的 matches Native Supervisor row, heading, lifecycle and artifact geometry for a Classic Child change 在 1444×901 比较实际几何，容差为 1 CSS 像素。两项 shows the same Supervisor tree and child detail 覆盖 1444px 和 390px 的选择、键盘和折叠。",
+            "用临时 Git 工作区启动真实 Dashboard，主工作区里分别查看两个活动和归档子变更。切换、刷新和清理后的验收记录检查均通过。"
+          ]
+        }
+      ]
+    },
+    {
       "id": "classic-592-openspec-planning-scope",
       "behavior": "Classic Open 在需求项目写产物，实施仓不在 OpenSpec 编辑范围时仍可继续合法的规划动作。",
       "sources": ["https://github.com/rpamis/comet/issues/592"],

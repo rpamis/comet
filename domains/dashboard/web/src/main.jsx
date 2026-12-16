@@ -107,6 +107,16 @@ import {
   renderYamlTable,
   runMermaid,
 } from './markdown-preview.js';
+import {
+  ChangeTreeRow,
+  WorkflowChangeDetail,
+  WorkflowAcceptanceCard,
+  WorkflowExecutionPanel,
+  WorkflowLifecycle,
+  TreePill,
+  useSupervisorExpansion,
+  childStatusPresentation,
+} from './supervisor-tree.jsx';
 import { NativeWorkflowPanel } from './native-workflow-panel.jsx';
 import { WorkflowAttentionDrawer } from './workflow-attention.jsx';
 import { AnyWorkflowPanel } from './any-workflow-panel.jsx';
@@ -124,6 +134,7 @@ import { DashboardVersion, DashboardUpdateModal, useDashboardUpdate } from './da
 import { WorkflowPhaseTrack } from './phase-progress-indicator.jsx';
 import {
   classicChangeStatusPresentation,
+  classicSupervisorBlockers,
   isClassicPhaseRunning,
 } from './classic-status-presentation.js';
 import {
@@ -1879,7 +1890,7 @@ function DashboardApp({
         detailLoading,
         selectedId,
         selectedDetailId: selectedDetail ? dashboardChangeKey(selectedDetail) : null,
-        visibleIds: visible.map(dashboardChangeKey),
+        visibleIds: visible.flatMap(classicSelectionKeys),
         failedDetailId: detailError?.id ?? null,
       })
     )
@@ -2364,6 +2375,7 @@ function DashboardApp({
               />
             ) : workflow === 'classic' ? (
               <Dashboard
+                query={query}
                 linkedChange={linkedChange}
                 summaryTarget={summaryTarget}
                 summaryData={summaryData}
@@ -2770,6 +2782,7 @@ function Topbar({
 }
 
 function Dashboard({
+  query,
   linkedChange,
   summaryTarget,
   summaryData,
@@ -2847,6 +2860,7 @@ function Dashboard({
             stableFrame
             left={
               <AntChangesExplorer
+                query={query}
                 visible={visible}
                 total={visibleTotal}
                 selectedId={selectedId}
@@ -2870,7 +2884,15 @@ function Dashboard({
               ) : isLoadingView ? (
                 <ClassicWorkspaceLoadingDetail />
               ) : selected ? (
-                <AntChangeDetail change={selected} onPreview={onPreview} />
+                selected.supervisorChild || selected.children?.length ? (
+                  <ClassicSupervisorDetail
+                    change={selected}
+                    onPreview={onPreview}
+                    onSelect={onSelect}
+                  />
+                ) : (
+                  <AntChangeDetail change={selected} onPreview={onPreview} />
+                )
               ) : detailPending ? (
                 <ClassicWorkspaceLoadingDetail />
               ) : detailError ? (
@@ -3209,6 +3231,31 @@ function TaskProgress({ change }) {
 
 function SidePanel({ change, git, onSummaryAction }) {
   useDashboardLanguage();
+  if (change.children?.length || change.supervisorChild) {
+    const child = change.supervisorChild;
+    const running =
+      child?.actionStatus === 'running' ||
+      Boolean(change.children?.some((item) => item.actionStatus === 'running'));
+    const blockers = classicSupervisorBlockers(change);
+    return (
+      <WorkflowExecutionPanel
+        git={git}
+        onSummaryAction={onSummaryAction}
+        running={running}
+        source={
+          change.status === 'archived'
+            ? t('归档只读')
+            : running
+              ? t('业务任务已领取')
+              : t('任务由 Agent 平台执行')
+        }
+        stage={phaseLabel(change.phase)}
+        actor={child?.actor ?? (change.children?.length ? 'Supervisor' : '—')}
+        blockers={blockers}
+        emptyMessage={t('当前没有持久化阻塞项。')}
+      />
+    );
+  }
   return (
     <aside className="min-h-[480px] space-y-4">
       {change.status === 'archived' ? (
@@ -4634,7 +4681,13 @@ async function fetchDashboardChangeDetail(projectId, changeId, signal) {
 
 async function loadDemoSnapshot() {
   const module = await import('../demo.js');
-  return localizedDemo(withDemoArtifactPreviews(module.DEMO_SNAPSHOT));
+  const demo = withDemoArtifactPreviews(module.DEMO_SNAPSHOT);
+  const focus = new URLSearchParams(window.location.search).get('demo');
+  if (focus) {
+    const index = demo.changes.active.findIndex((change) => change.name === focus);
+    if (index > 0) demo.changes.active.unshift(...demo.changes.active.splice(index, 1));
+  }
+  return localizedDemo(demo);
 }
 
 async function loadDemoPluginPages() {
@@ -4673,7 +4726,18 @@ function withDemoArtifactPreviews(snapshot) {
         content,
       };
     });
-    return { ...change, artifactPreviews: previews };
+    return {
+      ...change,
+      artifactPreviews: previews,
+      ...(change.children?.length
+        ? {
+            children: change.children.map((child) => ({
+              ...child,
+              detail: hydrateChange(child.detail),
+            })),
+          }
+        : {}),
+    };
   };
 
   return {
@@ -4685,20 +4749,44 @@ function withDemoArtifactPreviews(snapshot) {
   };
 }
 
+function classicSelectionKeys(change) {
+  return [
+    dashboardChangeKey(change),
+    ...(change.children ?? []).map((child) => child.locator).filter(Boolean),
+  ];
+}
+
 function pickSelected(snapshot, previous) {
   const all = [...(snapshot.changes.active ?? []), ...(snapshot.changes.archived ?? [])];
-  if (previous && all.some((change) => dashboardChangeKey(change) === previous)) return previous;
+  if (previous && all.some((change) => classicSelectionKeys(change).includes(previous)))
+    return previous;
   const first = snapshot.changes.active?.[0] ?? snapshot.changes.archived?.[0];
   return first ? dashboardChangeKey(first) : null;
 }
 
 function findChange(snapshot, id) {
   if (!snapshot || !id) return null;
-  return (
-    [...(snapshot.changes.active ?? []), ...(snapshot.changes.archived ?? [])].find(
-      (change) => dashboardChangeKey(change) === id,
-    ) ?? null
+  const change = [...(snapshot.changes.active ?? []), ...(snapshot.changes.archived ?? [])].find(
+    (item) => classicSelectionKeys(item).includes(id),
   );
+  if (!change) return null;
+  const child = change.children?.find((item) => item.locator === id);
+  if (!child) return change;
+  return {
+    ...child.detail,
+    locator: child.locator,
+    supervisorChild: child,
+    supervisorParent: change.displayName,
+    ...(child.changeStatus === 'active'
+      ? {
+          next: {
+            command: 'comet state next ' + change.name + ' --json',
+            reason: child.summary,
+            description: child.message ?? '',
+          },
+        }
+      : {}),
+  };
 }
 
 function filterChanges(snapshot, tab, query) {
@@ -4719,6 +4807,13 @@ function filterChanges(snapshot, tab, query) {
       change.phase,
       change.workspace?.label,
       change.workspace?.branch,
+      ...(change.children ?? []).flatMap((child) => [
+        child.name,
+        child.summary,
+        child.message,
+        child.branch,
+        ...(child.covers ?? []),
+      ]),
     ]
       .filter(Boolean)
       .join(' ')
@@ -10100,6 +10195,7 @@ function AntSummaryCards({ snapshot, summaryData, selectedKey, onAction }) {
 }
 
 function AntChangesExplorer({
+  query,
   visible,
   total,
   selectedId,
@@ -10132,6 +10228,7 @@ function AntChangesExplorer({
           ...item,
           children: (
             <DashboardChangeList
+              query={query}
               visible={visible}
               selectedId={selectedId}
               onSelect={onSelect}
@@ -10148,7 +10245,8 @@ function AntChangesExplorer({
 
 function pickSelectedFromPage(page, previous) {
   const items = page?.items ?? [];
-  if (previous && items.some((change) => dashboardChangeKey(change) === previous)) return previous;
+  if (previous && items.some((change) => classicSelectionKeys(change).includes(previous)))
+    return previous;
   return items[0] ? dashboardChangeKey(items[0]) : null;
 }
 
@@ -10178,8 +10276,23 @@ function updateSnapshotChangeRows(snapshot, status, items) {
   };
 }
 
-function DashboardChangeList({ visible, selectedId, onSelect, hasMore, pageLoading, onLoadMore }) {
+function DashboardChangeList({
+  query,
+  visible,
+  selectedId,
+  onSelect,
+  hasMore,
+  pageLoading,
+  onLoadMore,
+}) {
   useDashboardLanguage();
+  const showTree = visible.some((change) => change.children?.length);
+  const { expandedParents, toggleParent } = useSupervisorExpansion(
+    visible,
+    selectedId,
+    query,
+    dashboardChangeKey,
+  );
   const listRef = useRef(null);
   const sentinelRef = useRef(null);
 
@@ -10222,6 +10335,37 @@ function DashboardChangeList({ visible, selectedId, onSelect, hasMore, pageLoadi
       ) : (
         visible.map((change) => {
           const statusPresentation = classicChangeStatusPresentation(change);
+          if (showTree) {
+            const key = dashboardChangeKey(change);
+            const { completed, total } = change.tasks;
+            const hasChildren = Boolean(change.children?.length);
+            return (
+              <ChangeTreeRow
+                key={key}
+                itemKey={key}
+                change={change}
+                selectedKey={selectedId}
+                expanded={expandedParents.has(key)}
+                toggleParent={toggleParent}
+                statusPresentation={statusPresentation}
+                phaseLabel={supervisorPhaseLabel}
+                rowClassName={
+                  hasChildren
+                    ? ''
+                    : key === selectedId
+                      ? 'dashboard-change-row dashboard-change-row-selected'
+                      : 'dashboard-change-row'
+                }
+                suffix={' · ' + completed + '/' + total}
+                fallbackProgress={{
+                  percent: total ? Math.round((completed / total) * 100) : 0,
+                  complete: total > 0 && completed === total,
+                }}
+                childChangeReference={(child) => (child.locator ? child : null)}
+                onSelect={(item) => onSelect(dashboardChangeKey(item))}
+              />
+            );
+          }
           return (
             <div
               key={dashboardChangeKey(change)}
@@ -10275,6 +10419,186 @@ function DashboardChangeList({ visible, selectedId, onSelect, hasMore, pageLoadi
         ) : null}
       </div>
     </div>
+  );
+}
+
+const supervisorPhases = [
+  ['open', 'Open'],
+  ['design', 'Design'],
+  ['build', 'Build'],
+  ['verify', 'Verify'],
+  ['archive', 'Archive'],
+];
+const supervisorPhaseLabel = (phase) =>
+  supervisorPhases.find(([key]) => key === phase)?.[1] ?? phaseLabel(phase);
+function ClassicSupervisorDetail({ change, onPreview, onSelect }) {
+  useDashboardLanguage();
+  const { message: messageApi } = AntApp.useApp();
+  const child = change.supervisorChild;
+  const archived = change.status === 'archived';
+  const phase = archived ? 'archive' : change.phase;
+  const currentIndex = Math.max(
+    0,
+    supervisorPhases.findIndex(([key]) => key === phase),
+  );
+  const label = supervisorPhaseLabel(phase);
+  const tone = archived ? 'ok' : phase === 'verify' ? 'warn' : 'info';
+  const copy = async () => {
+    try {
+      await copyText(change.name);
+      messageApi.success(t('Change 名称已复制'));
+    } catch {
+      messageApi.error(t('复制 Change 名称失败'));
+    }
+  };
+  return (
+    <WorkflowChangeDetail
+      className="change-detail classic-change-detail supervisor-change-detail"
+      name={change.displayName}
+      onCopyChangeName={copy}
+      phaseLabel={label}
+      tone={tone}
+      metadata={
+        <>
+          <span>classic</span>
+          <span className="min-w-0 break-words">
+            {child ? 'Supervisor · ' + change.supervisorParent : 'Supervisor'}
+          </span>
+          {!child && <span>{formatTimestamp(change.updatedAt)}</span>}
+        </>
+      }
+    >
+      <WorkflowLifecycle
+        phases={supervisorPhases}
+        currentIndex={currentIndex}
+        phaseLabel={label}
+        archived={archived}
+        running={child ? child.actionStatus === 'running' : isClassicPhaseRunning(change)}
+        ariaLabel={t('Classic 生命周期阶段')}
+      >
+        <p className="mt-4 text-center text-xs text-meta">
+          {child
+            ? childStatusPresentation(child.status).label
+            : classicChangeStatusPresentation(change).label}
+          {child?.actor ? ' · ' + child.actor : ''}
+        </p>
+      </WorkflowLifecycle>
+      <ArtifactList change={change} onPreview={onPreview} />
+      {child ? (
+        <ClassicChildDetails child={child} />
+      ) : (
+        <>
+          <SupervisorSection title={t('变更范围')} tag={String(change.children.length)}>
+            {change.children.map((item) => (
+              <button
+                type="button"
+                key={item.name}
+                disabled={!item.locator}
+                onClick={() => onSelect(item.locator)}
+                className="flex w-full flex-wrap items-start justify-between gap-2 rounded-lg border border-border-soft px-3 py-2 text-left text-sm hover:bg-surface"
+              >
+                <div className="min-w-0 flex-1 break-words">
+                  <p className="font-medium">{item.name}</p>
+                  <p className="text-xs text-muted">{item.summary}</p>
+                </div>
+                <TreePill tone={childStatusPresentation(item.status).tone}>
+                  {childStatusPresentation(item.status).label}
+                </TreePill>
+              </button>
+            ))}
+          </SupervisorSection>
+          <ClassicSupervisorAcceptance childrenInfo={change.children} />
+        </>
+      )}
+    </WorkflowChangeDetail>
+  );
+}
+
+function SupervisorSection({ title, tag, children }) {
+  return (
+    <article className="min-w-0 break-words rounded-xl border border-border-soft bg-bg px-5 py-4">
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <h4 className="dashboard-section-title">{title}</h4>
+        {tag && (
+          <span className="rounded-lg bg-surface px-3 py-1 font-mono text-xs text-fg-2">{tag}</span>
+        )}
+      </div>
+      <div className="space-y-3">{children}</div>
+    </article>
+  );
+}
+function ClassicSupervisorAcceptance({ childrenInfo, single = false }) {
+  const acceptance = { total: 0, passed: 0, failed: 0, blocked: 0, pending: 0 };
+  const items = childrenInfo.flatMap((child, index) => {
+    const results = new Map((child.acceptance ?? []).map(({ id, result }) => [id, result]));
+    return child.covers.map((criterion, i) => {
+      const result = results.get(criterion) ?? 'pending';
+      acceptance.total++;
+      acceptance[result]++;
+      return {
+        id: single ? String(i + 1) : [index + 1, i + 1].join('.'),
+        text: single ? criterion : child.name + ' · ' + criterion,
+        result,
+      };
+    });
+  });
+  return <WorkflowAcceptanceCard acceptance={acceptance} acceptanceItems={items} />;
+}
+
+function ClassicChildDetails({ child }) {
+  useDashboardLanguage();
+  const reports = child.reports ?? [];
+  const resultLabel = (result) =>
+    result === 'passed'
+      ? t('通过')
+      : result === 'failed'
+        ? t('失败')
+        : result === 'blocked'
+          ? t('已阻塞')
+          : t('待验证');
+  return (
+    <>
+      <SupervisorSection title={t('变更范围')}>
+        <p className="text-sm">{child.summary}</p>
+        {child.dependsOn?.length > 0 && (
+          <p className="text-sm text-muted">{t('汇合依赖：{0}', [child.dependsOn.join(', ')])}</p>
+        )}
+        {child.branch && <p className="font-mono text-xs text-meta">{child.branch}</p>}
+        {child.message && child.message !== child.summary && (
+          <p className="text-sm text-fg-2">{child.message}</p>
+        )}
+      </SupervisorSection>
+      <ClassicSupervisorAcceptance key={child.name} childrenInfo={[child]} single />
+      {reports.length > 0 && (
+        <section data-workflow-evidence>
+          <SupervisorSection title={t('检查结果')}>
+            {[...reports].reverse().map((report, i) => (
+              <div key={i} className="space-y-1 text-sm">
+                <strong>
+                  {
+                    { builder: 'Builder', verifier: 'Verifier', integrate: 'Integration' }[
+                      report.role
+                    ]
+                  }
+                </strong>
+                {report.commit && (
+                  <code className="ml-2 text-xs text-meta" title={report.commit}>
+                    {report.commit.slice(0, 10)}
+                  </code>
+                )}
+                <p className="text-fg-2">{report.summary}</p>
+                {report.checks.map((check, index) => (
+                  <p key={index} className="text-xs text-muted">
+                    {check.name} · {resultLabel(check.result)}
+                    {check.note ? ' · ' + check.note : ''}
+                  </p>
+                ))}
+              </div>
+            ))}
+          </SupervisorSection>
+        </section>
+      )}
+    </>
   );
 }
 

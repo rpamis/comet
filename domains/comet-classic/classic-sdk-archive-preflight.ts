@@ -1,3 +1,4 @@
+import { assertVerifiedClassicIntegration } from './classic-supervisor-evidence.js';
 import { collectClassicSdkDeliveryInputs } from './classic-sdk-delivery-inputs.js';
 import { acceptedClassicLegacyVerifyCheck } from './classic-sdk-run-upgrade.js';
 import { execFileSync } from 'node:child_process';
@@ -98,6 +99,7 @@ export async function assertClassicSdkArchiveReady(
       throw new Error('Classic SDK Run is not ready to Archive');
     }
     const approved = archiveApproval(run);
+    await assertVerifiedClassicIntegration(projectRoot, run);
     await assertClassicPresetRequirementsCurrent(
       String(
         (
