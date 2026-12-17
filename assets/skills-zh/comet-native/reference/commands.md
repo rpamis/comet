@@ -143,11 +143,11 @@ comet knowledge remember <project-root> --title "<简明标题>" --text "<现象
 
 同一标题默认更新已有条目。只记录经验证、可复用的经验。`--evidence` 引用支持结论的项目内文件，没有文件依据的协作决策可省略。返回的 `slug` 是写入回执。先直接打开经验文件。已显式检索时也可用同一任务参数追加 `--expand-context "project-memory:<slug>"` 展开，再用当前证据核对适用条件。发现来源不可用或结论变化时，复核后更新原条目。任务摘要、一次性命令输出和未验证的猜测不得写入。
 
-项目学习按需提交，已保存项目经验时保留真实回执。没有可复用的项目经验或当前 change 的待评审项时，直接记录任务完成。学习失败不阻断已完成的开发任务。
+没有可复用的项目经验时，跳过保存，照常记录任务完成。保存失败时说明原因，不阻断任务完成。
 
 发现送达的个人记忆有误或已过时，用 `comet memory correct` 修正或用 `comet memory forget` 移除。发现项目经验有误或已过时，用 `comet knowledge forget` 移除。
 
-验证、编译或 linter 失败时，按错误信息修复并重跑。任务完成时，调用 `comet task <project-root> --complete --workflow native --change <change-id> --json` 保存完成记录。学习状态默认使用 `not-run`；需要提交学习内容时，按[任务学习指引](../../comet/reference/memory.md)填写实际回执。命令不可用、没有返回内容或显式检索失败时，继续处理任务。各平台沿用相同读法。`comet memory context` 只作为兼容入口。
+验证、编译或 linter 失败时，按错误信息修复并重跑。任务完成时，调用 `comet task <project-root> --complete --workflow native --change <change-id> --json` 保存完成记录。上下文命令不可用、没有返回内容或显式检索失败时，继续处理任务。各平台沿用相同读法。`comet memory context` 只作为兼容入口。
 
 ## 用户 Hook 写入
 

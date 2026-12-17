@@ -8,6 +8,35 @@ async function asset(language: 'zh' | 'en', file: string) {
 
 for (const language of ['zh', 'en'] as const) {
   const zh = language === 'zh';
+  it(`keeps task completion independent of retired learning actions in ${language}`, async () => {
+    for (const [workflow, file] of [
+      ['native', 'comet-native/reference/commands.md'],
+      ['classic', 'comet-classic/reference/scripts.md'],
+    ]) {
+      const text = await asset(language, file);
+      const completion = text
+        .split('\n')
+        .find((line) => line.includes('comet task <project-root> --complete'));
+      expect(completion, file).toContain(
+        `comet task <project-root> --complete --workflow ${workflow} --change <change-id> --json`,
+      );
+      expect.soft(completion, file).not.toMatch(/not-run|学习状态|actions file|--learning/);
+      expect.soft(text, file).not.toMatch(/待评审项|pending review|task-learning\.md/);
+      expect(text, file).toContain('comet knowledge remember');
+    }
+  });
+
+  it(`distinguishes sourced local project facts from reusable lessons in ${language}`, async () => {
+    const memory = await asset(language, 'comet/reference/memory.md');
+    const record = memory.split('\n').find((line) => line.includes('comet knowledge record')) ?? '';
+    expect(record).toContain('Local');
+    expect(record).toContain(zh ? '模块、依赖或构建命令' : 'module, dependency or build command');
+    expect(record).toContain('--evidence');
+    expect(record).toMatch(zh ? /无需.*扫描.*构建/ : /no extra scan or build/i);
+    expect(memory).toContain('comet knowledge remember');
+    expect(memory).toContain('comet knowledge forget');
+  });
+
   it(`checks enabled preferences before the first workspace decision in ${language}`, async () => {
     for (const [skill, action] of [
       ['comet', 'comet workflow resolve'],

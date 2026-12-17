@@ -179,7 +179,7 @@ comet knowledge remember <project-root> --title "<concise title>" --text "<sympt
 
 The same title updates the existing entry. Use `--evidence` to reference supporting project files, and omit it for collaboration decisions without file evidence. Read the linked lesson directly. For explicit queries you can also add `--expand-context "project-memory:<slug>"` and check its applicability against current evidence. If a reference is unavailable or the conclusion has changed, review the lesson and update the existing entry. Never save task summaries, one-off command output, or unverified guesses.
 
-At task completion, run `comet task <project-root> --complete --workflow classic --change <change-id> --json`. When there is no reusable project lesson or known pending review, use the default `not-run` and finish without calling review or creating an empty actions file.
+At task completion, run `comet task <project-root> --complete --workflow classic --change <change-id> --json`. Skip saving when there is nothing reusable.
 
 If a delivered personal memory is wrong or stale, correct it with `comet memory correct` or remove it with `comet memory forget`. Remove stale or incorrect project lessons with `comet knowledge forget`.
 

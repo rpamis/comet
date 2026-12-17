@@ -12,6 +12,7 @@ Current instructions, project constraints and confirmed decisions take priority.
 - On phase change, handoff or recovery, reuse current material and read only missing information. Direct reads need no receipt or per-phase `comet task` call.
 
 - When troubleshooting, supplement file reads with `comet knowledge query <project-root> --task "<topic>" --json` as needed.
+- With the Local provider, if the current task confirms a missing or changed module, dependency or build command, follow `comet knowledge record --help` to record the project fact. Use `--evidence` to cite the project-relative file that declares it, optionally with line numbers. No extra scan or build is required.
 - Save reusable lessons after a fix passes verification. Use `comet knowledge remember` to save them and `comet knowledge forget` to remove incorrect or outdated lessons.
 - When a preference or collaboration habit is confirmed reusable, run `comet memory retrieve` first. Use `comet memory remember` to add it, `comet memory correct` to update an existing entry and `comet memory forget` to remove a stale entry.
 - Record completion with `comet task <project-root> --complete --workflow <native|classic> --change <change-id> --json`. Skip saving when there is nothing reusable. Continue completion if lookup or saving fails and report the actual result.

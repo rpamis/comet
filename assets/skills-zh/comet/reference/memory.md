@@ -12,6 +12,7 @@
 - 切换阶段、交接和恢复时复用仍有效的内容，只补缺失资料。直接阅读无需投递回执，不必逐阶段运行 `comet task`。
 
 - 排查时按需查。文件线索不足时，用 `comet knowledge query <project-root> --task "<问题>" --json` 补查。
+- 使用 Local 时，若本次工作核实了缺失或变化的模块、依赖或构建命令，按 `comet knowledge record --help` 记录项目事实。用 `--evidence` 引用声明该事实的项目相对文件路径，可附行号。无需额外扫描或运行构建。
 - 复验通过后按需记。仅保存后续任务可复用的项目经验，用 `comet knowledge remember` 写入。用 `comet knowledge forget` 移除错误或过时的经验。
 - 确认偏好或协作习惯可复用时，先用 `comet memory retrieve` 查找匹配项。用 `comet memory remember` 新增，用 `comet memory correct` 更新，用 `comet memory forget` 移除失效条目。
 - 用 `comet task <project-root> --complete --workflow <native|classic> --change <change-id> --json` 记录完成。没有可复用内容时跳过保存。记忆检索或保存失败不阻断任务完成，交付时说明实际结果。

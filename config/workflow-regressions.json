@@ -2,6 +2,46 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "memory-060-task-completion-guide",
+      "behavior": "Native 和 Classic 的中英文完成指引使用现行任务完成命令，不要求旧学习状态或评审文件。",
+      "sources": ["report:2026-12-17-skill-sync"],
+      "coverageLevel": "unit",
+      "reproduction": "检查 0.5.9 和 c6063c71e 的中文 Native 与英文 Classic 完成段落，仍能读到学习状态 not-run 或空 actions 文件说明。",
+      "rootCause": "移除旧学习流程时未同步所有语言和流程的命令参考。",
+      "expected": "两种语言都保留对应 workflow 和 change 的完成命令，并按需保存经验。",
+      "forbidden": "要求填写学习状态、处理旧学习待评审项或准备 actions 文件。",
+      "tests": [
+        {
+          "file": "test/domains/skill/task-reading.test.ts",
+          "namePattern": "^keeps task completion independent of retired learning actions in (?:zh|en)$",
+          "requiredNames": [
+            "keeps task completion independent of retired learning actions in zh",
+            "keeps task completion independent of retired learning actions in en"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "issue-646-project-fact-skill-guide",
+      "behavior": "中英文记忆指引区分 Local 项目事实和可复用的项目经验。",
+      "sources": ["https://github.com/rpamis/comet/issues/646", "report:2026-12-17-skill-sync"],
+      "coverageLevel": "unit",
+      "reproduction": "读取 c6063c71e 的两份 comet/reference/memory.md，只有经验保存指引，缺少已核实项目事实的记录入口。",
+      "rootCause": "新增项目事实写入命令时只更新了 CLI 提醒。",
+      "expected": "说明 Local 下用 knowledge record 和 --evidence 引用模块、依赖或构建命令的来源，经验仍用 knowledge remember。",
+      "forbidden": "省略来源要求或要求为记录事实额外扫描或执行构建。",
+      "tests": [
+        {
+          "file": "test/domains/skill/task-reading.test.ts",
+          "namePattern": "^distinguishes sourced local project facts from reusable lessons in (?:zh|en)$",
+          "requiredNames": [
+            "distinguishes sourced local project facts from reusable lessons in zh",
+            "distinguishes sourced local project facts from reusable lessons in en"
+          ]
+        }
+      ]
+    },
+    {
       "id": "issue-646-project-model-layout",
       "behavior": "自动扫描按实际目录识别入口和跨目录导入",
       "sources": ["https://github.com/rpamis/comet/issues/646"],

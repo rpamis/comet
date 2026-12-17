@@ -143,7 +143,7 @@ comet knowledge remember <project-root> --title "<concise title>" --text "<sympt
 
 The same title updates the existing entry. Save verified lessons that can be reused. Use `--evidence` to reference supporting project files, and omit it for collaboration decisions without file evidence. The returned `slug` is the write receipt. Read the linked lesson directly. For explicit queries you can also add `--expand-context "project-memory:<slug>"` and check its applicability against current evidence. If a reference is unavailable or the conclusion has changed, review the lesson and update the existing entry. Never save task summaries, one-off command output, or unverified guesses.
 
-Submit project learning as needed and keep the receipts for saved lessons. When there is no reusable project lesson or pending review for this change, record ordinary completion. A learning failure does not block completed development work.
+If there is no reusable project lesson, skip saving it and record task completion as usual. If saving fails, report the reason and continue with task completion.
 
 If a delivered personal memory is wrong or stale, correct it with `comet memory correct` or remove it with `comet memory forget`. Remove stale or incorrect project lessons with `comet knowledge forget`.
 
