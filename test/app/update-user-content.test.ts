@@ -9,6 +9,7 @@ import {
 } from '../../domains/comet-native/native-config.js';
 import { copyCometSkillsForPlatform } from '../../domains/skill/platform-install.js';
 import { PLATFORMS } from '../../platform/install/platforms.js';
+import { readNodeHookArguments } from '../../platform/process/hook-command.js';
 import {
   getProjectRegistryPath,
   upsertProjectInstallation,
@@ -310,11 +311,18 @@ it('preserves custom ignore rules and YAML comments through repeated public proj
       expect(JSON.parse(await fs.readFile(globalHookFile, 'utf8'))).toEqual(userSettings);
       const projectConfig = JSON.parse(await fs.readFile(projectHookFile, 'utf8'));
       expect(projectConfig.hooks).not.toHaveProperty('enabled');
-      expect(projectConfig.hooks.events.PreToolUse[0].hooks).toEqual([
-        expect.objectContaining({
-          enabled: false,
-          args: expect.arrayContaining(['--project-root', root]),
-        }),
+      const hooks = projectConfig.hooks.events.PreToolUse[0].hooks;
+      expect(hooks).toEqual([
+        expect.objectContaining({ type: 'process', command: 'node', enabled: false }),
+      ]);
+      const [router] = hooks;
+      expect(router.args.join('\n')).not.toContain(root);
+      expect(readNodeHookArguments(router.command, root, router.args)).toEqual([
+        path.join(root, '.zcode/skills/comet/scripts/comet-hook-router.mjs'),
+        '--platform',
+        'zcode',
+        '--project-root',
+        root,
       ]);
     }
   } finally {

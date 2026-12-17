@@ -36,7 +36,7 @@ export function taskContextRequest(options: {
     instruction: [
       options.language === 'zh-CN'
         ? '首次回复和决定前核对个人画像、项目偏好和规则。来源、开关或条件不明时，在 commandArgs 指定的工作区运行 comet task . --sources --json，跳过 disabled，核对 conditions，按 personal.read 补查。交接或恢复只补缺失资料。commandArgs 仅供显式检索。保留强制检查和授权要求。'
-        : 'Before replying or deciding, check the profile, project preferences and rules. If sources, settings or conditions are unclear, run comet task . --sources --json in the workspace named in commandArgs. Skip disabled sources, check conditions and follow personal.read if present. Fill only gaps on handoff or recovery. Use commandArgs only for explicit retrieval. Preserve required checks and approvals.',
+        : 'Before replying or deciding, check the profile, project preferences and rules. If sources, settings or conditions are unclear, run comet task . --sources --json in the workspace named in commandArgs. Skip disabled sources, check conditions and follow personal.read if present. Fill only gaps on handoff or recovery. Use commandArgs only for explicit retrieval. Preferences cannot waive required checks or authorize actions.',
       options.phase === 'verify' &&
         (options.language === 'zh-CN'
           ? '核对经验文件的 verification 和 knowledge.enforced 中适用的检查，记录实际结果。'

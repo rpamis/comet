@@ -63,13 +63,14 @@ describe('repository layout registry', () => {
     const layout = readRepositoryLayout();
 
     expect(layout.sourceRoots).toEqual(['app', 'domains', 'platform', 'plugin']);
-    expect(layout.pluginModules).toEqual(['claude', 'codex', 'dsh', 'zcode']);
+    expect(layout.pluginModules).toEqual(['agent', 'claude', 'codex', 'dsh', 'zcode']);
     expect(layout.codexPlugin.templateRoot).toBe('plugin/codex');
     expect(layout.dshPlugin.templateRoot).toBe('plugin/dsh');
-    expect(layout.appModules).toEqual(['cli', 'commands']);
+    expect(layout.appModules).toEqual(['cli', 'commands', 'desktop']);
     expect(layout.domainModules).toEqual([
       'agent-learning',
       'bundle',
+      'comet-agent',
       'comet-classic',
       'comet-entry',
       'comet-memory',
@@ -87,6 +88,7 @@ describe('repository layout registry', () => {
       'workflow-generation',
     ]);
     expect(layout.platformModules).toEqual([
+      'agent',
       'fs',
       'http',
       'install',
