@@ -153,14 +153,14 @@
           "file": "test/domains/comet-native/native-portable-state.test.ts",
           "namePattern": "keeps a saved plan across a compat state transition",
           "requiredNames": [
-            "keeps a saved plan across a compat state transition without adding it to the business state"
+            "Native portable state keeps a saved plan across a compat state transition without adding it to the business state"
           ]
         },
         {
           "file": "test/domains/comet-classic/comet-scripts.test.ts",
           "namePattern": "validates the Runtime workspace checkpoint",
           "requiredNames": [
-            "validates the Runtime workspace checkpoint and blocks state set from replacing it"
+            "comet scripts validates the Runtime workspace checkpoint and blocks state set from replacing it"
           ]
         }
       ],

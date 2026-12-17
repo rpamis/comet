@@ -3,7 +3,8 @@ import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeAll, expect, it } from 'vitest';
+import { afterEach, beforeAll, expect, it, vi } from 'vitest';
+import { projectKnowledgeRecordCommand } from '../../app/commands/project-knowledge.js';
 import { ProjectKnowledgeLocalStore } from '../../domains/project-knowledge/local-store.js';
 import { createUserProjectKnowledgeRecord } from '../../domains/project-knowledge/records.js';
 import { openProjectKnowledgeDatabase } from '../../domains/project-knowledge/sqlite.js';
@@ -70,6 +71,33 @@ async function fixture(prefix = 'comet-knowledge-reference-') {
     run('task', target, '--task', 'Recover from stale cache', '--expand-context', id).expansion;
   return { root, project, cacheRoot, run, remember, expand };
 }
+
+it('returns the recorded fact as JSON and prints no success for an invalid source', async () => {
+  const { project } = await fixture();
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  const input = {
+    id: 'model-retry',
+    type: 'fact' as const,
+    title: 'Retry behavior',
+    text: 'Clear the cache before retry.',
+    json: true,
+  };
+  try {
+    await expect(
+      projectKnowledgeRecordCommand(project, { ...input, evidence: ['missing.md'] }),
+    ).rejects.toThrow();
+    expect(log).not.toHaveBeenCalled();
+    const saved = await projectKnowledgeRecordCommand(project, {
+      ...input,
+      evidence: [source + '#L4'],
+    });
+    expect(log).toHaveBeenCalledOnce();
+    expect(JSON.parse(log.mock.calls[0][0])).toEqual(saved);
+    expect(saved.result.record).toMatchObject({ id: input.id, type: 'fact', verification: [] });
+  } finally {
+    log.mockRestore();
+  }
+});
 
 it('records sourced Gradle modules and directed dependencies without executing the build', async () => {
   const { project, run } = await fixture();

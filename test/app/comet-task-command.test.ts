@@ -3,6 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const collectCometPluginContext = vi.fn();
 const expandCometPluginContext = vi.fn();
 const recordCometWorkflowResult = vi.fn();
+const readTaskSources = vi.fn();
+
+vi.mock('../../domains/comet-plugin/comet.js', () => ({ readTaskSources }));
 
 vi.mock('../../domains/comet-entry/plugin-context.js', () => ({
   collectCometPluginContext,
@@ -17,6 +20,29 @@ vi.mock('../../app/commands/comet-task-context.js', () => ({
 }));
 
 describe('ordinary Comet task host', () => {
+  it('lists sources without retrieving context or recording a completion', async () => {
+    const { cometTaskCommand } = await import('../../app/commands/comet-task.js');
+    const sources = { personal: { disabled: true }, knowledge: { include: ['docs/**'] } };
+    readTaskSources.mockResolvedValue(sources);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      await expect(cometTaskCommand('.', { sources: true, complete: true })).rejects.toThrow(
+        '--sources accepts only a project directory and --json',
+      );
+      expect(readTaskSources).not.toHaveBeenCalled();
+      const result = await cometTaskCommand('.', { sources: true, json: true });
+      expect(readTaskSources).toHaveBeenCalledWith(process.cwd());
+      expect(result).toEqual({ context: [], sources });
+      expect(JSON.parse(log.mock.calls[0][0])).toEqual(result);
+      await cometTaskCommand('.', { sources: true });
+      expect(JSON.parse(log.mock.calls[1][0])).toEqual(sources);
+      expect(collectCometPluginContext).not.toHaveBeenCalled();
+      expect(recordCometWorkflowResult).not.toHaveBeenCalled();
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it('forwards snapshot delivery with the receiving session and current phase', async () => {
     collectCometPluginContext.mockResolvedValueOnce([]);
     const { cometTaskCommand } = await import('../../app/commands/comet-task.js');
