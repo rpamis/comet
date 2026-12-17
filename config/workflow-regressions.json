@@ -60084,8 +60084,10 @@
       "additionalAcceptance": [
         {
           "layer": "built public CLI checkpoint recovery",
-          "status": "pending",
-          "evidence": []
+          "status": "verified",
+          "evidence": [
+            "2026-12-17, Windows x64, Node 22.20.0, packaged 0.6.0. pnpm test:package-e2e (scripts/release/native-checkpoint-e2e.mjs) verified that native new and next --session saved the claimed Shape revision, action ID, input hash, executor and simulated session. After Git recreation, two next calls restored the same unknown action without replay or changes to the original Run or YAML."
+          ]
         }
       ]
     },
@@ -60111,8 +60113,10 @@
       "additionalAcceptance": [
         {
           "layer": "built public CLI checkpoint recovery",
-          "status": "pending",
-          "evidence": []
+          "status": "verified",
+          "evidence": [
+            "2026-12-17, Windows x64, Node 22.20.0, packaged 0.6.0. pnpm test:package-e2e (scripts/release/native-checkpoint-e2e.mjs) retained installed stores across Git replacement and initialization. Historical reads returned the original Run. Missing-Run recovery and both stale compareAndSwap calls were rejected before creating the new runtime root or changing the original records or YAML. The installed CLI subsequently recovered the checkpoint."
+          ]
         }
       ]
     },
@@ -60137,8 +60141,10 @@
       "additionalAcceptance": [
         {
           "layer": "built public CLI checkpoint recovery",
-          "status": "pending",
-          "evidence": []
+          "status": "verified",
+          "evidence": [
+            "2026-12-17, Windows x64, Node 22.20.0, packaged 0.6.0. pnpm test:package-e2e (scripts/release/native-checkpoint-e2e.mjs, partial) injected a matching revision 1 after a public Shape claim. Native status exited 73 without changing records. Two native next calls returned the original checkpoint revision and identical Run including claims and actions, preserving YAML."
+          ]
         }
       ]
     },
@@ -60163,8 +60169,10 @@
       "additionalAcceptance": [
         {
           "layer": "built public CLI checkpoint recovery",
-          "status": "pending",
-          "evidence": []
+          "status": "verified",
+          "evidence": [
+            "2026-12-17, Windows x64, Node 22.20.0, packaged 0.6.0. pnpm test:package-e2e (scripts/release/native-checkpoint-e2e.mjs, drift) changed the language of the revision 1 import. Native status and two native next calls each exited 65 with an interrupted-import diagnostic. Raw record bytes and portable YAML remained unchanged."
+          ]
         }
       ]
     },

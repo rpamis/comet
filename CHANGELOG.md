@@ -57,6 +57,10 @@ All notable changes to @rpamis/comet will be documented in this file.
 - **Native workflow regressions**: The recovery scenario now waits for a new session before asking how to resume and requests the original v4 check reports. The independent verification scenario accepts the shared platform guide bundled with the selected CLI while still rejecting extra Skills.
 - **Classic delivery regression**: Run `comet eval --workflow-regression classic-scope-reconfirmation` to check that a repaired delivery keeps its approved paths, runs fresh platform checks and obtains a separate user reply without repeating Archive ([#638](https://github.com/rpamis/comet/issues/638), [#645](https://github.com/rpamis/comet/issues/645)).
 
+### Security
+
+- **Development tools**: Update Vite to 8.2.6 to protect network-exposed Dashboard development servers. Update tar and semver in the build toolchain to address archive handling and version parsing vulnerabilities.
+
 ## What's Changed [0.5.9] - 2026-12-09
 
 ### Added

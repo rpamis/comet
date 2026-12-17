@@ -176,6 +176,17 @@ async function main() {
       env: environment,
     });
     await assertFile(cli, 'Installed Comet CLI');
+    run(
+      process.execPath,
+      [path.join(repositoryRoot, 'scripts/release/native-checkpoint-e2e.mjs'), packageRoot],
+      {
+        cwd: temporaryRoot,
+        env: environment,
+      },
+    );
+    console.log(
+      'Installed Native CLI: Shape claims, workspace isolation and interrupted imports verified.',
+    );
 
     const packedReadme = await fs.readFile(path.join(packageRoot, 'README.md'), 'utf8');
     if (/!\[[^\]]*\]\(img\/[a-z0-9-]+\.mp4\)/u.test(packedReadme)) {

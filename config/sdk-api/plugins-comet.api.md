@@ -138,6 +138,9 @@ export function readTaskSources(directory: string, home?: string): Promise<{
     knowledge: {
         provider: "disabled";
     } | {
+        enforced: string;
+        read: string;
+        record?: string | undefined;
         provider: WorkflowKnowledgeProvider;
         index: string | undefined;
         specs: string[];
@@ -146,8 +149,6 @@ export function readTaskSources(directory: string, home?: string): Promise<{
         guidance: string[];
         architecture: string[];
         records: string;
-        enforced: string;
-        read: string;
     } | {
         provider: string;
     };
