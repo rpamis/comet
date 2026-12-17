@@ -4,14 +4,14 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Stable version in package.json, for example 0.5.4 (without v)'
+        description: 'Stable version in package.json, for example 0.6.0 (without v)'
         required: true
         type: string
       action:
-        description: 'Preview, stage packages for npm 2FA approval, or finalize the announcement'
+        description: 'publish releases npm packages and GitHub assets immediately. Use stage + finalize for manual npm approval.'
         default: preview
         type: choice
-        options: [preview, stage, finalize]
+        options: [preview, publish, stage, finalize]
 
 permissions:
   contents: read
@@ -101,7 +101,7 @@ jobs:
           run-id: ${{ github.run_id }}
           github-token: ${{ github.token }}
       - name: Download desktop installers from this run
-        if: inputs.action == 'finalize'
+        if: inputs.action == 'publish' || inputs.action == 'finalize'
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           pattern: comet-desktop-*
@@ -142,7 +142,7 @@ jobs:
           --maxWorkers=2
       - run: pnpm test:package-e2e
         if: inputs.action != 'finalize'
-      - name: Preview, stage or finalize release
+      - name: Run selected release action
         run: node scripts/release/publish-release.mjs --version "$RELEASE_VERSION" --action "$RELEASE_ACTION"
       - name: Save staging results for approval and recovery
         if: always() && inputs.action == 'stage'
