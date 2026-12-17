@@ -9268,6 +9268,8 @@ for (const width of [1600, 1280, 390]) {
         : []),
     ];
     const dirtyFiles = dirtyEntries.length + (mobile ? 4 : 0);
+    let content = 'initialVersion';
+    if (width === 1600) await page.clock.install();
     await page.setViewportSize({ width, height: mobile ? 780 : 960 });
     if (mobile) {
       await page.addInitScript(() => {
@@ -9296,6 +9298,8 @@ for (const width of [1600, 1280, 390]) {
             ],
           },
         });
+      if (pathname.endsWith('/git-preview'))
+        return route.fulfill({ json: { before: 'base', after: content } });
       if (pathname.endsWith('/overview'))
         return route.fulfill({
           json: {
@@ -9341,6 +9345,16 @@ for (const width of [1600, 1280, 390]) {
       path: testInfo.outputPath('git-file-details.png'),
       animations: 'disabled',
     });
+    if (width === 1600) {
+      await dialog.getByText('完整文件', { exact: true }).click();
+      const preview = dialog.locator('.git-scroll[data-mode=file]');
+      await expect(preview).toContainText(content);
+      content = 'updatedVersion';
+      const overviewRefresh = page.waitForResponse(/\/overview\b/);
+      await page.clock.fastForward(30_000);
+      await overviewRefresh;
+      await expect(preview).toContainText(content, { timeout: 5000 });
+    }
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
   });

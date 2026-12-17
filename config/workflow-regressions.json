@@ -2,6 +2,116 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "pr-650-agent-events",
+      "behavior": "共享数据目录的另一服务按游标接收会话消息和终态。",
+      "sources": ["report:pr-650-agent-events"],
+      "coverageLevel": "unit",
+      "reproduction": "在 21b1e1309 中从第二个服务订阅，第一个服务写入后历史可读，回调仍为空。见 https://github.com/rpamis/comet/pull/650#discussion_r4964395612 和 https://github.com/rpamis/comet/pull/650#discussion_r4964404111。",
+      "rootCause": "订阅只响应本实例通知。",
+      "expected": "跨实例事件依次到达一次，取消最后一个订阅或关闭服务后停止轮询。",
+      "forbidden": "遗漏、重复推送或订阅结束后继续轮询。",
+      "tests": [
+        {
+          "file": "test/domains/comet-agent/agent-sessions.test.ts",
+          "namePattern": "^bundled Agent session service streams shared session events once across services and stops polling after unsubscribe or close$",
+          "requiredNames": [
+            "bundled Agent session service streams shared session events once across services and stops polling after unsubscribe or close"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pr-650-agent-prepare",
+      "behavior": "续聊在提交前初始化失败后仍可重试。",
+      "sources": ["report:pr-650-agent-prepare"],
+      "coverageLevel": "unit",
+      "reproduction": "在 21b1e1309 中续聊初始化抛错，轮次进入 unknown 并阻止续聊。见 https://github.com/rpamis/comet/pull/650#discussion_r4964395634。",
+      "rootCause": "本机适配器丢失了提交前后的区别。",
+      "expected": "提交前失败记为 failed，允许新一轮。提交后失联保留 unknown。",
+      "forbidden": "泄漏原始错误、阻止安全重试或在提交结果不明时重发。",
+      "tests": [
+        {
+          "file": "test/domains/comet-agent/agent-sessions.test.ts",
+          "namePattern": "^bundled Agent session service allows retry after preparation fails but retains uncertainty after prompt submission$",
+          "requiredNames": [
+            "bundled Agent session service allows retry after preparation fails but retains uncertainty after prompt submission"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pr-650-git-preview",
+      "behavior": "Dashboard 刷新时重新读取已打开的工作区文件。",
+      "sources": ["report:pr-650-git-preview"],
+      "coverageLevel": "unit",
+      "reproduction": "在 21b1e1309 中打开文件，修改内容但保持路径和状态不变，概览自动刷新后仍看到旧文本。见 https://github.com/rpamis/comet/pull/650#discussion_r4964404154。",
+      "rootCause": "预览请求没有跟随工作区概览刷新。",
+      "expected": "新概览触发工作区文件重读，取消前一次请求，固定提交复用原内容。",
+      "forbidden": "保留过期内容或由迟到的响应覆盖新预览。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/git-preview-refresh.test.ts",
+          "namePattern": "^revalidates only the open working tree preview and discards stale responses$",
+          "requiredNames": [
+            "revalidates only the open working tree preview and discards stale responses"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pr-650-delivery-env",
+      "behavior": "交付检查使用选定仓库的提交和暂存区。",
+      "sources": ["report:pr-650-delivery-env"],
+      "coverageLevel": "unit",
+      "reproduction": "在 21b1e1309 中向交付检查传入外层仓库的 Git Hook 环境，内层仓库读到了外层 HEAD，漏掉了已暂存的 api.ts。",
+      "rootCause": "异步 Git 命令继承了调用方的仓库环境变量。",
+      "expected": "按指定目录检查提交和路径。",
+      "forbidden": "把调用仓库的证据归入另一仓库。",
+      "tests": [
+        {
+          "file": "test/domains/workflow-contract/repository-plan.test.ts",
+          "namePattern": "^inspects the selected checkout even inside a Git hook for another repository$",
+          "requiredNames": [
+            "inspects the selected checkout even inside a Git hook for another repository"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pr-650-delivery-gitlink",
+      "behavior": "交付检查包含已提交的子模块引用变化。",
+      "sources": ["report:pr-650-delivery-gitlink"],
+      "coverageLevel": "unit",
+      "reproduction": "在 21b1e1309 中设置 diff.ignoreSubmodules=all 后检查新增子模块的提交，已提交路径为空。",
+      "rootCause": "提交范围比较沿用了用户的子模块显示偏好。",
+      "expected": "列出基线以来的子模块变化并标出范围外路径。",
+      "forbidden": "漏报已提交的子模块引用。",
+      "tests": [
+        {
+          "file": "test/domains/workflow-contract/repository-plan.test.ts",
+          "namePattern": "^reports committed gitlinks even when Git hides submodule changes$",
+          "requiredNames": ["reports committed gitlinks even when Git hides submodule changes"]
+        }
+      ]
+    },
+    {
+      "id": "pr-650-desktop-launcher",
+      "behavior": "桌面安装器识别被占用但不可执行的 CLI 启动路径。",
+      "sources": ["report:pr-650-desktop-launcher"],
+      "coverageLevel": "unit",
+      "reproduction": "在 21b1e1309 中同名目录被判为已有命令。Linux 下不可执行文件和失效链接还会触发 PATH 写入并返回安装成功。",
+      "rootCause": "命令查找未区分文件和目录，写入时忽略了目标已存在的错误。",
+      "expected": "有效命令继续复用，启动路径冲突时在安装和修改 PATH 前报错。",
+      "forbidden": "覆盖已有内容或报告虚假的安装成功。",
+      "tests": [
+        {
+          "file": "test/platform/install/desktop-cli.test.ts",
+          "namePattern": "^rejects a directory at the launcher path without installing the CLI$",
+          "requiredNames": ["rejects a directory at the launcher path without installing the CLI"]
+        }
+      ]
+    },
+    {
       "id": "memory-060-task-completion-guide",
       "behavior": "Native 和 Classic 的中英文完成指引使用现行任务完成命令，不要求旧学习状态或评审文件。",
       "sources": ["report:2026-12-17-skill-sync"],

@@ -149,6 +149,7 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
   const store = new AgentStore(options.dataDir);
   const active = new Map<string, Execution>();
   const observers = new Map<string, Set<() => void>>();
+  let observerTimer: ReturnType<typeof setInterval> | undefined;
   let closed = false;
 
   function assertOpen(): void {
@@ -246,6 +247,14 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
 
   function notify(sessionId: string): void {
     for (const drain of observers.get(sessionId) ?? []) drain();
+  }
+
+  function removeObservers(sessionId: string): void {
+    observers.delete(sessionId);
+    if (observers.size === 0) {
+      clearInterval(observerTimer);
+      observerTimer = undefined;
+    }
   }
 
   function record(turn: AgentTurn, data: AgentEventData): void {
@@ -468,7 +477,7 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
         editableSession(sessionId, 'delete');
         store.deleteSession(sessionId);
       });
-      observers.delete(sessionId);
+      removeObservers(sessionId);
     },
     readEvents(sessionId, afterCursor = 0) {
       requireSession(sessionId, 'read');
@@ -484,7 +493,7 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
         if (disposed) return;
         disposed = true;
         subscribers.delete(drain);
-        if (subscribers.size === 0) observers.delete(sessionId);
+        if (subscribers.size === 0) removeObservers(sessionId);
       }
       function drain() {
         if (draining || disposed || closed) return;
@@ -508,6 +517,13 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
       }
       subscribers.add(drain);
       observers.set(sessionId, subscribers);
+      // Local writes notify immediately. Other Dashboard processes share only the event log.
+      if (!observerTimer) {
+        observerTimer = setInterval(() => {
+          for (const id of observers.keys()) notify(id);
+        }, 1000);
+        observerTimer.unref();
+      }
       drain();
       return unsubscribe;
     },
@@ -827,6 +843,7 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
     close() {
       if (closed) return;
       closed = true;
+      clearInterval(observerTimer);
       observers.clear();
       for (const [turnId, execution] of active) release(turnId, execution);
       store.close();

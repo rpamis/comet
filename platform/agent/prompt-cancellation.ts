@@ -31,7 +31,16 @@ export function withPromptCancellation(transport: PreparingTransport): AgentTran
           },
         );
       } catch (error) {
-        if (!cancel.signal.aborted) throw error;
+        if (cancel.signal.aborted) return;
+        // Before submit the adapter has not sent a prompt. Afterwards delivery may be uncertain.
+        if (pending.has(turnId) && !signal.aborted) {
+          emit({
+            type: 'terminal',
+            status: 'failed',
+            message: 'Could not prepare the Agent turn.',
+          });
+        }
+        throw error;
       } finally {
         pending.delete(turnId);
       }

@@ -94,7 +94,8 @@ function Line({ row, mode, side, language }) {
 
 function Editor({ data, file, commit, mode, setMode }) {
   useDashboardLanguage();
-  const [layer, setLayer] = useState('all');
+  const [selectedLayer, setLayer] = useState('all');
+  const layer = data.index === undefined ? 'all' : selectedLayer;
   const view = useRef(null);
   const before = (layer === 'work' ? data.index : data.before).replace(/\r\n/g, '\n');
   const after = (layer === 'stage' ? data.index : data.after).replace(/\r\n/g, '\n');
@@ -256,8 +257,8 @@ function Editor({ data, file, commit, mode, setMode }) {
   );
 }
 
-export default function GitCodePane({ projectId, demo, commit, file, mode, setMode }) {
-  const request = useGitPreview(projectId, demo, commit, file.path);
+export default function GitCodePane({ projectId, demo, commit, file, mode, setMode, git }) {
+  const request = useGitPreview(projectId, demo, commit, file.path, git);
   return typeof request.data?.before === 'string' && typeof request.data?.after === 'string' ? (
     <Editor file={file} data={request.data} commit={commit} mode={mode} setMode={setMode} />
   ) : (

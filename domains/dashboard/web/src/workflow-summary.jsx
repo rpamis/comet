@@ -326,6 +326,7 @@ function GitFileDetails({ git, projectId, demo, target }) {
         <Suspense fallback={<Skeleton active />}>
           <GitCodePane
             key={file.path}
+            git={git}
             mode={mode}
             setMode={setMode}
             projectId={projectId}

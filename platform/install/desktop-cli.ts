@@ -4,11 +4,13 @@ import {
   access,
   appendFile,
   cp,
+  lstat,
   mkdir,
   mkdtemp,
   readFile,
   rename,
   rm,
+  stat,
   writeFile,
 } from 'node:fs/promises';
 import os from 'node:os';
@@ -26,13 +28,21 @@ async function isAccessible(file: string, mode = constants.F_OK) {
   );
 }
 
+async function isCommand(file: string) {
+  return (
+    (await stat(file).catch(() => null))?.isFile() &&
+    (windows || (await isAccessible(file, constants.X_OK)))
+  );
+}
+
 async function findComet(env: NodeJS.ProcessEnv, home: string, directories: string[]) {
   if (windows) {
     const search = { PATH: directories.join(path.delimiter), PATHEXT: env.PATHEXT };
-    return resolveWindowsCommand('comet', search, home) !== 'comet';
+    const resolved = resolveWindowsCommand('comet', search, home);
+    return resolved !== 'comet' && isCommand(resolved);
   }
   for (const directory of directories) {
-    if (await isAccessible(path.join(directory, 'comet'), constants.X_OK)) return true;
+    if (await isCommand(path.join(directory, 'comet'))) return true;
   }
   return false;
 }
@@ -41,8 +51,13 @@ async function loginShellHasComet(shell: string | undefined, home: string, env: 
   if (!shell || !['bash', 'zsh', 'fish', 'sh', 'dash', 'ksh'].includes(path.basename(shell)))
     return false;
   try {
-    await execute(shell, ['-ilc', 'command -v comet'], { cwd: home, env, timeout: 5_000 });
-    return true;
+    const { stdout } = await execute(shell, ['-ilc', 'command -v comet'], {
+      cwd: home,
+      env,
+      timeout: 5_000,
+    });
+    const command = stdout.trim().split(/\r?\n/u).at(-1) ?? '';
+    return !path.isAbsolute(command) || isCommand(command);
   } catch (error) {
     const code = (error as { code?: unknown }).code;
     if (code === 1 || code === 127) return false;
@@ -177,6 +192,12 @@ export async function ensureDesktopCli({
   )
     return 'existing';
 
+  // A dangling symlink also occupies the launcher path. Check before touching the user's PATH.
+  const occupied = await lstat(launcher).catch((error) => {
+    if (error.code !== 'ENOENT') throw error;
+  });
+  if (occupied) throw new Error('Comet CLI launcher path is already occupied: ' + launcher);
+
   const nodeName = windows ? 'node.exe' : 'node';
   const cliEntry = path.join('comet', 'bin', 'comet.js');
   await mkdir(path.dirname(install), { recursive: true });
@@ -216,9 +237,7 @@ export async function ensureDesktopCli({
   if (!onPath) {
     await addUserBinToPath(directory, home, env, shell);
   }
-  await writeFile(launcher, text, { flag: 'wx', mode: 0o755 }).catch((error) => {
-    if (error.code !== 'EEXIST') throw error;
-  });
+  await writeFile(launcher, text, { flag: 'wx', mode: 0o755 });
   if (!onPath) env[pathKey] = [currentPath, directory].filter(Boolean).join(path.delimiter);
   return 'installed';
 }

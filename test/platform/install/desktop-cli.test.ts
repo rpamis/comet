@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it } from 'vitest';
@@ -28,6 +28,31 @@ async function fixture() {
   const runtimeRoot = path.join(home, 'bundled-comet');
   return { home, bin, env, runtimeRoot, node: process.execPath };
 }
+
+it('rejects a directory at the launcher path without installing the CLI', async () => {
+  const options = await fixture();
+  const launcher = path.join(options.bin, windows ? 'comet.cmd' : 'comet');
+  await mkdir(launcher, { recursive: true });
+  await expect(ensureDesktopCli(options)).rejects.toThrow(/launcher/i);
+  expect((await stat(launcher)).isDirectory()).toBe(true);
+});
+
+it.skipIf(windows)('leaves an unusable launcher and the shell profile intact', async () => {
+  for (const link of [false, true]) {
+    const options = await fixture();
+    options.env.PATH = '/usr/bin:/bin';
+    const launcher = path.join(options.bin, 'comet');
+    await mkdir(options.bin, { recursive: true });
+    if (link) await symlink(path.join(options.home, 'missing'), launcher);
+    else await writeFile(launcher, 'preserve', { mode: 0o644 });
+    await expect(ensureDesktopCli(options)).rejects.toThrow(/launcher/i);
+    await expect(stat(path.join(options.home, '.profile'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+    expect(options.env.PATH).toBe('/usr/bin:/bin');
+    if (!link) expect(await readFile(launcher, 'utf8')).toBe('preserve');
+  }
+});
 
 it('leaves an existing command and its user environment alone, even with no bundled runtime', async () => {
   const options = await fixture();

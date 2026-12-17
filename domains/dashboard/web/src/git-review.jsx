@@ -131,10 +131,12 @@ export function GitSidebar({ git, title, onOpen }) {
   );
 }
 
-export function useGitPreview(projectId, demo, commit, path) {
+export function useGitPreview(projectId, demo, commit, path, git = undefined) {
   const [attempt, retry] = useState(0);
   const [result, setResult] = useState(null);
   const key = JSON.stringify([projectId, demo, commit, path, attempt]);
+  // A fresh overview can have identical paths and statuses but different file contents.
+  const workingTree = commit || demo ? undefined : git;
   useEffect(() => {
     if (!path && !commit) return;
     const controller = new AbortController();
@@ -158,7 +160,7 @@ export function useGitPreview(projectId, demo, commit, path) {
         if (!controller.signal.aborted) setResult({ key, error: true });
       });
     return () => controller.abort();
-  }, [projectId, demo, commit, path, key]);
+  }, [projectId, demo, commit, path, key, workingTree]);
   return result?.key === key ? { ...result, retry: () => retry((n) => n + 1) } : {};
 }
 

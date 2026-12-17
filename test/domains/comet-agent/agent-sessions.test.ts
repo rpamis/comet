@@ -2,7 +2,8 @@ import { mkdtemp, mkdir, realpath, rename, rm, symlink } from 'node:fs/promises'
 import { openSqliteDatabase } from '../../../platform/fs/sqlite.js';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { withPromptCancellation } from '../../../platform/agent/prompt-cancellation.js';
 import {
   createAgentPlugin,
   type AgentConnection,
@@ -383,6 +384,69 @@ describe('bundled Agent session service', () => {
     await expect(restricted.send({ sessionId, text: 'Denied' })).rejects.toMatchObject({
       code: 'forbidden',
     });
+  });
+
+  it('streams shared session events once across services and stops polling after unsubscribe or close', async () => {
+    const owner = enabled();
+    const other = open();
+    const { sessionId, turnId } = await owner.send(first());
+    const cursor = other.getSession(sessionId).cursor;
+    const emit = adapter.emitters.get(turnId)!;
+    const live: number[] = [];
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const unsubscribe = other.subscribe(sessionId, cursor, (event) => live.push(event.cursor));
+      emit({ type: 'message', messageId: 'reply', text: 'from owner' });
+      emit({ type: 'terminal', status: 'completed' });
+      const persisted = other.readEvents(sessionId, cursor);
+      expect(persisted.map((event) => event.data.type)).toEqual(['message', 'terminal']);
+      vi.advanceTimersByTime(3000);
+      expect(live).toEqual(persisted.map((event) => event.cursor));
+      unsubscribe();
+      expect(vi.getTimerCount()).toBe(0);
+      const replay: number[] = [];
+      other.subscribe(sessionId, cursor, (event) => replay.push(event.cursor));
+      expect(replay).toEqual(live);
+      const next = await owner.send({ sessionId, text: 'another message' });
+      adapter.emitters.get(next.turnId)!({ type: 'terminal', status: 'completed' });
+      vi.advanceTimersByTime(3000);
+      expect(replay).toHaveLength(4);
+      expect(live).toHaveLength(2);
+      other.close();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('allows retry after preparation fails but retains uncertainty after prompt submission', async () => {
+    const transport = withPromptCancellation({
+      ...adapter.transport,
+      async send(context, text, emit, submit) {
+        if (text === 'invalid model') throw new Error('private adapter details');
+        submit();
+        if (text === 'disconnected') throw new Error('lost response');
+        emit({ type: 'references', platformSessionId: 'original' });
+        emit({ type: 'terminal', status: 'completed' });
+      },
+    });
+    const service = open({ resolveTransport: () => transport });
+    service.setEnabled(true);
+    service.setDefaultConnection(original);
+    const { sessionId } = await service.send(first());
+    await service.send({ sessionId, text: 'invalid model' });
+    await vi.waitFor(() => expect(service.activeTurnCount()).toBe(0));
+    expect(service.getSession(sessionId).turn.status).toBe('failed');
+    expect(JSON.stringify(service.readEvents(sessionId))).not.toContain('private adapter details');
+    await service.send({ sessionId, text: 'retry' });
+    expect(service.getSession(sessionId).turn.status).toBe('completed');
+    await service.send({ sessionId, text: 'disconnected' });
+    await vi.waitFor(() => expect(service.activeTurnCount()).toBe(0));
+    expect(service.getSession(sessionId).turn.status).toBe('unknown');
+    await expect(service.send({ sessionId, text: 'no resend' })).rejects.toMatchObject({
+      code: 'active-turn',
+    });
+    service.close();
   });
 
   it('replays ordered events and appends platform text exactly once across subscription', async () => {

@@ -115,6 +115,7 @@ export function readGitCommitPaths(cwd: string, commits: readonly string[]): Map
 async function executeGitCommandAsync(cwd: string, args: readonly string[]): Promise<string> {
   try {
     return await runExternalCommandAsync('git', ['-C', cwd, ...args], {
+      env: independentGitEnvironment(),
       timeoutMs: GIT_TIMEOUT_MS,
       maxBufferBytes: GIT_MAX_BUFFER,
     });
@@ -413,6 +414,7 @@ export async function inspectGitDeliveryStatus(cwd: string, baseCommit?: string)
         '--no-ext-diff',
         '--no-textconv',
         '--no-renames',
+        '--ignore-submodules=none',
         '--name-only',
         '-z',
         baseCommit,
