@@ -8452,9 +8452,26 @@ test('scrolls a long project memory list inside the knowledge page', async ({ pa
   await page.goto('/');
   await page.getByRole('menuitem', { name: '项目知识' }).click();
   const knowledgeRows = page.getByLabel('项目知识记录列表');
-  await expect(knowledgeRows.locator('button')).toHaveCount(56);
+  const overview = page.getByRole('tab', { name: '项目概况' });
+  const policies = page.getByRole('tab', { name: '项目规范' });
+  const all = page
+    .getByLabel('知识分类', { exact: true })
+    .getByRole('button', { name: /全部知识/u });
+  await expect(page.getByRole('tab', { name: '全部知识' })).toHaveCount(0);
+  await expect(overview).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.dashboard-knowledge-workspace-meta')).toContainText('当前有效 56 条');
+  await expect(all.locator(':scope > span:last-child')).toHaveText('32');
+  await expect(knowledgeRows.locator('button')).toHaveCount(32);
+  await policies.click();
+  await expect(all.locator(':scope > span:last-child')).toHaveText('24');
+  await expect(knowledgeRows.locator('button')).toHaveCount(24);
   await expect(knowledgeRows.locator('button').filter({ hasText: 'Markdown' })).toHaveCount(24);
-  await page.getByRole('tab', { name: '项目概况' }).click();
+  await page.getByRole('button', { name: /技术决策\s*0/u }).click();
+  await expect(knowledgeRows).toHaveCount(0);
+  await all.click();
+  await expect(policies).toHaveAttribute('aria-selected', 'true');
+  await expect(knowledgeRows.locator('button')).toHaveCount(24);
+  await overview.click();
   await expect(knowledgeRows.locator('button')).toHaveCount(32);
   await knowledgeRows.hover();
   await page.mouse.wheel(0, 400);
@@ -8720,7 +8737,8 @@ for (const scenario of ['stable reads', 'loading spacing', 'separate decision co
       );
       await expect(page.getByRole('region', { name: '项目记忆列表' })).toContainText('项目记忆 1');
       await page.getByRole('textbox', { name: '搜索项目记忆' }).fill('项目记忆 1');
-      await page.getByRole('tab', { name: '全部知识' }).click();
+      await page.getByRole('tab', { name: '项目规范' }).click();
+      await all.click();
       await rows.getByRole('button', { name: /项目记忆 2/u }).click();
       const detail = page.getByRole('complementary', { name: '记录详情' });
       await expect(detail.getByRole('button', { name: '纠正记录' })).toHaveCount(0);

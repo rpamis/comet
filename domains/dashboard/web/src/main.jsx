@@ -7210,7 +7210,6 @@ function openProjectKnowledgeCorrection(record, onInvoke) {
 function ProjectKnowledgeRegistry({
   counts,
   onOpenMemory,
-  onShowAll,
   workspaceTab,
   visibleRecords,
   selectedRecord,
@@ -7261,8 +7260,8 @@ function ProjectKnowledgeRegistry({
         </div>
         <button
           type="button"
-          className={`dashboard-knowledge-category ${categoryFilter === 'all' && (workspaceTab === 'all' || workspaceTab === 'history') ? 'is-active' : ''}`}
-          onClick={onShowAll}
+          className={`dashboard-knowledge-category ${categoryFilter === 'all' ? 'is-active' : ''}`}
+          onClick={() => onCategoryFilterChange('all')}
         >
           <span>
             {t('全部知识')}
@@ -7274,8 +7273,7 @@ function ProjectKnowledgeRegistry({
         </button>
         <div className="dashboard-knowledge-category-groups">
           {PROJECT_KNOWLEDGE_CATEGORY_GROUPS.filter(
-            (group) =>
-              workspaceTab === 'all' || workspaceTab === 'history' || group.key === workspaceTab,
+            (group) => workspaceTab === 'history' || group.key === workspaceTab,
           ).map((group) => (
             <section key={group.key} aria-labelledby={`knowledge-category-${group.key}`}>
               <h3 id={`knowledge-category-${group.key}`}>
@@ -8598,7 +8596,7 @@ function ProjectMemoryPanel({
 function ProjectKnowledgeCenter({ page, data, readOnly = false, onInvoke, viewScope }) {
   const dashboardLanguage = useDashboardLanguage();
   const snapshot = data && typeof data === 'object' ? data : {};
-  const [workspaceTab, setWorkspaceTab] = useDashboardViewState(viewScope, 'workspaceTab', 'all');
+  const [workspaceTab, setWorkspaceTab] = useDashboardViewState(viewScope, 'workspaceTab', 'model');
   const memoryScope = `${viewScope}:project-memory:${snapshot.projectMemory?.directory ?? ''}`;
   const [memorySearch, setMemorySearch] = useDashboardViewState(memoryScope, 'searchText', '');
   const [memorySlug, setMemorySlug] = useDashboardViewState(memoryScope, 'selectedSlug', null);
@@ -8697,8 +8695,8 @@ function ProjectKnowledgeCenter({ page, data, readOnly = false, onInvoke, viewSc
     [matchingRecords, workspaceTab],
   );
   const counts = useMemo(
-    () => projectKnowledgeCounts(matchingRecords, stateFilter, snapshot.projectMemory),
-    [matchingRecords, stateFilter, snapshot.projectMemory],
+    () => projectKnowledgeCounts(workspaceRecords, stateFilter, snapshot.projectMemory),
+    [workspaceRecords, stateFilter, snapshot.projectMemory],
   );
   const visibleRecords = useMemo(() => {
     const filtered = workspaceRecords.filter(
@@ -8858,14 +8856,8 @@ function ProjectKnowledgeCenter({ page, data, readOnly = false, onInvoke, viewSc
   const historicalCount =
     snapshot.counts?.superseded ?? records.filter((record) => record.state === 'superseded').length;
   const activeKnowledgeGroup =
-    workspaceTab === 'all'
-      ? {
-          label: t('全部知识'),
-          description: t('项目知识分类'),
-          example: PROJECT_KNOWLEDGE_CATEGORY_GROUPS.map((group) => group.example).join(' '),
-        }
-      : (PROJECT_KNOWLEDGE_CATEGORY_GROUPS.find((group) => group.key === workspaceTab) ??
-        PROJECT_KNOWLEDGE_CATEGORY_GROUPS[0]);
+    PROJECT_KNOWLEDGE_CATEGORY_GROUPS.find((group) => group.key === workspaceTab) ??
+    PROJECT_KNOWLEDGE_CATEGORY_GROUPS[0];
   const activeKnowledgeHelp =
     workspaceTab === 'history'
       ? {
@@ -8976,7 +8968,6 @@ function ProjectKnowledgeCenter({ page, data, readOnly = false, onInvoke, viewSc
         {[
           ['model', t('项目概况')],
           ['policy', t('项目规范')],
-          ['all', t('全部知识')],
           ['memory', t('项目记忆')],
           ['history', t('历史版本')],
           ['sources', t('检索语料')],
@@ -9020,15 +9011,11 @@ function ProjectKnowledgeCenter({ page, data, readOnly = false, onInvoke, viewSc
           </button>
         ))}
       </nav>
-      {['all', 'model', 'policy', 'history'].includes(workspaceTab) ? (
+      {['model', 'policy', 'history'].includes(workspaceTab) ? (
         <ProjectKnowledgeRegistry
           workspaceTab={workspaceTab}
           counts={counts}
           onOpenMemory={openMemory}
-          onShowAll={() => {
-            setCategoryFilter('all');
-            if (workspaceTab !== 'history') setWorkspaceTab('all');
-          }}
           visibleRecords={visibleRecords}
           selectedRecord={selectedRecord}
           selectedRecordId={selectedRecordId}

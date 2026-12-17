@@ -39,7 +39,7 @@ All notable changes to @rpamis/comet will be documented in this file.
 
 ### Fixed
 
-- **Dashboard knowledge counts**: All knowledge now includes both project records and Markdown memories. Search and filter them together by category, then open the original memory from its entry ([#648](https://github.com/rpamis/comet/issues/648)).
+- **Dashboard knowledge counts**: Each view now counts Markdown memories alongside project records in the matching categories. Search and filter both sources together, then open the original memory from its entry ([#648](https://github.com/rpamis/comet/issues/648)).
 - **Classic cross-repository planning**: Continue Open in the requirements project when OpenSpec limits artifact edits to that project. Classic checks the artifact destination, keeps the selected repositories and defers the delivery plan until the implementation scope is approved. SDK Build and Verify each require a passing check with evidence for every planned implementation checkout, including the requirements checkout when it also contains code. A restricted apply step still requires a scope review ([#592](https://github.com/rpamis/comet/issues/592)).
 - **Eval validation**: Native recovery scenarios now ship the project files required to build their Docker images from an npm installation. Python and Node.js validators use their own execution timeout and report the actual container error if validation fails ([#645](https://github.com/rpamis/comet/issues/645)).
 - **Project recovery**: Native and Classic keep the session's starting directory when work moves into a child repository. `comet resume-probe` identifies the original project separately from the execution workspace ([#626](https://github.com/rpamis/comet/issues/626)).
