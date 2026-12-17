@@ -29,7 +29,13 @@ flowchart LR
     Project --> Files["memory/<slug>.md 和 MEMORY.md"]
     Repository[源码、文档和已验证命令] --> Extraction[确定性索引与提取]
     Extraction --> Knowledge["SQLite 项目记录或 Remote Provider"]
+    Repository --> Agent[Agent 按任务核对模块、依赖和构建声明]
+    Agent --> Record[comet knowledge record]
+    Record --> Validate[校验项目相对路径、行号和依赖目标]
+    Validate --> Local[Local Provider 的项目模型记录]
 ```
+
+[项目模型写入](../../domains/project-knowledge/project-model-write.ts)复用 [Local Provider](../../domains/project-knowledge/local-provider.ts) 的记录、关系和纠正机制。[自动提取](../../domains/project-knowledge/deterministic-extractors.ts)按实际目录查找候选入口和相对导入，列出发现的根目录脚本。构建工具的模块映射与动态声明由 Agent 核对，只有实际验证事件能为本次执行提供成功证据。命令示例见[项目模型](../operations/PROJECT-KNOWLEDGE-ZH.md#记录项目模型)。
 
 ```mermaid
 sequenceDiagram

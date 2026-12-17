@@ -414,6 +414,26 @@ if (requestedArgs.includes('knowledge')) {
     });
 
   knowledge
+    .command('record [path]')
+    .description('将已核对来源的项目结构、事实或依赖写入本地项目模型，不执行构建命令')
+    .requiredOption('--id <id>', '稳定标识，使用 model- 前缀。同一标识更新整条记录')
+    .addOption(
+      new Option('--type <type>', '记录类型')
+        .choices(['topology', 'fact', 'dependency'])
+        .makeOptionMandatory(),
+    )
+    .requiredOption('--title <title>', '模块名或事实标题')
+    .requiredOption('--text <text>', '按实际声明描述结论，注明动态声明等未确认范围')
+    .requiredOption('--evidence <sources...>', '项目相对文件路径，可带 #L2 或 #L2-L5')
+    .option('--paths <paths...>', '记录适用的项目相对路径')
+    .option('--depends-on <ids...>', '本模块依赖的已有项目模型记录 ID，dependency 必填')
+    .option('--json', 'Output as JSON')
+    .action(async (targetPath = '.', options) => {
+      const { projectKnowledgeRecordCommand } = await import('../commands/project-knowledge.js');
+      await projectKnowledgeRecordCommand(targetPath, options);
+    });
+
+  knowledge
     .command('remember [path]')
     .description('记录一条可复用的项目经验（同一标题默认更新同一条记忆）')
     .requiredOption('--title <title>', '经验标题')

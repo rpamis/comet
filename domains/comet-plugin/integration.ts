@@ -913,6 +913,7 @@ export async function readTaskSources(directory: string, home = os.homedir()) {
       guidance: await present(['AGENTS.md', 'CONTEXT.md', 'README.md'], 'file'),
       architecture: await present(['docs/architecture'], 'directory'),
       records: 'comet knowledge list . --json',
+      ...(provider === 'local' ? { record: 'comet knowledge record --help' } : {}),
       enforced: 'comet knowledge list . --state enforced --json',
       read: 'comet knowledge get . --id <id> --json',
     };

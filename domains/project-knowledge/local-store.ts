@@ -111,14 +111,8 @@ function stableSemanticSource(source: ProjectKnowledgeRecordSource): object {
 
 function stableGeneratedModuleSource(source: ProjectKnowledgeRecordSource): object {
   const normalized = normalizedProjectPath(source.source);
-  const parts = normalized.split('/').filter(Boolean);
-  const moduleRoots = new Set(['app', 'domains', 'platform', 'src', 'packages']);
-  const stablePath =
-    parts[0] === 'test' && parts[1] && moduleRoots.has(parts[1])
-      ? parts.slice(0, 3).join('/')
-      : parts[0] && moduleRoots.has(parts[0])
-        ? parts.slice(0, Math.min(2, parts.length)).join('/')
-        : normalized;
+  // A different file in the same source directory updates evidence only.
+  const stablePath = normalized.includes('/') ? path.posix.dirname(normalized) : normalized;
   return {
     source: stablePath,
     ...(source.anchor === undefined ? {} : { anchor: normalizedSemanticText(source.anchor) }),

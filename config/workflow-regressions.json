@@ -2,6 +2,93 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "issue-646-project-model-layout",
+      "behavior": "自动扫描按实际目录识别入口和跨目录导入",
+      "sources": ["https://github.com/rpamis/comet/issues/646"],
+      "coverageLevel": "unit",
+      "reproduction": "在 custom/server 和 client 下创建入口，保留一个空目录。",
+      "rootCause": "模块发现依赖固定根目录。",
+      "expected": "从相对导入记录 client 到 server 的关系。",
+      "forbidden": "为空目录创建模块。",
+      "tests": [
+        {
+          "file": "test/domains/project-knowledge/project-knowledge-learning.test.ts",
+          "namePattern": "^project knowledge learning finds source entry points outside fixed roots without inventing modules for empty folders$",
+          "requiredNames": [
+            "project knowledge learning finds source entry points outside fixed roots without inventing modules for empty folders"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "issue-646-project-model-evidence",
+      "behavior": "Local 模型支持引用构建声明记录模块和有向依赖",
+      "sources": ["https://github.com/rpamis/comet/issues/646"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在 Kotlin 工程添加 Wrapper、动态 include 和显式模块依赖，列出项目知识并引用设置文件提交记录。",
+      "rootCause": "旧入口仅支持手动保存 Markdown 经验，无法写入有向结构关系。",
+      "expected": "发现脚本并允许 Agent 写入有来源的项目事实，重建后可查，行号失效时提醒复核。",
+      "forbidden": "运行构建、推断动态模块、虚报验证成功、反转依赖或重复保存。",
+      "tests": [
+        {
+          "file": "test/app/project-knowledge-source-references.test.ts",
+          "namePattern": "^records sourced Gradle modules and directed dependencies without executing the build$",
+          "requiredNames": [
+            "records sourced Gradle modules and directed dependencies without executing the build"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "issue-646-model-write-boundaries",
+      "behavior": "跨技术栈写入时校验来源、目标和用户纠正",
+      "sources": ["https://github.com/rpamis/comet/issues/646"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在 Maven 和 Python 样例中分别引用有效、缺失、已替代和自身目标，另测越界路径与纠正。",
+      "rootCause": "旧 CLI 缺少带来源的项目模型写入入口。",
+      "expected": "相同入口支持混合工程，拒绝无效来源和目标，保留用户纠正。",
+      "forbidden": "写入无效关系、冒用自动提取 ID 或覆盖纠正。",
+      "tests": [
+        {
+          "file": "test/app/project-knowledge-source-references.test.ts",
+          "namePattern": "^links Maven and Python modules by evidence and refuses missing or retired targets$|^rejects unsupported project facts and retains user corrections across agent updates$",
+          "requiredNames": [
+            "links Maven and Python modules by evidence and refuses missing or retired targets",
+            "rejects unsupported project facts and retains user corrections across agent updates"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "issue-648-dashboard-knowledge-counts",
+      "behavior": "Dashboard 按类型汇总项目记录与 Markdown 记忆，保留文件来源和独立管理入口",
+      "sources": ["https://github.com/rpamis/comet/issues/648"],
+      "coverageLevel": "unit",
+      "reproduction": "仅提供 Markdown 技术决策，切换项目规范状态后从数量入口查看记忆。",
+      "rootCause": "全部知识和分类列表只读取了结构化记录，遗漏文件记忆。",
+      "expected": "当前有效和全部记录按类型合并两类来源，搜索同步更新数量与列表，选择记忆后可跳转到对应原文。",
+      "forbidden": "重复入库、漏算记忆、虚报验证或替代状态、随筛选改变文件管理入口总数或将未知数量显示为零。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/dashboard-data.test.ts",
+          "namePattern": "^Dashboard data coordination (counts Markdown decisions separately from state-filtered structured records|combines project memories and records by type without assigning verification to notes)$",
+          "requiredNames": [
+            "Dashboard data coordination combines project memories and records by type without assigning verification to notes",
+            "Dashboard data coordination counts Markdown decisions separately from state-filtered structured records"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Dashboard browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-browser.spec.ts — project memory detail separate decision counts；keeps knowledge counts and the Markdown shortcut readable in the demo。覆盖 390、1280、1444、1600px 和中英文、深色、125% 字号。"
+          ]
+        }
+      ]
+    },
+    {
       "id": "workspace-plan-change-recovery",
       "behavior": "Native 和 Classic 从已有 change 文件恢复多仓清单，继续按原实施范围检查。",
       "sources": ["report:2026-12-16-workspace-recovery"],

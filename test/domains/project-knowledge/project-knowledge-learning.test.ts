@@ -332,6 +332,29 @@ describe('project knowledge learning', () => {
     }
   });
 
+  test('finds source entry points outside fixed roots without inventing modules for empty folders', async () => {
+    const root = await temporaryRoot('comet-layout-');
+    try {
+      await fs.mkdir(path.join(root, 'custom', 'empty'), { recursive: true });
+      const read = () => extractDeterministicProjectRecords({ projectRoot: root });
+      expect(await read()).toEqual([]);
+      await fs.mkdir(path.join(root, 'custom', 'server'));
+      await fs.mkdir(path.join(root, 'client'));
+      await fs.writeFile(path.join(root, 'custom/server/index.ts'), 'export const start=1');
+      await fs.writeFile(
+        path.join(root, 'client/main.js'),
+        "import { start } from '../custom/server/index.js'",
+      );
+      const records = await read();
+      expect(records.find((r) => r.id === 'generated-module-client')?.relations).toMatchObject([
+        { type: 'depends-on', targetId: 'generated-module-custom-server' },
+      ]);
+      expect(records.some((r) => r.id === 'generated-module-custom-empty')).toBe(false);
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
   test('prioritizes a missing module before the bounded source scan', async () => {
     const root = await temporaryRoot('comet-project-knowledge-module-priority-');
     try {

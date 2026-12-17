@@ -164,6 +164,9 @@ import {
   createDashboardRequestCoordinator,
   mergePartialPluginPage,
   resolveDashboardOverviewWorkflow,
+  projectKnowledgeCounts,
+  projectKnowledgeRows,
+  projectKnowledgeStateMatches,
   resolveDashboardProjectWorkflow,
 } from './dashboard-data.js';
 import './styles.css';
@@ -437,17 +440,12 @@ function personalMemoryFilterMeta(key) {
 }
 
 function projectKnowledgeStateLabel(record) {
+  if (record.memorySlug) return t('当前有效');
   if (record.authority === 'user' && record.state !== 'superseded') return t('已启用');
   return (
     PROJECT_KNOWLEDGE_STATE_LABELS[record.state === 'trial' ? 'proven' : record.state] ??
     t('状态未知')
   );
-}
-
-function projectKnowledgeStateMatches(record, filter) {
-  if (filter === 'all') return true;
-  if (filter === 'active') return record.state !== 'superseded';
-  return record.state === filter;
 }
 
 function projectPolicyActivationLabel(activation) {
@@ -4932,6 +4930,7 @@ function personalMemoryOriginLabel(record) {
 }
 
 function projectKnowledgeOriginLabel(record) {
+  if (record.memorySlug) return 'Markdown';
   if (record.authority === 'user') return t('手动添加');
   if (record.authority === 'repository') return t('仓库生成');
   return t('自动整理');
@@ -7209,7 +7208,9 @@ function openProjectKnowledgeCorrection(record, onInvoke) {
 }
 
 function ProjectKnowledgeRegistry({
-  records,
+  counts,
+  onOpenMemory,
+  onShowAll,
   workspaceTab,
   visibleRecords,
   selectedRecord,
@@ -7236,10 +7237,14 @@ function ProjectKnowledgeRegistry({
   const diagnosticCopy = firstDiagnostic
     ? projectKnowledgeDiagnosticCopy(firstDiagnostic)
     : { label: '', message: '' };
-  const countedRecords =
-    stateFilter === 'all'
-      ? records
-      : records.filter((record) => projectKnowledgeStateMatches(record, stateFilter));
+  const { total, byType, memoryTotal } = counts;
+  const stateOptions = [
+    { value: 'active', label: t('当前有效') },
+    { value: 'proven', label: t('已验证') },
+    { value: 'enforced', label: t('强制执行') },
+    { value: 'superseded', label: t('已替代') },
+    { value: 'all', label: t('全部记录') },
+  ];
   const categoryMotion = useDashboardMotion(`${workspaceTab}:${categoryFilter}`, 'fade');
 
   return (
@@ -7256,15 +7261,21 @@ function ProjectKnowledgeRegistry({
         </div>
         <button
           type="button"
-          className={`dashboard-knowledge-category ${categoryFilter === 'all' ? 'is-active' : ''}`}
-          onClick={() => onCategoryFilterChange('all')}
+          className={`dashboard-knowledge-category ${categoryFilter === 'all' && (workspaceTab === 'all' || workspaceTab === 'history') ? 'is-active' : ''}`}
+          onClick={onShowAll}
         >
-          <span>{t('全部知识')}</span>
-          <span>{countedRecords.length}</span>
+          <span>
+            {t('全部知识')}
+            <span className="dashboard-knowledge-count-description">
+              {stateOptions.find((option) => option.value === stateFilter)?.label}
+            </span>
+          </span>
+          <span>{total}</span>
         </button>
         <div className="dashboard-knowledge-category-groups">
           {PROJECT_KNOWLEDGE_CATEGORY_GROUPS.filter(
-            (group) => workspaceTab === 'history' || group.key === workspaceTab,
+            (group) =>
+              workspaceTab === 'all' || workspaceTab === 'history' || group.key === workspaceTab,
           ).map((group) => (
             <section key={group.key} aria-labelledby={`knowledge-category-${group.key}`}>
               <h3 id={`knowledge-category-${group.key}`}>
@@ -7272,7 +7283,7 @@ function ProjectKnowledgeRegistry({
                 <small>{t('内置')}</small>
               </h3>
               {group.types.map((type) => {
-                const count = countedRecords.filter((record) => record.type === type).length;
+                const count = byType.get(type) ?? 0;
                 const typeMeta = projectKnowledgeTypeMeta(type);
                 return (
                   <Tooltip key={type} title={typeMeta.description} placement="right">
@@ -7290,6 +7301,19 @@ function ProjectKnowledgeRegistry({
             </section>
           ))}
         </div>
+        {memoryTotal !== null && (
+          <button
+            type="button"
+            className="dashboard-knowledge-category dashboard-knowledge-memory-link"
+            onClick={() => onOpenMemory()}
+          >
+            <span>
+              {t('Markdown 记忆')}
+              <span className="dashboard-knowledge-count-description">{t('可参与检索')}</span>
+            </span>
+            <span>{memoryTotal} →</span>
+          </button>
+        )}
         <div className="dashboard-knowledge-explorer-foot">
           <span>{t('知识提供方式')}</span>
           <strong>{provider}</strong>
@@ -7335,13 +7359,7 @@ function ProjectKnowledgeRegistry({
               value={stateFilter}
               aria-label={t('项目知识记录状态')}
               onChange={onStateFilterChange}
-              options={[
-                { value: 'active', label: t('当前有效') },
-                { value: 'proven', label: t('已验证') },
-                { value: 'enforced', label: t('强制执行') },
-                { value: 'superseded', label: t('已替代') },
-                { value: 'all', label: t('全部记录') },
-              ]}
+              options={stateOptions}
             />
           </div>
         </header>
@@ -7377,7 +7395,7 @@ function ProjectKnowledgeRegistry({
             data-dashboard-scroll="knowledge-ledger"
             aria-label={t('项目知识记录列表')}
           >
-            {visibleRecords.slice(0, 100).map((record) => {
+            {visibleRecords.map((record) => {
               const sources = projectKnowledgeRecordSources(record);
               return (
                 <button
@@ -7413,6 +7431,7 @@ function ProjectKnowledgeRegistry({
 
       <ProjectKnowledgeInspector
         record={selectedRecord}
+        onOpenMemory={onOpenMemory}
         indexedSourcePaths={indexedSourcePaths}
         readOnly={readOnly}
         onInvoke={onInvoke}
@@ -7535,6 +7554,7 @@ function ContextApplicationHistory({
 
 function ProjectKnowledgeInspector({
   record,
+  onOpenMemory,
   indexedSourcePaths = new Set(),
   readOnly = false,
   onInvoke,
@@ -7549,6 +7569,48 @@ function ProjectKnowledgeInspector({
     );
   }
 
+  if (record.memorySlug) {
+    return (
+      <aside
+        ref={detailMotion}
+        data-dashboard-motion="detail"
+        className="dashboard-knowledge-inspector"
+        aria-label={t('记录详情')}
+      >
+        <header>
+          <div>
+            <h3>{record.title}</h3>
+            <span className="dashboard-record-origin">{t('Markdown 记忆')}</span>
+          </div>
+          <p>{record.summary}</p>
+        </header>
+        <section>
+          <h4>{t('项目记忆详情')}</h4>
+          <dl>
+            <div>
+              <dt>{t('知识类型')}</dt>
+              <dd>{projectKnowledgeTypeLabel(record.type)}</dd>
+            </div>
+            <div>
+              <dt>{t('来源路径')}</dt>
+              <dd>{record.sourcePaths.join('、')}</dd>
+            </div>
+            <div>
+              <dt>{t('适用路径')}</dt>
+              <dd>{record.applicablePaths.join('、') || t('当前项目')}</dd>
+            </div>
+            <div>
+              <dt>{t('最近更新')}</dt>
+              <dd>{formatTimestamp(record.updatedAt)}</dd>
+            </div>
+          </dl>
+        </section>
+        <footer>
+          <Button onClick={() => onOpenMemory(record.memorySlug)}>{t('项目记忆详情')} →</Button>
+        </footer>
+      </aside>
+    );
+  }
   const sources = projectKnowledgeRecordSources(record);
   const references = projectKnowledgeRecordSourceReferences(record);
   const verification = projectKnowledgeVerificationLines(record);
@@ -8172,12 +8234,19 @@ function projectMemoryTypeLabel(type) {
   return PROJECT_MEMORY_TYPE_META[type]?.label ?? type ?? t('项目记忆');
 }
 
-function ProjectMemoryPanel({ summary, readOnly = false, onInvoke, viewScope }) {
+function ProjectMemoryPanel({
+  summary,
+  requestedMemory,
+  onSelectMemory,
+  readOnly = false,
+  onInvoke,
+  searchText,
+  setSearchText,
+  selectedSlug,
+  setSelectedSlug,
+}) {
   const dashboardLanguage = useDashboardLanguage();
   const tabMotion = useDashboardMotion('project-memory', 'fade');
-  const memoryScope = `${viewScope}:project-memory:${summary?.directory ?? ''}`;
-  const [searchText, setSearchText] = useDashboardViewState(memoryScope, 'searchText', '');
-  const [selectedSlug, setSelectedSlug] = useDashboardViewState(memoryScope, 'selectedSlug', null);
   const [detail, setDetail] = useState(null);
   const [detailPending, setDetailPending] = useState(false);
   const [detailError, setDetailError] = useState(null);
@@ -8207,6 +8276,18 @@ function ProjectMemoryPanel({ summary, readOnly = false, onInvoke, viewScope }) 
   const detailMotion = useDashboardMotion(`${directory}:${selectedKey ?? ''}`, 'fade');
   const currentDetail =
     detail?.directory === directory && detail?.value?.slug === selectedKey ? detail.value : null;
+  const panelRef = useRef(null);
+  useEffect(() => {
+    if (!selectedKey || requestedMemory !== selectedKey || (!currentDetail && !detailError)) return;
+    const panel = panelRef.current;
+    const inspector = panel?.querySelector('.dashboard-memory-inspector');
+    if (
+      inspector &&
+      inspector.getBoundingClientRect().top > panel.getBoundingClientRect().top + 1
+    ) {
+      inspector.scrollIntoView({ block: 'start' });
+    }
+  }, [selectedKey, currentDetail, detailError, requestedMemory]);
   useEffect(() => {
     if (selectedKey !== selectedSlug) setSelectedSlug(selectedKey);
   }, [selectedKey, selectedSlug]);
@@ -8243,7 +8324,11 @@ function ProjectMemoryPanel({ summary, readOnly = false, onInvoke, viewScope }) 
         '还没有项目记忆。任务结束时 Agent 会把验证过、可复用的经验通过 comet knowledge remember 写入这里。',
       );
   return (
-    <div className="dashboard-project-memory">
+    <div
+      ref={panelRef}
+      className="dashboard-project-memory"
+      data-detail-open={!!selectedKey && requestedMemory === selectedKey}
+    >
       <section className="dashboard-memory-registry" aria-label={t('项目记忆列表')}>
         <div className="dashboard-memory-registry-toolbar">
           <div>
@@ -8305,11 +8390,11 @@ function ProjectMemoryPanel({ summary, readOnly = false, onInvoke, viewScope }) 
                   role="button"
                   tabIndex={0}
                   aria-pressed={isSelected}
-                  onClick={() => setSelectedSlug(entry.slug)}
+                  onClick={() => onSelectMemory(entry.slug)}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' || event.key === ' ') {
                       event.preventDefault();
-                      setSelectedSlug(entry.slug);
+                      onSelectMemory(entry.slug);
                     }
                   }}
                 >
@@ -8513,7 +8598,21 @@ function ProjectMemoryPanel({ summary, readOnly = false, onInvoke, viewScope }) 
 function ProjectKnowledgeCenter({ page, data, readOnly = false, onInvoke, viewScope }) {
   const dashboardLanguage = useDashboardLanguage();
   const snapshot = data && typeof data === 'object' ? data : {};
-  const [workspaceTab, setWorkspaceTab] = useDashboardViewState(viewScope, 'workspaceTab', 'model');
+  const [workspaceTab, setWorkspaceTab] = useDashboardViewState(viewScope, 'workspaceTab', 'all');
+  const memoryScope = `${viewScope}:project-memory:${snapshot.projectMemory?.directory ?? ''}`;
+  const [memorySearch, setMemorySearch] = useDashboardViewState(memoryScope, 'searchText', '');
+  const [memorySlug, setMemorySlug] = useDashboardViewState(memoryScope, 'selectedSlug', null);
+  const [requestedMemory, setRequestedMemory] = useState(null);
+  const selectMemory = (slug) => {
+    setRequestedMemory(slug);
+    setMemorySlug(slug);
+  };
+  const openMemory = (slug) => {
+    setMemorySearch('');
+    if (slug) selectMemory(slug);
+    else setRequestedMemory(null);
+    setWorkspaceTab('memory');
+  };
   const previousWorkspaceTab = useRef(workspaceTab);
   const [recordSearchText, setRecordSearchText] = useDashboardViewState(
     viewScope,
@@ -8560,23 +8659,18 @@ function ProjectKnowledgeCenter({ page, data, readOnly = false, onInvoke, viewSc
     () => (Array.isArray(snapshot.records) ? snapshot.records : []),
     [snapshot.records, dashboardLanguage],
   );
-  const workspaceRecords = useMemo(
-    () =>
-      workspaceTab === 'model'
-        ? records.filter((record) => PROJECT_MODEL_TYPES.has(record.type))
-        : workspaceTab === 'policy'
-          ? records.filter((record) => !PROJECT_MODEL_TYPES.has(record.type))
-          : workspaceTab === 'history'
-            ? records.filter((record) => record.state === 'superseded')
-            : records,
-    [records, workspaceTab, dashboardLanguage],
+  const knowledgeRows = useMemo(
+    () => projectKnowledgeRows(records, snapshot.projectMemory),
+    [records, snapshot.projectMemory],
   );
-  const visibleRecords = useMemo(() => {
+  const matchingRecords = useMemo(() => {
+    const candidates =
+      workspaceTab === 'history'
+        ? records.filter((record) => record.state === 'superseded')
+        : knowledgeRows;
     const search = recordSearchText.trim().toLocaleLowerCase(getDashboardLocale());
-    const filtered = workspaceRecords.filter((record) => {
-      if (!projectKnowledgeStateMatches(record, stateFilter)) return false;
-      if (categoryFilter !== 'all' && record.type !== categoryFilter) return false;
-      if (!search) return true;
+    if (!search) return candidates;
+    return candidates.filter((record) => {
       const searchable = [
         record.title,
         record.summary,
@@ -8584,6 +8678,7 @@ function ProjectKnowledgeCenter({ page, data, readOnly = false, onInvoke, viewSc
         knowledgeText(record, record.summary),
         record.id,
         projectKnowledgeTypeLabel(record.type),
+        projectKnowledgeOriginLabel(record),
         ...projectKnowledgeRecordSources(record),
       ]
         .filter(Boolean)
@@ -8591,19 +8686,32 @@ function ProjectKnowledgeCenter({ page, data, readOnly = false, onInvoke, viewSc
         .toLocaleLowerCase(getDashboardLocale());
       return searchable.includes(search);
     });
+  }, [records, knowledgeRows, workspaceTab, recordSearchText, dashboardLanguage]);
+  const workspaceRecords = useMemo(
+    () =>
+      workspaceTab === 'model'
+        ? matchingRecords.filter((record) => PROJECT_MODEL_TYPES.has(record.type))
+        : workspaceTab === 'policy'
+          ? matchingRecords.filter((record) => !PROJECT_MODEL_TYPES.has(record.type))
+          : matchingRecords,
+    [matchingRecords, workspaceTab],
+  );
+  const counts = useMemo(
+    () => projectKnowledgeCounts(matchingRecords, stateFilter, snapshot.projectMemory),
+    [matchingRecords, stateFilter, snapshot.projectMemory],
+  );
+  const visibleRecords = useMemo(() => {
+    const filtered = workspaceRecords.filter(
+      (record) =>
+        projectKnowledgeStateMatches(record, stateFilter) &&
+        (categoryFilter === 'all' || record.type === categoryFilter),
+    );
     return filtered.toSorted((left, right) => {
       const delta =
         new Date(right.updatedAt ?? 0).getTime() - new Date(left.updatedAt ?? 0).getTime();
       return sortOrder === 'oldest' ? -delta : delta;
     });
-  }, [
-    categoryFilter,
-    recordSearchText,
-    sortOrder,
-    stateFilter,
-    workspaceRecords,
-    dashboardLanguage,
-  ]);
+  }, [categoryFilter, sortOrder, stateFilter, workspaceRecords]);
   const selectedRecord =
     visibleRecords.find((record) => record.id === selectedRecordId) ?? visibleRecords[0] ?? null;
   const indexedSourcePaths = useMemo(
@@ -8744,16 +8852,20 @@ function ProjectKnowledgeCenter({ page, data, readOnly = false, onInvoke, viewSc
     snapshot.status?.healthy !== false &&
     snapshot.local?.available !== false &&
     diagnostics.length === 0;
-  const knowledgeCounts = snapshot.counts ?? {
-    active: records.filter((record) => record.state !== 'superseded').length,
-    trial: records.filter((record) => record.state === 'trial').length,
-    proven: records.filter((record) => record.state === 'proven').length,
-    enforced: records.filter((record) => record.state === 'enforced').length,
-    superseded: records.filter((record) => record.state === 'superseded').length,
-  };
+  const activeCount =
+    (snapshot.counts?.active ?? records.filter((record) => record.state !== 'superseded').length) +
+    (counts.memoryTotal ?? 0);
+  const historicalCount =
+    snapshot.counts?.superseded ?? records.filter((record) => record.state === 'superseded').length;
   const activeKnowledgeGroup =
-    PROJECT_KNOWLEDGE_CATEGORY_GROUPS.find((group) => group.key === workspaceTab) ??
-    PROJECT_KNOWLEDGE_CATEGORY_GROUPS[0];
+    workspaceTab === 'all'
+      ? {
+          label: t('全部知识'),
+          description: t('项目知识分类'),
+          example: PROJECT_KNOWLEDGE_CATEGORY_GROUPS.map((group) => group.example).join(' '),
+        }
+      : (PROJECT_KNOWLEDGE_CATEGORY_GROUPS.find((group) => group.key === workspaceTab) ??
+        PROJECT_KNOWLEDGE_CATEGORY_GROUPS[0]);
   const activeKnowledgeHelp =
     workspaceTab === 'history'
       ? {
@@ -8788,9 +8900,9 @@ function ProjectKnowledgeCenter({ page, data, readOnly = false, onInvoke, viewSc
           />
           <span className="dashboard-knowledge-workspace-meta">
             {t('当前有效 ')}
-            {knowledgeCounts.active}
+            {activeCount}
             {t(' 条 · 历史 ')}
-            {knowledgeCounts.superseded}
+            {historicalCount}
             {t(' 条')}
             {snapshot.truncated ? t(' · 列表已截断') : ''}
           </span>
@@ -8864,6 +8976,7 @@ function ProjectKnowledgeCenter({ page, data, readOnly = false, onInvoke, viewSc
         {[
           ['model', t('项目概况')],
           ['policy', t('项目规范')],
+          ['all', t('全部知识')],
           ['memory', t('项目记忆')],
           ['history', t('历史版本')],
           ['sources', t('检索语料')],
@@ -8895,18 +9008,27 @@ function ProjectKnowledgeCenter({ page, data, readOnly = false, onInvoke, viewSc
             }}
             className={workspaceTab === key ? 'is-active' : ''}
             onClick={() => {
+              setRequestedMemory(null);
               setWorkspaceTab(key);
               setStateFilter(key === 'history' ? 'superseded' : 'active');
             }}
           >
             {label}
+            {key === 'memory' && counts.memoryTotal !== null
+              ? ' (' + counts.memoryTotal + ')'
+              : null}
           </button>
         ))}
       </nav>
-      {workspaceTab === 'model' || workspaceTab === 'policy' || workspaceTab === 'history' ? (
+      {['all', 'model', 'policy', 'history'].includes(workspaceTab) ? (
         <ProjectKnowledgeRegistry
           workspaceTab={workspaceTab}
-          records={workspaceRecords}
+          counts={counts}
+          onOpenMemory={openMemory}
+          onShowAll={() => {
+            setCategoryFilter('all');
+            if (workspaceTab !== 'history') setWorkspaceTab('all');
+          }}
           visibleRecords={visibleRecords}
           selectedRecord={selectedRecord}
           selectedRecordId={selectedRecordId}
@@ -8944,7 +9066,12 @@ function ProjectKnowledgeCenter({ page, data, readOnly = false, onInvoke, viewSc
         />
       ) : workspaceTab === 'memory' ? (
         <ProjectMemoryPanel
-          viewScope={viewScope}
+          requestedMemory={requestedMemory}
+          onSelectMemory={selectMemory}
+          searchText={memorySearch}
+          setSearchText={setMemorySearch}
+          selectedSlug={memorySlug}
+          setSelectedSlug={setMemorySlug}
           summary={snapshot.projectMemory}
           readOnly={readOnly}
           onInvoke={onInvoke}

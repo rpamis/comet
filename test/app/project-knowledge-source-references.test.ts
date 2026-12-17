@@ -71,6 +71,208 @@ async function fixture(prefix = 'comet-knowledge-reference-') {
   return { root, project, cacheRoot, run, remember, expand };
 }
 
+it('records sourced Gradle modules and directed dependencies without executing the build', async () => {
+  const { project, run } = await fixture();
+  const settings = 'settings.gradle.kts';
+  const build = 'tooling/cli/build.gradle.kts';
+  await fs.mkdir(path.join(project, 'tooling/cli'), { recursive: true });
+  await fs.mkdir(path.join(project, 'runtime/core'), { recursive: true });
+  await fs.writeFile(
+    path.join(project, settings),
+    'include(":runtime:core", ":tooling:cli")\ninclude(dynamicName)\n',
+  );
+  await fs.writeFile(
+    path.join(project, build),
+    'dependencies { implementation(project(":runtime:core")) }\n',
+  );
+  await fs.writeFile(path.join(project, 'gradlew.bat'), '@echo executed > ran.txt\n');
+  await fs.writeFile(path.join(project, 'gradlew'), '#!/bin/sh\ntouch ran.txt\n', { mode: 0o755 });
+  const initial = run('knowledge', 'list', project).result.records;
+  expect(JSON.stringify(initial)).toContain('gradlew.bat');
+  expect(initial).not.toContainEqual(expect.objectContaining({ type: 'dependency' }));
+  expect(initial.flatMap((r: ProjectKnowledgeRecord) => r.verification)).toEqual([]);
+  const save = (id: string, type: string, title: string, ...args: string[]) =>
+    run(
+      'knowledge',
+      'record',
+      project,
+      '--id',
+      id,
+      '--type',
+      type,
+      '--title',
+      title,
+      '--text',
+      title,
+      ...args,
+    ).result;
+  const core = save(
+    'model-core',
+    'topology',
+    'runtime:core',
+    '--paths',
+    'runtime/core/',
+    '--evidence',
+    settings + '#L1',
+  );
+  expect(core.record).toMatchObject({
+    id: 'model-core',
+    authority: 'automatic',
+    state: 'proven',
+    verification: [],
+  });
+  const cli = () =>
+    save(
+      'model-cli',
+      'dependency',
+      'tooling:cli depends on runtime:core',
+      '--paths',
+      'tooling/cli/',
+      '--depends-on',
+      'model-core',
+      '--evidence',
+      settings + '#L1',
+      build + '#L1',
+    );
+  expect(cli().changed).toBe(true);
+  expect(cli().changed).toBe(false);
+  save(
+    'model-wrapper',
+    'fact',
+    'Wrapper present, dynamic includes unresolved',
+    '--evidence',
+    'gradlew.bat',
+    settings + '#L2',
+  );
+  run('knowledge', 'rebuild', project);
+  const records: ProjectKnowledgeRecord[] = run('knowledge', 'list', project).result.records;
+  expect(records.find((r) => r.id === 'model-cli')).toMatchObject({
+    relations: [
+      {
+        type: 'depends-on',
+        targetId: 'model-core',
+        sources: [
+          { source: settings, lineStart: 1 },
+          { source: build, lineStart: 1 },
+        ],
+      },
+    ],
+  });
+  expect(records.find((r) => r.id === 'model-core')?.relations).toEqual([]);
+  expect(records.find((r) => r.id === 'model-wrapper')?.verification).toEqual([]);
+  expect(
+    run('knowledge', 'query', project, '--task', 'runtime:core').result.records,
+  ).toContainEqual(expect.objectContaining({ id: 'model-core' }));
+  await fs.writeFile(path.join(project, settings), '');
+  expect(run('knowledge', 'get', project, '--id', 'model-core').diagnostics).toContainEqual(
+    expect.objectContaining({
+      code: 'project-model-source',
+      message: expect.stringContaining(settings),
+    }),
+  );
+  expect(await fs.readdir(project)).not.toContain('ran.txt');
+}, 30000);
+
+it('links Maven and Python modules by evidence and refuses missing or retired targets', async () => {
+  const { project, run } = await fixture();
+  await fs.writeFile(
+    path.join(project, 'pom.xml'),
+    '<project><modules><module>bridge</module></modules></project>',
+  );
+  await fs.mkdir(path.join(project, 'tools'), { recursive: true });
+  await fs.writeFile(path.join(project, 'tools/prepare.py'), 'build("bridge")');
+  const link = (id: string, dep: string) =>
+    run(
+      'knowledge',
+      'record',
+      project,
+      '--type',
+      'dependency',
+      '--id',
+      id,
+      '--title',
+      'Prepare',
+      '--text',
+      'Prepares bridge',
+      '--depends-on',
+      dep,
+      '--evidence',
+      'tools/prepare.py#L1',
+    );
+  expect(() => link('model-tools', 'model-bridge')).toThrow(/有效的项目模型记录/);
+  run(
+    'knowledge',
+    'record',
+    project,
+    '--type',
+    'topology',
+    '--id',
+    'model-bridge',
+    '--title',
+    'Bridge',
+    '--text',
+    'Maven module',
+    '--evidence',
+    'pom.xml',
+  );
+  expect(link('model-tools', 'model-bridge').result.record.relations).toMatchObject([
+    { type: 'depends-on', targetId: 'model-bridge' },
+  ]);
+  expect(() => link('model-tools', 'model-tools')).toThrow(/有效的项目模型记录/);
+  run('knowledge', 'forget', project, '--id', 'model-bridge');
+  expect(() => link('model-other', 'model-bridge')).toThrow(/有效的项目模型记录/);
+  expect(run('task', project, '--sources').sources.knowledge.record).toBe(
+    'comet knowledge record --help',
+  );
+}, 30000);
+
+it('rejects unsupported project facts and retains user corrections across agent updates', async () => {
+  const { project, run, source } = await fixture();
+  const record = (id: string, ...args: string[]) =>
+    run(
+      'knowledge',
+      'record',
+      project,
+      '--id',
+      id,
+      '--title',
+      'Module',
+      '--text',
+      'Original',
+      '--type',
+      'fact',
+      ...args,
+    );
+  for (const ref of [
+    '../outside',
+    'missing',
+    source + '#L99',
+    'docs/comet/specs/recovery/spec.md#L99',
+  ]) {
+    expect(() => record('model-wrong', '--evidence', ref)).toThrow();
+  }
+  expect(() =>
+    record('generated-project-map', '--evidence', 'docs/comet/specs/recovery/spec.md'),
+  ).toThrow();
+  expect(() =>
+    record(
+      'model-wrong',
+      '--depends-on',
+      'model-missing',
+      '--evidence',
+      'docs/comet/specs/recovery/spec.md',
+    ),
+  ).toThrow();
+  expect(run('knowledge', 'list', project).result.records).not.toContainEqual(
+    expect.objectContaining({ id: 'model-wrong' }),
+  );
+  const save = () =>
+    record('model-example', '--evidence', 'docs/comet/specs/recovery/spec.md#L2-L3');
+  expect(save().result.changed).toBe(true);
+  run('knowledge', 'correct', project, '--id', 'model-example', '--text', 'User correction');
+  expect(save().result).toMatchObject({ changed: false, record: { summary: 'User correction' } });
+}, 30000);
+
 it('expands legacy project memory after an unrelated source edit', async () => {
   const { project, remember, expand, run } = await fixture();
   const entry = remember();

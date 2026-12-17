@@ -637,7 +637,7 @@ export function renderProjectMemoryCompletionReminder(
   return {
     count: entries.length,
     ...(lastWriteAt === undefined ? {} : { lastWriteAt }),
-    reminder: `${base}本次任务若有验证过、可复用且尚未记录的项目经验，立即运行 comet knowledge remember <project-root> --title "<简明标题>" --text "<现象、做法、验证结果>" --type <类型> --json 写入；没有可复用经验时跳过。`,
+    reminder: `${base}本次任务若有验证过、可复用且尚未记录的项目经验，立即运行 comet knowledge remember <project-root> --title "<简明标题>" --text "<现象、做法、验证结果>" --type <类型> --json 写入。使用 Local 时，若本次核实了缺失或变化的模块、依赖或构建入口，按 comet knowledge record --help 引用来源记录事实。跳过猜测，无需额外扫描或运行构建。`,
   };
 }
 

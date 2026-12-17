@@ -8231,6 +8231,54 @@ for (const workspace of ['个人记忆', '项目知识'] as const) {
   });
 }
 
+test('keeps knowledge counts and the Markdown shortcut readable in the demo', async ({ page }) => {
+  for (const english of [false, true]) {
+    await page.setViewportSize({ width: 1444, height: 901 });
+    if (english)
+      await page.addInitScript(() => {
+        localStorage.setItem('comet-dashboard-language', 'en');
+        localStorage.setItem('comet-dashboard-font-scale', '125');
+        localStorage.setItem('comet-theme', 'dark');
+      });
+    await page.goto('/?demo');
+    await page.getByRole('menuitem', { name: english ? 'Project knowledge' : '项目知识' }).click();
+    await page.getByRole('tab', { name: english ? 'Project policies' : '项目规范' }).click();
+    const explorer = page.locator('.dashboard-knowledge-explorer');
+    const link = explorer.locator('.dashboard-knowledge-memory-link');
+    await expect(link).toContainText('2');
+    await expect(explorer).toContainText(english ? 'All knowledge' : '全部知识');
+    for (const width of [1444, 1600, 1280, 390]) {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 901 });
+      await link.scrollIntoViewIfNeeded();
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+        .toBe(true);
+      await expect
+        .poll(() =>
+          explorer
+            .locator(':scope > button')
+            .evaluateAll((buttons) =>
+              buttons.every(
+                (el) =>
+                  el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1,
+              ),
+            ),
+        )
+        .toBe(true);
+      if (width === 1444 || width === 390)
+        await explorer.screenshot({
+          path: test
+            .info()
+            .outputPath('knowledge-' + (english ? 'en' : 'zh') + '-' + width + '.png'),
+        });
+    }
+    await link.click();
+    await expect(
+      page.getByRole('tab', { name: english ? 'Project memory' : '项目记忆' }),
+    ).toHaveAttribute('aria-selected', 'true');
+  }
+});
+
 test('shows the project memory tab on the demo knowledge page', async ({ page }) => {
   const consoleErrors: string[] = [];
   page.on('console', (message) => {
@@ -8404,6 +8452,9 @@ test('scrolls a long project memory list inside the knowledge page', async ({ pa
   await page.goto('/');
   await page.getByRole('menuitem', { name: '项目知识' }).click();
   const knowledgeRows = page.getByLabel('项目知识记录列表');
+  await expect(knowledgeRows.locator('button')).toHaveCount(56);
+  await expect(knowledgeRows.locator('button').filter({ hasText: 'Markdown' })).toHaveCount(24);
+  await page.getByRole('tab', { name: '项目概况' }).click();
   await expect(knowledgeRows.locator('button')).toHaveCount(32);
   await knowledgeRows.hover();
   await page.mouse.wheel(0, 400);
@@ -8491,7 +8542,7 @@ test('scrolls a long project memory list inside the knowledge page', async ({ pa
     .toBeCloseTo(listTop, 0);
 });
 
-for (const scenario of ['stable reads', 'loading spacing'] as const) {
+for (const scenario of ['stable reads', 'loading spacing', 'separate decision counts'] as const) {
   test(`project memory detail ${scenario}`, async ({ page }) => {
     await page.addInitScript(() => {
       (window as DashboardTestWindow).memoryMotionCount = 0;
@@ -8512,7 +8563,7 @@ for (const scenario of ['stable reads', 'loading spacing'] as const) {
       slug: `memory-${String(index + 1).padStart(2, '0')}`,
       title: `项目记忆 ${index + 1}`,
       description: '用于验证项目记忆条数过多时，列表可以沿用 Dashboard 内页滚动查看。',
-      type: 'procedure',
+      type: scenario === 'separate decision counts' ? 'decision' : 'procedure',
       created: '2026-09-20T09:12:00.000Z',
       updated: '2026-09-20T09:12:00.000Z',
       body: `项目记忆 ${index + 1} 的完整内容。`,
@@ -8624,6 +8675,65 @@ for (const scenario of ['stable reads', 'loading spacing'] as const) {
     await page.clock.install();
     await page.goto('/');
     await page.getByRole('menuitem', { name: '项目知识' }).click();
+    if (scenario === 'separate decision counts') {
+      await page.getByRole('tab', { name: '项目规范' }).click();
+      const explorer = page.getByLabel('知识分类', { exact: true });
+      const all = explorer.locator(':scope > .dashboard-knowledge-category').first();
+      await expect(all).toContainText('全部知识', { timeout: 3000 });
+      await expect(all).toContainText('当前有效');
+      await expect(page.locator('.dashboard-knowledge-workspace-meta')).toContainText(
+        '当前有效 2 条',
+      );
+      await expect(all.locator(':scope > span:last-child')).toHaveText('2');
+      await explorer.getByRole('button', { name: /技术决策\s*2/u }).click();
+      const rows = page.getByLabel('项目知识记录列表');
+      await expect(rows.getByRole('button')).toHaveCount(2);
+      const search = page.getByLabel('搜索项目知识记录');
+      await search.fill('项目记忆 2');
+      await expect(rows.getByRole('button')).toHaveCount(1);
+      await expect(rows).toContainText('Markdown');
+      await expect(all.locator(':scope > span:last-child')).toHaveText('1');
+      await search.clear();
+      const jump = explorer.getByRole('button', { name: /Markdown.*2/u });
+      await expect(page.getByRole('tab', { name: '项目记忆' })).toContainText('(2)');
+      await expect(jump).toContainText('检索');
+      await page.getByLabel('项目知识记录状态').click();
+      await page.locator('.ant-select-item-option').filter({ hasText: '已替代' }).click();
+      await expect(all).toContainText('已替代');
+      await expect(explorer.getByRole('button', { name: /技术决策\s*0/u })).toBeVisible();
+      await expect(jump).toBeVisible();
+      for (const width of [1444, 1280, 390]) {
+        await page.setViewportSize({ width, height: width === 390 ? 844 : 901 });
+        await expect
+          .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+          .toBe(true);
+        expect(
+          await jump.evaluate(
+            (el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight,
+          ),
+        ).toBe(true);
+      }
+      await jump.click();
+      await expect(page.getByRole('tab', { name: '项目记忆' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
+      await expect(page.getByRole('region', { name: '项目记忆列表' })).toContainText('项目记忆 1');
+      await page.getByRole('textbox', { name: '搜索项目记忆' }).fill('项目记忆 1');
+      await page.getByRole('tab', { name: '全部知识' }).click();
+      await rows.getByRole('button', { name: /项目记忆 2/u }).click();
+      const detail = page.getByRole('complementary', { name: '记录详情' });
+      await expect(detail.getByRole('button', { name: '纠正记录' })).toHaveCount(0);
+      await detail.getByRole('button', { name: '项目记忆详情' }).click();
+      await expect(page.getByRole('complementary', { name: '项目记忆详情' })).toContainText(
+        '项目记忆 2 的完整内容',
+      );
+      await expect(page.locator('.dashboard-project-memory-body')).toBeInViewport();
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+        .toBe(true);
+      return;
+    }
     await page.getByRole('tab', { name: '项目记忆' }).click();
 
     const inspector = page.getByRole('complementary', { name: '项目记忆详情' });
