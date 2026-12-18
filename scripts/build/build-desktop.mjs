@@ -92,6 +92,13 @@ const pnpm = spawnSync(
 if (pnpm.error) throw pnpm.error;
 if (pnpm.status !== 0) process.exit(pnpm.status ?? 1);
 
+const sourceIcon = path.join(root, 'plugin/codex/icon.png');
+const icon = process.platform === 'darwin' ? path.join(stage, 'icon.png') : sourceIcon;
+if (process.platform === 'darwin') {
+  // The shared 500px logo falls below the ICNS converter's 512px minimum.
+  execFileSync('/usr/bin/sips', ['--resampleHeightWidth', '512', '512', sourceIcon, '--out', icon]);
+}
+
 await build({
   projectDir: appDir,
   targets: platform.createTarget(directoryOnly ? ['dir'] : installers, Arch[process.arch]),
@@ -99,7 +106,7 @@ await build({
   config: {
     appId: 'com.rpamis.comet.desktop',
     artifactName: `${artifactStem}.\${ext}`,
-    icon: path.join(root, 'plugin/codex/icon.png'),
+    icon,
     electronVersion: metadata.devDependencies.electron,
     npmRebuild: false,
     directories: { output },
