@@ -581,6 +581,9 @@ export function App({
       <DashboardAppearanceContext.Provider value={{ ...appearance, theme, updateTheme }}>
         <DashboardPortalProvider container={portalContainer}>
           <AntApp>
+            {!embedded && !useDemo && window.cometDesktop?.windowAction && (
+              <WindowControls onAction={window.cometDesktop.windowAction} />
+            )}
             <AgentClientContext.Provider value={agentClient}>
               <DashboardApp
                 useDemo={useDemo}
@@ -593,6 +596,43 @@ export function App({
         </DashboardPortalProvider>
       </DashboardAppearanceContext.Provider>
     </ConfigProvider>
+  );
+}
+
+function WindowControls({ onAction }) {
+  return (
+    <div className="comet-window-controls">
+      <button type="button" aria-label={t('最小化窗口')} onClick={() => onAction('minimize')}>
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+          <path d="M1 6.5h10" />
+        </svg>
+      </button>
+      <button type="button" onClick={() => onAction('toggle-maximize')}>
+        <span className="comet-window-maximize">
+          <span className="sr-only">{t('最大化窗口')}</span>
+          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+            <rect x="1.5" y="1.5" width="9" height="9" rx="1" />
+          </svg>
+        </span>
+        <span className="comet-window-restore">
+          <span className="sr-only">{t('还原窗口')}</span>
+          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+            <path d="M3.5 3.5v-2h7v7h-2" />
+            <rect x="1.5" y="3.5" width="7" height="7" rx="1" />
+          </svg>
+        </span>
+      </button>
+      <button
+        type="button"
+        className="comet-window-close"
+        aria-label={t('关闭窗口')}
+        onClick={() => onAction('close')}
+      >
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+          <path d="m1.5 1.5 9 9m0-9-9 9" />
+        </svg>
+      </button>
+    </div>
   );
 }
 
@@ -1975,6 +2015,7 @@ function DashboardApp({
 
   return (
     <main
+      data-desktop={desktop?.platform}
       className={`dashboard-workbench min-h-screen bg-surface text-fg antialiased lg:grid lg:grid-cols-[var(--rail-w)_1fr]${
         sidebarCollapsed ? ' is-sidebar-collapsed' : ''
       }${embedded ? ' is-embedded' : ''}${useDemo ? ' is-demo' : ''}${chatSelected ? ' is-agent-chat' : ''}`}

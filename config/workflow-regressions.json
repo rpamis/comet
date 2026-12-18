@@ -2,6 +2,245 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "desktop-060-linux-expanded-input",
+      "behavior": "Linux 最大化和全屏时整个窗口仍然接收鼠标输入。",
+      "sources": ["report:2026-12-18-desktop-caption-platforms"],
+      "coverageLevel": "unit",
+      "reproduction": "在 Ubuntu 24.04 Xvfb 和 Openbox 下启动 Electron 45.7.0，用鼠标单击最大化。旧实现中 xwininfo -shape 显示窗口形状为 0×0，指针落在桌面，无法点击还原。",
+      "rootCause": "Linux 将空的窗口形状列表应用为空区域。",
+      "expected": "最大化和全屏使用完整窗口矩形，还原后按实际尺寸裁剪 24px 圆角。",
+      "forbidden": "窗口扩大后鼠标穿透到桌面或无法还原。",
+      "tests": [
+        {
+          "file": "test/app/desktop-main.test.ts",
+          "namePattern": "^keeps Linux caption buttons visible while shaping the restored window$",
+          "requiredNames": ["keeps Linux caption buttons visible while shaping the restored window"]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Ubuntu 24.04 X11 Electron",
+          "status": "verified",
+          "evidence": [
+            "相同环境下最大化后的窗口形状为 1680×1000。xdotool 鼠标实测最大化、还原、拖动、退出全屏、最小化和关闭，恢复后仍为同一窗口。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "desktop-060-caption-hit-test",
+      "behavior": "Windows 和 Linux 的右上角按钮可点击，macOS 的原生红黄绿按钮不与顶栏拖动区重叠。",
+      "sources": [
+        "report:2026-12-18-desktop-caption-click",
+        "report:2026-12-18-desktop-caption-platforms"
+      ],
+      "coverageLevel": "unit",
+      "reproduction": "在 Windows 版 Comet Desktop 用鼠标点击最小化、最大化和关闭。旧版三个按钮中心的 WM_NCHITTEST 均返回 HTCAPTION，页面模拟点击却可以触发动作。",
+      "rootCause": "可拖动的顶栏覆盖了独立渲染的窗口按钮，Windows 把点击交给了标题栏。macOS 侧栏收起时比按钮预留区窄，原有拖动区也覆盖了按钮位置。",
+      "expected": "按钮接收鼠标事件并执行最小化、最大化、还原和关闭到托盘，保留顶栏拖动和窗口恢复。",
+      "forbidden": "将窗口按钮当作拖动区，或使顶栏空白处无法拖动。",
+      "tests": [
+        {
+          "file": "test/app/desktop-main.test.ts",
+          "namePattern": "^limits the inset Windows caption buttons to trusted window actions$",
+          "requiredNames": ["limits the inset Windows caption buttons to trusted window actions"]
+        },
+        {
+          "file": "test/app/desktop-main.test.ts",
+          "namePattern": "^limits the inset Linux caption buttons to trusted window actions$",
+          "requiredNames": ["limits the inset Linux caption buttons to trusted window actions"]
+        },
+        {
+          "file": "test/app/desktop-main.test.ts",
+          "namePattern": "^keeps the system menu and traffic lights on macOS$",
+          "requiredNames": ["keeps the system menu and traffic lights on macOS"]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Dashboard browser, Electron main process and packaged Windows x64",
+          "status": "verified",
+          "evidence": [
+            "dashboard-browser.spec.ts 的 fills the Electron window 在 Windows 和 Linux 布局下检查 480、938、1024、1280、1444px 时拖动区止于按钮左侧，并覆盖深浅色切换。",
+            "keeps macOS traffic lights outside the drag region at every sidebar width 检查 macOS 展开、收起和窄屏布局预留左侧 88px。主进程测试覆盖原生按钮设置和 Dock 恢复。未在 macOS 实机执行。",
+            "打包窗口在普通、最大化和窄窗口下，三个按钮中心的 WM_NCHITTEST 均为 HTCLIENT，左侧空白处为 HTCAPTION。通过 Windows 鼠标输入实测最大化、还原、最小化、关闭到托盘并恢复同一窗口。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "desktop-060-caption-hover",
+      "behavior": "Windows 的窗口按钮仅在按钮范围内显示圆角悬浮底色。",
+      "sources": ["report:2026-12-18-desktop-caption-and-logo"],
+      "coverageLevel": "unit",
+      "reproduction": "在 060 的 Windows 圆角窗口上依次悬停三个系统按钮，旧版高度 68px 的底色占满顶栏，关闭按钮的红色矩形超出右上角。",
+      "rootCause": "Windows 原生按钮绘制在网页裁剪区域之外。",
+      "expected": "Windows 使用内收的按钮，最小化、最大化、还原和关闭到托盘均可用。",
+      "forbidden": "悬浮底色覆盖整个顶栏高度，或来自其他页面的请求可以控制窗口。",
+      "tests": [
+        {
+          "file": "test/app/desktop-main.test.ts",
+          "namePattern": "^limits the inset Windows caption buttons to trusted window actions$",
+          "requiredNames": ["limits the inset Windows caption buttons to trusted window actions"]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Windows Electron and Dashboard browser",
+          "status": "verified",
+          "evidence": [
+            "dashboard-browser.spec.ts 的 fills the Electron window 用例检查三按钮悬浮和位置。Windows x64 打包窗口浅色和深色截图均为 36×32px、8px 圆角，实测最大化、还原、最小化、隐藏和恢复原窗口。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "desktop-060-icon-centering",
+      "behavior": "四叶草居中显示在应用和托盘的白色圆角底上。",
+      "sources": ["report:2026-12-18-desktop-caption-and-logo"],
+      "coverageLevel": "unit",
+      "reproduction": "在 060 首版白底图标上，按蓝色覆盖量测得 512px 图标的横向重心约为 239px。",
+      "rootCause": "图标绘制时的水平偏移未考虑主体和右侧散点的视觉重量。",
+      "expected": "应用、工作台和托盘共用居中的圆角图标。",
+      "forbidden": "按散点最远边界对齐导致主体偏左，或者托盘仍使用另一份旧图标。",
+      "tests": [
+        {
+          "file": "test/app/desktop-main.test.ts",
+          "namePattern": "^uses the same Dashboard tile for the Windows app and the resized tray icon$",
+          "requiredNames": [
+            "uses the same Dashboard tile for the Windows app and the resized tray icon"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Dashboard browser",
+          "status": "verified",
+          "evidence": [
+            "dashboard-browser.spec.ts 的 centers the blue clover 用例读取 512px 和 32px 的图标像素，核对透明圆角、白底和主体重心。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "desktop-060-window",
+      "behavior": "桌面窗口保留 Dashboard 的圆角和一条灰色轮廓线，系统按钮与工作台顶栏共用一行。",
+      "sources": ["report:2026-12-18-comet-desktop-window-installer"],
+      "coverageLevel": "unit",
+      "reproduction": "39cb7b06d 在 Windows 显示标题栏、菜单和带灰色边距的网页工作台，普通窗口与 Node 版圆角不一致。",
+      "rootCause": "Electron 采用默认窗口框架，网页工作台仍保留外边距。",
+      "expected": "窗口可拖动和缩放，普通状态使用 24px 圆角和 1px 描边，最大化铺满，浏览器版保持原样。",
+      "forbidden": "额外显示标题和菜单栏、把网页边距带入窗口、遮挡已有操作或最大化后留空角。",
+      "tests": [
+        {
+          "file": "test/app/desktop-main.test.ts",
+          "namePattern": "^integrates native window controls into the desktop workbench without a menu row$",
+          "requiredNames": [
+            "integrates native window controls into the desktop workbench without a menu row"
+          ]
+        },
+        {
+          "file": "test/app/desktop-main.test.ts",
+          "namePattern": "^keeps Linux caption buttons visible while shaping the restored window$",
+          "requiredNames": ["keeps Linux caption buttons visible while shaping the restored window"]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Windows Electron and Dashboard browser",
+          "status": "verified",
+          "evidence": [
+            "Windows x64 Electron 最大化、还原分别为 0px、24px。dashboard-browser.spec.ts 的 fills the Electron window 用例覆盖多宽度操作区、轮廓线、最大化及网页布局。",
+            "Linux 旧版的原生按钮占用 68px 高的顶栏。Ubuntu 24.04 Xvfb 和 Openbox 下的 Electron 45.7.0 现仅显示三个 36×32px 工作台按钮，悬浮底色圆角为 8px。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "desktop-060-tray",
+      "behavior": "关闭时隐藏到托盘，可恢复原窗口或明确退出。",
+      "sources": ["report:2026-12-18-comet-desktop-window-installer"],
+      "coverageLevel": "unit",
+      "reproduction": "39cb7b06d 关闭后进程仍在运行，但没有托盘图标。",
+      "rootCause": "关闭事件只隐藏窗口，未创建托盘和菜单。",
+      "expected": "单击图标恢复原窗口，退出沿用活动任务确认流程。",
+      "forbidden": "关闭时丢失原页面、重复启动服务或让没有托盘的 Windows 用户无法退出。",
+      "tests": [
+        {
+          "file": "test/app/desktop-main.test.ts",
+          "namePattern": "^restores the same hidden Dashboard from the tray and routes Quit through the app$",
+          "requiredNames": [
+            "restores the same hidden Dashboard from the tray and routes Quit through the app"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Windows system tray",
+          "status": "verified",
+          "evidence": [
+            "Windows x64 临时安装后关闭窗口，在托盘折叠区单击 Comet Desktop，恢复相同进程的原窗口。再次关闭并选择托盘退出，确认应用进程结束。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "desktop-060-install-folder",
+      "behavior": "Windows 浏览选择盘符或父目录时显示专用应用目录。",
+      "sources": ["report:2026-12-18-comet-desktop-window-installer"],
+      "coverageLevel": "unit",
+      "reproduction": "39cb7b06d 通过浏览选择文件夹后只显示父目录，目标为盘符根目录时安装按钮禁用。",
+      "rootCause": "安装向导没有提供浏览时使用的 InstallDir 末级名称，安装前追加目录的步骤晚于路径校验。",
+      "expected": "浏览选择盘符或其他文件夹即显示 Comet Desktop 子目录。",
+      "forbidden": "选择驱动器后安装按钮仍为禁用，或安装文件直接散落到父目录。",
+      "tests": [
+        {
+          "file": "test/scripts/desktop-runtime.test.ts",
+          "namePattern": "^gives the Windows folder picker an application directory to append on Browse$",
+          "requiredNames": [
+            "gives the Windows folder picker an application directory to append on Browse"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Windows NSIS",
+          "status": "verified",
+          "evidence": [
+            "Windows x64 EXE 浏览选择 D 盘，目标显示 D:\\Comet Desktop 且安装可用。改选中文临时目录后，安装在其 Comet Desktop 子目录中。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "desktop-060-finish-actions",
+      "behavior": "Windows 安装完成时可分别选择启动应用、创建桌面快捷方式。",
+      "sources": ["report:2026-12-18-comet-desktop-window-installer"],
+      "coverageLevel": "unit",
+      "reproduction": "39cb7b06d 的完成页未提供启动和桌面快捷方式两个选项。",
+      "rootCause": "关闭了运行选项，快捷方式沿用安装阶段默认行为，未提供完成页选择。",
+      "expected": "两项默认勾选且可独立取消，按用户勾选执行。",
+      "forbidden": "安装结束后无法选择是否启动或创建快捷方式，或生成指向错误目录的快捷方式。",
+      "tests": [
+        {
+          "file": "test/scripts/desktop-runtime.test.ts",
+          "namePattern": "^offers independent launch and desktop shortcut options on the Windows finish page$",
+          "requiredNames": [
+            "offers independent launch and desktop shortcut options on the Windows finish page"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Windows NSIS",
+          "status": "verified",
+          "evidence": [
+            "Windows x64 真实安装后分别切换运行和创建快捷方式，核对两个复选框互不影响。保持双选完成，应用启动，桌面与开始菜单链接均指向所选目录。卸载后链接和卸载记录消失。"
+          ]
+        }
+      ]
+    },
+    {
       "id": "desktop-060-runtime-dependencies",
       "behavior": "Windows、macOS 和 Linux 桌面安装包内的 CLI 与 Dashboard 能独立加载生产依赖。",
       "sources": ["report:2026-12-18-windows-desktop-smoke"],

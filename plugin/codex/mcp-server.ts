@@ -31,7 +31,7 @@ export function createDashboardMcpServer(options: {
   const server = new McpServer({
     name: 'Comet Dashboard',
     version: getCurrentVersion(),
-    icons: [{ src: options.icon, mimeType: 'image/png', sizes: ['500x500'] }],
+    icons: [{ src: options.icon, mimeType: 'image/png', sizes: ['512x512'] }],
   });
   const embedToken = randomBytes(32).toString('hex');
   let pending: Promise<DashboardServerHandle> | undefined;

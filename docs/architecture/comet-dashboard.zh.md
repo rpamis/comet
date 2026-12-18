@@ -4,7 +4,7 @@ Dashboard 是项目观测和管理入口。React 和 Ant Design 界面通过本�
 
 ```mermaid
 flowchart LR
-    Desktop[Electron 主进程] -->|窗口与目录| UI[React / Ant Design]
+    Desktop[Electron 主进程] -->|窗口、托盘与目录| UI[React / Ant Design]
     Desktop -->|启动与退出| Server[本地 HTTP 服务]
     UI --> Server
     UI -->|演示模式下的聊天与 Agent 设置| DemoAgent[当前页面的示例会话和连接]
@@ -111,9 +111,15 @@ Classic 和 Native 共用 [Git 侧栏](../../domains/dashboard/web/src/git-revie
 
 ## 独立桌面应用
 
-Comet Desktop 主进程管理窗口和原生目录选择器。窗口通过仅提供打开目录动作的 preload 调用主进程。桌面进程启动随包分发的 Node，由它调用与 CLI 相同的 Dashboard 装配入口。服务只监听本机，由系统分配端口。Electron 对本实例的 HTTP 请求附加随机令牌，渲染进程通过现有 API 读取项目和 Agent 会话。
+Comet Desktop 主进程管理窗口、托盘和原生目录选择器。工作台铺满窗口，顶栏空白处可拖动。Windows 和 Linux 共用 Dashboard 绘制的窗口按钮，悬浮底色限制在按钮圆角内，颜色跟随工作台主题。macOS 保留左上角的原生红黄绿按钮。拖动区域避开窗口按钮，即使侧栏收起或窗口变窄也为按钮留出空间。
 
-关闭窗口时保留本机服务和当前页面，从应用启动器或 Dock 打开时显示原窗口。退出时只检查此服务启动的 Agent 轮次。用户可以保留应用继续执行，或请求停止并等待平台报告终态后退出。其他 Dashboard 入口启动的轮次仍由各自的服务管理。服务关闭时释放本实例的连接。重新启动会恢复最近选择的目录，已保存的会话可从聊天历史打开。
+预加载脚本在各端提供打开目录的能力，在 Windows 和 Linux 上还提供最小化、切换最大化和关闭窗口三个动作。主进程只接受当前窗口中 Dashboard 主页面发出的请求。桌面进程启动随包分发的 Node，由它调用与 CLI 相同的 Dashboard 装配入口。服务只监听本机，由系统分配端口。Electron 对本实例的 HTTP 请求附加随机令牌，渲染进程通过现有 API 读取项目和 Agent 会话。
+
+关闭窗口时保留本机服务和当前页面，可从托盘、应用启动器或 Dock 恢复原窗口。托盘菜单提供显示主窗口、打开项目文件夹和退出操作。如果托盘创建失败，macOS 仍可通过 Dock 恢复，其他平台关闭窗口时进入正常退出流程。退出时只检查此服务启动的 Agent 轮次。用户可以保留应用继续执行，或请求停止并等待平台报告终态后退出。其他 Dashboard 入口启动的轮次仍由各自的服务管理。服务关闭时释放本实例的连接。重新启动会恢复最近选择的目录，已保存的会话可从聊天历史打开。
+
+普通窗口与浏览器工作台共用 24px 圆角，桌面端在边缘绘制 1px 灰色轮廓，最大化和全屏时铺满。Windows 和 macOS 使用透明窗口，Linux 通过窗口形状裁剪圆角。应用、托盘和 Dashboard 共用[白底圆角图标](../../domains/dashboard/web/public/favicon.png)。
+
+Windows 安装器通过「浏览」选择盘符或父目录时，会在目标路径末尾补上 `Comet Desktop`。完成页可分别选择是否启动应用和创建桌面快捷方式。静默安装沿用原有的快捷方式设置。
 
 Release Action 为 Windows、macOS 和 Linux 分别构建 x64、ARM64 安装包。Windows 提供 EXE，macOS 提供 DMG，Linux 提供 DEB、RPM 和 AppImage。各目标的安装和桌面实机验证由 [Issue #629](https://github.com/rpamis/comet/issues/629) 跟踪。
 
@@ -121,7 +127,7 @@ Release Action 为 Windows、macOS 和 Linux 分别构建 x64、ARM64 安装包�
 
 在目标系统上使用符合项目要求的官方 Node.js 运行 `pnpm build:desktop`。打包带入该 Node、同版 Comet Runtime、Dashboard 前端和锁定的生产依赖。应用资源复用 npm 发布文件清单。产物位于 `.tmp/desktop-<platform>-<arch>/installers/`。已有构建输出时，可运行 `pnpm package:desktop --dir` 生成目录版。
 
-[Electron 主进程](../../app/desktop/main.ts) · [Dashboard 服务入口](../../app/desktop/service-entry.ts) · [桌面打包](../../scripts/build/build-desktop.mjs)
+[Electron 主进程](../../app/desktop/main.ts) · [窗口预加载脚本](../../app/desktop/preload.cts) · [Dashboard 服务入口](../../app/desktop/service-entry.ts) · [桌面打包](../../scripts/build/build-desktop.mjs) · [Windows 安装向导](../../scripts/build/desktop-installer.nsh)
 
 ## Agent 演示
 

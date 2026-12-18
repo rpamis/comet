@@ -1,4 +1,7 @@
 {
+  "最小化窗口": "Fenster minimieren",
+  "最大化窗口": "Fenster maximieren",
+  "还原窗口": "Fenster wiederherstellen",
   "继续前先核对原执行结果，避免重复操作。": "Prüfen Sie vor dem Fortfahren das ursprüngliche Ergebnis, um doppelte Arbeit zu vermeiden.",
   "检查复用与耗时": "Wiederverwendung und Dauer der Prüfungen",
   "已复用": "Wiederverwendet",

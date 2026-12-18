@@ -1,4 +1,7 @@
 {
+  "最小化窗口": "Minimalkan jendela",
+  "最大化窗口": "Maksimalkan jendela",
+  "还原窗口": "Pulihkan jendela",
   "继续前先核对原执行结果，避免重复操作。": "Periksa hasil awal sebelum melanjutkan agar pekerjaan tidak terulang.",
   "检查复用与耗时": "Penggunaan ulang dan durasi pemeriksaan",
   "已复用": "Digunakan ulang",

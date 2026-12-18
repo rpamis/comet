@@ -92,12 +92,7 @@ const pnpm = spawnSync(
 if (pnpm.error) throw pnpm.error;
 if (pnpm.status !== 0) process.exit(pnpm.status ?? 1);
 
-const sourceIcon = path.join(root, 'plugin/codex/icon.png');
-const icon = process.platform === 'darwin' ? path.join(stage, 'icon.png') : sourceIcon;
-if (process.platform === 'darwin') {
-  // The shared 500px logo falls below the ICNS converter's 512px minimum.
-  execFileSync('/usr/bin/sips', ['--resampleHeightWidth', '512', '512', sourceIcon, '--out', icon]);
-}
+const icon = path.join(runtime, 'dist/domains/dashboard/web/favicon.png');
 
 await build({
   projectDir: appDir,
@@ -135,7 +130,12 @@ await build({
     win: {
       target: 'nsis',
     },
-    nsis: { oneClick: false, allowToChangeInstallationDirectory: true, runAfterFinish: false },
+    nsis: {
+      oneClick: false,
+      allowToChangeInstallationDirectory: true,
+      runAfterFinish: true,
+      include: path.join(root, 'scripts/build/desktop-installer.nsh'),
+    },
     mac: {
       target: 'dmg',
       category: 'public.app-category.developer-tools',

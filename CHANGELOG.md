@@ -2,11 +2,11 @@
 
 All notable changes to @rpamis/comet will be documented in this file.
 
-## What's Changed [0.6.0] - 2026-12-18
+## What's Changed [0.6.0] - 2026-12-19
 
 ### Added
 
-- **Comet Desktop**: Use the Dashboard as a standalone app on x64 or ARM64. Choose EXE for Windows, DMG for macOS, or DEB, RPM or AppImage for Linux. On first launch, Desktop installs the bundled `comet` command for your account only if it cannot find an existing CLI ([#629](https://github.com/rpamis/comet/issues/629)).
+- **Comet Desktop**: Use the Dashboard as a standalone app with compact window controls on Windows and Linux and native traffic lights on macOS. Drag the toolbar to move the window. Close it to the tray or menu bar and reopen it where you left off. Choose EXE for Windows, DMG for macOS, or DEB, RPM or AppImage for Linux on x64 or ARM64. The Windows installer adds a Comet Desktop folder when you browse to a drive or parent folder and lets you choose whether to launch the app and create a desktop shortcut. On first launch, Desktop installs the bundled `comet` command for your account only if it cannot find an existing CLI ([#629](https://github.com/rpamis/comet/issues/629)).
 - **Agent chat**: Enable Chat in **Settings → Agent**. It’s off by default. Switch branches, choose a model and reasoning effort, answer questions and approve tool requests from the Dashboard. Expand a reply to review commands and errors, or try the demo without a CLI ([#629](https://github.com/rpamis/comet/issues/629)).
 - **Agent connections**: Check installation and sign-in status in Settings. Chat supports Codex, Claude Code, compatible ACP agents, Pi, Oh My Pi and ZCode. Codex starts read-only and can switch to workspace write access. Claude Code uses read-only tools ([#629](https://github.com/rpamis/comet/issues/629)).
 - **Conversation history**: Resume a chat with its original project, worktree and connection. Archive conversations for later or delete local history without affecting project files or platform conversations ([#629](https://github.com/rpamis/comet/issues/629)).

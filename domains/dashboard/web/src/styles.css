@@ -77,6 +77,7 @@
 }
 
 :root {
+  --dashboard-window-radius: 24px;
   --rail-w: max(228px, calc(205px * var(--dashboard-font-scale, 1)));
   --dashboard-focus-ring: 0 0 0 3px color-mix(in srgb, var(--color-accent) 13%, transparent);
   --dashboard-hover: color-mix(in srgb, var(--color-fg) 5%, var(--color-bg));
@@ -5206,7 +5207,7 @@ body {
   margin: 16px;
   overflow: clip;
   border: 1px solid rgba(219, 225, 234, 0.9);
-  border-radius: 24px;
+  border-radius: var(--dashboard-window-radius, 24px);
   background: var(--color-bg);
   box-shadow:
     0 8px 30px rgba(28, 39, 57, 0.045),
@@ -9535,6 +9536,201 @@ body {
     grid-row: 2;
     justify-self: center;
     max-width: none;
+  }
+}
+
+/* Clip dialogs and drawers to the same silhouette as the window. */
+:root[data-window-expanded] {
+  --dashboard-window-radius: 0px;
+}
+
+:root:has(.dashboard-workbench[data-desktop]) {
+  background: transparent;
+}
+
+:root:has(.dashboard-workbench[data-desktop]) body {
+  height: 100dvh;
+  overflow: hidden;
+  clip-path: inset(0 round var(--dashboard-window-radius));
+  background: transparent;
+}
+
+/* Keep the outline above the sidebar and dialogs without moving any controls. */
+:root:not([data-window-expanded]) body:has(.dashboard-workbench[data-desktop])::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  border: 1px solid #babcc0;
+  border-radius: var(--dashboard-window-radius);
+  pointer-events: none;
+}
+
+:root[data-theme='dark'] body:has(.dashboard-workbench[data-desktop])::after {
+  border-color: #595c63;
+}
+
+.dashboard-workbench[data-desktop] {
+  margin: 0;
+  height: 100dvh;
+  min-height: 0;
+  border: 0;
+  border-radius: var(--dashboard-window-radius);
+  box-shadow: none;
+}
+
+[data-desktop] .dashboard-sidebar {
+  height: 100dvh !important;
+}
+
+[data-desktop] .dashboard-sidebar-brand {
+  app-region: drag;
+  user-select: none;
+}
+
+[data-desktop] :is(.dashboard-sidebar-collapse, .comet-workbench-header > *) {
+  app-region: no-drag;
+}
+
+[data-desktop='darwin'] {
+  --traffic-light-space: 88px;
+}
+
+/* Reserve the button area in the native drag rectangle, regardless of DOM order. */
+[data-desktop] .comet-workbench-header,
+[data-desktop='darwin'] .dashboard-sidebar-brand {
+  app-region: no-drag;
+  user-select: none;
+}
+
+[data-desktop] .comet-workbench-header::before,
+[data-desktop='darwin'] .dashboard-sidebar-brand::before {
+  content: '';
+  position: absolute;
+  inset: 0 132px 0 0;
+  pointer-events: none;
+  app-region: drag;
+}
+
+[data-desktop='darwin'] .dashboard-sidebar-brand::before {
+  inset: 0 0 0 var(--traffic-light-space);
+}
+
+[data-desktop='darwin'] .comet-workbench-header::before {
+  /* The collapsed sidebar is narrower than the native traffic lights. */
+  inset: 0 0 0 max(0px, var(--traffic-light-space) - (100vw - 100%));
+}
+
+:is([data-desktop='win32'], [data-desktop='linux']) .comet-header-actions {
+  margin-inline-end: calc(146px - var(--dashboard-page-inset));
+}
+
+.comet-window-controls {
+  position: fixed;
+  top: 18px;
+  right: 14px;
+  z-index: 35;
+  display: flex;
+  gap: 3px;
+  app-region: no-drag;
+}
+
+.comet-window-controls button {
+  display: grid;
+  width: 36px;
+  height: 32px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  color: var(--color-fg-2);
+  background: transparent;
+  cursor: default;
+}
+
+.comet-window-controls svg {
+  display: block;
+  fill: none;
+  stroke: currentColor;
+}
+
+:root:not([data-window-expanded]) .comet-window-restore,
+:root[data-window-expanded] .comet-window-maximize {
+  display: none;
+}
+
+.comet-window-controls button:hover {
+  color: var(--color-fg);
+  background: var(--dashboard-hover);
+}
+
+.comet-window-controls .comet-window-close:hover {
+  color: white;
+  background: #dc2626;
+}
+
+.comet-window-controls button:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+
+@media (min-width: 1024px) {
+  [data-desktop] .comet-workbench-header {
+    grid-template-columns: minmax(156px, 1fr) minmax(112px, 420px) minmax(max-content, 1fr);
+    column-gap: 16px;
+  }
+
+  [data-desktop] .comet-header-context {
+    width: 222px;
+  }
+
+  [data-desktop] .comet-project-select {
+    flex: 1 1 auto;
+    width: 0;
+  }
+
+  [data-desktop='darwin'] .dashboard-sidebar-brand {
+    padding-inline-start: var(--traffic-light-space);
+  }
+
+  [data-desktop='darwin'] .dashboard-sidebar-brand > img {
+    display: none;
+  }
+
+  [data-desktop='darwin'] .dashboard-sidebar-brand-copy {
+    min-width: 0;
+  }
+
+  [data-desktop='darwin'] .dashboard-sidebar-brand-copy strong {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  [data-desktop='darwin'].is-sidebar-collapsed .dashboard-sidebar-brand {
+    padding-top: 54px;
+    padding-bottom: 10px;
+  }
+}
+
+@media (max-width: 1023px) {
+  .dashboard-workbench[data-desktop] {
+    overflow-y: auto;
+  }
+
+  [data-desktop='darwin'] .comet-header-menu {
+    margin-inline-start: calc(var(--traffic-light-space) + 2px - var(--dashboard-page-inset));
+    transition-property: color, background-color, border-color;
+  }
+
+  [data-desktop] .comet-workbench-header {
+    padding-top: 16px;
+  }
+}
+
+@media (max-width: 1180px) {
+  [data-desktop] .comet-header-actions .sm\:inline {
+    display: none;
   }
 }
 

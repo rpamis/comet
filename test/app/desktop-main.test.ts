@@ -16,7 +16,7 @@ afterEach(async () => {
   await rm(profile, { recursive: true, force: true });
 });
 
-async function start(primary = true) {
+async function start(primary = true, platform = process.platform, trayAvailable = true) {
   const app = Object.assign(new EventEmitter(), {
     commandLine: { getSwitchValue: () => profile },
     getPath: () => profile,
@@ -25,8 +25,10 @@ async function start(primary = true) {
     requestSingleInstanceLock: () => primary,
     whenReady: async () => {},
     quit: vi.fn(),
+    getLocale: () => 'zh-CN',
   });
   const runtime = Object.create(process);
+  Object.defineProperty(runtime, 'platform', { value: platform });
   runtime.resourcesPath = profile;
   vi.stubGlobal('process', runtime);
   const url = 'http://127.0.0.1:4701/dashboard';
@@ -42,16 +44,27 @@ async function start(primary = true) {
   const launch = vi.fn(async () => ({ ...dashboard, exited: dashboard.exited.promise }));
   const contents = Object.assign(new EventEmitter(), {
     mainFrame: { url },
+    send: vi.fn(),
     setWindowOpenHandler: vi.fn(),
   });
   const owner = Object.assign(new EventEmitter(), {
     webContents: contents,
     loadURL: vi.fn(async () => {}),
     isMinimized: () => true,
+    isMaximized: vi.fn(() => false),
+    isFullScreen: vi.fn(() => false),
+    minimize: vi.fn(),
+    maximize: vi.fn(),
+    unmaximize: vi.fn(),
+    setFullScreen: vi.fn(),
+    close: vi.fn(),
     isVisible: () => false,
     restore: vi.fn(),
     show: vi.fn(),
     hide: vi.fn(),
+    setMenuBarVisibility: vi.fn(),
+    getSize: vi.fn(() => [1440, 900]),
+    setShape: vi.fn(),
     focus: vi.fn(),
   });
   const BrowserWindow = vi.fn(
@@ -62,6 +75,22 @@ async function start(primary = true) {
     },
   );
   const ipc = vi.fn();
+  const tray = Object.assign(new EventEmitter(), {
+    setToolTip: vi.fn(),
+    setContextMenu: vi.fn(),
+    destroy: vi.fn(),
+  });
+  const Tray = vi.fn(
+    class {
+      constructor() {
+        if (!trayAvailable) throw new Error('No notification area');
+        return tray;
+      }
+    },
+  );
+  const trayImage = {};
+  const icon = { resize: vi.fn(() => trayImage) };
+  const createFromPath = vi.fn(() => icon);
   const dialog = { showOpenDialog: vi.fn(), showMessageBox: vi.fn(), showErrorBox: vi.fn() };
   const external = vi.fn(async () => {});
   const session = {
@@ -72,17 +101,183 @@ async function start(primary = true) {
   vi.doMock('electron', () => ({
     app,
     BrowserWindow,
+    Tray,
+    nativeImage: { createFromPath },
     dialog,
     ipcMain: { handle: ipc },
     shell: { openExternal: external },
-    Menu: { buildFromTemplate: vi.fn(), setApplicationMenu: vi.fn() },
+    Menu: { buildFromTemplate: (items: unknown) => items, setApplicationMenu: vi.fn() },
     session: { defaultSession: session },
   }));
   vi.doMock('../../app/desktop/service-client.js', () => ({ launchDesktopDashboard: launch }));
   await import('../../app/desktop/main.js');
   if (primary) await vi.waitFor(() => expect(owner.loadURL).toHaveBeenCalledWith(url));
-  return { app, owner, contents, BrowserWindow, ipc, dialog, external, session, dashboard, launch };
+  return {
+    app,
+    owner,
+    contents,
+    BrowserWindow,
+    ipc,
+    dialog,
+    external,
+    session,
+    dashboard,
+    launch,
+    tray,
+    Tray,
+    icon,
+    trayImage,
+    createFromPath,
+  };
 }
+
+it('integrates native window controls into the desktop workbench without a menu row', async () => {
+  const { BrowserWindow, owner, contents } = await start(true, 'win32');
+  expect(BrowserWindow).toHaveBeenCalledWith(
+    expect.objectContaining({
+      titleBarStyle: 'hidden',
+      transparent: true,
+      backgroundColor: '#00000000',
+      roundedCorners: true,
+    }),
+  );
+  expect(owner.setMenuBarVisibility).toHaveBeenCalledWith(false);
+  owner.isMaximized.mockReturnValue(true);
+  owner.emit('maximize');
+  expect(contents.send).toHaveBeenLastCalledWith('comet:window-expanded', true);
+  owner.isMaximized.mockReturnValue(false);
+  owner.emit('unmaximize');
+  expect(contents.send).toHaveBeenLastCalledWith('comet:window-expanded', false);
+  owner.isFullScreen.mockReturnValue(true);
+  contents.emit('did-finish-load');
+  expect(contents.send).toHaveBeenLastCalledWith('comet:window-expanded', true);
+});
+
+it.each([
+  ['Windows', 'win32'],
+  ['Linux', 'linux'],
+] as const)(
+  'limits the inset %s caption buttons to trusted window actions',
+  async (_, platform) => {
+    const { BrowserWindow, owner, ipc, contents, app } = await start(true, platform);
+    expect(BrowserWindow.mock.calls[0][0]).toMatchObject({ frame: false, titleBarOverlay: false });
+    const action = ipc.mock.calls.find(([channel]) => channel === 'comet:window-action')?.[1];
+    const sender = { sender: contents, senderFrame: contents.mainFrame };
+    expect(() =>
+      action({ ...sender, senderFrame: { url: contents.mainFrame.url } }, 'close'),
+    ).toThrow('Unexpected');
+    expect(() => action(sender, 'quit')).toThrow('Unexpected');
+    expect(owner.close).not.toHaveBeenCalled();
+    action(sender, 'minimize');
+    expect(owner.minimize).toHaveBeenCalledOnce();
+    action(sender, 'toggle-maximize');
+    expect(owner.maximize).toHaveBeenCalledOnce();
+    owner.isMaximized.mockReturnValue(true);
+    action(sender, 'toggle-maximize');
+    expect(owner.unmaximize).toHaveBeenCalledOnce();
+    owner.isFullScreen.mockReturnValue(true);
+    action(sender, 'toggle-maximize');
+    expect(owner.setFullScreen).toHaveBeenCalledWith(false);
+    action(sender, 'close');
+    expect(owner.close).toHaveBeenCalledOnce();
+    expect(app.quit).not.toHaveBeenCalled();
+  },
+);
+
+it('keeps the Linux caption theme inside the Dashboard without a privileged theme channel', async () => {
+  const { ipc } = await start(true, 'linux');
+  expect(ipc.mock.calls.map(([channel]) => channel)).not.toContain('comet:window-theme');
+});
+
+it('keeps the system menu and traffic lights on macOS', async () => {
+  const { BrowserWindow, owner, ipc, app } = await start(true, 'darwin', false);
+  expect(ipc.mock.calls.map(([channel]) => channel)).not.toContain('comet:window-action');
+  expect(BrowserWindow).toHaveBeenCalledWith(
+    expect.objectContaining({
+      titleBarStyle: 'hidden',
+      trafficLightPosition: { x: 16, y: 27 },
+    }),
+  );
+  expect(owner.setMenuBarVisibility).not.toHaveBeenCalled();
+  owner.emit('close', { preventDefault: vi.fn() });
+  expect(owner.hide).toHaveBeenCalledOnce();
+  expect(app.quit).not.toHaveBeenCalled();
+  app.emit('activate');
+  expect(owner.show).toHaveBeenCalledOnce();
+  expect(BrowserWindow).toHaveBeenCalledOnce();
+});
+
+it('keeps Linux caption buttons visible while shaping the restored window', async () => {
+  const { BrowserWindow, owner } = await start(true, 'linux');
+  expect(BrowserWindow).toHaveBeenCalledWith(
+    expect.objectContaining({
+      transparent: false,
+      titleBarOverlay: false,
+    }),
+  );
+  owner.emit('ready-to-show');
+  expect(owner.setShape).toHaveBeenLastCalledWith(
+    expect.arrayContaining([{ x: 0, y: 24, width: 1440, height: 852 }]),
+  );
+  owner.isMaximized.mockReturnValue(true);
+  owner.getSize.mockReturnValue([1680, 1000]);
+  owner.emit('maximize');
+  expect(owner.setShape).toHaveBeenLastCalledWith([{ x: 0, y: 0, width: 1680, height: 1000 }]);
+  owner.isMaximized.mockReturnValue(false);
+  owner.isFullScreen.mockReturnValue(true);
+  owner.getSize.mockReturnValue([1920, 1080]);
+  owner.emit('enter-full-screen');
+  expect(owner.setShape).toHaveBeenLastCalledWith([{ x: 0, y: 0, width: 1920, height: 1080 }]);
+  owner.isFullScreen.mockReturnValue(false);
+  owner.emit('leave-full-screen');
+  owner.getSize.mockReturnValue([800, 600]);
+  owner.emit('resize');
+  expect(owner.setShape).toHaveBeenLastCalledWith(
+    expect.arrayContaining([{ x: 0, y: 24, width: 800, height: 552 }]),
+  );
+});
+
+it.each([
+  ['Windows', 'win32', 32],
+  ['Linux', 'linux', 32],
+  ['macOS', 'darwin', 18],
+] as const)(
+  'uses the same Dashboard tile for the %s app and the resized tray icon',
+  async (_, platform, width) => {
+    const { BrowserWindow, Tray, icon, trayImage, createFromPath } = await start(true, platform);
+    expect(createFromPath).toHaveBeenCalledWith(
+      path.join(profile, 'comet', 'dist/domains/dashboard/web/favicon.png'),
+    );
+    expect(BrowserWindow).toHaveBeenCalledWith(expect.objectContaining({ icon }));
+    expect(icon.resize).toHaveBeenCalledWith({ width });
+    expect(Tray).toHaveBeenCalledWith(trayImage);
+  },
+);
+
+it('restores the same hidden Dashboard from the tray and routes Quit through the app', async () => {
+  const { app, owner, tray, Tray, dashboard, BrowserWindow } = await start();
+  expect(Tray).toHaveBeenCalledOnce();
+  owner.emit('close', { preventDefault: vi.fn() });
+  expect(owner.hide).toHaveBeenCalledOnce();
+  expect(dashboard.close).not.toHaveBeenCalled();
+  tray.emit('click');
+  expect(owner.show).toHaveBeenCalledOnce();
+  const menu = tray.setContextMenu.mock.calls[0][0];
+  menu.find((item: { label: string }) => item.label === '显示主窗口').click();
+  expect(owner.focus).toHaveBeenCalledTimes(2);
+  expect(BrowserWindow).toHaveBeenCalledOnce();
+  menu.find((item: { label: string }) => item.label === '退出 Comet Desktop').click();
+  expect(app.quit).toHaveBeenCalledOnce();
+  app.emit('will-quit');
+  expect(tray.destroy).toHaveBeenCalledOnce();
+});
+
+it('uses normal quit when the desktop cannot provide a tray icon', async () => {
+  const { app, owner } = await start(true, 'linux', false);
+  owner.emit('close', { preventDefault: vi.fn() });
+  expect(owner.hide).not.toHaveBeenCalled();
+  expect(app.quit).toHaveBeenCalledOnce();
+});
 
 it('keeps the desktop token on the dashboard origin and blocks untrusted renderer access', async () => {
   await writeFile(path.join(profile, 'last-project'), path.join(profile, 'missing'));

@@ -1,5 +1,15 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell } from 'electron';
-import type { MenuItemConstructorOptions } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  Menu,
+  nativeImage,
+  session,
+  shell,
+  Tray,
+} from 'electron';
+import type { IpcMainInvokeEvent, MenuItemConstructorOptions } from 'electron';
 import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -7,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { launchDesktopDashboard } from './service-client.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+const linux = process.platform === 'linux';
 const requestedProfile = app.commandLine.getSwitchValue('user-data-dir');
 if (requestedProfile) app.setPath('userData', path.resolve(requestedProfile));
 
@@ -49,6 +60,11 @@ async function start() {
   let readyToQuit = false;
   let closingService = false;
   let picking: Promise<void> | undefined;
+  let tray: Tray | undefined;
+  const mac = process.platform === 'darwin';
+  const icon = nativeImage.createFromPath(
+    path.join(runtimeRoot, 'dist/domains/dashboard/web/favicon.png'),
+  );
 
   function showWindow() {
     if (window) {
@@ -64,6 +80,15 @@ async function start() {
       minWidth: 480,
       minHeight: 520,
       show: false,
+      icon,
+      // Linux uses setShape below to clip the opaque window to the Dashboard corners.
+      transparent: !linux,
+      backgroundColor: '#00000000',
+      frame: mac,
+      titleBarStyle: 'hidden',
+      roundedCorners: true,
+      trafficLightPosition: mac ? { x: 16, y: 27 } : undefined,
+      titleBarOverlay: false,
       webPreferences: {
         preload: path.join(here, 'preload.cjs'),
         sandbox: true,
@@ -72,12 +97,44 @@ async function start() {
       },
     });
     window = next;
+    if (!mac) next.setMenuBarVisibility(false);
+    function shapeLinuxWindow() {
+      const [width, height] = next.getSize();
+      if (next.isMaximized() || next.isFullScreen()) {
+        // An empty X11 shape makes the entire window invisible to pointer input.
+        next.setShape([{ x: 0, y: 0, width, height }]);
+        return;
+      }
+      // Electron accepts rectangles. Match the Dashboard's 24px arcs one row at a time.
+      const radius = 24;
+      const rects = [{ x: 0, y: radius, width, height: height - 2 * radius }];
+      for (let row = 0; row < radius; row++) {
+        const x = Math.round(radius - Math.sqrt(radius ** 2 - (radius - row - 0.5) ** 2));
+        for (const y of [row, height - 1 - row])
+          rects.push({ x, y, width: width - 2 * x, height: 1 });
+      }
+      next.setShape(rects);
+    }
+    if (linux) {
+      next.once('ready-to-show', shapeLinuxWindow);
+      next.on('resize', shapeLinuxWindow);
+    }
+    function syncWindowShape() {
+      if (linux) shapeLinuxWindow();
+      next.webContents.send('comet:window-expanded', next.isMaximized() || next.isFullScreen());
+    }
+    next.webContents.on('did-finish-load', syncWindowShape);
+    next.on('maximize', syncWindowShape);
+    next.on('unmaximize', syncWindowShape);
+    next.on('enter-full-screen', syncWindowShape);
+    next.on('leave-full-screen', syncWindowShape);
     next.once('ready-to-show', () => next.show());
     next.on('close', (event) => {
       if (readyToQuit) return;
       // Keep Dashboard's navigation and chat selection when the launcher reopens the window.
       event.preventDefault();
-      next.hide();
+      if (tray || mac) next.hide();
+      else app.quit();
     });
     next.once('closed', () => {
       window = null;
@@ -122,16 +179,36 @@ async function start() {
     }));
   }
 
-  ipcMain.handle('comet:open-project', (event) => {
+  function checkSender(event: IpcMainInvokeEvent) {
     const frame = event.senderFrame;
     if (
       event.sender !== window?.webContents ||
       frame !== event.sender.mainFrame ||
       new URL(frame.url).origin !== origin
     )
-      throw new Error('Unexpected project picker sender.');
+      throw new Error('Unexpected desktop sender.');
+  }
+  ipcMain.handle('comet:open-project', (event) => {
+    checkSender(event);
     return openProject();
   });
+  if (process.platform === 'win32' || linux) {
+    ipcMain.handle('comet:window-action', (event, action: string) => {
+      checkSender(event);
+      if (!window) return;
+      switch (action) {
+        case 'minimize':
+          return window.minimize();
+        case 'toggle-maximize':
+          if (window.isFullScreen()) return window.setFullScreen(false);
+          return window.isMaximized() ? window.unmaximize() : window.maximize();
+        case 'close':
+          return window.close();
+        default:
+          throw new Error('Unexpected window action.');
+      }
+    });
+  }
 
   const file: MenuItemConstructorOptions = {
     label: 'File',
@@ -158,6 +235,28 @@ async function start() {
     ]),
   );
 
+  const zh = app.getLocale().startsWith('zh');
+  try {
+    tray = new Tray(icon.resize({ width: mac ? 18 : 32 }));
+    tray.setToolTip('Comet Desktop');
+    tray.on('click', showWindow);
+    tray.setContextMenu(
+      Menu.buildFromTemplate([
+        { label: zh ? '显示主窗口' : 'Show Dashboard', click: showWindow },
+        {
+          label: zh ? '打开项目文件夹…' : 'Open Project Folder…',
+          click: () => void openProject().catch(reportError),
+        },
+        { type: 'separator' },
+        { label: zh ? '退出 Comet Desktop' : 'Quit Comet Desktop', click: () => app.quit() },
+      ]),
+    );
+  } catch (error) {
+    tray?.destroy();
+    tray = undefined;
+    console.warn('Comet Desktop tray unavailable:', error);
+  }
+  app.once('will-quit', () => tray?.destroy());
   app.on('window-all-closed', () => {
     // The launcher or Dock can reopen the window while this instance owns its sessions.
   });

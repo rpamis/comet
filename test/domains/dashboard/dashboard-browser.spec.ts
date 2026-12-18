@@ -6856,6 +6856,192 @@ test('keeps Classic and Native three-pane workspaces during empty and loading vi
   expect(nativePageRequests).toEqual([]);
 });
 
+for (const platform of ['win32', 'linux'] as const) {
+  test(`fills the Electron window and keeps desktop controls clear of the native caption on ${platform}`, async ({
+    page,
+  }) => {
+    await page.addInitScript((platform) => {
+      Object.assign(window, {
+        cometDesktop: {
+          platform,
+          openProject: async () => {},
+          windowAction: (action: string) => {
+            document.documentElement.dataset.captionAction = action;
+          },
+        },
+      });
+    }, platform);
+    const { DEMO_PLUGIN_PAGES } = await import('../../../domains/dashboard/web/demo.js');
+    await stubContextPages(page, (id) => DEMO_PLUGIN_PAGES.find((entry) => entry.pluginId === id));
+    await page.goto('/');
+    const workbench = page.locator('.dashboard-workbench');
+    await expect(workbench).toHaveAttribute('data-desktop', platform);
+    await expect(workbench).toHaveCSS('border-radius', '24px');
+    const outline = () =>
+      page.evaluate(() => {
+        const style = getComputedStyle(document.body, '::after');
+        return [style.borderTopWidth, style.borderRadius, style.pointerEvents];
+      });
+    expect(await outline()).toEqual(['1px', '24px', 'none']);
+    const controls = page.locator('.comet-window-controls');
+    const caption = controls.getByRole('button');
+    await expect(caption).toHaveCount(3);
+    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+    await expect(caption.first()).toHaveCSS('color', 'rgb(183, 192, 206)');
+    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
+    await expect(caption.first()).toHaveCSS('color', 'rgb(77, 89, 107)');
+    await expect(caption.nth(1)).toHaveAccessibleName('最大化窗口');
+    for (const [i, action] of ['minimize', 'toggle-maximize', 'close'].entries()) {
+      const button = caption.nth(i);
+      await button.hover();
+      await expect(button).toHaveCSS('border-radius', '8px');
+      await expect(button).toHaveCSS('height', '32px');
+      if (action === 'close')
+        await expect(button).toHaveCSS('background-color', 'rgb(220, 38, 38)');
+      await button.click();
+      await expect(page.locator('html')).toHaveAttribute('data-caption-action', action);
+    }
+    await page.evaluate(() =>
+      document.documentElement.toggleAttribute('data-window-expanded', true),
+    );
+    await expect(caption.nth(1)).toHaveAccessibleName('还原窗口');
+    await expect(workbench).toHaveCSS('border-radius', '0px');
+    expect((await outline())[0]).toEqual('0px');
+    await page.evaluate(() =>
+      document.documentElement.toggleAttribute('data-window-expanded', false),
+    );
+    for (const width of [1444, 1280, 1024, 938, 480]) {
+      await page.setViewportSize({ width, height: 901 });
+      const header = page.locator('.comet-workbench-header');
+      await expect(header).toBeVisible();
+      const bounds = (await controls.boundingBox())!;
+      // Renderer clicks bypass the native title bar hit test. Check the drag region itself.
+      const drag = await header.evaluate((node) => {
+        const area = getComputedStyle(node, '::before');
+        return {
+          header: getComputedStyle(node).getPropertyValue('app-region'),
+          region: area.getPropertyValue('app-region'),
+          right: node.getBoundingClientRect().right - parseFloat(area.right),
+        };
+      });
+      expect(drag.header).not.toBe('drag');
+      expect(drag.region).toBe('drag');
+      expect(drag.right).toBeLessThanOrEqual(bounds.x);
+      expect(drag.right).toBeGreaterThan(bounds.x - 16);
+      expect(bounds.y).toBeGreaterThanOrEqual(12);
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(width - 12);
+      await expect
+        .poll(async () =>
+          header.evaluate((node) => {
+            const actions = node.querySelector('.comet-header-actions')!.getBoundingClientRect();
+            const folder = node
+              .querySelector('.comet-header-context button')!
+              .getBoundingClientRect();
+            const box = node.closest('main')!.getBoundingClientRect();
+            return (
+              box.x === 0 &&
+              box.y === 0 &&
+              box.width === innerWidth &&
+              actions.right <= innerWidth - 138 &&
+              folder.right <= actions.left &&
+              document.documentElement.scrollWidth === innerWidth
+            );
+          }),
+        )
+        .toBe(true);
+      await page.locator('.comet-header-context button').first().click();
+    }
+    await page.setViewportSize({ width: 1444, height: 901 });
+    await page.goto('/?demo');
+    await expect(workbench).not.toHaveAttribute('data-desktop', platform);
+    await expect(controls).toHaveCount(0);
+    await expect(workbench).toHaveCSS('margin-left', '16px');
+    await expect(workbench).toHaveCSS('border-radius', '24px');
+  });
+}
+
+test('keeps macOS traffic lights outside the drag region at every sidebar width', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.assign(window, { cometDesktop: { platform: 'darwin', openProject: async () => {} } });
+  });
+  const { DEMO_PLUGIN_PAGES } = await import('../../../domains/dashboard/web/demo.js');
+  await stubContextPages(page, (id) => DEMO_PLUGIN_PAGES.find((entry) => entry.pluginId === id));
+  await page.setViewportSize({ width: 1444, height: 901 });
+  await page.goto('/');
+  const workbench = page.locator('.dashboard-workbench');
+  await expect(workbench).toHaveAttribute('data-desktop', 'darwin');
+  await expect(page.locator('.comet-window-controls')).toHaveCount(0);
+  const brand = page.locator('.dashboard-sidebar-brand');
+  const header = page.locator('.comet-workbench-header');
+  const checkDrag = async (area: typeof header) => {
+    await expect(area).toHaveCSS('app-region', 'no-drag');
+    const start = await area.evaluate((node) => {
+      const drag = getComputedStyle(node, '::before');
+      return drag.getPropertyValue('app-region') === 'drag'
+        ? node.getBoundingClientRect().left + parseFloat(drag.left)
+        : 0;
+    });
+    expect(start).toBeGreaterThanOrEqual(88);
+  };
+  await checkDrag(brand);
+  const collapse = page.locator('.dashboard-sidebar-collapse');
+  await collapse.click();
+  await expect(collapse).toHaveAttribute('aria-expanded', 'false');
+  await expect.poll(async () => (await brand.boundingBox())!.width).toBeLessThanOrEqual(64);
+  expect((await collapse.boundingBox())!.y).toBeGreaterThanOrEqual(48);
+  await checkDrag(header);
+  await collapse.click();
+  await expect(collapse).toHaveAttribute('aria-expanded', 'true');
+  for (const width of [938, 480]) {
+    await page.setViewportSize({ width, height: 901 });
+    await checkDrag(header);
+    expect((await page.locator('.comet-header-menu').boundingBox())!.x).toBeGreaterThanOrEqual(88);
+    await page.locator('.comet-header-context button').first().click();
+  }
+});
+
+test('centers the blue clover on the rounded white Dashboard and tray icon', async ({ page }) => {
+  await page.goto('/?demo');
+  const centers = await page.evaluate(async () => {
+    const img = new Image();
+    img.src = '/favicon.png';
+    await img.decode();
+    return [img.naturalWidth, 32].map((size) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = size;
+      const ctx = canvas.getContext('2d')!;
+      ctx.drawImage(img, 0, 0, size, size);
+      const { data } = ctx.getImageData(0, 0, size, size);
+      let x = 0,
+        y = 0,
+        total = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        // Blue coverage excludes the white tile and transparent corners.
+        const weight = (255 - data[i]) * data[i + 3];
+        x += (((i / 4) % size) + 0.5) * weight;
+        y += (Math.floor(i / 4 / size) + 0.5) * weight;
+        total += weight;
+      }
+      return {
+        size,
+        x: x / total,
+        y: y / total,
+        corner: data[3],
+        edge: [...ctx.getImageData(0, size / 2, 1, 1).data],
+      };
+    });
+  });
+  expect(centers[0].size).toBe(512);
+  for (const { size, x, y, corner, edge } of centers) {
+    expect(corner).toBe(0);
+    expect(edge).toEqual([255, 255, 255, 255]);
+    expect(Math.abs(x - size / 2)).toBeLessThan(2);
+    expect(Math.abs(y - size / 2)).toBeLessThan(2);
+  }
+});
+
 test('pins the desktop workbench frame while rich content scrolls in the center pane', async ({
   page,
 }) => {
