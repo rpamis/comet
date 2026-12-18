@@ -2,6 +2,44 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "desktop-060-runtime-dependencies",
+      "behavior": "Windows、macOS 和 Linux 桌面安装包内的 CLI 与 Dashboard 能独立加载生产依赖。",
+      "sources": ["report:2026-12-18-windows-desktop-smoke"],
+      "coverageLevel": "unit",
+      "reproduction": "在 ff6485b7c 将 Windows 安装包内容和 Linux 桌面目录分别移到仓库外。CLI 缺少 commander，Dashboard 服务缺少 yaml。",
+      "rootCause": "electron-builder 复制额外资源时跳过源目录顶层的 node_modules。仓库内的开发依赖会掩盖遗漏。",
+      "expected": "打包时复制生产依赖及其嵌套依赖，并在仓库外用随包 Node 校验 CLI 版本和 Dashboard 项目接口。",
+      "forbidden": "从仓库上层解析开发依赖，或发布无法独立启动的桌面包。",
+      "tests": [
+        {
+          "file": "test/scripts/desktop-runtime.test.ts",
+          "namePattern": "^loads direct and nested production dependencies from relocated desktop resources$",
+          "requiredNames": [
+            "loads direct and nested production dependencies from relocated desktop resources"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-060-native-unconfigured",
+      "behavior": "没有配置 Native 的项目在概览返回后显示空状态，读取错误可重试。",
+      "sources": ["report:2026-12-18-windows-desktop-smoke"],
+      "coverageLevel": "unit",
+      "reproduction": "在 0.5.9 和 ff6485b7c 的 Dashboard 中刷新没有 Native 配置的项目。概览已返回，三栏仍显示加载中。两版使用同一 Playwright 断言均未找到空状态标题。",
+      "rootCause": "概览省略了没有配置的 Native 数据，界面却一直等待不会发出的分页请求。",
+      "expected": "正常概览没有 Native 数据时各标签页的变更数为零。保留已配置项目的实际计数，错误时允许重试。",
+      "forbidden": "永久显示加载占位、误报读取失败为空项目或丢失已配置项目的归档变更。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/web-state.test.ts",
+          "namePattern": "^Dashboard web state helpers treats a completed overview without Native configuration as empty across tabs$",
+          "requiredNames": [
+            "Dashboard web state helpers treats a completed overview without Native configuration as empty across tabs"
+          ]
+        }
+      ]
+    },
+    {
       "id": "pr-650-agent-events",
       "behavior": "共享数据目录的另一服务按游标接收会话消息和终态。",
       "sources": ["report:pr-650-agent-events"],

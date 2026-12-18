@@ -1,8 +1,9 @@
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { cp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Arch, Platform, build } from 'electron-builder';
+import { desktopRuntimeResources } from './desktop-runtime.mjs';
 import { resolveNpmCommand } from '../../dist/platform/process/node-cli-command.js';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -102,9 +103,23 @@ await build({
     electronVersion: metadata.devDependencies.electron,
     npmRebuild: false,
     directories: { output },
+    afterPack: async ({ appOutDir, packager }) => {
+      const resources = packager.getResourcesDir(appOutDir);
+      const node = path.join(resources, 'node', process.platform === 'win32' ? 'node.exe' : 'node');
+      execFileSync(
+        node,
+        [
+          '--no-global-search-paths',
+          path.join(root, 'scripts/build/check-desktop-runtime.mjs'),
+          path.join(resources, 'comet'),
+          metadata.version,
+        ],
+        { stdio: 'inherit', timeout: 120_000 },
+      );
+    },
     files: ['main.js', 'service-client.js', 'preload.cjs', 'package.json'],
     extraResources: [
-      { from: runtime, to: 'comet', filter: ['**/*', '!pnpm-lock.yaml', '!config/**'] },
+      ...desktopRuntimeResources(runtime),
       {
         from: process.execPath,
         to: process.platform === 'win32' ? 'node/node.exe' : 'node/node',

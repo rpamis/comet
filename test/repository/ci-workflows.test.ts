@@ -48,6 +48,10 @@ describe('CI workflows', () => {
     const build = ci.jobs.build;
     expect(build.strategy.matrix.os).toEqual(['ubuntu-latest', 'macos-latest', 'windows-latest']);
     expect(build.steps.map((step: { run?: string }) => step.run)).toContain('pnpm build');
+    const commands = build.steps.map((step: { run?: string }) => step.run);
+    expect(commands.indexOf('pnpm package:desktop --dir')).toBeGreaterThan(
+      commands.indexOf('pnpm build'),
+    );
     expect(
       build.steps.find((step: { uses?: string }) => step.uses?.startsWith('actions/setup-node@'))
         .with['node-version'],

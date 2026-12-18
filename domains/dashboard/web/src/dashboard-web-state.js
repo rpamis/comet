@@ -1,4 +1,13 @@
 import { t } from './dashboard-i18n.js';
+export function nativeDashboardTabTotal(snapshot, tab) {
+  if (!snapshot || snapshot.nativeError) return undefined;
+  // The collector omits the projection when no workspace has configured Native.
+  if (!snapshot.native) return 0;
+  if (tab === 'active') return snapshot.native.activeChangeCount ?? 0;
+  if (tab === 'archived') return snapshot.native.archivedChangeCount ?? 0;
+  return snapshot.native.totalChangeCount ?? 0;
+}
+
 export function dashboardChangeKey(change) {
   return change.locator ?? change.id;
 }

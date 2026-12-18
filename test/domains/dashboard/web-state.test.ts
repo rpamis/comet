@@ -5,6 +5,7 @@ import {
   dashboardResponseError,
   isStaleNativeDashboardCursorError,
   nativeDashboardChangeKey,
+  nativeDashboardTabTotal,
   refreshDashboardPage,
   refreshNativeDashboardPage,
   shouldAutoLoadDashboardDetail,
@@ -16,6 +17,21 @@ function page(items: Array<{ id: string; value: string }>, total = items.length)
 }
 
 describe('Dashboard web state helpers', () => {
+  it('treats a completed overview without Native configuration as empty across tabs', () => {
+    for (const tab of ['active', 'archived', 'all']) {
+      expect(nativeDashboardTabTotal(null, tab)).toBeUndefined();
+      expect(
+        nativeDashboardTabTotal({ nativeError: { code: 'native-dashboard-unavailable' } }, tab),
+      ).toBeUndefined();
+      expect(nativeDashboardTabTotal({ summary: {} }, tab)).toBe(0);
+    }
+    const configured = {
+      native: { activeChangeCount: 0, archivedChangeCount: 2, totalChangeCount: 2 },
+    };
+    expect(nativeDashboardTabTotal(configured, 'active')).toBe(0);
+    expect(nativeDashboardTabTotal(configured, 'archived')).toBe(2);
+    expect(nativeDashboardTabTotal(configured, 'all')).toBe(2);
+  });
   it('preserves a structured server error for stale Native cursor recovery', async () => {
     const error = await dashboardResponseError(
       new Response(JSON.stringify({ error: 'Stale Native Dashboard change cursor' }), {

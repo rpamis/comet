@@ -44,6 +44,8 @@ jobs:
       - run: pnpm build
       - name: Verify build is deterministic
         run: git diff --exit-code -- assets domains/engine/runtime-schema.generated.ts
+      - name: Verify the packaged desktop CLI and Dashboard outside the checkout
+        run: pnpm package:desktop --dir
       - name: Share compiled outputs with test jobs
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

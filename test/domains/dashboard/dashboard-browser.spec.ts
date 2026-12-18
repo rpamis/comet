@@ -6721,6 +6721,7 @@ test('keeps a useful center-panel empty state when the Native change filter has 
 test('keeps Classic and Native three-pane workspaces during empty and loading views', async ({
   page,
 }) => {
+  let nativeState: 'configured' | 'absent' | 'failed' = 'configured';
   const nativePageRequests: string[] = [];
   const classicPageRequests: string[] = [];
   let releaseClassicArchive = () => {};
@@ -6759,17 +6760,22 @@ test('keeps Classic and Native three-pane workspaces during empty and loading vi
             dirtyFiles: 0,
           },
           initialChanges: { status: 'active', items: [], total: 0, nextCursor: null },
-          native: {
-            schema: 'comet.dashboard.native.v2',
-            generatedAt: '2026-08-24T00:00:00.000Z',
-            totalChangeCount: 1,
-            visibleChangeCount: 0,
-            archivedChangeCount: 1,
-            changes: [],
-            activeChangeCount: 0,
-            omittedChangeCount: 1,
-            changesTruncated: true,
-          },
+          nativeError:
+            nativeState === 'failed' ? { code: 'native-dashboard-unavailable' } : undefined,
+          native:
+            nativeState !== 'configured'
+              ? undefined
+              : {
+                  schema: 'comet.dashboard.native.v2',
+                  generatedAt: '2026-08-24T00:00:00.000Z',
+                  totalChangeCount: 1,
+                  visibleChangeCount: 0,
+                  archivedChangeCount: 1,
+                  changes: [],
+                  activeChangeCount: 0,
+                  omittedChangeCount: 1,
+                  changesTruncated: true,
+                },
           git: {
             branch: 'main',
             head: 'abc1234',
@@ -6805,7 +6811,7 @@ test('keeps Classic and Native three-pane workspaces during empty and loading vi
     await route.continue();
   });
 
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1444, height: 901 });
   await page.goto('/');
   await expect(page.getByRole('heading', { name: '当前没有活跃的 Classic change' })).toBeVisible();
   await expect(page.locator('.dashboard-workspace-region')).toHaveCount(1);
@@ -6834,6 +6840,19 @@ test('keeps Classic and Native three-pane workspaces during empty and loading vi
   await expect(page.locator('.native-changes-explorer')).toHaveCount(1);
   await expect(page.getByLabel('Native 变更状态')).toBeVisible();
   await expect(page.locator('.dashboard-workspace-region')).toHaveCount(1);
+  expect(nativePageRequests).toEqual([]);
+
+  nativeState = 'absent';
+  await page.getByRole('button', { name: '立即刷新' }).click();
+  await expect(page.getByRole('heading', { name: '还没有 Native change' })).toBeVisible();
+  await expect(page.getByLabel('正在加载 Native 变更列表')).toHaveCount(0);
+  await expect(page.getByLabel('Native 变更状态')).toBeVisible();
+  nativeState = 'failed';
+  await page.getByRole('button', { name: '立即刷新' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: '列表暂时无法读取' })).toBeVisible();
+  nativeState = 'configured';
+  await page.getByRole('button', { name: '重试', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '当前没有活跃的 Native change' })).toBeVisible();
   expect(nativePageRequests).toEqual([]);
 });
 

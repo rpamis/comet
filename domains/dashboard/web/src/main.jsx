@@ -156,6 +156,7 @@ import {
   dashboardResponseError,
   isStaleNativeDashboardCursorError,
   nativeDashboardChangeKey,
+  nativeDashboardTabTotal,
   refreshNativeDashboardPage,
   shouldAutoLoadDashboardDetail,
   shouldShowDashboardDetailLoading,
@@ -936,9 +937,10 @@ function DashboardApp({
           const currentPage = freshPage;
           pagesRef.current = nextPages;
           setPages(nextPages);
-          const nextNativePages = queryChanged
-            ? { active: null, archived: null, all: null }
-            : nativePagesRef.current;
+          const nextNativePages =
+            queryChanged || (overviewWorkflow === 'native' && !next.native)
+              ? { active: null, archived: null, all: null }
+              : nativePagesRef.current;
           nativePagesRef.current = nextNativePages;
           setNativePages(nextNativePages);
           if (!queryChanged && overviewWorkflow === 'native' && next.native) {
@@ -1817,14 +1819,9 @@ function DashboardApp({
   const activePage = pages[tab];
   const visibleTotal =
     summaryFilter || useDemo ? visible.length : (activePage?.total ?? visible.length);
-  const nativePage = nativePages[tab];
-  const nativeOverviewTotal =
-    tab === 'active'
-      ? (snapshot?.native?.activeChangeCount ?? 0)
-      : tab === 'archived'
-        ? (snapshot?.native?.archivedChangeCount ?? 0)
-        : (snapshot?.native?.totalChangeCount ?? 0);
-  const nativeViewKnownEmpty = !useDemo && Boolean(snapshot?.native) && nativeOverviewTotal === 0;
+  const nativeOverviewTotal = nativeDashboardTabTotal(snapshot, tab);
+  const nativeViewKnownEmpty = !useDemo && nativeOverviewTotal === 0;
+  const nativePage = nativeViewKnownEmpty ? null : nativePages[tab];
   const nativeVisibleTotal = useDemo
     ? (snapshot?.native?.changes?.length ?? 0)
     : (nativePage?.total ?? nativeOverviewTotal);
@@ -2336,6 +2333,17 @@ function DashboardApp({
               />
             ) : !snapshot ? (
               <LoadingState />
+            ) : workflow === 'native' && snapshot.nativeError ? (
+              <Alert
+                type="error"
+                showIcon
+                title={t('列表暂时无法读取')}
+                action={
+                  <Button aria-label={t('重试')} onClick={() => refresh(true)}>
+                    {t('重试')}
+                  </Button>
+                }
+              />
             ) : workflow === 'native' ? (
               <NativeWorkflowPanel
                 native={snapshot.native}
