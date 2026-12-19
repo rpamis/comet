@@ -1,6 +1,6 @@
 # SDK 发行契约
 
-本契约适用于 `@rpamis/comet/runtime`、`@rpamis/comet/plugins` 和 `@rpamis/comet/plugins/comet`。Native、Classic 和原有状态文件的使用方式不变。
+本契约适用于 `@rpamis/comet/runtime`、`@rpamis/comet/plugins` 和 `@rpamis/comet/plugins/comet`。随包的 `@rpamis/comet/plugins/agent` 公开导出另见 [Comet Agent 会话](comet-agent.zh.md)。Native、Classic 和原有状态文件的使用方式不变。
 
 ## 支持范围和升级
 
@@ -13,7 +13,7 @@
 
 ## 公开接口变更检查
 
-先构建，再检查三个入口的公开声明报告：
+先构建，再检查公开入口的声明报告。
 
 ```bash
 pnpm build

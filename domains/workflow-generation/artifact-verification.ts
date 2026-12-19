@@ -8,7 +8,7 @@ import {
   splitNodePermissionArguments,
 } from '../../platform/process/runtime-dependency-permissions.js';
 import { spawn } from 'node:child_process';
-import { hashRuntimeValue, type RuntimeValue } from '../engine/runtime.js';
+import { defineWorkflow, hashRuntimeValue, type RuntimeValue } from '../engine/runtime.js';
 import type { WorkflowApplicationPlan } from './compiler.js';
 import { inspectWorkflowApplicationPackage } from '../workflow-application/index.js';
 
@@ -31,12 +31,23 @@ export interface ApplicationArtifactVerification {
   packageHash: string;
   contractsHash: string;
   checks: { workflowId: string; stepId: string; name: string; accepted: boolean }[];
-  workflowChecks?: { workflowId: string; status: 'completed'; childRuns: number }[];
+  workflowChecks?: {
+    workflowId: string;
+    name?: string;
+    status: 'completed' | 'failed' | 'cancelled';
+    childRuns: number;
+    choices?: ApplicationWorkflowTestCase['expectedChoices'];
+  }[];
   workflowTestsHash?: string;
 }
 /** 仅在隔离项目中调用固定测试模块；审批与宿主结果使用样例，不调用真实模型。 */
 export interface ApplicationWorkflowTestCase {
   workflowId: string;
+  /** 同一流程有多个场景时每个场景都要有唯一名称。 */
+  name?: string;
+  expectedStatus?: 'completed' | 'failed' | 'cancelled';
+  /** 在根或子流程实际发生的决定中逐项核对。 */
+  expectedChoices?: readonly { workflowId: string; stepId: string; choice: string }[];
   input: RuntimeValue;
   module: string;
   exportName: string;
@@ -47,19 +58,38 @@ export function assertWorkflowVerificationCases(
   required = false,
 ): void {
   const tests = plan.workflowTests ?? [];
-  const seen = new Set<string>();
+  const successful = new Set<string>();
+  const names = new Map<string, Set<string | undefined>>();
   if (tests.length > 32) throw new Error('完整流程验收样例超过上限');
+  const definitions = tests.some((test) => test.expectedChoices)
+    ? plan.workflows.map(defineWorkflow)
+    : [];
   for (const test of tests) {
+    const seen = names.get(test.workflowId) ?? new Set<string | undefined>();
     if (
       plan.composition.kind !== 'standalone' ||
       plan.workflows.filter((w) => w.id === test.workflowId).length !== 1 ||
-      seen.has(test.workflowId) ||
+      (test.name !== undefined &&
+        (typeof test.name !== 'string' || !test.name.trim() || test.name !== test.name.trim())) ||
+      seen.has(test.name) ||
+      seen.has(undefined) ||
+      (seen.size > 0 && !test.name) ||
+      (test.expectedStatus !== undefined &&
+        !['completed', 'failed', 'cancelled'].includes(test.expectedStatus)) ||
+      (test.expectedChoices !== undefined &&
+        (!Array.isArray(test.expectedChoices) ||
+          !test.expectedChoices.length ||
+          test.expectedChoices.some((item) => {
+            const step = definitions.find((w) => w.id === item?.workflowId)?.steps[item.stepId];
+            return step?.type !== 'ask_user' || !step.choices.includes(item.choice);
+          }))) ||
       !/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*\.mjs$/u.test(test.module) ||
       !Object.hasOwn(plan.modules, test.module) ||
       !/^[A-Za-z_$][A-Za-z0-9_$]*$/u.test(test.exportName)
     )
       throw new Error(`完整流程验收样例无效：${test.workflowId}`);
-    seen.add(test.workflowId);
+    names.set(test.workflowId, seen.add(test.name));
+    if ((test.expectedStatus ?? 'completed') === 'completed') successful.add(test.workflowId);
   }
   if (required && plan.composition.kind === 'standalone') {
     if (!tests.length)
@@ -72,11 +102,51 @@ export function assertWorkflowVerificationCases(
       ),
     );
     for (const workflow of plan.workflows)
-      if (!children.has(workflow.id) && !seen.has(workflow.id))
+      if (!children.has(workflow.id) && !successful.has(workflow.id))
         throw new Error(
           `独立组合缺少完整流程验收样例：${workflow.id}；在 workflowTests 声明 workflowId、input、module、exportName，测试模块推进真实 SDK Run 到完成。`,
         );
   }
+}
+
+type WorkflowCheck = NonNullable<ApplicationArtifactVerification['workflowChecks']>[number];
+
+function matchesScenario(test: ApplicationWorkflowTestCase, check: WorkflowCheck) {
+  if (
+    check?.workflowId !== test.workflowId ||
+    check.name !== test.name ||
+    check.status !== (test.expectedStatus ?? 'completed') ||
+    !Number.isInteger(check.childRuns) ||
+    check.childRuns < 0
+  )
+    return false;
+  const choices = check.choices;
+  return (
+    !test.expectedChoices ||
+    (Array.isArray(choices) &&
+      test.expectedChoices.every((expected) =>
+        choices.some(
+          (item) =>
+            item?.workflowId === expected.workflowId &&
+            item.stepId === expected.stepId &&
+            item.choice === expected.choice,
+        ),
+      ))
+  );
+}
+
+/** 编译验收及安装前都核对每个场景，防止同一条成功记录覆盖其他路径。 */
+export function matchesWorkflowVerification(
+  tests: readonly ApplicationWorkflowTestCase[],
+  report: { workflowChecks?: unknown; workflowTestsHash?: unknown },
+): boolean {
+  const checks = report.workflowChecks ?? [];
+  return (
+    Array.isArray(checks) &&
+    checks.length === tests.length &&
+    (!tests.length || report.workflowTestsHash === hashRuntimeValue(tests)) &&
+    tests.every((test) => checks.some((check) => matchesScenario(test, check)))
+  );
 }
 export function assertArtifactVerificationCases(plan: WorkflowApplicationPlan): void {
   const contracts = plan.manifest.artifactContracts ?? [];
@@ -267,21 +337,8 @@ export async function verifyWorkflowApplicationArtifactContracts(options: {
     )
       throw new Error('阶段产物验收报告与当前固定包或反例结果不匹配');
     const workflowTests = options.plan.workflowTests ?? [];
-    if (
-      (report.workflowChecks ?? []).length !== workflowTests.length ||
-      (workflowTests.length > 0 && report.workflowTestsHash !== hashRuntimeValue(workflowTests)) ||
-      workflowTests.some(
-        (test) =>
-          !(report.workflowChecks ?? []).some(
-            (check) =>
-              check.workflowId === test.workflowId &&
-              check.status === 'completed' &&
-              Number.isInteger(check.childRuns) &&
-              check.childRuns >= 0,
-          ),
-      )
-    )
-      throw new Error('完整流程验收报告缺失或未完成');
+    if (!matchesWorkflowVerification(workflowTests, report))
+      throw new Error('完整流程验收报告缺失或与预期状态、决定不符');
     const expected = new Set<string>();
     for (const test of options.plan.artifactTests ?? []) {
       const add = (name: string) =>

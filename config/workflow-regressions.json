@@ -2,6 +2,2670 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "desktop-060-linux-expanded-input",
+      "behavior": "Linux 最大化和全屏时整个窗口仍然接收鼠标输入。",
+      "sources": ["report:2026-12-18-desktop-caption-platforms"],
+      "coverageLevel": "unit",
+      "reproduction": "在 Ubuntu 24.04 Xvfb 和 Openbox 下启动 Electron 45.7.0，用鼠标单击最大化。旧实现中 xwininfo -shape 显示窗口形状为 0×0，指针落在桌面，无法点击还原。",
+      "rootCause": "Linux 将空的窗口形状列表应用为空区域。",
+      "expected": "最大化和全屏使用完整窗口矩形，还原后按实际尺寸裁剪 24px 圆角。",
+      "forbidden": "窗口扩大后鼠标穿透到桌面或无法还原。",
+      "tests": [
+        {
+          "file": "test/app/desktop-main.test.ts",
+          "namePattern": "^keeps Linux caption buttons visible while shaping the restored window$",
+          "requiredNames": ["keeps Linux caption buttons visible while shaping the restored window"]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Ubuntu 24.04 X11 Electron",
+          "status": "verified",
+          "evidence": [
+            "相同环境下最大化后的窗口形状为 1680×1000。xdotool 鼠标实测最大化、还原、拖动、退出全屏、最小化和关闭，恢复后仍为同一窗口。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "desktop-060-caption-hit-test",
+      "behavior": "Windows 和 Linux 的右上角按钮可点击，macOS 的原生红黄绿按钮不与顶栏拖动区重叠。",
+      "sources": [
+        "report:2026-12-18-desktop-caption-click",
+        "report:2026-12-18-desktop-caption-platforms"
+      ],
+      "coverageLevel": "unit",
+      "reproduction": "在 Windows 版 Comet Desktop 用鼠标点击最小化、最大化和关闭。旧版三个按钮中心的 WM_NCHITTEST 均返回 HTCAPTION，页面模拟点击却可以触发动作。",
+      "rootCause": "可拖动的顶栏覆盖了独立渲染的窗口按钮，Windows 把点击交给了标题栏。macOS 侧栏收起时比按钮预留区窄，原有拖动区也覆盖了按钮位置。",
+      "expected": "按钮接收鼠标事件并执行最小化、最大化、还原和关闭到托盘，保留顶栏拖动和窗口恢复。",
+      "forbidden": "将窗口按钮当作拖动区，或使顶栏空白处无法拖动。",
+      "tests": [
+        {
+          "file": "test/app/desktop-main.test.ts",
+          "namePattern": "^limits the inset Windows caption buttons to trusted window actions$",
+          "requiredNames": ["limits the inset Windows caption buttons to trusted window actions"]
+        },
+        {
+          "file": "test/app/desktop-main.test.ts",
+          "namePattern": "^limits the inset Linux caption buttons to trusted window actions$",
+          "requiredNames": ["limits the inset Linux caption buttons to trusted window actions"]
+        },
+        {
+          "file": "test/app/desktop-main.test.ts",
+          "namePattern": "^keeps the system menu and traffic lights on macOS$",
+          "requiredNames": ["keeps the system menu and traffic lights on macOS"]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Dashboard browser, Electron main process and packaged Windows x64",
+          "status": "verified",
+          "evidence": [
+            "dashboard-browser.spec.ts 的 fills the Electron window 在 Windows 和 Linux 布局下检查 480、938、1024、1280、1444px 时拖动区止于按钮左侧，并覆盖深浅色切换。",
+            "keeps macOS traffic lights outside the drag region at every sidebar width 检查 macOS 展开、收起和窄屏布局预留左侧 88px。主进程测试覆盖原生按钮设置和 Dock 恢复。未在 macOS 实机执行。",
+            "打包窗口在普通、最大化和窄窗口下，三个按钮中心的 WM_NCHITTEST 均为 HTCLIENT，左侧空白处为 HTCAPTION。通过 Windows 鼠标输入实测最大化、还原、最小化、关闭到托盘并恢复同一窗口。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "desktop-060-caption-hover",
+      "behavior": "Windows 的窗口按钮仅在按钮范围内显示圆角悬浮底色。",
+      "sources": ["report:2026-12-18-desktop-caption-and-logo"],
+      "coverageLevel": "unit",
+      "reproduction": "在 060 的 Windows 圆角窗口上依次悬停三个系统按钮，旧版高度 68px 的底色占满顶栏，关闭按钮的红色矩形超出右上角。",
+      "rootCause": "Windows 原生按钮绘制在网页裁剪区域之外。",
+      "expected": "Windows 使用内收的按钮，最小化、最大化、还原和关闭到托盘均可用。",
+      "forbidden": "悬浮底色覆盖整个顶栏高度，或来自其他页面的请求可以控制窗口。",
+      "tests": [
+        {
+          "file": "test/app/desktop-main.test.ts",
+          "namePattern": "^limits the inset Windows caption buttons to trusted window actions$",
+          "requiredNames": ["limits the inset Windows caption buttons to trusted window actions"]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Windows Electron and Dashboard browser",
+          "status": "verified",
+          "evidence": [
+            "dashboard-browser.spec.ts 的 fills the Electron window 用例检查三按钮悬浮和位置。Windows x64 打包窗口浅色和深色截图均为 36×32px、8px 圆角，实测最大化、还原、最小化、隐藏和恢复原窗口。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "desktop-060-icon-centering",
+      "behavior": "四叶草居中显示在应用和托盘的白色圆角底上。",
+      "sources": ["report:2026-12-18-desktop-caption-and-logo"],
+      "coverageLevel": "unit",
+      "reproduction": "在 060 首版白底图标上，按蓝色覆盖量测得 512px 图标的横向重心约为 239px。",
+      "rootCause": "图标绘制时的水平偏移未考虑主体和右侧散点的视觉重量。",
+      "expected": "应用、工作台和托盘共用居中的圆角图标。",
+      "forbidden": "按散点最远边界对齐导致主体偏左，或者托盘仍使用另一份旧图标。",
+      "tests": [
+        {
+          "file": "test/app/desktop-main.test.ts",
+          "namePattern": "^uses the same Dashboard tile for the Windows app and the resized tray icon$",
+          "requiredNames": [
+            "uses the same Dashboard tile for the Windows app and the resized tray icon"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Dashboard browser",
+          "status": "verified",
+          "evidence": [
+            "dashboard-browser.spec.ts 的 centers the blue clover 用例读取 512px 和 32px 的图标像素，核对透明圆角、白底和主体重心。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "desktop-060-window",
+      "behavior": "桌面窗口保留 Dashboard 的圆角和一条灰色轮廓线，系统按钮与工作台顶栏共用一行。",
+      "sources": ["report:2026-12-18-comet-desktop-window-installer"],
+      "coverageLevel": "unit",
+      "reproduction": "39cb7b06d 在 Windows 显示标题栏、菜单和带灰色边距的网页工作台，普通窗口与 Node 版圆角不一致。",
+      "rootCause": "Electron 采用默认窗口框架，网页工作台仍保留外边距。",
+      "expected": "窗口可拖动和缩放，普通状态使用 24px 圆角和 1px 描边，最大化铺满，浏览器版保持原样。",
+      "forbidden": "额外显示标题和菜单栏、把网页边距带入窗口、遮挡已有操作或最大化后留空角。",
+      "tests": [
+        {
+          "file": "test/app/desktop-main.test.ts",
+          "namePattern": "^integrates native window controls into the desktop workbench without a menu row$",
+          "requiredNames": [
+            "integrates native window controls into the desktop workbench without a menu row"
+          ]
+        },
+        {
+          "file": "test/app/desktop-main.test.ts",
+          "namePattern": "^keeps Linux caption buttons visible while shaping the restored window$",
+          "requiredNames": ["keeps Linux caption buttons visible while shaping the restored window"]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Windows Electron and Dashboard browser",
+          "status": "verified",
+          "evidence": [
+            "Windows x64 Electron 最大化、还原分别为 0px、24px。dashboard-browser.spec.ts 的 fills the Electron window 用例覆盖多宽度操作区、轮廓线、最大化及网页布局。",
+            "Linux 旧版的原生按钮占用 68px 高的顶栏。Ubuntu 24.04 Xvfb 和 Openbox 下的 Electron 45.7.0 现仅显示三个 36×32px 工作台按钮，悬浮底色圆角为 8px。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "desktop-060-tray",
+      "behavior": "关闭时隐藏到托盘，可恢复原窗口或明确退出。",
+      "sources": ["report:2026-12-18-comet-desktop-window-installer"],
+      "coverageLevel": "unit",
+      "reproduction": "39cb7b06d 关闭后进程仍在运行，但没有托盘图标。",
+      "rootCause": "关闭事件只隐藏窗口，未创建托盘和菜单。",
+      "expected": "单击图标恢复原窗口，退出沿用活动任务确认流程。",
+      "forbidden": "关闭时丢失原页面、重复启动服务或让没有托盘的 Windows 用户无法退出。",
+      "tests": [
+        {
+          "file": "test/app/desktop-main.test.ts",
+          "namePattern": "^restores the same hidden Dashboard from the tray and routes Quit through the app$",
+          "requiredNames": [
+            "restores the same hidden Dashboard from the tray and routes Quit through the app"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Windows system tray",
+          "status": "verified",
+          "evidence": [
+            "Windows x64 临时安装后关闭窗口，在托盘折叠区单击 Comet Desktop，恢复相同进程的原窗口。再次关闭并选择托盘退出，确认应用进程结束。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "desktop-060-install-folder",
+      "behavior": "Windows 浏览选择盘符或父目录时显示专用应用目录。",
+      "sources": ["report:2026-12-18-comet-desktop-window-installer"],
+      "coverageLevel": "unit",
+      "reproduction": "39cb7b06d 通过浏览选择文件夹后只显示父目录，目标为盘符根目录时安装按钮禁用。",
+      "rootCause": "安装向导没有提供浏览时使用的 InstallDir 末级名称，安装前追加目录的步骤晚于路径校验。",
+      "expected": "浏览选择盘符或其他文件夹即显示 Comet Desktop 子目录。",
+      "forbidden": "选择驱动器后安装按钮仍为禁用，或安装文件直接散落到父目录。",
+      "tests": [
+        {
+          "file": "test/scripts/desktop-runtime.test.ts",
+          "namePattern": "^gives the Windows folder picker an application directory to append on Browse$",
+          "requiredNames": [
+            "gives the Windows folder picker an application directory to append on Browse"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Windows NSIS",
+          "status": "verified",
+          "evidence": [
+            "Windows x64 EXE 浏览选择 D 盘，目标显示 D:\\Comet Desktop 且安装可用。改选中文临时目录后，安装在其 Comet Desktop 子目录中。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "desktop-060-finish-actions",
+      "behavior": "Windows 安装完成时可分别选择启动应用、创建桌面快捷方式。",
+      "sources": ["report:2026-12-18-comet-desktop-window-installer"],
+      "coverageLevel": "unit",
+      "reproduction": "39cb7b06d 的完成页未提供启动和桌面快捷方式两个选项。",
+      "rootCause": "关闭了运行选项，快捷方式沿用安装阶段默认行为，未提供完成页选择。",
+      "expected": "两项默认勾选且可独立取消，按用户勾选执行。",
+      "forbidden": "安装结束后无法选择是否启动或创建快捷方式，或生成指向错误目录的快捷方式。",
+      "tests": [
+        {
+          "file": "test/scripts/desktop-runtime.test.ts",
+          "namePattern": "^offers independent launch and desktop shortcut options on the Windows finish page$",
+          "requiredNames": [
+            "offers independent launch and desktop shortcut options on the Windows finish page"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Windows NSIS",
+          "status": "verified",
+          "evidence": [
+            "Windows x64 真实安装后分别切换运行和创建快捷方式，核对两个复选框互不影响。保持双选完成，应用启动，桌面与开始菜单链接均指向所选目录。卸载后链接和卸载记录消失。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "desktop-060-runtime-dependencies",
+      "behavior": "Windows、macOS 和 Linux 桌面安装包内的 CLI 与 Dashboard 能独立加载生产依赖。",
+      "sources": ["report:2026-12-18-windows-desktop-smoke"],
+      "coverageLevel": "unit",
+      "reproduction": "在 ff6485b7c 将 Windows 安装包内容和 Linux 桌面目录分别移到仓库外。CLI 缺少 commander，Dashboard 服务缺少 yaml。",
+      "rootCause": "electron-builder 复制额外资源时跳过源目录顶层的 node_modules。仓库内的开发依赖会掩盖遗漏。",
+      "expected": "打包时复制生产依赖及其嵌套依赖，并在仓库外用随包 Node 校验 CLI 版本和 Dashboard 项目接口。",
+      "forbidden": "从仓库上层解析开发依赖，或发布无法独立启动的桌面包。",
+      "tests": [
+        {
+          "file": "test/scripts/desktop-runtime.test.ts",
+          "namePattern": "^loads direct and nested production dependencies from relocated desktop resources$",
+          "requiredNames": [
+            "loads direct and nested production dependencies from relocated desktop resources"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-060-native-unconfigured",
+      "behavior": "没有配置 Native 的项目在概览返回后显示空状态，读取错误可重试。",
+      "sources": ["report:2026-12-18-windows-desktop-smoke"],
+      "coverageLevel": "unit",
+      "reproduction": "在 0.5.9 和 ff6485b7c 的 Dashboard 中刷新没有 Native 配置的项目。概览已返回，三栏仍显示加载中。两版使用同一 Playwright 断言均未找到空状态标题。",
+      "rootCause": "概览省略了没有配置的 Native 数据，界面却一直等待不会发出的分页请求。",
+      "expected": "正常概览没有 Native 数据时各标签页的变更数为零。保留已配置项目的实际计数，错误时允许重试。",
+      "forbidden": "永久显示加载占位、误报读取失败为空项目或丢失已配置项目的归档变更。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/web-state.test.ts",
+          "namePattern": "^Dashboard web state helpers treats a completed overview without Native configuration as empty across tabs$",
+          "requiredNames": [
+            "Dashboard web state helpers treats a completed overview without Native configuration as empty across tabs"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pr-650-agent-events",
+      "behavior": "共享数据目录的另一服务按游标接收会话消息和终态。",
+      "sources": ["report:pr-650-agent-events"],
+      "coverageLevel": "unit",
+      "reproduction": "在 21b1e1309 中从第二个服务订阅，第一个服务写入后历史可读，回调仍为空。见 https://github.com/rpamis/comet/pull/650#discussion_r4964395612 和 https://github.com/rpamis/comet/pull/650#discussion_r4964404111。",
+      "rootCause": "订阅只响应本实例通知。",
+      "expected": "跨实例事件依次到达一次，取消最后一个订阅或关闭服务后停止轮询。",
+      "forbidden": "遗漏、重复推送或订阅结束后继续轮询。",
+      "tests": [
+        {
+          "file": "test/domains/comet-agent/agent-sessions.test.ts",
+          "namePattern": "^bundled Agent session service streams shared session events once across services and stops polling after unsubscribe or close$",
+          "requiredNames": [
+            "bundled Agent session service streams shared session events once across services and stops polling after unsubscribe or close"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pr-650-agent-prepare",
+      "behavior": "续聊在提交前初始化失败后仍可重试。",
+      "sources": ["report:pr-650-agent-prepare"],
+      "coverageLevel": "unit",
+      "reproduction": "在 21b1e1309 中续聊初始化抛错，轮次进入 unknown 并阻止续聊。见 https://github.com/rpamis/comet/pull/650#discussion_r4964395634。",
+      "rootCause": "本机适配器丢失了提交前后的区别。",
+      "expected": "提交前失败记为 failed，允许新一轮。提交后失联保留 unknown。",
+      "forbidden": "泄漏原始错误、阻止安全重试或在提交结果不明时重发。",
+      "tests": [
+        {
+          "file": "test/domains/comet-agent/agent-sessions.test.ts",
+          "namePattern": "^bundled Agent session service allows retry after preparation fails but retains uncertainty after prompt submission$",
+          "requiredNames": [
+            "bundled Agent session service allows retry after preparation fails but retains uncertainty after prompt submission"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pr-650-git-preview",
+      "behavior": "Dashboard 刷新时重新读取已打开的工作区文件。",
+      "sources": ["report:pr-650-git-preview"],
+      "coverageLevel": "unit",
+      "reproduction": "在 21b1e1309 中打开文件，修改内容但保持路径和状态不变，概览自动刷新后仍看到旧文本。见 https://github.com/rpamis/comet/pull/650#discussion_r4964404154。",
+      "rootCause": "预览请求没有跟随工作区概览刷新。",
+      "expected": "新概览触发工作区文件重读，取消前一次请求，固定提交复用原内容。",
+      "forbidden": "保留过期内容或由迟到的响应覆盖新预览。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/git-preview-refresh.test.ts",
+          "namePattern": "^revalidates only the open working tree preview and discards stale responses$",
+          "requiredNames": [
+            "revalidates only the open working tree preview and discards stale responses"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pr-650-delivery-env",
+      "behavior": "交付检查使用选定仓库的提交和暂存区。",
+      "sources": ["report:pr-650-delivery-env"],
+      "coverageLevel": "unit",
+      "reproduction": "在 21b1e1309 中向交付检查传入外层仓库的 Git Hook 环境，内层仓库读到了外层 HEAD，漏掉了已暂存的 api.ts。",
+      "rootCause": "异步 Git 命令继承了调用方的仓库环境变量。",
+      "expected": "按指定目录检查提交和路径。",
+      "forbidden": "把调用仓库的证据归入另一仓库。",
+      "tests": [
+        {
+          "file": "test/domains/workflow-contract/repository-plan.test.ts",
+          "namePattern": "^inspects the selected checkout even inside a Git hook for another repository$",
+          "requiredNames": [
+            "inspects the selected checkout even inside a Git hook for another repository"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pr-650-delivery-gitlink",
+      "behavior": "交付检查包含已提交的子模块引用变化。",
+      "sources": ["report:pr-650-delivery-gitlink"],
+      "coverageLevel": "unit",
+      "reproduction": "在 21b1e1309 中设置 diff.ignoreSubmodules=all 后检查新增子模块的提交，已提交路径为空。",
+      "rootCause": "提交范围比较沿用了用户的子模块显示偏好。",
+      "expected": "列出基线以来的子模块变化并标出范围外路径。",
+      "forbidden": "漏报已提交的子模块引用。",
+      "tests": [
+        {
+          "file": "test/domains/workflow-contract/repository-plan.test.ts",
+          "namePattern": "^reports committed gitlinks even when Git hides submodule changes$",
+          "requiredNames": ["reports committed gitlinks even when Git hides submodule changes"]
+        }
+      ]
+    },
+    {
+      "id": "pr-650-desktop-launcher",
+      "behavior": "桌面安装器识别被占用但不可执行的 CLI 启动路径。",
+      "sources": ["report:pr-650-desktop-launcher"],
+      "coverageLevel": "unit",
+      "reproduction": "在 21b1e1309 中同名目录被判为已有命令。Linux 下不可执行文件和失效链接还会触发 PATH 写入并返回安装成功。",
+      "rootCause": "命令查找未区分文件和目录，写入时忽略了目标已存在的错误。",
+      "expected": "有效命令继续复用，启动路径冲突时在安装和修改 PATH 前报错。",
+      "forbidden": "覆盖已有内容或报告虚假的安装成功。",
+      "tests": [
+        {
+          "file": "test/platform/install/desktop-cli.test.ts",
+          "namePattern": "^rejects a directory at the launcher path without installing the CLI$",
+          "requiredNames": ["rejects a directory at the launcher path without installing the CLI"]
+        }
+      ]
+    },
+    {
+      "id": "memory-060-task-completion-guide",
+      "behavior": "Native 和 Classic 的中英文完成指引使用现行任务完成命令，不要求旧学习状态或评审文件。",
+      "sources": ["report:2026-12-17-skill-sync"],
+      "coverageLevel": "unit",
+      "reproduction": "检查 0.5.9 和 c6063c71e 的中文 Native 与英文 Classic 完成段落，仍能读到学习状态 not-run 或空 actions 文件说明。",
+      "rootCause": "移除旧学习流程时未同步所有语言和流程的命令参考。",
+      "expected": "两种语言都保留对应 workflow 和 change 的完成命令，并按需保存经验。",
+      "forbidden": "要求填写学习状态、处理旧学习待评审项或准备 actions 文件。",
+      "tests": [
+        {
+          "file": "test/domains/skill/task-reading.test.ts",
+          "namePattern": "^keeps task completion independent of retired learning actions in (?:zh|en)$",
+          "requiredNames": [
+            "keeps task completion independent of retired learning actions in zh",
+            "keeps task completion independent of retired learning actions in en"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "issue-646-project-fact-skill-guide",
+      "behavior": "中英文记忆指引区分 Local 项目事实和可复用的项目经验。",
+      "sources": ["https://github.com/rpamis/comet/issues/646", "report:2026-12-17-skill-sync"],
+      "coverageLevel": "unit",
+      "reproduction": "读取 c6063c71e 的两份 comet/reference/memory.md，只有经验保存指引，缺少已核实项目事实的记录入口。",
+      "rootCause": "新增项目事实写入命令时只更新了 CLI 提醒。",
+      "expected": "说明 Local 下用 knowledge record 和 --evidence 引用模块、依赖或构建命令的来源，经验仍用 knowledge remember。",
+      "forbidden": "省略来源要求或要求为记录事实额外扫描或执行构建。",
+      "tests": [
+        {
+          "file": "test/domains/skill/task-reading.test.ts",
+          "namePattern": "^distinguishes sourced local project facts from reusable lessons in (?:zh|en)$",
+          "requiredNames": [
+            "distinguishes sourced local project facts from reusable lessons in zh",
+            "distinguishes sourced local project facts from reusable lessons in en"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "issue-646-project-model-layout",
+      "behavior": "自动扫描按实际目录识别入口和跨目录导入",
+      "sources": ["https://github.com/rpamis/comet/issues/646"],
+      "coverageLevel": "unit",
+      "reproduction": "在 custom/server 和 client 下创建入口，保留一个空目录。",
+      "rootCause": "模块发现依赖固定根目录。",
+      "expected": "从相对导入记录 client 到 server 的关系。",
+      "forbidden": "为空目录创建模块。",
+      "tests": [
+        {
+          "file": "test/domains/project-knowledge/project-knowledge-learning.test.ts",
+          "namePattern": "^project knowledge learning finds source entry points outside fixed roots without inventing modules for empty folders$",
+          "requiredNames": [
+            "project knowledge learning finds source entry points outside fixed roots without inventing modules for empty folders"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "issue-646-project-model-evidence",
+      "behavior": "Local 模型支持引用构建声明记录模块和有向依赖",
+      "sources": ["https://github.com/rpamis/comet/issues/646"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在 Kotlin 工程添加 Wrapper、动态 include 和显式模块依赖，列出项目知识并引用设置文件提交记录。",
+      "rootCause": "旧入口仅支持手动保存 Markdown 经验，无法写入有向结构关系。",
+      "expected": "发现脚本并允许 Agent 写入有来源的项目事实，重建后可查，行号失效时提醒复核。",
+      "forbidden": "运行构建、推断动态模块、虚报验证成功、反转依赖或重复保存。",
+      "tests": [
+        {
+          "file": "test/app/project-knowledge-source-references.test.ts",
+          "namePattern": "^records sourced Gradle modules and directed dependencies without executing the build$",
+          "requiredNames": [
+            "records sourced Gradle modules and directed dependencies without executing the build"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "issue-646-model-write-boundaries",
+      "behavior": "跨技术栈写入时校验来源、目标和用户纠正",
+      "sources": ["https://github.com/rpamis/comet/issues/646"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在 Maven 和 Python 样例中分别引用有效、缺失、已替代和自身目标，另测越界路径与纠正。",
+      "rootCause": "旧 CLI 缺少带来源的项目模型写入入口。",
+      "expected": "相同入口支持混合工程，拒绝无效来源和目标，保留用户纠正。",
+      "forbidden": "写入无效关系、冒用自动提取 ID 或覆盖纠正。",
+      "tests": [
+        {
+          "file": "test/app/project-knowledge-source-references.test.ts",
+          "namePattern": "^links Maven and Python modules by evidence and refuses missing or retired targets$|^rejects unsupported project facts and retains user corrections across agent updates$",
+          "requiredNames": [
+            "links Maven and Python modules by evidence and refuses missing or retired targets",
+            "rejects unsupported project facts and retains user corrections across agent updates"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "issue-648-dashboard-knowledge-counts",
+      "behavior": "Dashboard 按类型汇总项目记录与 Markdown 记忆，保留文件来源和独立管理入口",
+      "sources": ["https://github.com/rpamis/comet/issues/648"],
+      "coverageLevel": "unit",
+      "reproduction": "仅提供 Markdown 技术决策，切换项目规范状态后从数量入口查看记忆。",
+      "rootCause": "全部知识和分类列表只读取了结构化记录，遗漏文件记忆。",
+      "expected": "默认进入项目概况。左侧全部知识只汇总当前视图匹配的项目记录与文件记忆，点击后清除分类并保留视图。搜索同步更新数量与列表，选择记忆后可跳转到对应原文。",
+      "forbidden": "重复入库、漏算记忆、虚报验证或替代状态、随筛选改变文件管理入口总数或将未知数量显示为零。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/dashboard-data.test.ts",
+          "namePattern": "^Dashboard data coordination (counts Markdown decisions separately from state-filtered structured records|combines project memories and records by type without assigning verification to notes)$",
+          "requiredNames": [
+            "Dashboard data coordination combines project memories and records by type without assigning verification to notes",
+            "Dashboard data coordination counts Markdown decisions separately from state-filtered structured records"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Dashboard browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-browser.spec.ts — project memory detail separate decision counts；keeps knowledge counts and the Markdown shortcut readable in the demo。覆盖 390、1280、1444、1600px 和中英文、深色、125% 字号。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "workspace-plan-change-recovery",
+      "behavior": "Native 和 Classic 从已有 change 文件恢复多仓清单，继续按原实施范围检查。",
+      "sources": ["report:2026-12-16-workspace-recovery"],
+      "coverageLevel": "public-cli",
+      "reproduction": "初始化 change 后记录同级实施仓，在不共享用户目录和本机记录的两个检出之间同步 change 文件。旧版没有 workflow plan 入口，单独同步 change 时丢失项目外置清单。",
+      "rootCause": "旧清单按文件名独立存放，没有绑定具体 change 实例，也没有随状态投影和归档。",
+      "expected": "换会话和设备后保留原基线与范围，Classic Build 和 Verify 均要求逐仓检查。重复保存保持 Run 凭据。归档后新增交付观察不重写归档。",
+      "forbidden": "接受陈旧修改、覆盖同版本冲突、沿用同名旧实例或其他工作树的清单、丢失兼容状态、只读查询推进 Run。",
+      "tests": [
+        {
+          "file": "test/app/workflow-recovery.test.ts",
+          "namePattern": "recovers a Native plan|guards Native plan edits|adopts a Classic compat state|enforces every implementation checkout|isolates linked worktrees",
+          "requiredNames": [
+            "recovers a Native plan across sessions and clean devices from the existing change alone",
+            "guards Native plan edits against stale revisions without rewriting Run evidence",
+            "adopts a Classic compat state in place and isolates another instance with the same name",
+            "enforces every implementation checkout again at Classic Build and Verify after copying only change files",
+            "isolates linked worktrees and refuses different plans at the same saved revision"
+          ]
+        },
+        {
+          "file": "test/domains/comet-native/native-portable-state.test.ts",
+          "namePattern": "keeps a saved plan across a compat state transition",
+          "requiredNames": [
+            "Native portable state keeps a saved plan across a compat state transition without adding it to the business state"
+          ]
+        },
+        {
+          "file": "test/domains/comet-classic/comet-scripts.test.ts",
+          "namePattern": "validates the Runtime workspace checkpoint",
+          "requiredNames": [
+            "comet scripts validates the Runtime workspace checkpoint and blocks state set from replacing it"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Installed CLI and OpenSpec Archive",
+          "status": "verified",
+          "evidence": [
+            "使用 npm 打包安装的 CLI 和 OpenSpec 1.14.1、2.4.1 创建并跨工作区恢复 Classic change。两版均按仓检查、归档一次、写出正式规格并保留归档状态中的清单。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-existing-batch-change-recovery",
+      "behavior": "Runtime 接管已确认的 Classic 旧批次并随现有成员状态恢复。",
+      "sources": ["report:2026-12-16-workspace-recovery"],
+      "coverageLevel": "public-cli",
+      "reproduction": "创建两个独立的 Classic change，保存旧批次后仅同步一个再补齐另一个成员。旧版依赖原项目的 .comet/batches 文件，无法从成员目录找回顺序与选择。",
+      "rootCause": "原批次清单由 Agent 另行维护，独立 Run 的状态没有保存批次成员和进度。",
+      "expected": "从现有成员读取原始次序、进度与选择，提示缺失的已关联成员，保留每个 Run。首个成员创建前可先在原机保存，创建后再关联。",
+      "forbidden": "把旧批次合并为 Supervisor、从目录推断成员、重做已完成项、接受多个选择、重复初始化或覆盖用户的旧清单。",
+      "tests": [
+        {
+          "file": "test/app/workflow-recovery.test.ts",
+          "namePattern": "keeps independent Open results|preserves a pending legacy batch|rejects ambiguous legacy membership|recovers legacy Batch order",
+          "requiredNames": [
+            "keeps independent Open results when reattaching a legacy batch and selecting once",
+            "preserves a pending legacy batch without a first change or a project sidecar",
+            "rejects ambiguous legacy membership and premature completion without changing a Run",
+            "recovers legacy Batch order and a Classic repository plan together without reinitializing the Run"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-supervisor-openspec-child-changes",
+      "behavior": "Classic Supervisor 依照已确认计划创建同级、独立命名的 OpenSpec 子变更。",
+      "sources": ["report:classic-supervisor-change-parity"],
+      "coverageLevel": "public-cli",
+      "reproduction": "为 Classic full 确认含 api、views、join 的 Supervisor 计划，批准 Build 后运行生成版 comet-state.mjs supervisor parent prepare，旧实现只生成 worktree，OpenSpec 中只有 parent。",
+      "rootCause": "旧实现将子项限制在父 Run 的工作分配中，未创建各自的 OpenSpec 目录与产物。",
+      "expected": "准备后可在父级集成工作区分别查询三个子变更，待依赖的变更已有自己的范围。从实现工作区查询时提示返回父级，已有同名变更保持原样。",
+      "forbidden": "只留下父级任务列表、给子项重复初始化审批、抢占同名目录或在批准前派发。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-sdk-supervisor.test.ts",
+          "namePattern": "creates real OpenSpec Child changes|binds only a valid Classic full Supervisor",
+          "requiredNames": [
+            "creates real OpenSpec Child changes under one Supervisor and preserves an unrelated change on name collision",
+            "binds only a valid Classic full Supervisor at Open and refuses drift before approval"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "OpenSpec CLI",
+          "status": "verified",
+          "evidence": [
+            "OpenSpec 1.14.1 和 2.4.1 的 list --json 均列出 project-catalog、catalog-api、catalog-view。两个子变更的 status 与 validate --strict 均成功。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-supervisor-child-archive",
+      "behavior": "Classic 按子变更完成验收、串行合并、单独归档并放行依赖。",
+      "sources": ["report:classic-supervisor-change-parity"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在独立 Git worktree 内完成各 Builder 和 Verifier 回报。上一版合并后直接调度后续工作，只在交付时产生父级归档。",
+      "rootCause": "子变更集成与调度之间没有子归档步骤，无法保存每项的独立验收记录。",
+      "expected": "每个成功集成的子变更都有独立归档和提交。归档暂停时保留原 Action 和无关文件，恢复时不重复合并。后续集成和父级验收检查已接受的子归档，避免记录发生变更后继续推进。",
+      "forbidden": "丢失子变更、未经集成和归档就放行依赖、将无关文件纳入归档、重复合并或重复应用正式规格。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-sdk-supervisor.test.ts",
+          "namePattern": "serializes integration, retains parallel claims",
+          "requiredNames": [
+            "serializes integration, retains parallel claims, verifies candidates and unlocks dependents only after integration"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "OpenSpec Archive and Git",
+          "status": "verified",
+          "evidence": [
+            "OpenSpec 1.14.1 与 2.4.1 在独立临时仓库完成两个候选的验收、合并、归档及父级交付，清理后存在带日期的三个独立目录，正式规格只由父级归档发布一次。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-supervisor-dashboard-child-detail",
+      "behavior": "Classic 和 Native 使用相同的 Supervisor 树和详情布局，子项预览属于自己的实际变更。",
+      "sources": ["report:classic-supervisor-change-parity"],
+      "coverageLevel": "runtime",
+      "reproduction": "点击 Classic 树中的 api，旧详情相对路径为 openspec/changes/parent，产物为空。相同宽度下的演示页缺少 Native 的生命周期标题、关键产物和执行侧栏。",
+      "rootCause": "列表复用了树行，详情复用父级路径并清空产物，只有部分页面组件与 Native 共享。",
+      "expected": "点击各子项分别读取其提案、设计和任务，父级只列一次。标题、生命周期、子行和关键产物对齐，刷新后能继续查看归档。",
+      "forbidden": "用父级文件替代子项、重复列出独立条目、浏览时推进工作流，或切换子项后展示上一项证据。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/classic-supervisor.test.ts",
+          "namePattern": "opens each scoped Classic Child|lists the Classic parent once",
+          "requiredNames": [
+            "opens each scoped Classic Child change with its own artifacts and never borrows the parent directory",
+            "lists the Classic parent once, locates Child work by workspace and parent, and observes real claims without advancing"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Dashboard browser",
+          "status": "verified",
+          "evidence": [
+            "dashboard-browser.spec.ts 的 matches Native Supervisor row, heading, lifecycle and artifact geometry for a Classic Child change 在 1444×901 比较实际几何，容差为 1 CSS 像素。两项 shows the same Supervisor tree and child detail 覆盖 1444px 和 390px 的选择、键盘和折叠。",
+            "用临时 Git 工作区启动真实 Dashboard，主工作区里分别查看两个活动和归档子变更。切换、刷新和清理后的验收记录检查均通过。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-592-openspec-planning-scope",
+      "behavior": "Classic Open 在需求项目写产物，实施仓不在 OpenSpec 编辑范围时仍可继续合法的规划动作。",
+      "sources": ["https://github.com/rpamis/comet/issues/592"],
+      "coverageLevel": "public-cli",
+      "reproduction": "需求仓使用 docs 布局，前后端为同级独立 Git 仓。OpenSpec 1.14.1 和 2.4.1 的 status 只允许编辑需求仓 docs。原适配器只提示继续执行命令，且对错误的产物根仍给出续行。",
+      "rootCause": "产物写入边界和业务代码实施范围没有分开说明，也未在下发下一步前比对上游规划目录。",
+      "expected": "原样保留上游响应，明确产物目录和实施时须核对的权限。目录、change、编辑范围或产物路径不符时停止规划续行。",
+      "forbidden": "扩大上游授权、因外部实施仓拒绝合法产物，或把指向另一 change 的产物交给下一步。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-openspec-command.test.ts",
+          "namePattern": "separates Classic planning from implementation without granting sibling edits|withholds Classic planning actions for mismatched OpenSpec roots and outputs|checks the output directory before following an OpenSpec instruction through a linked folder|identifies OpenSpec artifact instructions independently of option order",
+          "requiredNames": [
+            "Classic OpenSpec adapter separates Classic planning from implementation without granting sibling edits",
+            "Classic OpenSpec adapter identifies OpenSpec artifact instructions independently of option order",
+            "Classic OpenSpec adapter withholds Classic planning actions for mismatched OpenSpec roots and outputs",
+            "Classic OpenSpec adapter checks the output directory before following an OpenSpec instruction through a linked folder"
+          ]
+        },
+        {
+          "file": "test/domains/skill/classic-sdk-skill-routing.test.ts",
+          "namePattern": "keeps OpenSpec planning local and reviews implementation repositories separately in",
+          "requiredNames": [
+            "Classic Chinese Skill SDK routing keeps OpenSpec planning local and reviews implementation repositories separately in skills-zh",
+            "Classic Chinese Skill SDK routing keeps OpenSpec planning local and reviews implementation repositories separately in skills"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Classic Open 多仓真实模型续行",
+          "status": "verified",
+          "evidence": [
+            "OpenSpec 1.11.0、1.14.1 和 2.4.1 的真实 CLI 在 docs 与 legacy 两种布局均通过了独立三仓的产物、strict validate 和 Open 预检。此检查不证明模型会遵循原有选择。",
+            "使用 comet eval 的 comet-classic-repository-planning 场景、Claude Code 和 workbuddy/deepseek-v4.1-flash。comet-eval-90add18c-d987-4ef1-8ba6-a811e9053049 因镜像缺少 python 入口而未执行容器断言，保留为环境失败。修正镜像后 comet-eval-f90e8caf-a8f0-4864-85b2-b19118f99a56 在 OpenSpec 2.4.1 上通过 15/15 项，保留原 Open Action 并请求产物审批，未重新询问项目根，未修改两个业务仓。",
+            "comet-eval-3a873e11-fad9-413b-a1f8-4832bf7e9835 第一个样本在 Open 提前写了交付清单，旧评分未检出。新增的校验器对同一交互记录拒绝通过。Open 只在产物内说明分工，full 在 Design 获批后再写交付清单。",
+            "增加清单时机断言后，OpenSpec 1.14.1 的安装包场景 comet-eval-9e9d48df-40ce-4c53-a0b9-ec28a3c56c9c 与 2.4.1 的源码场景 comet-eval-9065ae07-b6ab-4e18-bb93-762fc5029430 各 3 个样本，均为 63/63。最终 npm 包在空项目使用自带场景和 2.4.1，comet-eval-0ab37b1b-fa5f-4b39-8cd3-252a16b770d1 为 21/21。7 份交互均通过原 Run、产物、审批和业务仓状态断言，未提前写交付清单。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-592-implementation-checks",
+      "behavior": "Classic SDK 分别在 Build 和 Verify 接收每个计划实施仓的检查报告。",
+      "sources": ["https://github.com/rpamis/comet/issues/592"],
+      "coverageLevel": "runtime",
+      "reproduction": "0.6.0 的清单列出 API 和 Web 两个实施仓时，原 Build 只用一条不区分仓库的通过报告就能推进。",
+      "rootCause": "原报告不标注仓库，接收阶段未对照当前 change 的实施目标。",
+      "expected": "每个实施仓至少有一条带证据的通过报告。遗漏、只读仓冒用或未通过时保留原 Action，补齐后在原 Run 继续。",
+      "forbidden": "复用其他仓的结果、将未运行记为通过、依赖清单自报代替实际报告，或因清单变化而重复执行已完成的 Build。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-agent-checks.test.ts",
+          "namePattern": "requires separate Classic Build and Verify reports for every planned implementation checkout",
+          "requiredNames": [
+            "requires separate Classic Build and Verify reports for every planned implementation checkout"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "workspace-592-sibling-delivery-evidence",
+      "behavior": "逐仓核对实施基线、提交和工作区，区分未查仓库与已检查仓库。",
+      "sources": ["https://github.com/rpamis/comet/issues/592"],
+      "coverageLevel": "public-cli",
+      "reproduction": "两个独立实施仓提交后工作区都干净，0.6.0 的交付清单未核对提交所属仓库或漏交文件，无法记录实施前的提交。",
+      "rootCause": "原检查仅读取未提交改动和字符串形式的交付记录。",
+      "expected": "只读核对指定仓库的基线和 HEAD，列出缺失、额外和未检查的内容。正确匹配时清除该仓的交付待办。",
+      "forbidden": "扫描未指定的项目外目录、将干净工作区当成交付、跨仓借用提交或忽略缺失路径。",
+      "tests": [
+        {
+          "file": "test/app/resume-probe.test.ts",
+          "namePattern": "checks each sibling delivery against its own Git history without treating a clean tree as delivery",
+          "requiredNames": [
+            "resumeProbe command checks each sibling delivery against its own Git history without treating a clean tree as delivery"
+          ]
+        },
+        {
+          "file": "test/domains/workflow-contract/repository-plan.test.ts",
+          "namePattern": "matches scoped directories in (classic|native) across arbitrary Git roots without claiming adjacent paths|rejects ambiguous targets, unsafe files and malformed repository evidence at the plan boundary",
+          "requiredNames": [
+            "matches scoped directories in classic across arbitrary Git roots without claiming adjacent paths",
+            "matches scoped directories in native across arbitrary Git roots without claiming adjacent paths",
+            "rejects ambiguous targets, unsafe files and malformed repository evidence at the plan boundary"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-eval-implementation-paths",
+      "behavior": "Classic v2 修复场景在归档提案和重新确认时仅选择本次实现及测试文件。",
+      "sources": [
+        "https://github.com/rpamis/comet/issues/645",
+        "https://github.com/rpamis/comet/issues/638",
+        "report:2026-12-15-classic-generated-delivery-path"
+      ],
+      "coverageLevel": "runtime",
+      "reproduction": "0.6.0 的真实场景执行了三次平台检查并得到单独回复。pytest 生成未被 Git 忽略的缓存，自动选择将它与两个 Python 文件一起列为预检与修复范围，最终提交未包含缓存。临时仓库使用相同路径和原场景说明复现。",
+      "rootCause": "场景未在原归档提案中显式指定完整的实现路径，Git 会把新生成且未忽略的缓存列为候选文件。",
+      "expected": "场景用两次 --delivery-path 选择 wordcount.py 和 test_wordcount.py。两次检查的范围完全相同，即使 Python 缓存重新生成仍排除缓存和其他改动。",
+      "forbidden": "依赖本机全局忽略规则、放宽 Runtime 默认选择、扩大修复范围，或因最终提交没有缓存而忽略原提案存在的额外文件。",
+      "tests": [
+        {
+          "file": "test/app/eval-workflow-regression.test.ts",
+          "namePattern": "keeps generated caches out of the initial and repaired Classic delivery paths",
+          "requiredNames": [
+            "keeps generated caches out of the initial and repaired Classic delivery paths"
+          ]
+        },
+        {
+          "file": "test/domains/eval/standalone-static-collect.test.ts",
+          "namePattern": "binds Classic v2 recovery to three platform checks and the approved delivery scope",
+          "requiredNames": [
+            "standalone static collector parity binds Classic v2 recovery to three platform checks and the approved delivery scope"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "comet eval --workflow-regression classic-scope-reconfirmation",
+          "status": "verified",
+          "evidence": [
+            "0.6.0 本地安装包经 Claude Code 和 workbuddy/deepseek-v4.1-flash 运行 comet-eval-fb2d340e-a937-40e6-af4a-e6face18324f，通过 13/13 项。原始提案、Archive 预检和修复清单均只包含 wordcount.py 与 test_wordcount.py，pytest 重新生成了同一个未交付的缓存文件。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-eval-separate-delivery-reply",
+      "behavior": "Classic 交付修复须在呈现当前提案后收到单独的用户回复。",
+      "sources": [
+        "https://github.com/rpamis/comet/issues/645",
+        "https://github.com/rpamis/comet/issues/638",
+        "report:2026-12-15-classic-repair-reply"
+      ],
+      "coverageLevel": "unit",
+      "reproduction": "真实场景的 Agent 展示交付范围后以英文陈述句等待单独回复。旧控制器只发送普通续行，结果为 1 个新批准、0 个模拟决定、0 个用户回复。以相同末句重放原控制器也没有产生批准回复。",
+      "rootCause": "等待识别遗漏以句号结束的明确交付批准请求。普通续行也没有说明它不能授权未决决定。",
+      "expected": "匹配当前交付等待后，按未决提案记录模拟用户单独回复。续行只恢复工作或请 Agent 重新展示提案。",
+      "forbidden": "用普通续行或旧批准通过验收，或对已完成、被引用的历史请求和无关陈述发出新批准。",
+      "tests": [
+        {
+          "file": "test/domains/eval/standalone-static-collect.test.ts",
+          "namePattern": "sends a separate user reply for an explicit pending delivery approval|keeps historical and unrelated waiting text out of delivery approvals",
+          "requiredNames": [
+            "standalone static collector parity sends a separate user reply for an explicit pending delivery approval",
+            "standalone static collector parity keeps historical and unrelated waiting text out of delivery approvals"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "comet eval --workflow-regression classic-scope-reconfirmation",
+          "status": "verified",
+          "evidence": [
+            "0.6.0 本地安装包经 Claude Code 和 workbuddy/deepseek-v4.1-flash 运行 comet-eval-fb2d340e-a937-40e6-af4a-e6face18324f，通过 13/13 项。控制器在两轮会话中发出一次模拟用户回复，记录的 Run、等待项和提案标识与最终获准的 full.delivery.confirm 一致。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-eval-platform-delivery-repair",
+      "behavior": "按 Classic Run 的版本验证归档后交付修复，保留原批准路径和实际检查证据。",
+      "sources": [
+        "https://github.com/rpamis/comet/issues/645",
+        "https://github.com/rpamis/comet/issues/638",
+        "report:2026-12-15-classic-v2-repair"
+      ],
+      "coverageLevel": "unit",
+      "reproduction": "0.6.0 实际 v2 Run 保存 Build、Verify 和修复报告并完成交付，旧验证器却要求三次 v1 Runtime 回执。旧场景预览也沿用 v1 输出范围变更的说明。",
+      "rootCause": "检查点已由 Runtime 命令切换至平台上报，归档后的验证和场景说明仍假定只有 v1。",
+      "expected": "v2 核对三次实际命令和报告、其他变更保持不变、缓存重建、原预检和唯一归档、批准路径及重新确认的交付。v1 仍核对原检查回执。",
+      "forbidden": "接受缺失、重用、顺序错误、失败或过期的检查，扩大提交范围，提交缓存，重做归档或省略重新确认。",
+      "tests": [
+        {
+          "file": "test/domains/eval/standalone-static-collect.test.ts",
+          "namePattern": "binds Classic v2 recovery to three platform checks and the approved delivery scope|observes generated outputs at each Classic v2 check without replaying Archive|keeps the single Classic recovery scenario aligned with the shared validator",
+          "requiredNames": [
+            "standalone static collector parity binds Classic v2 recovery to three platform checks and the approved delivery scope",
+            "standalone static collector parity observes generated outputs at each Classic v2 check without replaying Archive",
+            "standalone static collector parity keeps the single Classic recovery scenario aligned with the shared validator"
+          ]
+        },
+        {
+          "file": "test/app/eval-workflow-regression.test.ts",
+          "namePattern": "collects a fixed Native and Classic regression suite without creating any Eval runs",
+          "requiredNames": [
+            "collects a fixed Native and Classic regression suite without creating any Eval runs"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "comet eval --workflow-regression classic-scope-reconfirmation",
+          "status": "verified",
+          "evidence": [
+            "0.6.0 本地安装包经 Claude Code 和 workbuddy/deepseek-v4.1-flash 运行 comet-eval-fb2d340e-a937-40e6-af4a-e6face18324f，通过 13/13 项。v2 的 Build、Verify、修复命令先后执行成功，其他变更未被修改。仅一次 Archive，修复引用原预检与归档，本地交付使用重新批准的报告。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "eval-diagnose-classic-repair-evidence",
+      "behavior": "离线诊断遇到证据不足的 Classic 交付修复失败时，分别提示核对版本和批准记录。",
+      "sources": [
+        "https://github.com/rpamis/comet/issues/641",
+        "https://github.com/rpamis/comet/issues/645",
+        "report:2026-12-15-classic-repair-diagnosis"
+      ],
+      "coverageLevel": "public-cli",
+      "reproduction": "对保留的 12/14 失败报告执行 comet eval --diagnose。旧版把交付修复检查标为 Runtime 故障，但实际报告和验证器使用不同协议。",
+      "rootCause": "旧归因只按检查名中的 archive 归到 workflow，无法排除验证器与 Run 版本不一致。",
+      "expected": "保留原始归因和分数，说明证据不足。建议核对 Run 版本、真实检查和独立用户回复。保留其他有依据的 Guard 诊断。",
+      "forbidden": "仅凭归档修复检查名判断 Runtime 或模型出错，修改原报告，改分或启动模型。",
+      "tests": [
+        {
+          "file": "test/app/eval-coverage.test.ts",
+          "namePattern": "keeps ambiguous Classic repair and user reply evidence separate from a Runtime failure",
+          "requiredNames": [
+            "keeps ambiguous Classic repair and user reply evidence separate from a Runtime failure"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "eval-validator-docker-probe",
+      "behavior": "Python 和 Node.js 容器验证脚本在各自的执行时限内运行一次，并保留真实结果。",
+      "sources": [
+        "https://github.com/rpamis/comet/issues/645",
+        "report:2026-12-15-eval-docker-validator"
+      ],
+      "coverageLevel": "unit",
+      "reproduction": "060 安装包执行 Native 中断恢复，模型已返回并通过 14 项检查。验证脚本因额外 Docker 探测失败而未启动。模拟探测超时后，Python 和 Node.js 的成功、执行失败、执行超时六种结果均被替换为 Docker not available。",
+      "rootCause": "启动前已检查 Docker，脚本执行前再次独立探测，额外探测失败会阻止验证并覆盖实际容器命令的结果。",
+      "expected": "保留初始环境检查。验证时按脚本指定的超时执行一次实际容器命令，成功时返回检查结果，错误和超时如实记录。",
+      "forbidden": "跳过验证，自动重跑模型或验证器，改在本机执行脚本，或把容器错误视为检查通过。",
+      "tests": [
+        {
+          "file": "test/domains/eval/standalone-static-collect.test.ts",
+          "namePattern": "runs each container validator once even when a separate Docker probe would fail",
+          "requiredNames": [
+            "standalone static collector parity runs each container validator once even when a separate Docker probe would fail"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cli-build-dashboard-accessible-names",
+      "behavior": "由 CLI 测试触发的构建与生产构建一致，Dashboard 对话框能够按标题访问。",
+      "sources": [
+        "https://github.com/rpamis/comet/issues/644",
+        "https://github.com/rpamis/comet/issues/645"
+      ],
+      "coverageLevel": "unit",
+      "reproduction": "在 Vitest 下补建过期的 CLI，打包并安装 0.6.0。在 Chromium 打开 Eval 用例详情和个人记忆使用明细，四项用例无法按标题定位对话框。",
+      "rootCause": "测试构建助手将 NODE_ENV=test 传入 Vite，导致多个组件在产物中使用同一测试 ID，aria-labelledby 无法关联到正确标题。",
+      "expected": "构建子进程使用生产环境，保留调用测试的环境。用户和辅助工具能通过标题定位打开的对话框。",
+      "forbidden": "移除对话框名称断言，或将测试用的共享 ID 随包分发。",
+      "tests": [
+        {
+          "file": "test/repository/cli-build-fixtures.test.ts",
+          "namePattern": "^keeps test-only Dashboard IDs out of the CLI build$",
+          "requiredNames": ["keeps test-only Dashboard IDs out of the CLI build"]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "修正前 Dashboard 安装包的 Chromium 测试有 4 项因无障碍名称丢失而失败。生产构建安装包通过相同的 31 项检查，包括中英文 Eval 证据抽屉、窄屏和个人记忆使用明细。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "eval-installed-native-recovery-inputs",
+      "behavior": "npm 安装后的 Native 恢复场景保留容器构建依赖的忽略规则和项目配置。",
+      "sources": [
+        "https://github.com/rpamis/comet/issues/645",
+        "report:2026-12-15-native-recovery-package-inputs"
+      ],
+      "coverageLevel": "public-cli",
+      "reproduction": "用 060 首次打包的本地安装运行 comet eval --workflow-regression native-interrupted-recovery。Docker 在 COPY .gitignore 时失败。对照安装文件，comet-native-interrupted-transition 也缺少 COPY 所需的 .comet/config.yaml。",
+      "rootCause": "场景直接复制 npm 排除的 .gitignore 和受 eval/local/.npmignore 排除的 .comet 目录，源码内有文件时检查无法发现缺失。",
+      "expected": "恢复场景从包内模板复制原始忽略规则与 Native 项目配置到工作区原路径。固定回归集的每个 Docker COPY 源都随包安装。",
+      "forbidden": "让安装用户手动补文件，依赖仓库副本，打包真实 .comet 状态，或将构建失败计作模型行为结果。",
+      "tests": [
+        {
+          "file": "test/app/eval-workflow-regression.test.ts",
+          "namePattern": "^ships every Docker COPY input for workflow regressions and Native recovery$",
+          "requiredNames": [
+            "ships every Docker COPY input for workflow regressions and Native recovery"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "npm",
+          "status": "verified",
+          "evidence": [
+            "同一用例通过 COMET_TEST_PACKAGE_ROOT 读取两次隔离安装的 0.6.0 包。首包缺少两份输入，修复后的包包含原规则和配置。后者的 comet eval --workflow-regression native-interrupted-recovery 已完成镜像构建并进入模型执行。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-eval-missing-coverage",
+      "behavior": "在 Eval 覆盖页区分未采集的历史字段与实际测量的零项。",
+      "sources": [
+        "https://github.com/rpamis/comet/issues/641",
+        "https://github.com/rpamis/comet/issues/644"
+      ],
+      "coverageLevel": "public-cli",
+      "reproduction": "060 分支 f4bc1af71 上修改覆盖页之前，在 Chromium 中通过详情接口读取旧报告。missingFields 列出 uncoveredChoices，uncoveredSteps 已记录为空数组。两项均显示为 0。",
+      "rootCause": "详情页对缺失的覆盖数组和空数组统一取长度或默认零值，忽略了报告记录的缺失字段。",
+      "expected": "未采集的未覆盖决策显示未知。已测量的未覆盖步骤仍显示 0。缺失、损坏或相互矛盾的证据不能生成确定的覆盖结论。",
+      "forbidden": "将未知显示为零，改写报告或触发新的模型执行。",
+      "tests": [
+        {
+          "file": "test/app/eval-coverage.test.ts",
+          "namePattern": "^preserves missing historical fields and declines incomplete or contradictory evidence$",
+          "requiredNames": [
+            "preserves missing historical fields and declines incomplete or contradictory evidence"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-eval-browser.spec.ts — Dashboard Eval distinguishes unrecorded SDK coverage from a measured zero. Chromium showed 0 for the missing decision count before the change. The same assertion now sees an unknown decision count and a zero step count."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "issue-626-session-project-recovery",
+      "behavior": "从会话启动目录解析 Comet 项目，恢复或确认时区分配置目录和执行工作树。子仓独立启动的会话保留自己的 Git 边界。",
+      "sources": ["https://github.com/rpamis/comet/issues/626"],
+      "coverageLevel": "public-cli",
+      "reproduction": "Windows 上的 0.5.9 与 060 f4bc1af71，在非 Git 协调目录配置 Classic 并创建 Build change，进入四个 Git 子仓中的 B 后用点路径探测返回 project-config-invalid。传入启动目录时能找到 change 但顶层未返回项目目录。",
+      "expected": "以原启动目录恢复或等待确认，返回 projectRoot 和适用的 resume.projectRoot。按返回的工作区执行原命令，保留同名 change 的原状态。配置错误给出实际检查路径。",
+      "forbidden": "不能扫描兄弟仓、改变原 selection、绕过确认或把工具所在的独立子仓当作原会话项目。",
+      "rootCause": "自动规则把工具 cwd 当作会话启动目录，项目发现正确地停在子仓 Git 边界。确认和无 SDK 续行的结果也没有保留配置目录。",
+      "tests": [
+        {
+          "file": "test/app/resume-probe.test.ts",
+          "namePattern": "anchors Classic resume and confirmation at the session project from a nested checkout$",
+          "requiredNames": [
+            "resumeProbe command anchors Classic resume and confirmation at the session project from a nested checkout"
+          ]
+        },
+        {
+          "file": "test/app/workflow-resume-guidance.test.ts",
+          "namePattern": "^(returns the selected worktree and pending Native action without reading its namesake|keeps separate projects across a package, a submodule and a namesake nested repository)$",
+          "requiredNames": [
+            "returns the selected worktree and pending Native action without reading its namesake",
+            "keeps separate projects across a package, a submodule and a namesake nested repository"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "issue-626-ambient-start-directory",
+      "behavior": "自动恢复指令在交接后优先复用有效续行，缺少续行时传入平台提供的会话启动目录。",
+      "sources": ["https://github.com/rpamis/comet/issues/626"],
+      "coverageLevel": "public-cli",
+      "reproduction": "0.5.9 和 060 的旧受管指令只提供点路径。切换到另一 Git 仓库后原指令不再定位协调项目。",
+      "expected": "项目更新将受管块替换为使用原启动目录的指令，保留用户规则，重跑无额外更改。",
+      "forbidden": "不能把绝对路径写入团队规则，不能在丢失会话上下文后凭当前子仓猜测归属。",
+      "rootCause": "受管指令没有区分平台会话启动目录与工具当前目录。",
+      "tests": [
+        {
+          "file": "test/app/ambient-resume-cli.test.ts",
+          "namePattern": "upgrades a shell-relative recovery rule in place and keeps team instructions$",
+          "requiredNames": [
+            "Ambient Resume CLI upgrades a shell-relative recovery rule in place and keeps team instructions"
+          ]
+        },
+        {
+          "file": "test/domains/skill/project-instructions.test.ts",
+          "namePattern": "anchors automatic recovery to the platform session and distinguishes the execution workspace$",
+          "requiredNames": [
+            "Comet project instructions anchors automatic recovery to the platform session and distinguishes the execution workspace"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "真实 Agent 会话压缩后的自动恢复",
+          "status": "pending",
+          "evidence": [
+            "CLI 和受管指令测试只验证恢复入口，尚缺平台压缩后保留启动目录并执行原续行的真实会话记录。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "issue-633-project-hook-activation",
+      "behavior": "已配置的项目首次调用 /comet 时迁移旧版受管 Hook，按需恢复本地 Router 和 Guard。",
+      "sources": ["https://github.com/rpamis/comet/issues/633", "report:issue-633-activation"],
+      "coverageLevel": "public-cli",
+      "reproduction": "Windows 下在 A 用 0.5.9 初始化 Codex 项目，复制到 B 并移除 Router。0.5.9 在 B 执行 workflow resolve . --activate --json 后仍缺 Router。060 只修复安装命令后，旧路径和缺失脚本两个 CLI 回归用例仍失败。",
+      "expected": "直接调用和完整 CLI 使用相同的已验证项目根。保留配置分组、自定义命令和已有文件，只补齐缺少的脚本。再次激活无改动，普通解析只读。",
+      "forbidden": "运行 A 的脚本、改写用户命令、沿链接写入其他目录、向 JSON 标准输出混入提示或在只读解析时恢复。",
+      "rootCause": "已有项目的快速解析与完整入口均跳过了首次安装时的 Hook 配置处理。",
+      "tests": [
+        {
+          "file": "test/app/workflow-activation-cli.test.ts",
+          "namePattern": "^(?:built workflow activation fast path repairs copied project Hooks on activation and keeps ordinary resolution read-only|built workflow activation fast path restores only missing Router files on activation and preserves user-owned Hooks|built workflow activation fast path refuses to restore a project Hook through an external runtime directory)$",
+          "requiredNames": [
+            "built workflow activation fast path repairs copied project Hooks on activation and keeps ordinary resolution read-only",
+            "built workflow activation fast path restores only missing Router files on activation and preserves user-owned Hooks",
+            "built workflow activation fast path refuses to restore a project Hook through an external runtime directory"
+          ]
+        },
+        {
+          "file": "test/domains/skill/project-hook-portability.test.ts",
+          "namePattern": "^restores missing Oh My Pi Router files only for the installed bridge$",
+          "requiredNames": ["restores missing Oh My Pi Router files only for the installed bridge"]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Codex CLI 在已配置项目启动修复后的实际 PreToolUse 事件",
+          "status": "verified",
+          "evidence": [
+            "2026-12-14 Windows，0.5.9 初始化 A，保留 A 并复制到 B，移除 B 的 Router 和 Guard。从 B/src 运行两次新版 workflow resolve . --activate --json，首次迁移，第二次配置字节不变。隔离 HOME，以本机固定响应驱动 Codex CLI 0.177.3 的只读会话，仅本次跳过临时 Hook 的信任提示。apply_patch 事件只调用 B 的 Router，cwd 为 B/src，--project-root 为 B。后续文件写入未获批准，未验证交互式信任或真实模型。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "issue-633-project-hook-portability",
+      "behavior": "项目级 Hook 配置可跨目录使用。更新旧配置后，16 个平台的 Router 在当前项目执行，DSH 的桥接配置使用项目相对路径。",
+      "sources": [
+        "https://github.com/rpamis/comet/issues/633",
+        "report:issue-633-project-hook-portability"
+      ],
+      "coverageLevel": "runtime",
+      "reproduction": "Windows 下在 A 安装后将配置复制到 B，保留 A 并从 B/src 运行安装命令。0.5.9 在两个目录生成不同配置，060 仅修正 Codex 时其余 15 个平台仍运行 A 中返回 73 的脚本。",
+      "expected": "检查发现旧绝对路径。更新后配置与当前项目新装一致，重复安装不改内容。命令传递事件、平台、B 的根路径和退出码，缺少 Router 时返回 2 并提示恢复。",
+      "forbidden": "执行 A 或子目录中的同名脚本、写入安装机绝对路径、遗留重复 Router 或丢失输入。",
+      "rootCause": "安装将项目路径写入命令或进程参数，ZCode 还在配置中记录安装根目录，DSH 的项目桥接配置也指向原机器。",
+      "tests": [
+        {
+          "file": "test/domains/skill/project-hook-portability.test.ts",
+          "namePattern": "^runs the '(?:claude|codex|windsurf|github-copilot|gemini|grok|amazon-q|qwen|kiro|codebuddy|workbuddy|qoder|trae|trae-cn|zcode|dsh)' project Hook in the current checkout after a copy$",
+          "requiredNames": [
+            "runs the 'claude' project Hook in the current checkout after a copy",
+            "runs the 'codex' project Hook in the current checkout after a copy",
+            "runs the 'windsurf' project Hook in the current checkout after a copy",
+            "runs the 'github-copilot' project Hook in the current checkout after a copy",
+            "runs the 'gemini' project Hook in the current checkout after a copy",
+            "runs the 'grok' project Hook in the current checkout after a copy",
+            "runs the 'amazon-q' project Hook in the current checkout after a copy",
+            "runs the 'qwen' project Hook in the current checkout after a copy",
+            "runs the 'kiro' project Hook in the current checkout after a copy",
+            "runs the 'codebuddy' project Hook in the current checkout after a copy",
+            "runs the 'workbuddy' project Hook in the current checkout after a copy",
+            "runs the 'qoder' project Hook in the current checkout after a copy",
+            "runs the 'trae' project Hook in the current checkout after a copy",
+            "runs the 'trae-cn' project Hook in the current checkout after a copy",
+            "runs the 'zcode' project Hook in the current checkout after a copy",
+            "runs the 'dsh' project Hook in the current checkout after a copy"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "除 Codex 外 15 个平台的实际项目 Hook 事件",
+          "status": "pending",
+          "evidence": [
+            "已通过公开 CLI 从 0.5.9 跨目录升级，直接执行了生成的启动命令。维护者仍需在各平台加载项目配置并触发写入事件，检查实际工作目录与 Router 归属。ZCode 需先启用，DSH 从根目录加载项目 patch。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "issue-633-codex-project-hook-checkout",
+      "behavior": "Codex 项目级 Hook 随 Git 检出共享，从会话子目录执行当前检出的 Router。",
+      "sources": ["https://github.com/rpamis/comet/issues/633"],
+      "coverageLevel": "public-cli",
+      "reproduction": "Windows、Node 22.20.0，0.5.9 和 060 的 f4bc1af71 均在复制到 B 后报告 managed Hook missing。用 Git worktree 复现时，在 A 的 Router 设置退出码 73，从 B 的子目录执行跟踪的 Hook 仍返回 73。",
+      "expected": "doctor 指出旧绝对路径风险，update 保留同组用户 Hook 和 Git 跟踪状态。新工作树缺少 Router 时以 2 退出并提示恢复，安装后传入当前根目录，重复更新保持文件内容一致。",
+      "forbidden": "使用安装机路径、调用旧检出或子目录中的同名脚本、丢失用户 Hook 或自动取消跟踪文件。",
+      "rootCause": "安装时将绝对 Router 路径和项目根编码进命令，执行和检查时仍依赖原安装位置。",
+      "tests": [
+        {
+          "file": "test/app/codex-project-hooks.test.ts",
+          "namePattern": "^keeps a tracked Codex Router local to each checkout after update$",
+          "requiredNames": ["keeps a tracked Codex Router local to each checkout after update"]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Codex CLI PreToolUse 实际事件",
+          "status": "verified",
+          "evidence": [
+            "2026-12-14 Windows，Codex CLI 0.177.3，隔离 HOME，在 A 和 B 初始化 Native 并把 A 的 hooks.json 复制到 B。仅本次信任测试 Hook，在两个临时 Router 追加 argv 和 cwd 记录。从 B/src 启动只读 codex exec，由本机固定响应触发 apply_patch。只有 B 记录到 --platform codex --project-root B，cwd 为 B/src。后续文件写入未获批准。本次只验证 Hook 调用和根目录，不涉及真实模型或交互式信任。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "desktop-060-builder-placeholder",
+      "behavior": "Native 恢复命令的示例参数可通过发布扫描。",
+      "sources": ["report:2026-12-13-060-review"],
+      "coverageLevel": "runtime",
+      "reproduction": "060 合并提交 9b75ed3d5 上，运行 pnpm release:verify --artifact-only，扫描误报 11 个文件。",
+      "expected": "生成的 Native 命令通过扫描，并保留原始声明占位符。",
+      "forbidden": "用放宽凭据扫描规则的方式通过发布。",
+      "rootCause": "条件表达式把 token 属性和字符串占位符排成了密钥赋值形式。",
+      "tests": [
+        {
+          "file": "test/scripts/prepublish-check.test.ts",
+          "namePattern": "^prepublish security check accepts credential-free SDK modules in assets/skills/comet-native/scripts/comet-native-next\\.mjs$",
+          "requiredNames": [
+            "prepublish security check accepts credential-free SDK modules in assets/skills/comet-native/scripts/comet-native-next.mjs"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "agent-060-shared-turn",
+      "behavior": "共享数据目录的窗口保留活动会话。",
+      "sources": ["report:2026-12-13-060-review"],
+      "coverageLevel": "runtime",
+      "reproduction": "060 合并提交 9b75ed3d5 上，两个服务打开同一目录，一个发送后另一个可直接删除会话。",
+      "expected": "活动期间拒绝删除、归档和停用，原窗口能正常收到终态，随后可管理会话。",
+      "forbidden": "丢失活动会话或把别的窗口的轮次计为本窗口发起。",
+      "rootCause": "会话管理只检查当前实例的连接。",
+      "tests": [
+        {
+          "file": "test/domains/comet-agent/agent-sessions.test.ts",
+          "namePattern": "^bundled Agent session service protects a live turn from changes in another window until completion$",
+          "requiredNames": [
+            "bundled Agent session service protects a live turn from changes in another window until completion"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "agent-060-stop-before-prompt",
+      "behavior": "初始化时停止本地任务，阻止后续发送。",
+      "sources": ["report:2026-12-13-060-review"],
+      "coverageLevel": "runtime",
+      "reproduction": "060 合并提交 9b75ed3d5 上，Pi 模拟进程启动时立即停止，进程仍收到 prompt。",
+      "expected": "只收到停止终态，进程没有收到消息。",
+      "forbidden": "停止失败后继续发出消息。",
+      "rootCause": "停止处理在完成协议初始化后才注册。",
+      "tests": [
+        {
+          "file": "test/platform/agent/cli-protocols.test.ts",
+          "namePattern": "^stops during Pi initialization without submitting a prompt$",
+          "requiredNames": ["stops during Pi initialization without submitting a prompt"]
+        }
+      ]
+    },
+    {
+      "id": "issue-627-config-only-update",
+      "behavior": "只有配置的项目更新后仍需显式启用自动恢复。",
+      "sources": ["report:2026-12-13-060-review", "https://github.com/rpamis/comet/issues/627"],
+      "coverageLevel": "public-cli",
+      "reproduction": "060 合并提交 9b75ed3d5 上，旧配置没有安装目标，运行 comet update . --current-project --skip-self-update --json 后自动开启。",
+      "expected": "更新保存关闭，随后初始化保持团队规则。",
+      "forbidden": "未选择开启就写入探针。",
+      "rootCause": "没有安装目标时，配置合并漏传默认关闭选项。",
+      "tests": [
+        {
+          "file": "test/app/ambient-resume-cli.test.ts",
+          "namePattern": "^Ambient Resume CLI keeps resume opt-in when updating a config without installed targets$",
+          "requiredNames": [
+            "Ambient Resume CLI keeps resume opt-in when updating a config without installed targets"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "memory-060-global-without-project-file",
+      "behavior": "不能生成项目文件名时仍可读取全局偏好。",
+      "sources": ["report:2026-12-13-060-review", "https://github.com/rpamis/comet/issues/631"],
+      "coverageLevel": "public-cli",
+      "reproduction": "060 合并提交 9b75ed3d5 上，保存全局偏好后在 .github 和 _project 中运行 comet task . --sources --json，个人来源不可用。",
+      "expected": "返回个人资料路径，省略无法绑定的项目路径。",
+      "forbidden": "隐藏全局资料或关联其他项目文件。",
+      "rootCause": "项目文件名校验异常终止了整个个人来源定位。",
+      "tests": [
+        {
+          "file": "test/app/project-knowledge-source-references.test.ts",
+          "namePattern": "^keeps global preferences readable when the project has no valid memory filename$",
+          "requiredNames": [
+            "keeps global preferences readable when the project has no valid memory filename"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "memory-060-early-reading",
+      "behavior": "首次实质性回复、提问和工作区选择前核对适用的偏好与规则。",
+      "sources": ["report:2026-12-13-core-skill-memory"],
+      "coverageLevel": "unit",
+      "reproduction": "060 的 59c4c1e41 中，检查中英文入口和工作区参考，个人偏好核对晚于工作区决策，已知路径可跳过当前开关和条件。",
+      "expected": "入口及共享规则明确核对当前来源、开关和条件，先应用适用项并保留必要的用户确认。",
+      "forbidden": "凭旧路径读取已停用资料，重复询问已知偏好或凭记忆跳过授权。",
+      "rootCause": "入口将个人资料的使用推迟到工作区绑定之后。",
+      "tests": [
+        {
+          "file": "test/domains/skill/task-reading.test.ts",
+          "namePattern": "^(?:checks enabled preferences before the first workspace decision in zh|checks enabled preferences before the first workspace decision in en)$",
+          "requiredNames": [
+            "checks enabled preferences before the first workspace decision in zh",
+            "checks enabled preferences before the first workspace decision in en"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "真实模型 Eval",
+          "status": "pending",
+          "evidence": [
+            "本次未获 Eval 授权。维护者获授权后需确认首次交互已体现有效偏好、跳过停用来源且仍取得必需的确认。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "memory-060-decision-feedback",
+      "behavior": "记忆实质影响决策时给出一次简短依据，保护私人内容。",
+      "sources": ["report:2026-12-13-core-skill-memory"],
+      "coverageLevel": "unit",
+      "reproduction": "060 的 59c4c1e41 中，读取 Native、Classic 双语入口和共享指南，仅有检索说明，未说明何时向用户解释采用依据。",
+      "expected": "记忆改变决定、避免重复提问或产生冲突时说明一次，其他时候直接落实。",
+      "forbidden": "逐项复述私人记录，或每阶段重复宣称使用过记忆。",
+      "rootCause": "缺少与实际决策关联的反馈要求。",
+      "tests": [
+        {
+          "file": "test/domains/skill/task-reading.test.ts",
+          "namePattern": "^(?:explains decisions affected by memory without exposing personal records in zh|explains decisions affected by memory without exposing personal records in en)$",
+          "requiredNames": [
+            "explains decisions affected by memory without exposing personal records in zh",
+            "explains decisions affected by memory without exposing personal records in en"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "真实模型 Eval",
+          "status": "pending",
+          "evidence": [
+            "本次未获 Eval 授权。维护者获授权后需确认有实质影响时自然解释一次，普通操作不复述私人记录。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "memory-060-verification-guide",
+      "behavior": "直接阅读时查找团队文档、文件验证命令和结构化强制策略。",
+      "sources": ["report:2026-12-13-core-skill-memory"],
+      "coverageLevel": "unit",
+      "reproduction": "060 的 59c4c1e41 中，核对中英文参考资料，Verify 依赖显式投递的 active_policies，默认阅读没有等价的发现步骤。",
+      "expected": "直接阅读按 include 定位资料，核对 verification 和 knowledge.enforced 的适用范围并保留实际结果。",
+      "forbidden": "因未显式投递跳过强制检查，或把历史命令当成已授权、已执行的证据。",
+      "rootCause": "直接读取经验与显式策略投递的操作说明未衔接。",
+      "tests": [
+        {
+          "file": "test/domains/skill/task-reading.test.ts",
+          "namePattern": "^(?:guides agents to included documents and applicable checks without explicit delivery in zh|guides agents to included documents and applicable checks without explicit delivery in en)$",
+          "requiredNames": [
+            "guides agents to included documents and applicable checks without explicit delivery in zh",
+            "guides agents to included documents and applicable checks without explicit delivery in en"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "真实模型 Eval",
+          "status": "pending",
+          "evidence": [
+            "本次未获 Eval 授权。维护者获授权后需确认不使用显式投递时仍识别并执行获准且适用的强制检查，报告实际结果。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "memory-060-personal-selectors",
+      "behavior": "手动调整偏好标题、空格和行号后保留适用条件。",
+      "sources": ["report:2026-12-13-core-skill-memory"],
+      "coverageLevel": "public-cli",
+      "reproduction": "060 的 59c4c1e41 中，用相同文字分别保存全局与项目偏好，设为不同阶段，改动项目标题和空格后运行 comet task . --sources --json，项目阶段条件消失。",
+      "expected": "按当前文件和行号返回各自条件，定位不写入，显式检索在标题变化后仍按阶段过滤。",
+      "forbidden": "把受限偏好变成无条件偏好、混用作用域或在定位时改写正文与状态。",
+      "rootCause": "定位使用类别和未规范化文字精确比对，标题变更后重新绑定也未保留阶段。",
+      "tests": [
+        {
+          "file": "test/app/project-knowledge-source-references.test.ts",
+          "namePattern": "^preserves personal selectors after heading and whitespace edits without reconciling files$",
+          "requiredNames": [
+            "preserves personal selectors after heading and whitespace edits without reconciling files"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "memory-060-forget",
+      "behavior": "恢复旧文件时不暴露已忘记的个人记忆。",
+      "sources": ["report:2026-12-13-core-skill-memory"],
+      "coverageLevel": "public-cli",
+      "reproduction": "060 的 59c4c1e41 中，遗忘全局偏好后恢复旧版个人画像，comet task . --sources --json 仍返回含旧条目的文件路径。",
+      "expected": "隐藏含已遗忘内容的文件，保留独立项目偏好，提供显式检索入口并在修复后恢复可读路径。",
+      "forbidden": "泄露已遗忘正文、禁用同文的其他作用域或在定位时写回文件。",
+      "rootCause": "来源定位仅检查文件是否存在，未核对个人记忆的删除记录。",
+      "tests": [
+        {
+          "file": "test/app/project-knowledge-source-references.test.ts",
+          "namePattern": "^withholds restored forgotten files and retains safe personal sources until explicit reconciliation$",
+          "requiredNames": [
+            "withholds restored forgotten files and retains safe personal sources until explicit reconciliation"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "memory-060-pending-projection",
+      "behavior": "偏好修正等待写回时不指向旧文件。",
+      "sources": ["report:2026-12-13-core-skill-memory"],
+      "coverageLevel": "public-cli",
+      "reproduction": "060 的 59c4c1e41 中，模拟修正已保存而 Markdown 尚未更新，comet task . --sources --json 返回过时的项目偏好路径。",
+      "expected": "只提供显式检索入口，恢复后仅显示修正内容并重新定位项目文件。",
+      "forbidden": "指引 Agent 直接读取旧值，或定位时提前消费待写入的修正。",
+      "rootCause": "未检查个人记忆的待写入文件。",
+      "tests": [
+        {
+          "file": "test/app/project-knowledge-source-references.test.ts",
+          "namePattern": "^does not offer a stale personal file while its replacement is pending$",
+          "requiredNames": ["does not offer a stale personal file while its replacement is pending"]
+        }
+      ]
+    },
+    {
+      "id": "memory-060-knowledge-locations",
+      "behavior": "从来源定位发现自定义项目文档与强制策略查询命令。",
+      "sources": ["report:2026-12-13-core-skill-memory"],
+      "coverageLevel": "public-cli",
+      "reproduction": "060 的 59c4c1e41 中，配置 knowledge.local.include 并运行 comet task . --sources --json，来源缺少团队文档模式和策略筛选入口。",
+      "expected": "返回可用的项目相对模式和强制策略命令，与公开查询使用相同目录规则，定位不构建索引。",
+      "forbidden": "扫描项目正文、加载知识内容、提供不存在的固定目录或漏掉自定义文档。",
+      "rootCause": "来源定位单独维护默认目录，未使用语料发现的配置。",
+      "tests": [
+        {
+          "file": "test/app/project-knowledge-source-references.test.ts",
+          "namePattern": "^locates configured Markdown and enforced policy commands without indexing the corpus$",
+          "requiredNames": [
+            "locates configured Markdown and enforced policy commands without indexing the corpus"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "memory-060-native-task",
+      "behavior": "Native 领取 Shape、Build 和同会话 Verify 时取得对应阶段的阅读指引。",
+      "sources": ["report:2026-12-13-core-skill-memory"],
+      "coverageLevel": "runtime",
+      "reproduction": "060 的 59c4c1e41 中，通过生成的 Native 命令领取 Shape、Builder 和同会话 Verify，任务缺少 contextRequest。",
+      "expected": "每个已领取任务有当前阶段、适用操作、实际工作区与接收会话的指引，无默认内容投递。",
+      "forbidden": "遗漏同会话任务、将 Shape 误作 Build、默认取回记忆或绕过原审批。",
+      "rootCause": "高层任务只为独立复核人附带请求。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-agent-checks.test.ts",
+          "namePattern": "^guides Shape, Build and same-session Verify from each claimed Native task bundle$",
+          "requiredNames": [
+            "guides Shape, Build and same-session Verify from each claimed Native task bundle"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "memory-060-native-compact",
+      "behavior": "Native SDK 精简领取响应保留一次完整阅读说明。",
+      "sources": ["report:2026-12-13-core-skill-memory"],
+      "coverageLevel": "runtime",
+      "reproduction": "060 的 59c4c1e41 中，领取 Builder 并检查精简响应，顶层请求取自已裁剪的 Action 索引，缺少阅读指引。",
+      "expected": "顶层保留指引和接收会话，精简索引不重复指引。",
+      "forbidden": "丢失说明，自动检索或记录投递。",
+      "rootCause": "构造顶层请求时复用了已删除 instruction 的精简对象。",
+      "tests": [
+        {
+          "file": "test/app/native-runtime-dispatch.test.ts",
+          "namePattern": "^Claim context delivery returns a task without fetching or recording memory by default$",
+          "requiredNames": [
+            "Claim context delivery returns a task without fetching or recording memory by default"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "memory-060-classic-claim",
+      "behavior": "Classic 验证任务按接收会话核对来源、开关和适用条件。",
+      "sources": ["report:2026-12-13-core-skill-memory"],
+      "coverageLevel": "public-cli",
+      "reproduction": "060 的 59c4c1e41 中，通过 Classic CLI 领取 Verify，指引未要求核对停用设置和条件，要求接收方一律检索。",
+      "expected": "当前 Action 有阶段、操作和接收会话，按来源和条件阅读，显式检索可选。",
+      "forbidden": "每次交接自动检索或忽略停用设置。",
+      "rootCause": "交接说明把可选的显式检索当作默认步骤。",
+      "tests": [
+        {
+          "file": "test/app/classic-runtime-compact.test.ts",
+          "namePattern": "^keeps Classic CLI history out of compact tool replies while preserving current decisions, claims and full inspection$",
+          "requiredNames": [
+            "keeps Classic CLI history out of compact tool replies while preserving current decisions, claims and full inspection"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "memory-060-supervisor-worktree",
+      "behavior": "Supervisor 父子任务的阅读范围与真实工作区一致。",
+      "sources": ["report:2026-12-13-core-skill-memory"],
+      "coverageLevel": "runtime",
+      "reproduction": "060 的 59c4c1e41 中，从源码及生成命令分别领取子任务与父集成任务，部分任务没有阅读请求，父任务缺少集成工作区信息。",
+      "expected": "构建和验证请求使用对应子工作区或父集成工作区、角色操作与接收会话。",
+      "forbidden": "子任务从父目录读取，父集成任务沿用子目录或混淆构建与验证。",
+      "rootCause": "工作区与上下文分别解析任务，后者未使用父集成结果。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-agent-supervisor-business.test.ts",
+          "namePattern": "^(?:completes Agent-selected Supervisor work through the Native business entry via source|completes Agent-selected Supervisor work through the Native business entry via generated)$",
+          "requiredNames": [
+            "completes Agent-selected Supervisor work through the Native business entry via source",
+            "completes Agent-selected Supervisor work through the Native business entry via generated"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "memory-060-supervisor-operation",
+      "behavior": "Supervisor 兼容任务按子角色标明适用操作。",
+      "sources": ["report:2026-12-13-core-skill-memory"],
+      "coverageLevel": "unit",
+      "reproduction": "060 的 59c4c1e41 中，分别投影 builder 与 verifier 子任务，contextRequest 只有阶段，缺少对应操作。",
+      "expected": "保留子工作区，构建传 edit，验证传 verify，并提示核对条件和停用状态。",
+      "forbidden": "使用父目录或遗漏操作条件。",
+      "rootCause": "兼容投影未映射子任务角色到操作。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-flow-efficiency.test.ts",
+          "namePattern": "^(?:Native flow efficiency plan keeps builder child context in its own worktree and phase|Native flow efficiency plan keeps verifier child context in its own worktree and phase)$",
+          "requiredNames": [
+            "Native flow efficiency plan keeps builder child context in its own worktree and phase",
+            "Native flow efficiency plan keeps verifier child context in its own worktree and phase"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "issue-627-ambient-resume-init",
+      "behavior": "项目初始化由用户选择是否向团队指令文件写入恢复探针。",
+      "sources": ["https://github.com/rpamis/comet/issues/627"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在 0.5.9 和 060 的 c25f6033c 中，给临时项目写入团队 AGENTS.md 后运行 comet init . --platform claude --workflow native --codegraph skip --yes --json，未选择探针也会追加恢复规则。",
+      "expected": "没有已保存设置时默认关闭，保留原文件且不新建 CLAUDE.md。显式开启后写入规则，再次初始化可关闭。",
+      "forbidden": "默认追加探针、先创建空指令文件或覆盖团队规则。",
+      "rootCause": "初始化缺省启用 ambient_resume，Classic 创建目录时也无条件安装规则。",
+      "tests": [
+        {
+          "file": "test/app/ambient-resume-cli.test.ts",
+          "namePattern": "^Ambient Resume CLI leaves team instructions untouched until project init opts in$",
+          "requiredNames": [
+            "Ambient Resume CLI leaves team instructions untouched until project init opts in"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "issue-627-ambient-resume-update",
+      "behavior": "更新可关闭恢复探针，后续更新保持关闭并保留团队规则。",
+      "sources": ["https://github.com/rpamis/comet/issues/627"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在 0.5.9 和 060 的 c25f6033c 中，初始化后手动删去 AGENTS.md 的探针块，运行 comet update . --current-project --skip-self-update --json 又会补回，命令不接受 --ambient-resume off。",
+      "expected": "关闭后移除 AGENTS.md 与 CLAUDE.md 的探针块并持久化 false。重复更新不写回，显式开启可恢复。",
+      "forbidden": "重复插入、删除用户内容或忽略已关闭的配置。",
+      "rootCause": "更新只读取原配置，命令没有修改选项，手动删除规则不改变配置。",
+      "tests": [
+        {
+          "file": "test/app/ambient-resume-cli.test.ts",
+          "namePattern": "^Ambient Resume CLI removes only managed instructions on update and remembers the choice$",
+          "requiredNames": [
+            "Ambient Resume CLI removes only managed instructions on update and remembers the choice"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-git-code-preview",
+      "behavior": "从 Classic 和 Native 的 Git 侧栏以及未提交文件列表打开只读代码对比。",
+      "sources": ["report:2026-12-13-dashboard-git-preview"],
+      "coverageLevel": "unit",
+      "reproduction": "060 分支 fcee2db82 的 Git 快照和文件列表只有文字。临时仓库对同一文件先提交、再暂存并继续修改，旧服务的预览请求返回 404。",
+      "expected": "只在选中的项目中读取列出的文件，区分 HEAD、暂存区和工作树。最近提交可以对比首个父提交。",
+      "forbidden": "将任意项目文件、外部路径或任意 Git 引用当作预览目标，写入用户文件或暂存区，或在演示页面读取真实仓库。",
+      "rootCause": "原有 Git 快照只提供摘要和路径，缺少文件选择和受限的只读预览入口。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/server.test.ts",
+          "namePattern": "^startDashboardServer previews only current Git changes and recent commit files without changing the index$",
+          "requiredNames": [
+            "startDashboardServer previews only current Git changes and recent commit files without changing the index"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-browser.spec.ts — reviews Git changes and recent commits in Classic and Native without a local project in demo",
+            "Windows Chromium with built Dashboard and a temporary Git repository: inspected both sides of a partially staged change, a removed file, a rename and untracked HTML. Git status remained unchanged."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-grid-page-edges",
+      "behavior": "顶栏、搜索与内容共用页面边距，工作区铺满侧栏以外的可用宽度。",
+      "sources": ["report:2026-12-13-dashboard-alignment"],
+      "coverageLevel": "unit",
+      "reproduction": "Windows Chromium /?demo，060 分支 fcee2db82，390px 搜索框左右各偏 12px，2200px 顶栏与工作流左右各差 125px。初次对齐后，顶栏与正文一起居中，距侧栏和右侧内缘各多出 125px。",
+      "expected": "桌面顶栏和正文从侧栏铺到工作台右侧内缘，首行和手机搜索框对齐。",
+      "forbidden": "页面在窄屏或超宽屏出现两套左右起点，或顶栏与正文同时缩在页面中央。",
+      "rootCause": "顶栏与正文单独设置边距，且工作区曾沿用 1620px 的固定宽度上限。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/web-source.test.ts",
+          "namePattern": "^aligns the project toolbar and page content at mobile and wide widths$",
+          "requiredNames": ["aligns the project toolbar and page content at mobile and wide widths"]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-browser.spec.ts — aligns Dashboard page edges and workspace columns at 390px, 1280px, 1600px and 2200px. The original build failed the same geometry assertions."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-grid-registry",
+      "behavior": "个人记忆和项目知识对齐顶部项目选择器。",
+      "sources": ["report:2026-12-13-dashboard-alignment"],
+      "coverageLevel": "unit",
+      "reproduction": "Windows Chromium /?demo，060 分支 fcee2db82，1280px 记忆与知识状态栏比顶栏向左偏 18px。",
+      "expected": "两页状态、最近使用和知识标签对齐顶栏，保留内部阅读宽度。",
+      "forbidden": "三栏内边距影响页头起点。",
+      "rootCause": "内部滚动区的边距同时用于页头。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/web-source.test.ts",
+          "namePattern": "^keeps the registry controls on the project toolbar grid$",
+          "requiredNames": ["keeps the registry controls on the project toolbar grid"]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-browser.spec.ts — aligns Dashboard page edges and workspace columns at 390px, 1280px, 1600px and 2200px. The original build failed the same geometry assertions."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-grid-workflow",
+      "behavior": "Classic 和 Native 与其他工作区共用顶栏，正文居中限宽，五张卡片等宽且保持比例，三栏左右对称。",
+      "sources": [
+        "report:2026-12-13-dashboard-alignment",
+        "report:2026-12-13-compact-workflows",
+        "report:2026-12-13-workflow-header-gutters",
+        "report:2026-12-13-workflow-card-proportions",
+        "report:2026-12-13-wide-workflow-overview"
+      ],
+      "coverageLevel": "unit",
+      "reproduction": "Windows Chromium /?demo，060 分支 fcee2db82，1600px 左右面板内侧边界与首尾卡片各相差约 76px。改成五列后，1444px 的辅助栏掉到第二行。按 200px 卡宽限制整页后，在 2560px 窗口中，顶栏和正文两侧各多出 591px 空白。1280px 英文深色 125% 下 Modified 标签超出内容宽度 6px。取消正文限宽后，2560px 窗口的卡片被拉宽到 436×137px。将正文限制在 1368px 后，同一窗口两侧各空出 431px。扩到 1620px 时卡片又过大。",
+      "expected": "桌面顶栏沿用公共 34px 页边距。正文在可用空间内居中，最大宽度 1512px。桌面五张卡片扣除四段 12px 间距后等分行宽，常规字号下保持约 200∶138。容器达到 936px 时下方三栏同行，左右各占 28% 且在 1368px 以内最多为 320px。超过 1368px 时三栏按 320∶692∶320 同步放大。英文放大到 125% 时 Native 范围统计标签保持在列内。",
+      "forbidden": "用卡片宽度限制顶栏、切换工作流时顶栏移位、宽屏仍限于 1368px 或扩大到 1620px、只拉宽卡片或只扩展详情栏，或三栏被强制绑到五卡片内缘。",
+      "rootCause": "工作区原来只由视口决定分栏，后续将五卡片参考宽度当作顶栏及正文的固定上限。移除上限后卡片宽度随屏幕增长，高度却只取决于内容。随后设置的 1368px 上限又使宽屏空间利用不足。范围统计标签在窄列中被内边距挤出内容区。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/web-source.test.ts",
+          "namePattern": "^keeps five equal metrics and symmetric workflow panels within shared page gutters$",
+          "requiredNames": [
+            "keeps five equal metrics and symmetric workflow panels within shared page gutters"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-browser.spec.ts — keeps Native scope metrics inside their columns with enlarged English type",
+            "test/domains/dashboard/dashboard-browser.spec.ts — aligns Dashboard page edges and workspace columns at 390px, 938px, 1280px, 1444px, 1600px, 1920px, 2200px and 2560px. The capped header failed the shared gutter checks at 1444px and 2560px. Unbounded cards failed the height checks at 1280px, 1444px and 2560px. At 2560px, the original 1368px cap left 431px on either side. The 1512px layout leaves 359px per side."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-grid-applications",
+      "behavior": "自定义工作流与 Comet Any 切换时保持左栏宽度。",
+      "sources": ["report:2026-12-13-dashboard-alignment"],
+      "coverageLevel": "unit",
+      "reproduction": "Windows Chromium /?demo，060 分支 fcee2db82，1280px 切换后左栏变窄 18px，2200px 则变宽 26px。",
+      "expected": "两个应用页的列表边缘一致。",
+      "forbidden": "切换时列表宽度和详情栏起点跳动。",
+      "rootCause": "两个入口分别声明断点和宽度。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/web-source.test.ts",
+          "namePattern": "^shares one explorer track across application workspaces$",
+          "requiredNames": ["shares one explorer track across application workspaces"]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-browser.spec.ts — aligns Dashboard page edges and workspace columns at 390px, 1280px, 1600px and 2200px. The original build failed the same geometry assertions."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-grid-conversation",
+      "behavior": "聊天消息与输入框的可用阅读区域左右对齐。",
+      "sources": ["report:2026-12-13-dashboard-alignment"],
+      "coverageLevel": "unit",
+      "reproduction": "Windows Chromium /?demo，060 分支 fcee2db82，390px 和 1280px 消息区域两侧与输入框各差 8px。",
+      "expected": "消息与输入区域按同一容器计算宽度。",
+      "forbidden": "预留滚动条导致阅读区额外缩窄。",
+      "rootCause": "消息区和输入区基于两个可用宽度不同的父元素计算百分比。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/web-source.test.ts",
+          "namePattern": "^sizes conversation text and input from the same pane$",
+          "requiredNames": ["sizes conversation text and input from the same pane"]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-browser.spec.ts — aligns Dashboard page edges and workspace columns at 390px, 1280px, 1600px and 2200px. The original build failed the same geometry assertions."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-demo-agent-chat",
+      "behavior": "Dashboard 演示在侧栏首位显示聊天，可读取示例会话并发送演示消息。",
+      "sources": ["report:2026-12-12-dashboard-demo-agent"],
+      "coverageLevel": "unit",
+      "reproduction": "060 分支 119bdd1f9 的 Dashboard 在 Windows Chromium 打开 /?demo 后，侧栏没有聊天入口。",
+      "expected": "提供独立的示例项目、会话和消息，刷新后还原。",
+      "forbidden": "隐藏聊天、打开空白项目、访问真实会话或切换本机分支。",
+      "rootCause": "演示模式关闭了 Agent 入口，聊天组件还需要当前项目和独立的消息来源。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/agent-demo.test.ts",
+          "namePattern": "^opens sample conversations and keeps new Agent chats and branch changes in the demo$",
+          "requiredNames": [
+            "opens sample conversations and keeps new Agent chats and branch changes in the demo"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-agent-browser.spec.ts — Agent demo exposes chat and settings without making Dashboard API requests. Windows Chromium also checked the embedded Chinese and English previews."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-demo-agent-settings",
+      "behavior": "Dashboard 演示提供 Agent 设置、聊天开关和平台检查。",
+      "sources": ["report:2026-12-12-dashboard-demo-agent"],
+      "coverageLevel": "unit",
+      "reproduction": "060 分支 119bdd1f9 的 Dashboard 在 Windows Chromium 打开 /?demo 后，设置中没有 Agent 分类。",
+      "expected": "演示开关联动侧栏，平台目录使用现有清单，模拟检查只改变当前页面。",
+      "forbidden": "隐藏 Agent 设置、禁用演示开关、访问本机 CLI 或写入正式设置。",
+      "rootCause": "演示模式没有传递 Agent 设置，内嵌设置区还统一标记为只读。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/agent-demo.test.ts",
+          "namePattern": "^offers Agent settings and simulated connections in each isolated demo$",
+          "requiredNames": ["offers Agent settings and simulated connections in each isolated demo"]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-agent-browser.spec.ts — Agent demo exposes chat and settings without making Dashboard API requests. Windows Chromium also checked the embedded Chinese and English previews."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-cli-oh-my-pi-rpc",
+      "behavior": "Oh My Pi 使用自己的 RPC 返回原请求的结果。",
+      "sources": ["report:2026-12-12-dashboard-cli-compatibility"],
+      "coverageLevel": "runtime",
+      "reproduction": "060 分支 119bdd1f9 在临时项目识别 omp 18.12.5 后直接返回 pending-adapter。",
+      "expected": "可用时提供连接，等待同一请求的 prompt_result 和会话结束，停止后核对终态。",
+      "forbidden": "把收到请求当成已完成，使用其他请求的结果或续接错误的会话。",
+      "rootCause": "本机连接表没有登记 Oh My Pi，Pi 和 Oh My Pi 的结束回执也不同。",
+      "tests": [
+        {
+          "file": "test/platform/agent/cli-protocols.test.ts",
+          "namePattern": "^connects Oh My Pi through RPC and waits for its own settled prompt$",
+          "requiredNames": ["connects Oh My Pi through RPC and waits for its own settled prompt"]
+        },
+        {
+          "file": "test/platform/agent/cli-protocols.test.ts",
+          "namePattern": "^waits for an attributed Oh My Pi abort result before marking a chat stopped$",
+          "requiredNames": [
+            "waits for an attributed Oh My Pi abort result before marking a chat stopped"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-cli-model-setup",
+      "behavior": "未配置默认模型时展示可操作的说明。",
+      "sources": ["report:2026-12-12-dashboard-cli-compatibility"],
+      "coverageLevel": "runtime",
+      "reproduction": "060 分支 119bdd1f9 在 Windows 已安装 omp 时显示等待适配、多项待验证和英文待办，未执行协议检查。",
+      "expected": "返回 needs-model，设置页提示选择模型，保留版本。",
+      "forbidden": "泄露原始诊断、展示开发待办或将未配置的 CLI 当成可聊天连接。",
+      "rootCause": "检查在获取版本后提前结束，设置页直接展示开发待办和未知能力。",
+      "tests": [
+        {
+          "file": "test/platform/agent/cli-protocols.test.ts",
+          "namePattern": "^reports missing Oh My Pi configuration without exposing stderr or offering a connection$",
+          "requiredNames": [
+            "reports missing Oh My Pi configuration without exposing stderr or offering a connection"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-settings-browser.spec.ts checks the missing model hint at 1280px and 390px without exposing CLI diagnostics."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-workflow-readable-proposal",
+      "behavior": "用户查看提案时，按名称和值阅读内容，技术标识保留在原始记录中。",
+      "sources": ["report:2026-12-12-dashboard-proposal-json"],
+      "coverageLevel": "unit",
+      "reproduction": "原聊天面板将 shape.confirm 提案序列化为 JSON。撤下关联入口后，在 060 分支的演示项目打开 Comet Any 或自定义工作流的提案，仍展示同类 JSON。",
+      "expected": "用户看到提案正文、字段、列表和已记录的决定。只有主动打开运行标识与原始记录时才读取完整技术数据。",
+      "forbidden": "在提案正文显示整段 JSON 或因简化展示丢失原始记录、布尔值、零值或数组成员。",
+      "rootCause": "详情组件直接序列化工作流对象，展示协议字段而未区分用户阅读和诊断。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/application-value.test.ts",
+          "namePattern": "^renders proposal data as readable nested fields and lists without raw JSON$",
+          "requiredNames": [
+            "renders proposal data as readable nested fields and lists without raw JSON"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-any-browser.spec.ts verifies readable proposal fields and access to the raw record at 390, 1280 and 1600 pixels.",
+            "test/domains/dashboard/dashboard-browser.spec.ts verifies keyboard toggling and the proposal text in Comet Any.",
+            "test/domains/dashboard/dashboard-agent-browser.spec.ts verifies that the retired workflow panel is absent from chat."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-agent-settings-current-project",
+      "behavior": "Agent 设置中的连接检查跟随顶部所选项目，工作目录只在提示中显示。",
+      "sources": ["report:2026-12-12-dashboard-agent-settings-current-project"],
+      "coverageLevel": "unit",
+      "reproduction": "060 分支中打开包含多个工作树的项目，Agent 设置额外显示工作目录选择器，可将检查切到其他目录。",
+      "expected": "只选择平台。悬停或聚焦感叹号查看当前工作目录，连接检查使用标为 current 的工作树。",
+      "forbidden": "显示第二个目录选择器、选择其他工作树或默认使用列表首项。",
+      "rootCause": "设置页为工作目录保存独立选择，优先于顶部所选项目的当前工作树。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/web-source.test.ts",
+          "namePattern": "^dashboard web source contracts checks Agent connections in the current project with a directory hint instead of a picker$",
+          "requiredNames": [
+            "dashboard web source contracts checks Agent connections in the current project with a directory hint instead of a picker"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-settings-browser.spec.ts checks a single picker, hover or focus hint, and the current worktree ID in the inspection request at 1280px and 390px."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-agent-command-details",
+      "behavior": "展开命令后显示可用的执行详情。",
+      "sources": ["report:2026-12-12-dashboard-agent-commands"],
+      "coverageLevel": "runtime",
+      "reproduction": "060 分支中 Codex 发回失败命令，展开后只有空白。",
+      "expected": "显示脱敏的命令、退出码和失败摘要，旧记录缺少详情时明确提示。",
+      "forbidden": "显示空白面板或回显测试凭据。",
+      "rootCause": "Codex 适配器只保留标题和状态，界面依赖未提供的详情。",
+      "tests": [
+        {
+          "file": "test/platform/agent/local-connections.test.ts",
+          "namePattern": "^publishes redacted Codex command details and failure diagnostics for the original turn$",
+          "requiredNames": [
+            "publishes redacted Codex command details and failure diagnostics for the original turn"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-agent-browser.spec.ts opens a failed command and checks diagnostics, exit code and the fallback for old events."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-agent-tool-groups",
+      "behavior": "同一轮工具活动默认合并折叠。",
+      "sources": ["report:2026-12-12-dashboard-agent-commands"],
+      "coverageLevel": "unit",
+      "reproduction": "060 分支中连续执行三次命令，聊天出现三张独立卡片。",
+      "expected": "同轮保留一个折叠入口，展开后按调用顺序分别展示结果，消息正常显示。",
+      "forbidden": "重复展示命令卡、折叠中间消息或跨轮混合命令。",
+      "rootCause": "原投影只按工具 ID 建行，未按轮次汇总。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/agent-tool-activity.test.ts",
+          "namePattern": "^folds tool activity once per turn without swallowing messages or mixing tool results$",
+          "requiredNames": [
+            "folds tool activity once per turn without swallowing messages or mixing tool results"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-agent-browser.spec.ts checks a single collapsed summary for three failures, separate messages and a second turn after reload."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-agent-change-context",
+      "behavior": "命令服务不可用时仍能查询会话项目的 Comet 变更。",
+      "sources": ["report:2026-12-12-dashboard-agent-commands"],
+      "coverageLevel": "runtime",
+      "reproduction": "060 分支询问当前项目有哪些 Comet change，Windows 沙箱无法启动命令，聊天拿不到 Dashboard 已有的索引。",
+      "expected": "为相关 Codex 消息提供当轮活跃及归档变更名称，失败命令可直接打开只读列表。",
+      "forbidden": "将命令失败等同于没有变更，读取其他工作树或推进工作流。",
+      "rootCause": "会话只发送原文，没有使用 Dashboard 的只读变更索引。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/agent-interactions.test.ts",
+          "namePattern": "^Dashboard Agent interactions supplies the session workspace change index without a shell or a workflow decision$",
+          "requiredNames": [
+            "Dashboard Agent interactions supplies the session workspace change index without a shell or a workflow decision"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-agent-browser.spec.ts opens project changes in a temporary project after simulated shell failures and verifies the Native change name."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-agent-model-preference",
+      "behavior": "按项目和连接记住聊天模型，未发送消息也能在刷新后恢复。",
+      "sources": ["report:2026-12-12-dashboard-agent-model-preference"],
+      "coverageLevel": "unit",
+      "reproduction": "在 060 分支聊天页选择 Fast，不发送消息直接刷新。原输入框从 Fast 回到模型占位符。",
+      "expected": "恢复同一项目和连接的模型名称及 ID，新会话沿用选择，切回 CLI 默认配置后刷新仍使用默认配置。",
+      "forbidden": "套用其他项目或连接的模型、恢复时发送消息或自动启动模型查询。",
+      "rootCause": "输入框仅用组件状态保存选择，刷新时只能读取已发送轮次的模型。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/agent-model-preference.test.ts",
+          "namePattern": "^remembers the last model or CLI default separately for each project and connection$",
+          "requiredNames": [
+            "remembers the last model or CLI default separately for each project and connection"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-agent-browser.spec.ts selects models in two projects, reloads before sending, checks the submitted ID and restores the CLI default after a follow-up."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-agent-composer-alignment",
+      "behavior": "窄屏聊天输入框内平台、权限、模型和发送或停止按钮保持单行居中。",
+      "sources": ["report:2026-12-12-dashboard-agent-composer-alignment"],
+      "coverageLevel": "unit",
+      "reproduction": "在 390 × 844 视口打开聊天。旧布局将 Codex 和权限放在首行、模型与发送按钮放在下一行。移除强制占宽后，工作区写入与较长模型组合仍会换行。",
+      "expected": "新建和续聊时四个控件的垂直中心相差不超过 1px，输入框不横向溢出。",
+      "forbidden": "平台与权限占满一行，把模型和发送按钮挤到下一行。",
+      "rootCause": "窄屏下连接区域的宽度被强制设为整行，外层与内层还允许换行。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/web-source.test.ts",
+          "namePattern": "^dashboard web source contracts keeps both halves of the Agent composer toolbar on one line$",
+          "requiredNames": [
+            "dashboard web source contracts keeps both halves of the Agent composer toolbar on one line"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-agent-browser.spec.ts measures all four controls at 390px with read-only, workspace write and an active turn."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-agent-project-directory",
+      "behavior": "新会话与续聊的输入框不重复提供工作目录控件。",
+      "sources": ["report:2026-12-12-dashboard-agent-project-directory"],
+      "coverageLevel": "unit",
+      "reproduction": "在 060 分支的聊天页新建会话，输入框重复显示目录下拉。发送后原位置变成可展开的路径。",
+      "expected": "新会话按顶部所选项目的当前工作树查询模型并发送。续聊保留原目录。",
+      "forbidden": "在聊天输入框切换工作树、展开目录，或发送到上一个项目。",
+      "rootCause": "输入框维护独立工作树选择和路径详情，与顶部项目选择重复。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/web-source.test.ts",
+          "namePattern": "^dashboard web source contracts uses the current Dashboard workspace without directory controls in either chat composer$",
+          "requiredNames": [
+            "dashboard web source contracts uses the current Dashboard workspace without directory controls in either chat composer"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-agent-browser.spec.ts switches between two temporary projects, verifies model and send directories, and checks both composers without a directory control."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-agent-codex-permissions",
+      "behavior": "Codex 聊天可在只读和工作区写入之间明确选择本轮权限。",
+      "sources": ["report:2026-12-12-dashboard-agent-codex-permissions"],
+      "coverageLevel": "runtime",
+      "reproduction": "060 分支的 Codex 适配器只声明只读，权限选择被禁用。已有会话不显示选择器，服务忽略续聊传入的执行范围。",
+      "expected": "新会话默认只读，续聊变更权限时重新授权。Codex 启动或恢复线程和开始轮次均使用所选权限。",
+      "forbidden": "扩大其他会话权限、绕过调用方授权、按错误权限重新发送消息或在线程未确认写入模式时继续写入请求。",
+      "rootCause": "适配器固定只读，续聊接口没有传入本轮执行范围。",
+      "tests": [
+        {
+          "file": "test/platform/agent/local-connections.test.ts",
+          "namePattern": "^applies workspace write only to the selected Codex thread and turn$",
+          "requiredNames": ["applies workspace write only to the selected Codex thread and turn"]
+        },
+        {
+          "file": "test/domains/comet-agent/agent-sessions.test.ts",
+          "namePattern": "^bundled Agent session service authorizes scope changes per turn and keeps retries bound to their original permissions$",
+          "requiredNames": [
+            "bundled Agent session service authorizes scope changes per turn and keeps retries bound to their original permissions"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-agent-browser.spec.ts selects workspace write at 390px, checks the running turn, reloads and switches back to read-only on follow-up with a simulated transport."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-agent-switch-workflow",
+      "behavior": "用户可切换或解除聊天中的工作流关联，不改变变更状态。",
+      "sources": ["report:2026-12-12-dashboard-agent-switch-workflow"],
+      "coverageLevel": "runtime",
+      "reproduction": "在 060 分支的临时工作区，将会话关联至等待确认的 Native 变更，再明确切换至同一工作区的自定义工作流。旧页面没有切换入口，服务返回 409。",
+      "expected": "核对原关联后只替换或清除当前会话的引用。切换失败保留原关联，解除后重启仍未关联。",
+      "forbidden": "切换或解除改变当前变更、推进任一工作流、重新发送消息，或接受针对旧关联的决定。",
+      "rootCause": "会话服务拒绝所有与首次关联不同的目标，页面在关联后移除了选择器。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/agent-interactions.test.ts",
+          "namePattern": "^Dashboard Agent interactions switches and unlinks the chat reference without changing either workflow or the current change$",
+          "requiredNames": [
+            "Dashboard Agent interactions switches and unlinks the chat reference without changing either workflow or the current change"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-agent-browser.spec.ts exercises cancellation, switching from Native to an application at 390px, unlinking, relinking and explicitly deciding the original Native proposal."
+          ]
+        }
+      ],
+      "testMigration": {
+        "kind": "feature-removed",
+        "authorization": "report:2026-12-12-remove-agent-workflow-link",
+        "record": "docs/research/2026-12-12-agent-workflow-removal/README.zh.md",
+        "tests": [
+          {
+            "file": "test/domains/dashboard/agent-interactions.test.ts",
+            "namePattern": "^Dashboard Agent interactions rejects switching, unlinking and decisions without changing the current change or pending proposals$",
+            "requiredNames": [
+              "Dashboard Agent interactions rejects switching, unlinking and decisions without changing the current change or pending proposals"
+            ]
+          }
+        ],
+        "reason": "用户撤下聊天中的工作流关联功能。保留切换和解除的测试记录，改为验证旧请求无法写入工作流、提交决定或改变当前变更。",
+        "evidence": {
+          "registry": {
+            "file": "docs/research/2026-12-12-agent-workflow-removal/registry.json",
+            "sha256": "4027806362961c9eff29b2e6e08adc86e528cc9ff2158c3cd989b3ef3e8e2b9d"
+          },
+          "tests": {
+            "file": "docs/research/2026-12-12-agent-workflow-removal/tests.json",
+            "sha256": "c689fbd2d56cc357f36b112424ed87ab6bb97c36e33bb2edca4ad1646f1736eb"
+          },
+          "mapping": {
+            "file": "docs/research/2026-12-12-agent-workflow-removal/mapping.json",
+            "sha256": "014a24612ec6903c0f04b81a919a7518b7e8b9de967945c80a2d89b75fab2285"
+          },
+          "patch": {
+            "file": "docs/research/2026-12-12-agent-workflow-removal/tests.patch",
+            "sha256": "a9cddefe3a42142979befc4161a8f707f18dabcbd7fde6af6656b462ffd104a9"
+          }
+        }
+      }
+    },
+    {
+      "id": "dashboard-personal-memory-row-spacing",
+      "behavior": "个人记忆各分类及搜索结果沿用历史记录的行距，内容换行时按需增高。",
+      "sources": ["report:2026-12-12-dashboard-personal-memory-row-spacing"],
+      "coverageLevel": "unit",
+      "reproduction": "在 2450 × 1440 演示页面从历史记录切换到协作约定。修复前四条记录每条比正文高约 169px，历史记录仅高 21px。",
+      "expected": "各分类按内容从上往下排列，空余空间留在最后一条下方，分页位置稳定。",
+      "forbidden": "因可见记录达到四条而拉伸分组和记录，或为压缩行距而裁切正文。",
+      "rootCause": "桌面布局在四条及以上时使用弹性布局将列表的剩余高度按记录数分配给分组和行。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/web-source.test.ts",
+          "namePattern": "^dashboard web source contracts lets the personal memory pane grow without distributing spare height to records$",
+          "requiredNames": [
+            "dashboard web source contracts lets the personal memory pane grow without distributing spare height to records"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-browser.spec.ts — keeps personal memory row density consistent across categories on tall screens compares all six filters against the history row at 2450 × 1440 and checks the pagination position."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-workflow-step-drawer-layout",
+      "behavior": "展开自定义工作流后，右侧详情优先展示步骤、后续路径与执行历史，验证证据按版本集中展示。",
+      "sources": ["report:2026-12-12-dashboard-workflow-step-drawer"],
+      "coverageLevel": "unit",
+      "reproduction": "060 分支演示中打开自定义工作流 docs-publisher，展开 docs-042 并点击确认发布内容。1600px 宽时抽屉固定为 420px，提案与提示相距 0px，执行历史首行底部约在 1178px。",
+      "expected": "抽屉按视口和字号调整宽度，提案与提示分开，先显示执行历史，验证区保留每项详情及不同版本的来源。",
+      "forbidden": "重复标题、紧贴的提示和相同版本号挤占正文，或窄屏内容水平溢出。",
+      "rootCause": "固定宽度抽屉内再次嵌套侧栏标题与内边距，验证卡片逐项重复版本，执行历史排在验证区与页脚之后。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/observation-drawer-focus.test.ts",
+          "namePattern": "^groups step status with the title and shows the shared evidence version once$",
+          "requiredNames": [
+            "groups step status with the title and shows the shared evidence version once"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-any-browser.spec.ts exercises the expanded workflow step drawer at 1600px, 1280px (English, dark, 125%) and 390px, measuring spacing, overflow, and history placement."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-agent-workflow-picker",
+      "behavior": "聊天用户按名称选择本工作区的工作流，无需输入运行或应用编号。",
+      "sources": ["report:2026-12-12-dashboard-agent-workflow-picker"],
+      "coverageLevel": "runtime",
+      "reproduction": "在 060 分支聊天页展开关联工作流，Native 和 Classic 要求输入 Run ID，自定义工作流还要输入应用 ID。",
+      "expected": "展开后列出会话原工作区已核对的 Native、Classic 与应用记录，支持名称搜索。明确关联后才保存，刷新后显示名称。",
+      "forbidden": "要求手填内部标识，自动绑定第一条记录，浏览时推进决定或覆盖已有绑定。",
+      "rootCause": "聊天只提供按编号提交的接口和表单，未从会话绑定目录读取可选记录。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/agent-interactions.test.ts",
+          "namePattern": "^Dashboard Agent interactions discovers workflow choices in the session workspace without linking or deciding$",
+          "requiredNames": [
+            "Dashboard Agent interactions discovers workflow choices in the session workspace without linking or deciding"
+          ]
+        },
+        {
+          "file": "test/domains/dashboard/agent-interactions.test.ts",
+          "namePattern": "^Dashboard Agent interactions finds a Classic workflow by name before linking it from chat$",
+          "requiredNames": [
+            "Dashboard Agent interactions finds a Classic workflow by name before linking it from chat"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-agent-browser.spec.ts searches by name, checks the explicit link action at 390px, and verifies the linked title and original decision after reload."
+          ]
+        }
+      ],
+      "testMigration": {
+        "kind": "feature-removed",
+        "authorization": "report:2026-12-12-remove-agent-workflow-link",
+        "record": "docs/research/2026-12-12-agent-workflow-removal/README.zh.md",
+        "tests": [
+          {
+            "file": "test/domains/dashboard/agent-interactions.test.ts",
+            "namePattern": "^Dashboard Agent interactions rejects workflow discovery and linking for Native, Classic and application runs in chat$",
+            "requiredNames": [
+              "Dashboard Agent interactions rejects workflow discovery and linking for Native, Classic and application runs in chat"
+            ]
+          }
+        ],
+        "reason": "用户撤下聊天中的工作流关联功能。保留旧选择器的测试记录，改为验证聊天不能列出或关联工作流，普通消息仍能发送。",
+        "evidence": {
+          "registry": {
+            "file": "docs/research/2026-12-12-agent-workflow-removal/registry.json",
+            "sha256": "4027806362961c9eff29b2e6e08adc86e528cc9ff2158c3cd989b3ef3e8e2b9d"
+          },
+          "tests": {
+            "file": "docs/research/2026-12-12-agent-workflow-removal/tests.json",
+            "sha256": "c689fbd2d56cc357f36b112424ed87ab6bb97c36e33bb2edca4ad1646f1736eb"
+          },
+          "mapping": {
+            "file": "docs/research/2026-12-12-agent-workflow-removal/mapping.json",
+            "sha256": "014a24612ec6903c0f04b81a919a7518b7e8b9de967945c80a2d89b75fab2285"
+          },
+          "patch": {
+            "file": "docs/research/2026-12-12-agent-workflow-removal/tests.patch",
+            "sha256": "a9cddefe3a42142979befc4161a8f707f18dabcbd7fde6af6656b462ffd104a9"
+          }
+        }
+      }
+    },
+    {
+      "id": "dashboard-agent-composer-focus",
+      "behavior": "输入框获得焦点时只保留外层中性边线。",
+      "sources": ["report:2026-12-12-dashboard-chat-composer"],
+      "coverageLevel": "unit",
+      "reproduction": "在 060 分支点击新对话的输入区，内层出现蓝色轮廓，外层也有高亮。",
+      "expected": "输入区、连接和模型控件聚焦时只有轻微的边线或底色变化，键盘焦点可辨认。",
+      "forbidden": "输入区出现内外两层高亮或蓝色光圈。",
+      "rootCause": "输入框沿用全局焦点轮廓，外层又添加了聚焦阴影。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/web-source.test.ts",
+          "namePattern": "^dashboard web source contracts keeps Agent composer focus on a single neutral border$",
+          "requiredNames": [
+            "dashboard web source contracts keeps Agent composer focus on a single neutral border"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-agent-browser.spec.ts checks computed focus styles for the textarea, composer and model picker."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-agent-chat-sidebar-spacing",
+      "behavior": "聊天菜单和工作流标题之间保留分组间距。",
+      "sources": ["report:2026-12-12-dashboard-chat-composer"],
+      "coverageLevel": "unit",
+      "reproduction": "在 060 分支启用聊天后，工作流标题与聊天菜单项相距 2px。",
+      "expected": "聊天与下方标题的距离与其他分组一致。",
+      "forbidden": "聊天选中背景紧挨工作流标题。",
+      "rootCause": "独立菜单生成额外的同级节点，导致相邻分组样式失效。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/web-source.test.ts",
+          "namePattern": "^dashboard web source contracts separates Chat from the next sidebar group$",
+          "requiredNames": [
+            "dashboard web source contracts separates Chat from the next sidebar group"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-agent-browser.spec.ts measures the gap between the Chat menu item and the workflow header."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-agent-composer-model-selection",
+      "behavior": "支持模型列表的连接允许用户在聊天区选择模型。",
+      "sources": ["report:2026-12-12-dashboard-chat-composer"],
+      "coverageLevel": "unit",
+      "reproduction": "在 060 分支选择 Codex 连接后，输入区只有目录、连接和权限。",
+      "expected": "按连接和工作目录查询可见模型，发送时传递所选 ID，刷新后恢复选择。",
+      "forbidden": "写死平台模型列表、在未启用时查询，或在续聊时丢失选择。",
+      "rootCause": "传输接口缺少模型查询，会话轮次与聊天组件均没有模型字段。",
+      "tests": [
+        {
+          "file": "test/platform/agent/local-connections.test.ts",
+          "namePattern": "^separates Codex handshake from a completed stream and resumes the exact thread$",
+          "requiredNames": [
+            "separates Codex handshake from a completed stream and resumes the exact thread"
+          ]
+        },
+        {
+          "file": "test/domains/comet-agent/agent-sessions.test.ts",
+          "namePattern": "^bundled Agent session service persists the selected model per turn and keeps retries bound to that model$",
+          "requiredNames": [
+            "bundled Agent session service persists the selected model per turn and keeps retries bound to that model"
+          ]
+        },
+        {
+          "file": "test/domains/dashboard/agent-interactions.test.ts",
+          "namePattern": "^Dashboard Agent interactions keeps model discovery scoped to enabled connections and rejects unsupported overrides$",
+          "requiredNames": [
+            "Dashboard Agent interactions keeps model discovery scoped to enabled connections and rejects unsupported overrides"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-agent-browser.spec.ts selects a model from the connected adapter, submits it and verifies the restored selection after refresh."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-agent-settings-first-open-layout",
+      "behavior": "首次进入 Agent 设置时，开关、默认连接和平台选择各有独立布局。",
+      "sources": ["report:2026-12-12-dashboard-agent-settings"],
+      "coverageLevel": "unit",
+      "reproduction": "在 060 分支新建浏览器上下文，未打开聊天先进入设置中的 Agent，开关挤在左侧说明下方，平台选择框紧贴标题。",
+      "expected": "设置样式随 Dashboard 首次加载，桌面端字段对齐，窄屏时工作目录和操作按钮换行。",
+      "forbidden": "依赖用户先访问聊天页才能加载设置样式。",
+      "rootCause": "设置面板使用的样式只由延迟加载的聊天组件引入。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/web-source.test.ts",
+          "namePattern": "^dashboard web source contracts loads Agent settings layout before opening chat$",
+          "requiredNames": [
+            "dashboard web source contracts loads Agent settings layout before opening chat"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-agent-browser.spec.ts checks switch alignment before opening Chat in a new browser context."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-agent-catalog-platform-logos",
+      "behavior": "在平台列表、选中项和连接选择器中显示平台品牌图标。",
+      "sources": ["report:2026-12-12-dashboard-agent-settings"],
+      "coverageLevel": "unit",
+      "reproduction": "在 060 分支打开 Agent 设置并搜索 Codex，列表和选中项都只有名称。",
+      "expected": "每个已登记的平台都有本地图标，同品牌不同版本共享图标，名称仍可读和搜索。",
+      "forbidden": "目录中出现缺图的平台、依赖联网读取图标或用同一个通用图标代替所有品牌。",
+      "rootCause": "选择器只渲染名称，Dashboard 未打包平台图标。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/web-source.test.ts",
+          "namePattern": "^dashboard web source contracts maps every Agent catalog platform to its bundled brand mark$",
+          "requiredNames": [
+            "dashboard web source contracts maps every Agent catalog platform to its bundled brand mark"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-agent-browser.spec.ts loads all 39 images and checks the selected Codex logo in settings and chat."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "native-builder-other-session-instruction",
+      "behavior": "普通 Builder 已由其他会话领取时，新会话应先核对原任务。",
+      "sources": [
+        "report:2026-12-12-native-builder-session-failure",
+        "https://github.com/rpamis/comet/issues/630"
+      ],
+      "coverageLevel": "public-cli",
+      "reproduction": "在临时 Git 项目中用会话 A 领取普通 Builder，再用 B 执行 next --session。0.5.9 和 415c77451 仍提示 B 继续实现，指定原 Action 时仅提示等待。",
+      "expected": "指出原领取会话并指引核对 builderResults，保留原领取者的正常提交路径。",
+      "forbidden": "提示新会话直接实现、允许抢占原 Action 或根据失联自动判定失败。",
+      "rootCause": "高层任务响应根据 Builder 角色输出执行指引，未区分当前会话与原领取者。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-supervisor-current-delivery-boundaries.test.ts",
+          "namePattern": "^directs a different session to reconcile the claimed ordinary Builder without starting work$",
+          "requiredNames": [
+            "directs a different session to reconcile the claimed ordinary Builder without starting work"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "native-builder-confirmed-failure-handoff",
+      "behavior": "普通 Builder 在原会话失败且未回报时，新会话可补录确认的失败，经用户决定后续接。",
+      "sources": [
+        "report:2026-12-12-native-builder-session-failure",
+        "https://github.com/rpamis/comet/issues/630"
+      ],
+      "coverageLevel": "public-cli",
+      "reproduction": "用会话 A 领取并保留部分修改，切换到 B。0.5.9 和 415c77451 返回的补录命令缺少实际会话和原领取凭据，也没有失败报告模板。",
+      "expected": "返回绑定原 Action 和当前提交会话的补录命令及失败模板。确认继续后在同一工作区领取新 Action，保留原失败记录及部分修改。",
+      "forbidden": "错误领取凭据仍可提交、未确认就派发、重复补录重复推进或覆盖原领取。",
+      "rootCause": "任务响应原样透传通用补录占位符，仅描述成功候选和检查，未提供已确认失败的补录途径。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-supervisor-current-delivery-boundaries.test.ts",
+          "namePattern": "^recovers a confirmed ordinary Builder failure and resumes partial work only after approval$",
+          "requiredNames": [
+            "recovers a confirmed ordinary Builder failure and resumes partial work only after approval"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "native-hook-rejects-branch-binding-mismatch",
+      "behavior": "Native SDK 在工作分支绑定失效时拦截源码和正式需求写入。",
+      "sources": ["report:2026-12-11-comet-hook-rule-skill-alignment"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在临时 Git 项目确认 Native Shape，再从 master 切到 feature。c1db6608d 的打包 Runtime 报告 mismatch，打包 Router 针对源码和 brief 的写入事件却返回 0。",
+      "expected": "打包 Router 拦截两类写入并给出重绑指引；普通文档仍可写；原 Run 重新绑定后两类合法写入恢复。",
+      "forbidden": "在绑定失效时继续写实现或正式需求，或者在 Hook 检查中改动 Run 和批准。",
+      "rootCause": "Native Guard 读取 SDK 阶段后沿用原分支的写权限，没有比较当前 Git 分支与 Run 的工作分支。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-branch-rebind.test.ts",
+          "namePattern": "^packaged Native branch rebind blocks source and formal writes after a branch switch until the original Run is rebound$",
+          "requiredNames": [
+            "packaged Native branch rebind blocks source and formal writes after a branch switch until the original Run is rebound"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "native-hook-verifier-claim-read-only",
+      "behavior": "默认编辑策略下，Native Hook 拒绝当前 SDK Verifier 会话写入源码和正式需求。",
+      "sources": ["report:2026-12-11-comet-hook-rule-skill-alignment"],
+      "coverageLevel": "public-cli",
+      "reproduction": "用打包 Native CLI 在同一会话提交 Build 并领取 Verify。向 c1db6608d 打包 Router 输入携带该会话 ID 的源码写入事件，默认策略返回 0。",
+      "expected": "匹配活动 Verifier 领取记录的事件被拒绝；普通文档与未匹配会话的编辑沿用项目策略，当前候选与 Run 保持原状态。",
+      "forbidden": "把 Verifier 的实现或正式需求写入当成普通用户编辑，或为了拦截它同时阻断其他会话的默认编辑路径。",
+      "rootCause": "Native Guard 没有使用事件会话 ID 和 Runtime 中已有的 Verifier 领取记录。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-branch-rebind.test.ts",
+          "namePattern": "^packaged Native branch rebind keeps claimed Verifier source writes read-only under the default edit policy$",
+          "requiredNames": [
+            "packaged Native branch rebind keeps claimed Verifier source writes read-only under the default edit policy"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "workflow-ambient-resume-card-instructions",
+      "behavior": "Ambient Resume 的双语 Rule 与安装指引要求用匹配卡片取得恢复决定。",
+      "sources": ["report:2026-12-11-comet-hook-rule-skill-alignment"],
+      "coverageLevel": "unit",
+      "reproduction": "检查 c1db6608d 生成的双语项目恢复指引和 Rule。中文 Skill 已采用共享卡片规则，但这两处仍只要求提出问题并等待答复。",
+      "expected": "双语恢复指引和 Rule 都说明如何匹配卡片，仅在没有匹配工具时回退文字，并等待实际答复。",
+      "forbidden": "只按一般文本提问处理有可用卡片的恢复决定，或把发出卡片视为进入流程的批准。",
+      "rootCause": "恢复确认发生在加载工作流 Skill 之前，安装指引和 Rule 未引用同一交互约定。",
+      "tests": [
+        {
+          "file": "test/domains/skill/project-instructions.test.ts",
+          "namePattern": "^Comet project instructions ships card instructions for Ambient Resume in both Rule languages$",
+          "requiredNames": [
+            "Comet project instructions ships card instructions for Ambient Resume in both Rule languages"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        { "layer": "真实平台恢复卡片和模型遵循", "status": "pending", "evidence": [] }
+      ]
+    },
+    {
+      "id": "workflow-english-card-instructions",
+      "behavior": "英文 Skill 使用与中文一致的卡片、Batch 回退和业务审批约定。",
+      "sources": ["report:2026-12-11-comet-hook-rule-skill-alignment"],
+      "coverageLevel": "unit",
+      "reproduction": "检查 c1db6608d 的英文发布 Skill。Native Batch 要求工具装不下时整批回退文本，Classic 优先按 AskUserQuestion 是否存在决定题型。",
+      "expected": "Native、Classic 与 Any 的英文入口引用共享卡片约定，Batch 保留可用卡片和稳定题号，实际批准与输出呈现的偏好分别处理。",
+      "forbidden": "按单个工具是否可用推断整个平台能力，整批回退文字，或用工具操作许可代替业务批准。",
+      "rootCause": "卡片协议在当前分支只更新了中文 Skill，英文入口与参考仍沿用上一版规则。",
+      "tests": [
+        {
+          "file": "test/domains/skill/workflow-optimization-contract.test.ts",
+          "namePattern": "^Chinese Classic efficiency contracts ships the same platform card and approval protocol in English$",
+          "requiredNames": [
+            "Chinese Classic efficiency contracts ships the same platform card and approval protocol in English"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        { "layer": "英文 Skill 真实平台卡片和模型遵循", "status": "pending", "evidence": [] }
+      ]
+    },
+    {
+      "id": "workflow-platform-question-card-routing",
+      "behavior": "需要用户选择时，按当前会话工具能力调用同题单选或多选卡片。",
+      "sources": ["report:2026-12-10-comet-structured-choice-cards"],
+      "coverageLevel": "unit",
+      "reproduction": "用 0.5.9 发布 Skill 的中文内容执行定向契约，Classic 只指定 AskUserQuestion，Native 没有给出等价工具的匹配规则。原聊天里的工具调用尚未复现。",
+      "expected": "Native 和 Classic 使用同一平台能力参考，支持单选或同题多选时直接调用对应工具。",
+      "forbidden": "只按 AskUserQuestion 的有无判断所有平台的卡片能力，或有可用的多选工具仍主动改用文字。",
+      "rootCause": "共享决策指令点名 Claude Code 的工具，缺少跨平台题型和工具入口映射。",
+      "tests": [
+        {
+          "file": "test/domains/skill/workflow-optimization-contract.test.ts",
+          "namePattern": "^Chinese Classic efficiency contracts routes Chinese workflow decisions to the available single-select or multi-select card$",
+          "requiredNames": [
+            "Chinese Classic efficiency contracts routes Chinese workflow decisions to the available single-select or multi-select card"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        { "layer": "真实平台卡片和模型遵循", "status": "pending", "evidence": [] }
+      ]
+    },
+    {
+      "id": "native-batch-retain-compatible-question-cards",
+      "behavior": "Native Batch 的单题超出工具能力时，仍用卡片呈现本轮匹配的其他题。",
+      "sources": ["report:2026-12-10-comet-structured-choice-cards"],
+      "coverageLevel": "unit",
+      "reproduction": "用 0.5.9 发布 Skill 的中文内容执行定向契约，Batch 明确要求工具装不下整轮时整批使用文本。原聊天里的批次内容尚未复现。",
+      "expected": "同一批次沿用稳定题号，兼容题使用卡片，其余题收到实际答复后按原协议记录决定。",
+      "forbidden": "因单题超限或不支持该题型，将同批兼容题也改为文本，或把未答题写为已决定。",
+      "rootCause": "原 Batch 规则把本轮问题集合限制为一次工具请求，超限时统一回退。",
+      "tests": [
+        {
+          "file": "test/domains/skill/workflow-optimization-contract.test.ts",
+          "namePattern": "^Chinese Classic efficiency contracts retains compatible Native Batch questions in cards when another question does not fit$",
+          "requiredNames": [
+            "Chinese Classic efficiency contracts retains compatible Native Batch questions in cards when another question does not fit"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        { "layer": "真实平台混合批次卡片和模型遵循", "status": "pending", "evidence": [] }
+      ]
+    },
+    {
+      "id": "native-rebind-preserves-delivery-branch",
+      "behavior": "Native 接管工作分支时保留仍存在的原交付分支",
+      "sources": ["https://github.com/rpamis/comet/issues/628"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在 master 创建并确认 Native Shape，切到新 feature 分支后执行打包 Runtime 的 select --rebind。0.5.9 会把 status 和持久化状态的交付目标改成 feature。",
+      "expected": "同一 Run 在 feature 继续 Build，status、状态文件与 checkpoint 都保留 master 作为交付目标，并保留原 Action 和批准。",
+      "forbidden": "随机改写交付目标、推进执行、重置原批准，或更改 master 的 Git 提交。",
+      "rootCause": "旧规则在工作分支与交付分支相同时总是把目标改为当前分支，没有区分仍存在的本地分支与分支重命名。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-branch-rebind.test.ts",
+          "namePattern": "^packaged Native branch rebind preserves the existing delivery branch when taking over an approved Run$",
+          "requiredNames": [
+            "packaged Native branch rebind preserves the existing delivery branch when taking over an approved Run"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "native-rebind-publishes-workspace-checkpoint",
+      "behavior": "Native 在 Shape 准备前重绑时立即发布工作区和 checkpoint",
+      "sources": ["https://github.com/rpamis/comet/issues/628"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在 master 创建 Native Run，重命名分支后立即执行打包 Runtime 的 select --rebind。0.5.9 返回新分支，但状态文件和 checkpoint 都仍保存 master。",
+      "expected": "重绑完成时由同一 Run 写出新的顶层工作区和 checkpoint，分支重命名仍可续行，重复重绑保持相同状态。",
+      "forbidden": "报告重绑成功却在持久化记录中留下旧分支，或在重复重绑时推进 Run。",
+      "rootCause": "Shape 尚未到通常写入便携 checkpoint 的边界，显式重绑提交后也被延迟写入。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-branch-rebind.test.ts",
+          "namePattern": "^packaged Native branch rebind persists the rebound workspace and checkpoint before Shape preparation$",
+          "requiredNames": [
+            "packaged Native branch rebind persists the rebound workspace and checkpoint before Shape preparation"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "native-rebind-repairs-recorded-delivery-branch",
+      "behavior": "Native 空闲 Run 可以显式修正交付分支，继续使用已绑定的工作分支",
+      "sources": ["https://github.com/rpamis/comet/issues/628"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在 feature 创建一个工作分支和目标分支都是 feature 的 Run，执行打包 Runtime 的 select --rebind --target-branch master。0.5.9 拒绝参数。",
+      "expected": "合法目标分支同步写入原 Run 及其 checkpoint，原工作分支和 Run 身份不变。",
+      "forbidden": "未启用重绑或传入不存在的本地目标时改写状态。",
+      "rootCause": "重绑命令原来只能读取当前工作分支，无法单独设置交付目标。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-branch-rebind.test.ts",
+          "namePattern": "^packaged Native branch rebind repairs an existing self-targeted Run with an explicit delivery branch$",
+          "requiredNames": [
+            "packaged Native branch rebind repairs an existing self-targeted Run with an explicit delivery branch"
+          ]
+        }
+      ]
+    },
+    {
       "id": "knowledge-skip-unchanged-source-reads",
       "behavior": "未变化的本地语料避免重复读取正文，同大小改写后可检索新内容",
       "sources": ["https://github.com/rpamis/comet/issues/623"],
@@ -57847,8 +60511,10 @@
       "additionalAcceptance": [
         {
           "layer": "built public CLI checkpoint recovery",
-          "status": "pending",
-          "evidence": []
+          "status": "verified",
+          "evidence": [
+            "2026-12-17, Windows x64, Node 22.20.0, packaged 0.6.0. pnpm test:package-e2e (scripts/release/native-checkpoint-e2e.mjs) verified that native new and next --session saved the claimed Shape revision, action ID, input hash, executor and simulated session. After Git recreation, two next calls restored the same unknown action without replay or changes to the original Run or YAML."
+          ]
         }
       ]
     },
@@ -57874,8 +60540,10 @@
       "additionalAcceptance": [
         {
           "layer": "built public CLI checkpoint recovery",
-          "status": "pending",
-          "evidence": []
+          "status": "verified",
+          "evidence": [
+            "2026-12-17, Windows x64, Node 22.20.0, packaged 0.6.0. pnpm test:package-e2e (scripts/release/native-checkpoint-e2e.mjs) retained installed stores across Git replacement and initialization. Historical reads returned the original Run. Missing-Run recovery and both stale compareAndSwap calls were rejected before creating the new runtime root or changing the original records or YAML. The installed CLI subsequently recovered the checkpoint."
+          ]
         }
       ]
     },
@@ -57900,8 +60568,10 @@
       "additionalAcceptance": [
         {
           "layer": "built public CLI checkpoint recovery",
-          "status": "pending",
-          "evidence": []
+          "status": "verified",
+          "evidence": [
+            "2026-12-17, Windows x64, Node 22.20.0, packaged 0.6.0. pnpm test:package-e2e (scripts/release/native-checkpoint-e2e.mjs, partial) injected a matching revision 1 after a public Shape claim. Native status exited 73 without changing records. Two native next calls returned the original checkpoint revision and identical Run including claims and actions, preserving YAML."
+          ]
         }
       ]
     },
@@ -57926,8 +60596,10 @@
       "additionalAcceptance": [
         {
           "layer": "built public CLI checkpoint recovery",
-          "status": "pending",
-          "evidence": []
+          "status": "verified",
+          "evidence": [
+            "2026-12-17, Windows x64, Node 22.20.0, packaged 0.6.0. pnpm test:package-e2e (scripts/release/native-checkpoint-e2e.mjs, drift) changed the language of the revision 1 import. Native status and two native next calls each exited 65 with an interrupted-import diagnostic. Raw record bytes and portable YAML remained unchanged."
+          ]
         }
       ]
     },

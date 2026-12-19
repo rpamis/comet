@@ -280,7 +280,8 @@ export async function restorePluginInstallation(options: {
             if ((next ? hash(next) : null) === entry.receipt.afterHash) next = original;
             else if (hookFile && next) {
               const isRemoved = entry.receipt.scopedHooks
-                ? (hook: Hook) => installedMigrationHook(hook, skillRoots, options.platform)
+                ? (hook: Hook) =>
+                    installedMigrationHook(hook, skillRoots, options.platform, area.root)
                 : migrationHook;
               next = Buffer.from(restoreHooks(original.toString(), next.toString(), isRemoved));
             } else if (area.instruction === source && next && !next.includes('<!-- COMET:DSH:')) {

@@ -217,6 +217,10 @@ def test_classic_layout_lifecycle_uses_current_cli_and_compatible_openspec():
         ("local/tasks/comet-native-sdk-recovery/environment", {"@fission-ai/openspec": "^1.11.0"}),
         ("local/tasks/comet-classic-sdk-recovery/environment", {"@fission-ai/openspec": "^1.11.0"}),
         ("local/tasks/comet-classic-full-recovery/environment", {"@fission-ai/openspec": "^1.11.0"}),
+        (
+            "local/tasks/comet-classic-repository-planning/environment",
+            {"@fission-ai/openspec": "2.4.1"},
+        ),
         ("local/tasks/comet-small-cli-archive/environment", {"@fission-ai/openspec": "^1.11.0"}),
         ("local/tasks/comet-counter-refactor-archive/environment", {"@fission-ai/openspec": "^1.11.0"}),
         ("local/tasks/comet-native-wave-f-dashboard-readonly/environment", {}),
@@ -274,7 +278,7 @@ def test_comet_task_index_lists_real_tasks():
     index = yaml.safe_load(index_path.read_text(encoding="utf-8"))
     names = [task["name"] for task in index["tasks"]]
     assert sorted(names) == sorted(list_tasks())
-    assert len(names) == 37
+    assert len(names) == 38
     assert set(names) == {
         "authoring-skill-smoke",
         "comet-small-cli-archive",
@@ -283,6 +287,7 @@ def test_comet_task_index_lists_real_tasks():
         "comet-api-cache-ttl",
         "comet-classic-layout-lifecycle",
         "comet-classic-full-recovery",
+        "comet-classic-repository-planning",
         "comet-classic-sdk-recovery",
         "comet-native-sdk-recovery",
         "comet-cross-file-refactor",
@@ -1033,6 +1038,8 @@ def test_native_interrupted_transition_fixture_is_recovered_by_current_runtime(t
     task = load_task("comet-native-interrupted-transition")
     workspace = tmp_path / "workspace"
     shutil.copytree(task.environment_dir, workspace)
+    (workspace / ".comet").mkdir(exist_ok=True)
+    (workspace / "workspace-config.yaml").rename(workspace / ".comet/config.yaml")
     runtime = (
         get_tasks_dir().parents[2] / "assets/skills/comet-native/scripts/comet-native-runtime.mjs"
     )
@@ -1052,6 +1059,7 @@ def test_native_interrupted_transition_fixture_is_recovered_by_current_runtime(t
             check=False,
             capture_output=True,
             text=True,
+            encoding="utf-8",
             timeout=30,
             env={**os.environ, "COMET_DATA_DIR": str(data_root)},
         )

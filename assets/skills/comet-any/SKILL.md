@@ -10,6 +10,8 @@ Investigate real Skills for the user's goal, then author the application's docum
 
 The Agent writes the entry Skill, business Rule, execution ports, and validators. The SDK preserves the documents, appends execution protocol and common protection rules, and assembles Runtime. Business Rules describe business constraints; Runtime and Guard control actions, approval, and write permissions. Installation uses formal SDK distribution.
 
+When the user must decide the goal, proposal, verification method, or installation, follow [User questions and approvals](../comet/reference/host-check.md#user-questions-and-approvals). Call the matching card and submit the actual reply to the current Action.
+
 ## Start or resume
 
 1. When the creation name is known, run `comet creator status <name> --project <project> --json`, then `comet creator next <name> --project <project> --json`. Preserve the original name and Run; after interruption, inspect the original Action and do not repeat completed work.
@@ -32,6 +34,10 @@ The host investigates and authors during `analyze`. When delegation is needed, c
 5. Return the documents using the reference's `documents` structure, together with the workflow and business ports. Declare `manifest.artifactContracts` for each execution stage: real file references, content requirements, and necessary business validators, or `noArtifactsReason` when no file is required. Supply a positive `artifactTests` case for every required-artifact stage; business validators also need negative cases that pass the generic file checks. Clarify unknown requirements before authoring. See [Creation actions and recovery](reference/sdk-creation.md) for the structure. Complete missing documents, implementations, validators, dependencies, or capabilities in the analysis; use revise and reconfirm when a plan already exists.
 
 ## Confirmation, validation, and delivery
+
+For standalone applications, include a [workflow test](reference/sdk-creation.md#workflow-tests) that completes each root workflow. Add rejection, failure, or cancellation scenarios where the risks warrant them. After a revision, explain the changes using `planDiff` before showing the complete plan. Previewing a diff grants no approval.
+
+When asked to analyze an Eval or add regression scenarios, follow [revision suggestions](reference/sdk-creation.md#user-decisions) to read evidence matching the current application. Suggestions do not start a revision or retry.
 
 1. When `next` reaches plan confirmation, show the complete documents, content hashes, actual steps, Skill bindings, artifacts, checks, failure paths, and capability limits. Explain that Eval is optional after compilation.
 2. After the user explicitly approves the current plan, submit the user decision for the current `confirm-plan`. A hash only identifies the plan; having a hash does not grant authorization. Rejection preserves the current work; use `revise` for plan changes and repeat affected confirmation and validation.

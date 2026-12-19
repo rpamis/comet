@@ -5,13 +5,15 @@ description: '创建 Classic change，整理需求并请用户确认。在用户
 
 # Comet 阶段 1：开启（Open）
 
-首次进入阶段、交接给新 Agent 或上下文恢复后，读取并执行 [任务上下文与产物语言](../comet-classic/reference/scripts.md#任务上下文与产物语言)，优先采用当前 continuation 或已领取 Action 的 `contextRequest`；同一阶段连续执行不重复获取。
+首次实质性回复、提问或选择工作区前，先读个人画像、当前项目偏好和项目规则。没有本项目最新的来源、开关和适用条件时，运行 `comet task . --sources --json`，跳过 `disabled`，按 `conditions` 核对适用范围。
+
+首次进入阶段、交接给新 Agent 或上下文恢复后，读取并执行 [任务上下文与产物语言](../comet-classic/reference/scripts.md#任务上下文与产物语言)，先查适用偏好和规则，只补缺失资料。显式检索才用当前 continuation 或已领取 Action 的 `contextRequest`，无需每阶段执行。
 
 开始或恢复任务前，必须先读取并遵守 `comet-classic/reference/classic-layout.md`。本文件中的 OpenSpec CLI 调用必须通过适配器执行，文件路径必须基于该协议绑定的 `<classic-*>` 逻辑根目录。
 
 ## 前置条件
 
-- 无活跃 change，或用户希望创建新 change
+- 新建 change，或继续已选 change 的 Open 阶段。恢复时复用原 Run 和已有产物，不重复初始化。
 
 ## 步骤
 
@@ -33,7 +35,7 @@ description: '创建 Classic change，整理需求并请用户确认。在用户
 
 ### 0b. Open 前工作区决策与准备
 
-创建 Classic change 时，读取 `comet-classic/reference/workspace.md`。必须先确定工作区，再创建 OpenSpec 产物和 SDK Run，不能推迟到 Build：
+创建 Classic change 时，读取 `comet-classic/reference/workspace.md`。大型需求先做第 1a 节的拆分判断，确认 Supervisor Change 时，用独立 worktree 作为父级集成工作区。无论单会话还是多会话，都要向用户说明 Child Change 会分别提交、串行合并并逐项归档。批准前不派发。普通工作按以下规则确定工作区，再创建 OpenSpec 产物和 SDK Run，不能推迟到 Build：
 
 - 用户明确要求并行工作时，直接使用 `worktree`；先准备好独立工作区，再创建 OpenSpec 产物和 state
 - 用户未指定隔离方式时，按参考文档处理：需要用户选择时，展示可用的 `current`、`branch`、`worktree` 选项，推荐理由不能代替用户选择
@@ -56,7 +58,7 @@ comet classic workspace prepare <name> --isolation <current|branch|worktree> --j
 comet classic openspec -- --version
 ```
 
-兼容性必须通过实际能力检查，不能只凭版本号判断。status 必须提供 `changeRoot`、`applyRequires`，以及每个产物的 `requires`、`outputPath`、`status`；instructions 必须提供可用的 `resolvedOutputPath`。当前适配已核对 OpenSpec 1.11.0/1.12.0 的状态接口要求，不保证兼容所有历史版本。命令不可用、返回非零或缺少必需能力时，停止并展示错误和升级建议，不自动升级用户环境。
+OpenSpec 1.x 和 2.x 的兼容性必须通过实际能力检查，不能只凭版本号判断。status 必须提供 `changeRoot`、`applyRequires`，以及每个产物的 `requires`、`outputPath`、`status`。instructions 必须提供可用的 `resolvedOutputPath`。命令不可用、返回非零或缺少必需能力时，停止并展示错误和修复建议，不自动升级用户环境。
 
 创建 change 后，由 `comet state artifacts <name> --json` 校验路径、全部必需依赖和实际文件。该命令会展开 `applyRequires` 和 Classic 必需的 proposal/tasks 的所有依赖，形成完整依赖闭包。闭包要求生成 design 时，不能因为 instructions 称其“可选”就跳过；闭包不要求 design 时，不强制生成。
 
@@ -80,13 +82,13 @@ comet classic openspec -- --version
 
 澄清摘要必须包含：目标、非目标、范围边界、关键未知项、验收场景草案。
 
-需要向用户澄清时，必须先读取 `comet-classic/reference/decision-point.md`，以明确问题、推荐及理由、各选项影响的形式提问，并优先使用可用的 `AskUserQuestion`。只询问当前缺口；事实或素材无法提供真实选项时说明缺失内容后请求补充。外部探索 Skill 的提问也应用该协议，不能因加载了探索方法而省略选项或替用户选择。
+需要向用户澄清时，必须先读取 `comet-classic/reference/decision-point.md`，调用当前平台匹配的卡片，说明问题、推荐及理由和各选项影响。只询问当前缺口；事实或素材无法提供真实选项时说明缺失内容后请求补充。外部探索 Skill 的提问也应用该协议，不能因加载了探索方法而省略选项或替用户选择。
 
 引用完整 PRD 时，给出文件路径和相关章节，不复制全文。已确认的事实不重复征求同意；发现矛盾时，只澄清矛盾点。OpenSpec 技能仍是必需依赖，探索结束后必须返回 Comet，不能由外部 Skill 自行进入设计、实施或归档。探索中的确认不能代替 Open 最后的产物确认。
 
 ### 1a. 创建前确认是否拆分 PRD
 
-用户提供大型 PRD、路线图、完整产品方案，或需求包含多个可独立交付的目标时，创建产物前读取并执行[PRD 拆分与批量恢复](reference/batch-changes.md)。恢复 `.comet/batches/<batch-id>.json` 中的一批 changes 时也读取该参考。普通单 change 直接继续；已确认的拆分项复用原范围。
+用户提供大型 PRD、路线图、完整产品方案、明确要求 Supervisor Change，或需求包含多个可独立交付的目标时，创建产物前读取[Classic Supervisor Change 与旧批次恢复](reference/batch-changes.md)。能独立实施和验证、分工有实际收益时，推荐 Supervisor 父变更统筹多个 OpenSpec 子变更。普通单 change 直接继续。仅恢复 Runtime 中的已有批次或旧 `.comet/batches/<batch-id>.json` 时使用旧批次流程。
 
 ### 1b. 整理需求并确定 Change 名称
 
@@ -94,7 +96,7 @@ comet classic openspec -- --version
 
 - **范围与命名都明确时直接继续**，不得仅为了让用户批准摘要或名称而创建停顿点；最终审视会统一确认 change 名称、范围和产物内容
 - 用户已经提供名称时，规范化为 kebab-case 并在进度说明中回显；规范化不改变含义时无需再次确认
-- 已确认批量拆分项直接复用批量清单中的摘要与名称；检测到范围漂移或清单信息缺失时，才重新澄清
+- Supervisor Change 确定父级及每个子变更的名称，核对现有 OpenSpec 目录和 Runtime 归属，避免同名。仅旧批次的已确认拆分项复用原清单中的摘要和名称
 - 只有仍需在不同范围或不同目标 change 之间作出选择时，才按 `comet-classic/reference/decision-point.md` 将相关问题合并提问；不能仅因命名偏好而单独暂停
 
 OpenSpec change 名称必须是 kebab-case 英文（小写字母、数字、单连字符）。名称冲突但目标仍明确时，拟定一个不冲突且含义一致的名称，然后继续。只有无法判断应复用现有 change 还是创建新 change 时，才交给用户选择。
@@ -121,6 +123,8 @@ resolved brief 或 change 名称仍不明确时不得运行 `comet classic opens
 
 直接使用 Step 1b 的 resolved brief 填充产物内容。只有 brief 仍有会改变范围的歧义时，才回退到技能的提问流程。
 
+已确认 Supervisor Change 时，在 OpenSpec 返回的父 change 目录写入[子任务计划](reference/batch-changes.md#classic-supervisor-change)，下方初始化命令加 `--supervisor <single-session|multi-session>`。只初始化一次父 Run。Runtime 按批准的计划分别创建 OpenSpec 子变更，不为每条分配另起一轮审批。普通 change 沿用原命令。
+
 change 的基础目录和文件创建后，立即初始化 SDK Run，以便中断后恢复；不能等所有产物都生成后才初始化（入口状态验证统一在 Step 3 执行，这里不重复）：
 
 ```bash
@@ -129,12 +133,12 @@ comet state init <name> full --isolation <selected-isolation> --select --json
 
 初始化并选择成功后，直接使用同次响应的 `runtimeFormat: sdk`、`phase: open` 和待执行 Action；缺少字段时才运行 `comet state next <name> --json` 补读。命令报错时先检查原因和已有 Run，已有 Run 时用选择命令续行。随后运行一次 `comet classic openspec --agent-json -- status --change "<name>" --json` 并执行兼容性预检：
 
-- `changeRoot` 解析后必须等于路径解析器绑定的 `<classic-change-dir>`，`planningHome`（如存在）也必须位于当前仓库；不支持仓库外的产物路径
+- 核对 `data.workspace.changeDir` 与绑定的 `<classic-change-dir>` 一致。上游返回 `changeRoot`、`changeDir` 或 `planningHome` 时，必须与当前 change 和配置的 OpenSpec 目录一致。产物只能写入该 change
 - `artifacts` 必须包含 Classic 必需 ID `proposal`、`tasks`，其他要求沿 `requires` 递归展开
 - `applyRequires` 必须是可解析的产物 ID 列表；直接引用和间接依赖的产物都必须存在，且不能循环依赖
 - 返回数据缺少字段、路径越界或必需 ID 缺失时，立即停止，不能改用猜测的固定模板
 
-预检通过后，按 OpenSpec CLI 返回的 schema 和依赖图生成实施所需的产物：
+预检通过后，按 OpenSpec CLI 返回的 schema 和依赖图生成实施所需的产物。即使 `actionContext.allowedEditRoots` 只包含需求目录，已确认的实施仓库在目录外也可以继续撰写需求。在 proposal 和 tasks 中写清各仓职责，保留原 Run 和用户已确认的选择。Open 阶段不创建或更新 Runtime 多仓清单或旧 `.comet/repository-plans/` 文件。已选仓库只确定分工，不代表实施方案已获批。不要扩大 OpenSpec 编辑范围、移动 change 或要求用户重新绑定仓库。到 Build 再分别核对实施范围与平台访问权限。
 
 Agent JSON 模式下，从 `data.upstream.data` 读取上游字段。下一步必须使用 `data.nextAction` 返回的完整 argv，并在其指定的 cwd 执行；上游原始 nextSteps 仅用于诊断。
 
@@ -220,6 +224,7 @@ comet state check <name> open
 - **schema 要求的 specs 等产物**：功能、需求和关键验收场景
 - **design.md**：高层架构决策、方案选型
 - **tasks.md**：任务数量和关键任务描述
+- **仅 Supervisor Change** 展示 `children.yaml` 中每个 Child 的范围、依赖、验收分工及选定的推进方式。调整拆分时先按[子任务计划](reference/batch-changes.md#classic-supervisor-change)修订，再重新预检并获得批准
 
 **选项**：
 

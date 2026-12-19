@@ -103,16 +103,23 @@ describe('Native dashboard web source contracts', () => {
       fs.readFile(path.resolve('domains', 'dashboard', 'web', 'src', 'main.jsx'), 'utf8'),
     ]);
 
+    for (const panel of [source, classicSource]) {
+      expect(panel).toContain("t('变更工作区')");
+      expect(panel).not.toContain("t('变更浏览器')");
+    }
     expect(source).toContain(
-      '<Badge count={String(badgeTotal)} showZero className="native-changes-count ml-2" />',
+      '<Badge count={String(badgeTotal)} showZero className="native-changes-count" />',
     );
-    expect(classicSource).toContain('<Badge count={total} showZero className="ml-2" />');
+    expect(classicSource).toContain('<Badge count={total} showZero />');
     expect(source).not.toContain('const animatedTotal = useAnimatedNumber(total, 850, total)');
   });
 
   it('keeps Native and Classic change summaries on one line', async () => {
     const [nativeSource, classicSource] = await Promise.all([
-      readNativePanelSource(),
+      fs.readFile(
+        path.resolve('domains', 'dashboard', 'web', 'src', 'supervisor-tree.jsx'),
+        'utf8',
+      ),
       fs.readFile(path.resolve('domains', 'dashboard', 'web', 'src', 'main.jsx'), 'utf8'),
     ]);
 
@@ -144,11 +151,23 @@ describe('Native dashboard web source contracts', () => {
   });
 
   it('renders Native parent children as an accessible expandable explorer tree', async () => {
-    const [source, styles] = await Promise.all([
+    const [native, classic, source, styles] = await Promise.all([
       readNativePanelSource(),
+      fs.readFile(path.resolve('domains', 'dashboard', 'web', 'src', 'main.jsx'), 'utf8'),
+      fs.readFile(
+        path.resolve('domains', 'dashboard', 'web', 'src', 'supervisor-tree.jsx'),
+        'utf8',
+      ),
       fs.readFile(path.resolve('domains', 'dashboard', 'web', 'src', 'styles.css'), 'utf8'),
     ]);
-
+    for (const panel of [native, classic]) {
+      expect(panel).toContain('<ChangeTreeRow');
+      expect(panel).toContain('<WorkflowAcceptanceCard');
+      expect(panel).toContain('<WorkflowChangeDetail');
+      expect(panel).toContain('<WorkflowExecutionPanel');
+      expect(panel).toContain('useSupervisorExpansion(');
+    }
+    expect(native).toContain('childChangeReference');
     expect(source).toContain('childChangeReference');
     expect(source).toContain('childrenProgress(change)');
     expect(source).toContain('native-change-disclosure');

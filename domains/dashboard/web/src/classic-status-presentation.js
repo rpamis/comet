@@ -13,11 +13,34 @@ const VERIFY_PRESENTATIONS = localized({
   unknown: { label: '验证状态未知', tone: 'neutral', running: false },
 });
 
+// Scheduled work, pending verification and informational notices do not block the Supervisor.
+export function classicSupervisorBlockers(change) {
+  const children = change.supervisorChild ? [change.supervisorChild] : (change.children ?? []);
+  return [
+    ...(change.risks ?? [])
+      .filter(
+        (risk) =>
+          risk.level === 'error' ||
+          [
+            'MISSING_SUPERVISOR_PLAN',
+            'MISSING_SUPERVISOR_CHILD',
+            'SUPERVISOR_UNAVAILABLE',
+          ].includes(risk.code),
+      )
+      .map((risk) => t(risk.message)),
+    ...children
+      .filter((item) => item.status === 'blocked')
+      .map((item) => item.name + ' · ' + (item.message || t('子变更需要处理阻塞。'))),
+  ];
+}
+
 export function classicChangeStatusPresentation(change) {
   if (change.status === 'archived') {
     return { label: t('已归档'), tone: 'neutral', running: false };
   }
 
+  if (change.children?.some((child) => child.status === 'blocked'))
+    return { label: t('已阻塞'), tone: 'danger', running: false };
   if (change.phase === 'verify') {
     return (
       VERIFY_PRESENTATIONS[change.verify?.result] ?? {

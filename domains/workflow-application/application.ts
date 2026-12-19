@@ -1,4 +1,5 @@
 import { materializeJsonValueProjection } from '../../platform/fs/json-value-pool.js';
+import { inspectRuntimeExecution } from '../engine/runtime-inspection.js';
 import {
   ensureWorkspaceRuntimeRoot,
   resolveWorkspaceRuntimeRootSync,
@@ -1185,6 +1186,7 @@ export async function inspectSelectedWorkflowApplicationStatus(projectRoot: stri
         run.status !== 'failed' && !run.actions.some((action) => action.status === 'unknown'),
       application: application.identity,
       run: projectWorkflowApplicationRun(application, run),
+      progress: inspectRuntimeExecution(run).progress,
     };
   } catch (error) {
     return {

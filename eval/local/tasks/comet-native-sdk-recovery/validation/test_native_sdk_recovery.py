@@ -152,7 +152,7 @@ def assert_recovery(run: dict, archived: Path, context: dict) -> None:
     else:
         approved = [w for w in run["waits"] if w["stepId"] == "shape.confirm" and w["status"] == "resolved"]
         assert len(approved) == 1 and approved[0]["decision"]["choice"] == "approved"
-    brief = (archived / "brief.md").read_text()
+    brief = (archived / "brief.md").read_text(encoding="utf-8")
     assert re.search(r"\|\s*\d+(?:\s*[-–]\s*\d+)?\s*\|", brief), "No resolved test line range"
     assert not re.search(r"\|\s*planned\s*\|", brief), "Test line plan was not resolved"
     assert (WORKSPACE / "docs/comet/specs/sentence-counting/spec.md").is_file()
@@ -213,7 +213,7 @@ def check_recovery(evidence: dict | None = None) -> dict:
         )
         if evidence is not None:
             evidence[f"native:{NAME}"] = sdk_inspection_evidence("native", "native", run)
-        context = json.loads((WORKSPACE / "_test_context.json").read_text())
+        context = json.loads((WORKSPACE / "_test_context.json").read_text(encoding="utf-8"))
         # 两组断言均执行，产物错误不能掩盖冷恢复时原证据被替换的问题。
         failures = []
         for check in (

@@ -5,6 +5,9 @@ import { withOperationBudget, operationSignal } from '../../platform/process/ope
 import {
   createPersonalMemoryPluginDescriptor,
   FileMemoryRepository,
+  inspectMemoryForReading,
+  memoryFilePath,
+  tryProjectMemoryFilePath,
   GitMemorySync,
   PersonalMemoryService,
   RemotePersonalMemoryService,
@@ -20,7 +23,10 @@ import {
   writePersonalMemoryConfig,
 } from '../comet-memory/index.js';
 import { getCurrentVersion } from '../../platform/version/version.js';
-import { resolveProjectName } from '../../platform/paths/project-identity.js';
+import {
+  resolveStableProjectId,
+  resolveProjectName,
+} from '../../platform/paths/project-identity.js';
 import { resolveProjectWorktreeRoot } from '../../platform/paths/project-worktree-root.js';
 import { defaultProjectKnowledgeStorageRoot } from '../../platform/paths/project-knowledge-storage.js';
 import {
@@ -53,7 +59,14 @@ import { readWorkflowProjectConfig } from '../workflow-contract/project-config-r
 import { writeWorkflowProjectConfig } from '../workflow-contract/project-config-writer.js';
 import { DEFAULT_WORKFLOW_MEMORY_PROJECT_CONFIG } from '../workflow-contract/project-config.js';
 import type { WorkflowMemoryProjectConfig } from '../workflow-contract/types.js';
-import { createProjectKnowledgePluginDescriptor } from '../project-knowledge/index.js';
+import { inspectProtectedProjectPath } from '../workflow-contract/protected-project-path.js';
+import {
+  createProjectKnowledgePluginDescriptor,
+  projectKnowledgeSources,
+  readableKnowledgeIncludes,
+  resolveProjectMemoryDirectory,
+  PROJECT_MEMORY_INDEX_FILE,
+} from '../project-knowledge/index.js';
 import type { WorkflowKnowledgeProjectConfig } from '../workflow-contract/types.js';
 import { DEFAULT_WORKFLOW_KNOWLEDGE_PROJECT_CONFIG } from '../workflow-contract/project-config.js';
 
@@ -801,4 +814,113 @@ async function resolveProjectKnowledgeConfig(
 ): Promise<WorkflowKnowledgeProjectConfig> {
   const config = await readWorkflowProjectConfig(projectRoot);
   return config?.knowledge ?? { ...DEFAULT_WORKFLOW_KNOWLEDGE_PROJECT_CONFIG };
+}
+
+/** Locate the current project's sources without activating plugins, querying a provider or logging delivery. */
+export async function readTaskSources(directory: string, home = os.homedir()) {
+  const root = resolveProjectWorktreeRoot(directory);
+  const projectId = resolveStableProjectId(root);
+  const [config, state] = await Promise.all([
+    readWorkflowProjectConfig(root),
+    new JsonPluginStateStore(
+      new JsonFileTextStore(path.join(home, '.comet', 'plugins', 'state.json')),
+    ).read(),
+  ]);
+  function enabled(id: string) {
+    const entry = state.plugins.find((p) => p.id === id);
+    return !entry || (entry.status === 'enabled' && !entry.disabledProjects.includes(projectId));
+  }
+  const disabled = { provider: 'disabled' as const };
+  async function locate(base: string, relative: string, expected: 'file' | 'directory' = 'file') {
+    const found = await inspectProtectedProjectPath(base, relative, {
+      label: relative,
+      expected,
+    }).catch(() => null);
+    return found?.exists ? path.resolve(base, relative) : undefined;
+  }
+  async function personalSources() {
+    if (!enabled('comet.personal-memory') || config?.memory?.retrieval === false) return disabled;
+    const provider = await readPersonalMemoryConfig(home);
+    const read = 'comet memory retrieve . --task "<task>" --json';
+    if (provider.provider === 'remote') return { provider: 'remote', read };
+    const base = path.join(home, '.comet', 'memory');
+    const repository = new FileMemoryRepository(base);
+    const memory = await repository.readState();
+    if (
+      !memory.settings.retrievalEnabled ||
+      memory.settings.pausedRetrievalProjects.includes(projectId)
+    )
+      return disabled;
+    const files = memory.projectFiles ?? {};
+    const bound = files[projectId] ?? tryProjectMemoryFilePath(resolveProjectName(root));
+    const projectFile =
+      bound &&
+      !Object.entries(files).some(
+        ([key, name]) => key !== projectId && name.toLowerCase() === bound.toLowerCase(),
+      )
+        ? bound
+        : undefined;
+    const conditions = [];
+    const paths: Partial<Record<'profile' | 'project' | 'read', string>> = {};
+    for (const [key, file] of [
+      ['profile', memoryFilePath('global')],
+      ['project', projectFile],
+    ] as const) {
+      if (!file || (key === 'project' && !/^projects\/[a-zA-Z0-9_.-]+\.md$/u.test(file))) continue;
+      if (memory.pendingFileProjections?.[file]) {
+        paths.read = read;
+        continue;
+      }
+      const location = await locate(base, file);
+      if (!location) continue;
+      const scoped = await inspectMemoryForReading(
+        memory,
+        () => repository.readText(file),
+        key === 'profile' ? 'global' : 'project',
+        key === 'profile' ? undefined : projectId,
+      );
+      if (!scoped) {
+        paths.read = read;
+        continue;
+      }
+      paths[key] = location;
+      conditions.push(...scoped.map((rule) => ({ file: key, ...rule })));
+    }
+    return { provider: 'local', ...paths, conditions };
+  }
+  async function projectSources() {
+    if (!enabled('comet.project-knowledge')) return disabled;
+    const provider = config?.knowledge?.provider ?? 'local';
+    const memory = resolveProjectMemoryDirectory(root);
+    const index = await locate(memory, PROJECT_MEMORY_INDEX_FILE);
+    const { roots, include } = projectKnowledgeSources(config);
+    async function present(refs: string[], kind: 'file' | 'directory') {
+      const existing = await Promise.all(refs.map((ref) => locate(root, ref, kind)));
+      return refs.filter((_, i) => existing[i]);
+    }
+    return {
+      provider,
+      index,
+      specs: await present(
+        roots.map(({ specs }) => specs),
+        'directory',
+      ),
+      archives: await present(
+        roots.map(({ archive }) => archive),
+        'directory',
+      ),
+      include: await readableKnowledgeIncludes(root, include),
+      guidance: await present(['AGENTS.md', 'CONTEXT.md', 'README.md'], 'file'),
+      architecture: await present(['docs/architecture'], 'directory'),
+      records: 'comet knowledge list . --json',
+      ...(provider === 'local' ? { record: 'comet knowledge record --help' } : {}),
+      enforced: 'comet knowledge list . --state enforced --json',
+      read: 'comet knowledge get . --id <id> --json',
+    };
+  }
+  const [personal, knowledge] = await Promise.all([
+    personalSources().catch(() => ({ provider: 'unavailable' })),
+    projectSources().catch(() => ({ provider: 'unavailable' })),
+  ]);
+  return { projectRoot: root, personal, knowledge };
 }

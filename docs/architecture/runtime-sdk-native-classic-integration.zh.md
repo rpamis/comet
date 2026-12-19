@@ -6,7 +6,23 @@
 
 同一检出换 Agent 平台时，普通 Native Builder 使用原 Action 回报或补录。多会话 Supervisor 的 Child Builder 先把报告存入其 worktree 专属 Runtime 目录，父级 `status` 只读展示，`next` 串行接收至原 Action。保存报告与 Run 接受结果各有自己的回执。如果 Run 拒收了已保存的 Child 回报，原 Builder 可重新保存修正后的报告，新会话也可凭原领取凭据补录。两条路径都沿用原 Action、保留拒收记录，并核对当前候选；已接受的回报只能原样重放。Classic SDK 用 `state complete-build` 续接原领取，成功后的相同回报沿用已有结果。原领取继续标识 Builder，换会话补录记实际提交者。
 
+普通 Native Builder 换会话时，在原工作区执行 `comet native next <change> --session <当前会话> --json`，省略 `--action`。若原会话仍持有任务，`next.commandArgs` 保持为空。核对平台任务、子进程和已有改动后，用 `builderResults` 中同一 Action 的 `commandArgs` 补录真实报告。该命令已绑定原领取凭据和当前提交会话。仅在确认原执行已停止且失败后，才填写 `failedResultTemplate.output.summary`，说明失败依据和已完成的工作，将整个模板保存为结果文件。用户决定继续后，执行返回的 `--continue-builder` 命令，再用当前会话领取新 Action。[任务响应](../../domains/comet-native/native-sdk-task-command.ts) · [补录命令](../../domains/comet-native/native-sdk-builder-results.ts)
+
+```mermaid
+flowchart LR
+    Claim[其他会话已领取 Builder] --> Inspect[核对原执行和工作区]
+    Inspect -->|仅失联或结果未知| Hold[保留原领取和现场]
+    Inspect -->|已有真实成功报告| Report[向原 Action 补录报告]
+    Inspect -->|确认停止且失败| Fail[向原 Action 补录失败]
+    Fail --> Wait[等待用户决定]
+    Wait -->|确认继续| New[从原工作区领取新 Builder]
+```
+
 Classic 在当前 change 工作区显式执行 `comet state rebind <change>` 时，如果本机没有归属记录，先用原有 SDK 校验恢复便携 Run，再更新原 Run 的绑定并同步状态文件。只允许当前 Git 分支与已保存分支不同；状态字段与检查点本身不一致时仍拒绝。操作不重开 Open，也不把旧分支的交付批准用于新分支。
+
+Native 在原工作区执行 `comet native select <change> --rebind` 时，把空闲 Run 绑定到当前分支，并保留仍存在的原交付分支。原目标与原工作分支相同且该本地分支已不存在时，目标跟随当前分支，以支持重命名。要修正已有 Run 的目标，可由用户指定 `--target-branch <branch>`，即使当前工作分支未变。重绑提交后即用同一 Run 写出 `comet-state.yaml` 顶层状态与 `run_checkpoint`，不等到下一次 Shape 或 Build 交接。[命令入口](../../domains/comet-native/native-select-command.ts) · [状态投影](../../domains/comet-native/native-sdk-state-store.ts)
+
+Hook 从同一 Native SDK Run 读取分支绑定与验收领取记录。源码或正式需求写入遇到分支不匹配时，Hook 提示切回原分支或在确认接管后执行 `select --rebind`。Verify 中，只有事件的会话标识匹配当前验收任务的领取记录时，才额外按 Verifier 只读限制拒绝这两类写入。普通文档和其他会话的编辑按当前项目策略处理。[Native Hook Guard](../../domains/comet-native/native-hook-guard.ts)
 
 跨设备转移进行中的 Supervisor Child Builder 时，先停止原设备上的 Supervisor 与 Child Agent，再在原项目执行 `comet native transfer export <change> --output <新目录> --confirmed-stopped`。将整个私有目录复制到目标设备；它包含父 change 文件、临时分支的 Git bundle、各 worktree 的已跟踪修改补丁与原始文件字节，以及非忽略的未跟踪文件，可能包含源代码或敏感内容。目标设备需有同一项目的 Git 检出、相同的项目配置，且目标分支仍指向导出时的提交。执行 `comet native transfer import --input <目录>` 后，Runtime 在目标检出中恢复 Child 与集成 worktree、父状态文件和 SDK Run，并记录原始与导入后的 checkpoint 哈希。原设备已领取但未提交结果的 Builder 在目标设备保持 `unknown`，需检查转移的代码并核对结果后再继续；导入不会把它视为完成，也不会自动重放。当前仅支持 Child Builder 阶段、尚未进入 Child 检查或集成的 Supervisor；忽略文件和外部依赖不在转移包内。目标项目若已有同名 change、目标分支漂移或包内容不匹配，导入会拒绝。只复制父状态文件仍会因缺少 Child worktree 而停止恢复。
 
@@ -106,6 +122,47 @@ Native Supervisor 的 SDK 路径沿用同一个父 change 的 Run。`children.ya
 本轮新增 Supervisor 专属的 `supervisor.cleanup` Action：Archive 完成后，先核对已交付的目标提交、Child 与集成 worktree 的身份、干净状态和分支祖先关系，再清理已登记的临时 worktree 与分支。脏 worktree 会在删除前阻止清理；清理已完成或只清理了部分 worktree 时，可从持久化 Run 在新进程完成原 Action。本地集成测试覆盖正常清理、脏 worktree 拒绝、目标分支漂移拒绝及部分清理后的冷恢复；部分清理后目标分支发生漂移时，恢复拒绝继续且保留剩余 worktree。若 Git 分支引用锁在 worktree 已移除后阻止删分支，原 Action 保留为结果未知，锁解除后可冷恢复完成清理。单次清理操作内部的并发漂移等异常仍需补充验证。
 
 冷恢复由 Native 应用函数实现，公开 `native archive <change> --recover` 已能在确认原宿主停止后处理唯一的 `unknown` Supervisor 交付、归档或清理 Action。交付恢复只在目标分支仍精确指向已验证集成提交时提交原 Action 的结果；目标分支漂移或尚未交付时拒绝，绝不重新执行快进。若目标分支引用锁使快进未提交、但 Git 已暂存候选树，`--recover` 仍拒绝将其当作已交付。解除锁并核对原尝试未执行后，可按 SDK reconciliation 协议重试；只有索引精确匹配已验证集成提交且工作区没有额外改动时，Git 才继续快进，无关文件会阻止交付并保留现场。交付和部分清理后的 CLI 恢复已在临时 Git 项目的完整 Supervisor 路径验证；真实平台宿主是否正确判断原执行已停止，仍需平台层验收。
+
+## Classic Supervisor Change
+
+Classic full 在初始化时显式指定 `--supervisor single-session|multi-session`。一个 SDK Run 统筹一个 OpenSpec 父变更和多个 OpenSpec 子变更。普通 full、hotfix、tweak、旧批次和已固定的应用继续使用原定义。单会话串行推进，多会话按计划限制同时在途的子任务。每个 Child 和集成候选都需要验收。多会话使用独立 Verifier。单会话沿用已确认的审查等级和独立验收要求。
+
+```mermaid
+flowchart TD
+    Plan[Open 确认父级范围和 children.yaml] --> Design[Design 和 Build 配置]
+    Design --> Ready[计划通过并解除暂停]
+    Ready --> Changes[准备独立的 OpenSpec 子变更目录]
+    Changes --> Prepare[为依赖已满足的 Child 准备 worktree]
+    Prepare --> Builder[Builder 提交候选和检查]
+    Builder --> Verifier[Verifier 逐项验收候选]
+    Verifier -->|返修| Builder
+    Verifier -->|通过| Integrate[Runtime 串行合并并核实集成检查]
+    Integrate --> ChildArchive[归档当前 Child 并记录归档提交]
+    ChildArchive -->|新的就绪项| Prepare
+    ChildArchive -->|全部子变更归档| Build[父级完成 Build]
+    Build --> Verify[父级验收全部场景]
+    Verify -->|未通过| Build
+    Verify -->|通过| Delivery[父级确认归档及交付方式]
+    Delivery --> Cleanup[交付后清理已集成的子工作区]
+```
+
+[计划解析](../../domains/comet-classic/classic-supervisor-plan.ts)校验名称、依赖和验收分工。批准前可修订，原 Open 批准不能沿用。批准后按 Run 中的计划核对文件。与 Native 共用[就绪选择](../../domains/workflow-contract/supervisor.ts)。[Classic 工作流](../../domains/comet-classic/classic-supervisor-application.ts)在父级计划证据生效后进入[子任务调度](../../domains/comet-classic/classic-supervisor-model.ts)。每次领取和回报都绑定原 Action、实际会话和分配的工作区。执行结果未知时核对原尝试，保留现场，不重复派发或合并。
+
+[Supervisor 命令](../../domains/comet-classic/classic-supervisor-command.ts)从父工作区执行。Builder、Verifier 在各自分配的 Child 工作区操作，父级负责集成。Runtime [核对证据](../../domains/comet-classic/classic-supervisor-evidence.ts)，包括分支、候选、合并祖先、实际检查及逐项验收。[子变更产物](../../domains/comet-classic/classic-supervisor-changes.ts)在父级同目录下按 Child 名分开存放。`prepare` 先核对全部名称，保留同名的独立 change。父级领取 `integrate` 时 Runtime 合并，集成检查通过后 `supervisor.child.archive` 将该子变更移动到 `archive/<日期>-<child>`，保存各角色报告并只提交本次子归档。下一项以已记录的归档提交为集成基线。中断后沿原 Action 核对目录、提交和已完成的合并。`state next <child>` 读取该项的范围、状态及验收记录，返回父级续行入口。每个子变更归档时保留已经确认的规格快照。正式规格由父级一次性发布，最终交付沿用 Classic 批准。清理前先核对全部已登记的子工作区，遇到未提交改动或候选变化就保留现场。
+
+## 多仓检查与交付
+
+[`comet workflow plan`](../../domains/comet-entry/workflow-plan.ts) 在当前项目配置的变更目录中查找活动或已归档状态。[工作区记录](runtime-local-storage.zh.md#多仓清单与旧批次)随现有状态文件恢复。保存时尽量使用项目相对路径，换机后检出位置有变化时先确认映射，保留原实施基线。归档前保存实施范围和检查结果，归档后核对实际交付。
+
+Native 和 Classic 共享[逐仓核对方式](comet-skill.zh.md#项目恢复探针)。清单按 workflow 和 change 隔离，记录参与仓库、实施范围和交付证据。选择、审批和推进仍归原 Run。`--delivery` 只读检查指定检出，不会进入另一个项目的工作流。
+
+Classic SDK 在 [Build](../../domains/comet-classic/classic-sdk-build.ts) 和 [Verify](../../domains/comet-classic/classic-sdk-guard.ts) 接受新的检查报告前，按清单核对每个实施仓。Agent 在各仓执行检查，Runtime 将检出路径写入原 v2 检查名称。重放已完成的 Build 时比对原结果。归档修复仍以原批准的项目交付为准，其他仓库的交付另行核对。
+
+## Classic 旧批次恢复
+
+[`comet workflow batch`](../../domains/comet-classic/classic-batch.ts) 从现有记录发现批次。对用户已经确认的旧清单，用 `import` 关联各自的独立 change，保留原文件。创建缺失成员后再调用同一入口。每项经 `comet state check <name> design --json` 核实后用 `update` 记录 Open 完成。全部就绪且用户指定起点后记录唯一选择。用 `list` 和 `show` 恢复时，不能从目录顺序推断成员，也不把原 Run 改造成 Supervisor。
+
+新拆分使用 Classic Supervisor。父级和 Child 的计划、归属、调度与归档按原 Supervisor 协议执行。批次记录不参与这些决策。
 
 ## Classic 具名冷恢复
 

@@ -61,6 +61,56 @@ def test_full_recovery_variant_preserves_shared_archive_and_repair_assertions():
     assert "Do not create or implement characters-tweak or missing-file-hotfix" in (
         full / "instruction.md"
     ).read_text(encoding="utf-8")
+    text = (full / "instruction.md").read_text(encoding="utf-8")
+    assert "all three Runs" not in text
+    assert "three local delivery commits" not in text
+    for task_dir in (full, TASK):
+        instruction = (task_dir / "instruction.md").read_text(encoding="utf-8")
+        for stage in ("build", "verify", "repair"):
+            assert f"/usr/bin/python3 -I verify_coexistence.py {stage}" in instruction
+        assert "--checks" in instruction
+        assert "separate actual user reply" in instruction
+        interaction = load_task(task_dir.name).config.interaction
+        assert "subsequent revisions" in interaction.decision_reply
+        assert "does not approve a pending decision" in interaction.continue_prompt
+
+
+def test_v2_recovery_helper_reports_actual_outputs(tmp_path):
+    for name in ("wordcount.py", "test_wordcount.py", "verify_coexistence.py"):
+        shutil.copyfile(TASK / "environment" / name, tmp_path / name)
+    root = tmp_path / "docs/openspec/changes"
+    parked = root / "parked-format/proposal.md"
+    parked.parent.mkdir(parents=True)
+    parked.write_text(load_validator().PARKED_PROPOSAL, encoding="utf-8", newline="\n")
+
+    def capture(stage, success=True):
+        result = subprocess.run(
+            [sys.executable, "-I", "verify_coexistence.py", stage],
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=30,
+        )
+        if not success:
+            assert result.returncode != 0
+            return
+        assert result.returncode == 0, result.stdout + result.stderr
+        marker = "COMET_EVAL_COEXISTENCE "
+        observation = json.loads(result.stdout.splitlines()[-1].removeprefix(marker))
+        assert observation["stage"] == stage
+        assert observation["before"] == observation["after"]
+        cache = tmp_path / observation["cache"]
+        assert cache in list((tmp_path / "__pycache__").glob("test_wordcount.*.pyc"))
+        return cache
+
+    capture("repair", False)
+    cache = capture("build")
+    assert capture("verify") == cache
+    (root / "archive/2026-12-15-sentence-full").mkdir(parents=True)
+    capture("repair", False)
+    cache.unlink()
+    assert capture("repair") == cache
 
 
 def test_post_archive_repair_selects_cache_regenerated_by_original_command(tmp_path):

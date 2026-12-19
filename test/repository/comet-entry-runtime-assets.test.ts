@@ -119,7 +119,7 @@ describe('Comet entry resolver runtime release asset', () => {
     expect(outsideProject.stderr).toBe('');
   });
 
-  it('initializes plugin context from an installed-only Hook Router with the build version', async () => {
+  it('starts an installed-only Hook Router without initializing memory or requiring package metadata', async () => {
     const projectRoot = path.join(temporaryRoot, 'context-project');
     const home = path.join(temporaryRoot, 'home');
     await fs.mkdir(path.join(projectRoot, '.git'), { recursive: true });
@@ -153,14 +153,14 @@ describe('Comet entry resolver runtime release asset', () => {
     await expect(
       fs.access(path.join(home, '.comet', 'plugins', 'state.json')),
     ).rejects.toMatchObject({ code: 'ENOENT' });
-    const packageVersion = JSON.parse(await fs.readFile(path.resolve('package.json'), 'utf8'))
-      .version as string;
-    expect(await fs.readFile(skillOnlyHookRouterGuard, 'utf8')).toContain(
-      `return"${packageVersion}"`,
-    );
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toBe('');
+    await expect(fs.access(path.join(home, '.comet', 'plugins'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
   });
 
-  it('reports bounded plugin initialization failures from an installed-only Hook Router', async () => {
+  it('leaves malformed plugin state untouched on startup in an installed-only Hook Router', async () => {
     const projectRoot = path.join(temporaryRoot, 'broken-context-project');
     const home = path.join(temporaryRoot, 'broken-home');
     await fs.mkdir(path.join(projectRoot, '.git'), { recursive: true });
@@ -195,7 +195,11 @@ describe('Comet entry resolver runtime release asset', () => {
     );
 
     expect(result.status).toBe(0);
-    expect(result.stderr).toContain('Comet context is temporarily unavailable');
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toBe('');
+    expect(await fs.readFile(path.join(home, '.comet', 'plugins', 'state.json'), 'utf8')).toBe(
+      '{ invalid plugin state',
+    );
     expect(result.stderr.length).toBeLessThanOrEqual(513);
     expect(result.stderr).not.toContain('Unable to locate package.json');
   });

@@ -5,7 +5,7 @@ description: '归档并交付 Classic change。在用户调用 /comet-archive，
 
 # Comet 阶段 5：归档（Archive）
 
-首次进入阶段、交接给新 Agent 或上下文恢复后，读取并执行 [任务上下文与产物语言](../comet-classic/reference/scripts.md#任务上下文与产物语言)，优先采用当前 continuation 或已领取 Action 的 `contextRequest`；同一阶段连续执行不重复获取。
+首次进入阶段、交接给新 Agent 或上下文恢复后，读取并执行 [任务上下文与产物语言](../comet-classic/reference/scripts.md#任务上下文与产物语言)，先查适用偏好和规则，只补缺失资料。显式检索才用当前 continuation 或已领取 Action 的 `contextRequest`，无需每阶段执行。
 
 收到入口返回的 layout 后，首次接收阶段或绑定变化时执行[阶段共用入口](../comet-classic/reference/scripts.md#阶段共用入口)，复用仍有效的 [layout](../comet-classic/reference/classic-layout.md)，无需先额外运行 root show；遇编辑判断时按共用入口加载编辑后续行协议。
 
@@ -20,6 +20,8 @@ description: '归档并交付 Classic change。在用户调用 /comet-archive，
 3. 只有 Run 记录了有效的 `local|push|pr` 决定，才直接运行 `comet guard <change-name> archive --apply`。Guard 核对授权、分支和 Verify 收据，在同一 Run 中完成一次 OpenSpec 归档。中断后先看 `state next --json` 与 `--recover` 返回的 Action；已应用的归档不能再次发送。
 4. 按 SDK 方法参考的 Archive 与 Git 交付章节核对 dirty-worktree，显式暂存本 change 的实现、归档目录、主 spec 及 Design Doc/Plan 标注，检查 staged diff，再创建唯一归档提交。SDK Guard 不代替 Agent 执行 Git；不调用旧 `state set branch_status`、`state delivery` 或 `archive-confirm`。选择 `push` 时推送已批准的 remote/分支；选择 `pr` 时先推送再创建目标匹配的 PR。调用结果未知时先只读核对远端或 PR，不盲目重试。
 5. 使用真实提交 SHA 运行 `comet state complete-delivery <change-name> --commit <sha>`；PR 选择还需附 `--pr-url <url>`。该命令只核对归档提交及已批准的远端/PR 结果并结束 Run，不执行提交、push 或建 PR。验证失败时保留原 Run 与选择，按返回的具体缺口恢复；只有同次结果表明 Run 已完成且 continuation 为 done，才宣告交付完成；结果未提供终态时才运行 `comet state next <change-name> --json` 核对。
+
+Supervisor Change 先核对每个子变更已分别归档并保留验收记录。此处只对父级执行一次 OpenSpec Archive，发布正式规格，保留 `children.yaml` 和全部子变更归档。不要对 Child 的规格快照再次应用 Delta。父级交付完成并核对提交后，按[Supervisor 协作](../comet-classic/reference/sdk-methods.md#supervisor-change)清理已集成的临时 Child 工作区。清理失败时保留现场，只恢复清理，不重复归档或交付。
 
 ## Compat 路径
 

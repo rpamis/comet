@@ -266,6 +266,206 @@ describe('Classic OpenSpec adapter', () => {
     expect(JSON.parse(instructions.stdout!).data.nextAction.argv).toContain('status');
   });
 
+  it('separates Classic planning from implementation without granting sibling edits', async () => {
+    const base = path.join(projectRoot, 'docs');
+    const openSpecRoot = path.join(base, 'openspec');
+    const changeDir = path.join(openSpecRoot, 'changes/demo');
+    const planningHome = { kind: 'repo', root: base, changesDir: path.dirname(changeDir) };
+    const status = {
+      changeName: 'demo',
+      changeRoot: changeDir,
+      planningHome,
+      actionContext: {
+        mode: 'repo-local',
+        allowedEditRoots: [base],
+        constraints: [
+          'Repo-local change artifacts and implementation edits are scoped to this project.',
+        ],
+      },
+      artifacts: [{ id: 'proposal', status: 'ready', outputPath: 'proposal.md', requires: [] }],
+      applyRequires: ['proposal'],
+    };
+    const mock = (data: unknown) =>
+      mockedSpawnSync.mockReturnValue({
+        pid: 1,
+        output: [],
+        stdout: JSON.stringify(data),
+        stderr: '',
+        status: 0,
+        signal: null,
+      });
+    mock(status);
+    const args = ['status', '--change', 'demo', '--json'];
+    const raw = await runClassicCli(['openspec', '--', ...args]);
+    expect(raw.stdout).toBe(JSON.stringify(status));
+    const response = await runClassicCli(['openspec', '--agent-json', '--', ...args]);
+    const { data, agent } = JSON.parse(response.stdout!);
+    expect(data.workspace).toMatchObject({ projectRoot, openSpecRoot, changeDir });
+    expect(data.upstream.data).toEqual(status);
+    expect(data.nextAction).toMatchObject({ cwd: projectRoot, kind: 'openspec' });
+    expect(data.nextAction.reason).toMatch(/planning.*Build.*access/iu);
+    expect(agent.continuation.reason).toBe(data.nextAction.reason);
+    expect(data.nextAction.argv).toContain('proposal');
+    mock({ changeDir, planningHome, outputPath: 'proposal.md', artifactId: 'proposal' });
+    const instructions = JSON.parse((await runClassicCli(data.nextAction.argv.slice(2))).stdout!);
+    expect(instructions.data.workspace).toEqual(data.workspace);
+    expect(instructions.agent.continuation.reason).toMatch(/artifact.*Build/iu);
+    expect(instructions.data.nextAction.argv).toContain('status');
+    mock({ changeDir, state: 'all_done' });
+    const apply = await runClassicCli([
+      'openspec',
+      '--agent-json',
+      '--',
+      'instructions',
+      'apply',
+      '--change',
+      'demo',
+      '--json',
+    ]);
+    expect(JSON.parse(apply.stdout!).data.nextAction.reason).not.toMatch(
+      /planning|complete.*artifact/iu,
+    );
+    expect(mockedSpawnSync).toHaveBeenCalledTimes(4);
+  });
+
+  it('identifies OpenSpec artifact instructions independently of option order', async () => {
+    const changeDir = path.join(projectRoot, 'docs/openspec/changes/demo');
+    const instructions = async (args: string[], data: object) => {
+      mockedSpawnSync.mockReturnValue({
+        pid: 1,
+        output: [],
+        stdout: JSON.stringify(data),
+        stderr: '',
+        status: 0,
+        signal: null,
+      });
+      const result = await runClassicCli([
+        'openspec',
+        '--agent-json',
+        '--',
+        'instructions',
+        ...args,
+      ]);
+      return JSON.parse(result.stdout!);
+    };
+    const output = { changeDir, artifactId: 'contract', outputPath: 'contract.md' };
+    for (const args of [
+      ['--change', 'demo', 'contract', '--json'],
+      ['--schema', 'custom', '--change=demo', '--json', 'contract'],
+      ['--store=local', 'contract', '--change', 'demo', '--json'],
+    ]) {
+      const result = await instructions(args, output);
+      expect(result.exitCode).toBe(0);
+      expect(result.data.workspace.changeDir).toBe(changeDir);
+      expect(result.data.nextAction.reason).toMatch(/artifact.*Build/iu);
+      const mismatched = await instructions(args, { ...output, artifactId: 'other' });
+      expect(mismatched.exitCode).not.toBe(0);
+      expect(mismatched.data.nextAction).toBeNull();
+    }
+    for (const operation of ['apply', 'archive', 'create']) {
+      const result = await instructions(['--change', 'demo', operation, '--json'], { changeDir });
+      expect(result.exitCode).toBe(0);
+      expect(result.data.workspace).toEqual({ projectRoot });
+      expect(result.data.nextAction.reason).not.toMatch(/planning|artifact/iu);
+    }
+  });
+
+  it('withholds Classic planning actions for mismatched OpenSpec roots and outputs', async () => {
+    const changeDir = path.join(projectRoot, 'docs/openspec/changes/demo');
+    const sibling = path.resolve(projectRoot, '../backend-code');
+    for (const [command, data] of [
+      [['status'], { changeName: 'another' }],
+      [['status'], { changeRoot: sibling }],
+      [
+        ['status'],
+        {
+          changeRoot: changeDir,
+          artifacts: [{ id: 'proposal', status: 'ready', outputPath: '../backend-code/README.md' }],
+        },
+      ],
+      [['status'], { changeRoot: changeDir, planningHome: { root: sibling } }],
+      [['status'], { changeRoot: changeDir, planningHome: { changesDir: sibling } }],
+      [['status'], { changeRoot: changeDir, actionContext: { allowedEditRoots: [sibling] } }],
+      [['instructions', 'proposal'], { changeDir: sibling }],
+      [['instructions', 'proposal'], { changeDir, artifactId: 'tasks', outputPath: 'tasks.md' }],
+      [['instructions', 'proposal'], { changeDir, outputPath: '../other/proposal.md' }],
+      [
+        ['instructions', 'proposal'],
+        {
+          changeDir,
+          outputPath: 'proposal.md',
+          resolvedOutputPath: path.join(sibling, 'proposal.md'),
+        },
+      ],
+    ] as const) {
+      mockedSpawnSync.mockReturnValue({
+        pid: 1,
+        output: [],
+        stdout: JSON.stringify(data),
+        stderr: '',
+        status: 0,
+        signal: null,
+      });
+      const response = await runClassicCli([
+        'openspec',
+        '--agent-json',
+        '--',
+        ...command,
+        '--change',
+        'demo',
+        '--json',
+      ]);
+      expect(response.exitCode, JSON.stringify(data)).not.toBe(0);
+      expect(JSON.parse(response.stdout!)).toMatchObject({
+        data: {
+          issues: [{ code: 'CLASSIC_OPENSPEC_SCOPE_MISMATCH' }],
+          upstream: { exitCode: 0, data },
+          nextAction: null,
+        },
+        agent: { continuation: null },
+      });
+    }
+  });
+
+  it('checks the output directory before following an OpenSpec instruction through a linked folder', async () => {
+    const changeDir = path.join(projectRoot, 'docs/openspec/changes/demo');
+    const code = path.join(projectRoot, 'frontend');
+    await fs.mkdir(code);
+    await fs.mkdir(changeDir, { recursive: true });
+    await fs.symlink(
+      code,
+      path.join(changeDir, 'specs'),
+      process.platform === 'win32' ? 'junction' : 'dir',
+    );
+    const upstream = { changeDir, artifactId: 'specs', outputPath: 'specs/**/*.md' };
+    mockedSpawnSync.mockReturnValue({
+      pid: 1,
+      output: [],
+      stdout: JSON.stringify(upstream),
+      stderr: '',
+      status: 0,
+      signal: null,
+    });
+    const result = await runClassicCli([
+      'openspec',
+      '--agent-json',
+      '--',
+      'instructions',
+      'specs',
+      '--change=demo',
+      '--json',
+    ]);
+    expect(result.exitCode).toBe(1);
+    expect(JSON.parse(result.stdout!)).toMatchObject({
+      data: {
+        issues: [{ code: 'CLASSIC_OPENSPEC_SCOPE_MISMATCH' }],
+        upstream: { data: upstream },
+        nextAction: null,
+      },
+    });
+    expect(await fs.readdir(code)).toEqual([]);
+  });
+
   it('writes an explicit capability association draft when creating a change', async () => {
     await fs.mkdir(path.join(projectRoot, 'docs', 'openspec', 'specs', 'authentication'), {
       recursive: true,

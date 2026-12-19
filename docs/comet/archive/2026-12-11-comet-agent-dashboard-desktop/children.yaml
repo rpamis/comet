@@ -1,0 +1,20 @@
+schema: comet.native.children.v2
+children:
+  - name: agent-sessions
+    depends_on: []
+    covers: [A1, A2]
+  - name: platform-connections
+    depends_on: [agent-sessions]
+    covers: [A3, A4]
+  - name: dashboard-chat
+    depends_on: [agent-sessions]
+    covers: [A5, A6]
+  - name: workflow-interactions
+    depends_on: [agent-sessions, platform-connections]
+    covers: [A7, A8]
+  - name: electron-desktop
+    depends_on: [dashboard-chat]
+    covers: [A9, A10]
+  - name: embedded-compatibility
+    depends_on: [agent-sessions]
+    covers: [A11]

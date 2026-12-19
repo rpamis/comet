@@ -961,6 +961,32 @@ export function inspectSelectedWorkflowApplicationStatus(projectRoot: string): P
         status: "running" | "failed" | "cancelled" | "waiting" | "completed";
         sequence: number;
     };
+    progress: {
+        kind: string;
+        instruction: string;
+        decisionRequired: boolean;
+        blocker: string | null;
+        active: {
+            executorId?: string | undefined;
+            sessionId?: string | null | undefined;
+            stepId: string;
+            status: RuntimeActionStatus;
+            attempt: number;
+        }[];
+        decisions: string[];
+        evidence: string[];
+        children: string[];
+        latestSettled: {
+            stepId: string;
+            sequence: number;
+            status: string;
+        } | null;
+        historyIncomplete: boolean;
+        succeeded: number;
+        failed: number;
+        reconciledAttempts: number;
+        revision: number;
+    };
     name: string;
     applicationId: string;
     selected: true;
@@ -1717,7 +1743,7 @@ export function reconcileApplicationSkill(application: LoadedWorkflowApplication
 export function recordApplicationEvaluationEvidence(projectRoot: string, resultFile: string): Promise<ApplicationEvaluationEvidence>;
 
 // @public (undocumented)
-export function repairWorkflowApplicationLock(projectRoot: string, applicationId: string, runId: string, token: string, confirmedOwnerStopped?: boolean): Promise<"changed" | "removed" | "missing" | "blocked">;
+export function repairWorkflowApplicationLock(projectRoot: string, applicationId: string, runId: string, token: string, confirmedOwnerStopped?: boolean): Promise<"removed" | "changed" | "missing" | "blocked">;
 
 // @public (undocumented)
 export function repairWorkflowApplicationStorageIndex(options: {

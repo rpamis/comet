@@ -4,6 +4,8 @@ Canonical path: `comet-classic/reference/context-recovery.md`
 
 ## Phase Entry and On-Demand Recovery
 
+If an SDK Run is blocked and the cause is unclear, run `comet runtime inspect <change-name> --application <classic-full|classic-hotfix|classic-tweak> --project-root <project> --json` with the original Run's application. It shows current work, pending decisions, and recovery guidance without advancing the workflow or deciding for the user.
+
 First establish the public CLI and selected workspace using scripts.md. For normal phase handoffs, prefer the successful result's `agent.continuation` and returned entry state. While that information remains valid, do not repeat next, select, or check. Run one entry check only when it is missing or no longer valid:
 
 ```bash
@@ -14,7 +16,7 @@ Normal and recovery entries return layout, configuration, `configurationReadines
 
 When configuration needs to be presented or completed, both SDK and Compat read [presenting execution configuration](decision-point.md#presenting-execution-configuration). Preserve valid choices in the same change and save through the current path's existing mechanism. Reuse an existing SDK Wait. Recovery or a return to Design does not require asking again about confirmed configuration, and choices from another change do not approve this one.
 
-After recovery, execute `contextRequest` through the [task context protocol](scripts.md#task-context-and-artifact-language) to restore applicable stage preferences and project knowledge. Coordination checkpoints preserve progress and evidence; they do not replace memory retrieval. A new Agent uses its own session ID; a restored Agent keeps its original ID and requests a snapshot.
+After recovery, follow the [task context protocol](scripts.md#task-context-and-artifact-language) to restore applicable stage preferences and project knowledge. Coordination checkpoints preserve progress and evidence; they do not replace memory retrieval. A new Agent uses its own session ID; a restored Agent keeps its original ID and can request a snapshot for explicit `contextRequest` retrieval.
 
 For SDK, first follow auto-transition.md for `continuation.mode` and `waitReason`: manual handoff is not a running task; reconcile the original executor for `running`/`unknown`. The current Run's `current.actions`, Action input, and completion templates determine work; do not infer a Skill from old phase names. Task and coordination tools below support both runtimes without advancing the SDK Run. SDK Archive and Git delivery use only the current continuation and Archive entry, not Compat delivery commands.
 
@@ -36,7 +38,9 @@ Read only the text needed for the current step. The Agent judges whether origina
 
 ## Ambient Resume
 
-If Classic was not explicitly invoked but the repository may have an active change, follow scripts.md and pass the current request through stdin to `comet resume-probe . --stdin --json`. Resume automatically only for auto_resume. For ask_user, pick the question and options below by `reason` (follow `comet-classic/reference/decision-point.md`, prefer AskUserQuestion, and only ask when the options are real choices — never a bare “continue?” without options). Do not enter the workflow for out_of_scope/none.
+After compaction or a handoff, reuse a continuation that still identifies the original workflow, change, and execution workspace. Otherwise, if Classic was not explicitly invoked and existing work may need to resume, substitute the platform's session start directory in `comet resume-probe "<agent-session-start-directory>" --stdin --json` and pass the user's original request on stdin. Use `comet resume-probe . --stdin --json` only after confirming the tool is still in that directory. If the start directory is unavailable, do not guess or search other repositories. Explain what is missing for an explicit recovery request and handle ordinary tasks as usual.
+
+Use `projectRoot` to locate the configuration and change. Work in `resume.projectRoot` or the workspace specified by Runtime. Git operations and builds in a child repository leave project ownership unchanged. Resume automatically only for `auto_resume`. For `ask_user`, pick the question below by `reason` and follow `comet-classic/reference/decision-point.md` to present the available actions in the matching card. Do not enter the workflow for `out_of_scope` or `none`.
 
 | reason                                           | Question and options                                                                                                                                                                                       |
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

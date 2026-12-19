@@ -335,6 +335,7 @@ export function applyNativeVerifierEnvelope(options: {
   requireIndependentSession?: boolean;
   envelope: NativeTrustedVerifierEnvelope<unknown> | unknown;
   reportedChecks?: NativeBuilderCheckSummary[];
+  timing?: NativePortableVerificationState['timing'];
   maxVerifyFailures: number;
   now?: Date;
 }): { state: NativePortableState; response: NativeVerifierResponse } {
@@ -390,6 +391,7 @@ export function applyNativeVerifierEnvelope(options: {
     completedAt,
   });
   if (options.reportedChecks) verification.reported_checks = options.reportedChecks;
+  if (options.timing) verification.timing = options.timing;
 
   if (response.result.verdict === 'pass') {
     const withHistory = appendNativePortableHistory(

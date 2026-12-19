@@ -1,6 +1,6 @@
 # 自动衔接下一阶段协议
 
-进入新阶段或交给新 Agent 时，把当前 continuation 与 `contextRequest` 一并交给接收方，按 [任务上下文协议](scripts.md#任务上下文与产物语言) 获取一次快照。`wait` 先区分等待原因，同一阶段连续命令不重复获取。
+进入新阶段或交给新 Agent 时，把当前 continuation 与 `contextRequest` 一并交给接收方，按 [任务上下文协议](scripts.md#任务上下文与产物语言) 直接补读缺失内容。`wait` 先区分等待原因，同一阶段连续命令不重复获取。
 
 规范路径：`comet-classic/reference/auto-transition.md`
 

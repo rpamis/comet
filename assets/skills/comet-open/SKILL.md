@@ -5,13 +5,15 @@ description: 'Create a Classic change, clarify its requirements, and obtain user
 
 # Comet Phase 1: Open
 
-On first entering a phase, handing off to a new Agent, or restoring context, read and follow [Task Context and Artifact Language](../comet-classic/reference/scripts.md#task-context-and-artifact-language). Prefer the current continuation or claimed Action's `contextRequest`; do not retrieve repeatedly during uninterrupted work in the same phase.
+Before the first substantive reply, question or workspace choice, read the profile, current project preferences and project rules. If the current sources, settings or limits on applicability are unknown, run `comet task . --sources --json`. Skip `disabled` sources and check `conditions`.
+
+On first entering a phase, handing off to a new Agent, or restoring context, read and follow [Task Context and Artifact Language](../comet-classic/reference/scripts.md#task-context-and-artifact-language). Check applicable preferences and rules. Read only missing information. Use `contextRequest` only for explicit retrieval.
 
 Before starting or resuming, read and follow `comet-classic/reference/classic-layout.md`. All OpenSpec CLI calls in this file must use the adapter, and all paths must use the `<classic-*>` logical roots bound by that protocol.
 
 ## Prerequisites
 
-- There is no active change, or the user wants to create a new one.
+- Create a change or continue the selected change in Open. When resuming, reuse the original Run and existing artifacts. Do not initialize the change again.
 
 ## Steps
 
@@ -33,7 +35,7 @@ For a new change, follow Step 2 after creating the basic OpenSpec directory to i
 
 ### 0b. Choose and prepare the workspace before Open
 
-Read `comet-classic/reference/workspace.md` when creating a Classic change. Choose the workspace before creating OpenSpec artifacts or the SDK Run; do not defer this to Build.
+Read `comet-classic/reference/workspace.md` when creating a Classic change. Assess large requests under section 1a first. For an approved Supervisor Change, use a separate parent integration worktree. In both modes, explain that Child Changes are committed separately, merged serially and individually archived. Do not dispatch before approval. For ordinary work, choose the workspace before creating OpenSpec artifacts or the SDK Run. Do not defer this choice to Build.
 
 - If the user explicitly requests parallel work, use `worktree` directly. Prepare the independent workspace before creating OpenSpec artifacts or state.
 - If isolation is unspecified, follow the reference. When a choice is needed, present the available `current`, `branch`, and `worktree` options; a recommendation does not replace the user's choice.
@@ -56,7 +58,7 @@ Run this once on first use or after the upstream installation changes, and recor
 comet classic openspec -- --version
 ```
 
-Check actual capabilities rather than inferring compatibility from the version. Status must provide `changeRoot`, `applyRequires`, and each artifact's `requires`, `outputPath`, and `status`. Instructions must provide a usable `resolvedOutputPath`. The adapter has been checked against the state interfaces in OpenSpec 1.11.0/1.12.0; compatibility with every historical version is not guaranteed. If a command is unavailable, exits nonzero, or lacks a required capability, stop with the error and upgrade guidance. Do not upgrade the user's environment automatically.
+Check actual capabilities for both OpenSpec 1.x and 2.x. Status must provide `changeRoot`, `applyRequires`, and each artifact's `requires`, `outputPath`, and `status`. Instructions must provide a usable `resolvedOutputPath`. If a command is unavailable, exits nonzero, or lacks a required capability, stop with the error and recovery guidance. Do not upgrade the user's environment automatically.
 
 After creation, `comet state artifacts <name> --json` checks paths, all required dependencies, and actual files. It recursively expands `applyRequires` together with Classic's mandatory proposal/tasks into the full dependency closure. If that closure requires design, do not skip it because instructions call it optional; design outside the closure is not mandatory.
 
@@ -80,13 +82,13 @@ Reuse the user's PRD, designs, and confirmed facts first. Identify gaps in the f
 
 The summary must include all five areas: goal, non-goals, scope, key unknowns, and draft acceptance scenarios.
 
-Before asking the user, read `comet-classic/reference/decision-point.md`. State the question, recommendation and reasoning, and each option's impact; prefer an available `AskUserQuestion` tool. Ask only about current gaps. If missing facts or materials cannot support real options, explain what is missing and request it. Apply this protocol to questions from the external exploration skill as well; loading that skill does not permit omitting choices or deciding for the user.
+Before asking the user, read `comet-classic/reference/decision-point.md` and call the platform's matching card. State the question, recommendation and reasoning, and each option's impact. Ask only about current gaps. If missing facts or materials cannot support real options, explain what is missing and request it. Apply the same protocol to questions from the external exploration Skill.
 
 Reference a full PRD by path and relevant sections rather than copying it. Do not reconfirm settled facts; clarify only actual contradictions. OpenSpec skills remain mandatory dependencies. Return to Comet when exploration ends; external skills must not independently enter design, implementation, or archive. Exploration approval does not replace Open's final artifact confirmation.
 
 ### 1a. Confirm whether to split the PRD before creation
 
-When the user provides a large PRD, roadmap, complete product proposal, or multiple independently deliverable goals, read and follow [PRD splitting and batch recovery](reference/batch-changes.md) before creating artifacts. Also read it when resuming a batch recorded in `.comet/batches/<batch-id>.json`. Continue directly for a single change; reuse the approved scope for a confirmed split item.
+For a large PRD, roadmap, full proposal, an explicit Supervisor Change request or multiple independent deliverables, read [Classic Supervisor Change and legacy batch recovery](reference/batch-changes.md) before creating artifacts. Recommend a parent coordinating multiple OpenSpec Child Changes when independent implementation and verification provide a real benefit. Continue directly with ordinary single changes. Use legacy batch recovery only for saved Runtime batches or an existing `.comet/batches/<batch-id>.json`.
 
 ### 1b. Summarize requirements and choose the change name
 
@@ -94,7 +96,7 @@ Before creating artifacts, turn Step 1's findings into a resolved brief containi
 
 - **Continue directly when scope and name are clear.** Do not add a pause solely to approve the summary or name; final review confirms the name, scope, and artifact content together.
 - If the user supplied a name, normalize it to kebab-case and echo it in a progress update. No reconfirmation is needed when normalization preserves meaning.
-- Reuse a confirmed batch item's summary and name. Clarify again only if scope has changed or the list lacks needed information.
+- For a Supervisor Change, name the parent and all children and check OpenSpec directories and Runtime ownership for conflicts. Reuse existing summaries and names for confirmed legacy batch items only.
 - Ask a joint question under `comet-classic/reference/decision-point.md` only when mutually exclusive scope or target-change choices remain. Naming preference alone is not a reason to pause.
 
 OpenSpec change names must use English kebab-case: lowercase letters, digits, and single hyphens. If a name conflicts but the goal is clear, choose a nonconflicting name with the same meaning and continue. Ask the user only when you cannot determine whether to reuse an existing change or create a new one.
@@ -121,6 +123,8 @@ Create the change's initial structure following the loaded skill. If Step 1b alr
 
 Use that resolved brief to populate the artifacts. Return to the skill's questions only if the brief still has ambiguity that would change scope.
 
+For an approved Supervisor Change, write the [Child plan](reference/batch-changes.md#classic-supervisor-change) in the OpenSpec parent directory and add `--supervisor <single-session|multi-session>` to initialization below. Initialize only the parent Run. Runtime creates each OpenSpec Child Change from the approved plan without another approval round per assignment. Keep the ordinary command for other changes.
+
 Initialize a recoverable SDK Run immediately after creating the initial structure; do not wait for every artifact to be generated (the entry check runs once in Step 3, not here):
 
 ```bash
@@ -129,12 +133,12 @@ comet state init <name> full --isolation <selected-isolation> --select --json
 
 Use `runtimeFormat: sdk`, `phase: open`, and the current Run Action from the same response. Query `comet state next <name> --json` only when those fields are missing. If the command fails, inspect the cause and check whether the Run already exists. If it does, resume through the selection command. Then run `comet classic openspec --agent-json -- status --change "<name>" --json` once and check compatibility:
 
-- Resolved `changeRoot` must equal the bound `<classic-change-dir>`. `planningHome`, when present, must also be inside the repository. External artifact paths are unsupported.
+- Check that `data.workspace.changeDir` matches the bound `<classic-change-dir>`. When present, upstream `changeRoot`, `changeDir`, and `planningHome` must match the selected change and configured OpenSpec directory. Write artifacts only within that change.
 - `artifacts` must include Classic's required IDs `proposal` and `tasks`; recursively follow their `requires`.
 - `applyRequires` must be a resolvable list of artifact IDs. All direct and transitive dependencies must exist and be acyclic.
 - Stop immediately for missing fields, out-of-repository paths, or missing required IDs. Do not fall back to guessed templates.
 
-Once the checks pass, generate the required artifacts from the schema and dependency graph returned by OpenSpec.
+Once the checks pass, generate the required artifacts from the schema and dependency graph returned by OpenSpec. Continue planning even when `actionContext.allowedEditRoots` lists only the requirements directory and the selected implementation repositories are outside it. Describe each repository's responsibilities in the proposal and tasks. Keep the original Run and the user's choices. During Open, do not create or update Runtime repository plans or legacy files under `.comet/repository-plans/`. Selecting repositories establishes responsibilities. The implementation plan still needs approval. Do not widen OpenSpec's edit scope, move the change, or ask the user to bind the repositories again. Check implementation scope and platform access separately at Build.
 
 In Agent JSON mode, read upstream fields from `data.upstream.data`. Execute only the complete argv and cwd returned by `data.nextAction`; upstream raw nextSteps are diagnostic only.
 
@@ -220,6 +224,7 @@ When user confirmation is needed, present a single-choice question with this sum
 - **Schema artifacts such as specs:** features, requirements, and key acceptance scenarios.
 - **design.md:** high-level architecture decisions and solution choices.
 - **tasks.md:** task count and key tasks.
+- **Supervisor Change only** — present each Child’s scope, dependencies and acceptance responsibilities from `children.yaml` and the chosen mode. For adjustments, revise [the split](reference/batch-changes.md#classic-supervisor-change) first, then repeat preflight and obtain approval.
 
 **Options:**
 

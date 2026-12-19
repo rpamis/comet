@@ -9,10 +9,11 @@ export interface CometWorkflowResolution extends CometEntryResolution {
 
 export async function resolveCometWorkflowResolution(
   startPath: string,
+  onConfigured?: (projectRoot: string) => Promise<void>,
 ): Promise<CometWorkflowResolution> {
   return {
     schema: COMET_WORKFLOW_RESOLUTION_SCHEMA,
-    ...(await resolveCometEntry(startPath)),
+    ...(await resolveCometEntry(startPath, onConfigured)),
   };
 }
 

@@ -111,6 +111,49 @@ export interface CometPluginContextRequest {
 // @public (undocumented)
 export function createDefaultCometPluginBridge(options: CometPluginBridgeOptions): Promise<CometPluginBridge>;
 
+// @public
+export function readTaskSources(directory: string, home?: string): Promise<{
+    projectRoot: string;
+    personal: {
+        provider: "disabled";
+    } | {
+        provider: string;
+        read: string;
+    } | {
+        conditions: {
+            line: number;
+            paths: readonly string[];
+            tasks: readonly string[];
+            operations: readonly string[];
+            phases: readonly string[];
+            file: "project" | "profile";
+        }[];
+        project?: string | undefined;
+        read?: string | undefined;
+        profile?: string | undefined;
+        provider: string;
+    } | {
+        provider: string;
+    };
+    knowledge: {
+        provider: "disabled";
+    } | {
+        enforced: string;
+        read: string;
+        record?: string | undefined;
+        provider: WorkflowKnowledgeProvider;
+        index: string | undefined;
+        specs: string[];
+        archives: string[];
+        include: string[];
+        guidance: string[];
+        architecture: string[];
+        records: string;
+    } | {
+        provider: string;
+    };
+}>;
+
 // @public (undocumented)
 export interface TaskContextBudget {
     // (undocumented)

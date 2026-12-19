@@ -1,4 +1,5 @@
 import { resolveClassicStateFile } from '../workflow-contract/classic-state-file.js';
+import { parseWorkspaceCheckpoint } from '../workflow-contract/workspace-checkpoint.js';
 import { CLASSIC_CHANGE_ID_PATTERN } from './classic-state.js';
 import path from 'path';
 import { isMap, parseDocument } from 'yaml';
@@ -47,7 +48,7 @@ const ENUMS: Record<string, readonly string[]> = {
 };
 const KNOWN_KEYS = new Set<string>([
   ...CLASSIC_WIRE_KEYS,
-  ...RUN_WIRE_KEYS, // just 'run_id'
+  ...RUN_WIRE_KEYS,
   'classic_profile',
   'classic_migration',
 ]);
@@ -140,6 +141,17 @@ export const classicValidateCommand: ClassicCommandHandler = withProjectContext(
     (typeof record.change_id !== 'string' || !CLASSIC_CHANGE_ID_PATTERN.test(record.change_id))
   )
     fail('change_id must be an immutable UUID');
+  if (record.workspace_checkpoint !== undefined) {
+    try {
+      parseWorkspaceCheckpoint(record.workspace_checkpoint, {
+        workflow: 'classic',
+        change: name,
+        instance: text(record.change_id),
+      });
+    } catch (error) {
+      fail(error instanceof Error ? error.message : 'Invalid workspace_checkpoint');
+    }
+  }
   for (const field of ['verify_failures', 'check_epoch']) {
     if (!Object.prototype.hasOwnProperty.call(record, field)) continue;
     const value = record[field];

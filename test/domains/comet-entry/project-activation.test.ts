@@ -135,7 +135,9 @@ describe('Comet project activation', () => {
     );
 
     const hooks = await fs.readFile(path.join(projectRoot, '.codex', 'hooks.json'), 'utf8');
-    expect(readNodeHookArguments(JSON.parse(hooks).hooks.PreToolUse[0].hooks[0].command)).toEqual([
+    expect(
+      readNodeHookArguments(JSON.parse(hooks).hooks.PreToolUse[0].hooks[0].command, projectRoot),
+    ).toEqual([
       path.join(projectRoot, '.agents/skills/comet/scripts/comet-hook-router.mjs'),
       '--platform',
       'codex',

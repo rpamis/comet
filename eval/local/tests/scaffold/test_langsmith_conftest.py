@@ -180,16 +180,17 @@ def test_langsmith_task_wrapper_does_not_require_pytest_request_fixture():
     assert "request" not in inspect.signature(module.test_task_treatment).parameters
 
 
-def test_langsmith_task_wrapper_finds_parametrized_local_result():
+def test_langsmith_task_wrapper_finds_parametrized_local_result(monkeypatch):
     module = _load_langsmith_task_tests()
     result = object()
-    module._local_test_tasks.conftest._plugin = SimpleNamespace(
+    plugin = SimpleNamespace(
         logger=SimpleNamespace(
             results={
                 "comet-fix-median-CONTROL-r1": [result],
             }
         )
     )
+    monkeypatch.setattr(module._local_test_tasks.conftest, "_plugin", plugin)
 
     assert module._latest_result("CONTROL") is result
 

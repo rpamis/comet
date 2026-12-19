@@ -1,0 +1,107 @@
+schema: comet.native.v4
+name: electron-desktop
+language: zh-CN
+phase: archive
+status: done
+state_version: 1
+brief: brief.md
+spec_changes: []
+workspace:
+  isolation: worktree
+  change_branch: comet/supervisor/comet-agent-dashboard-desktop/electron-desktop
+  target_branch: "060"
+  finish: merge
+loop:
+  stage: done
+  goal_cycle: 1
+  iteration: 1
+  attempt: 1
+  retry_epoch: 0
+  failed_iteration_count: 0
+  no_progress_count: 0
+  execution_failure_count: 0
+  previous_unresolved_ids: []
+  next_action: null
+acceptance:
+  - id: A10
+    source: brief.md
+    text: Windows Electron 复用同版本 Dashboard 与服务契约。在 Windows
+      实机验证端口占用、关闭窗口、有活动轮次时退出和重新打开，退出只关闭本实例拥有的服务与进程。
+    result: passed
+    reason:
+      text: Windows x64 NSIS 实机报告核对通过，含无全局 CLI 冷启动、原生目录选择、默认 39 平台目录和进入聊天。
+      truncated: false
+  - id: A9
+    source: brief.md
+    text: 交付 Windows Electron 安装包，在 Windows 实机完成安装、无全局 Comet
+      的冷启动、原生目录选择及聊天入口验证，并记录实测结果。
+    result: passed
+    reason:
+      text: 核对同版本 Dashboard、动态本机端口、关窗后重开同一轮次、保留及停止后退出的实际记录。退出回收本实例服务和子进程，独立进程与端口保留。
+      truncated: false
+builder_handoff:
+  candidate_id: 32bef6f48df429b6807d9df0b014bdcda57d37cd
+  identity_provider: skill-coordinated
+  builder_execution_ref: 01a26595-2cb5-7d73-81c5-55208e62c229
+  iteration: 1
+  summary:
+    text: Windows Electron 续行。候选合并了 Runtime 指派基线及先前 Electron 实现，在发送去重成功后只为新轮次登记 send
+      所有权，恢复仍登记 observe。默认 Dashboard 使用本机平台目录。Windows x64 未签名 NSIS
+      已构建、实机安装并复验，测试安装已卸载。产物
+      .tmp/desktop-win32-x64/installers/Comet-Desktop-0.6.0-win-x64.exe（156731199
+      字节），本报告的路径均相对 Child 工作区。macOS、原生 Linux 和真实模型 Eval 未执行。A12 补充单项目 Windows UI
+      与 Chromium 证据，跨两个项目及同项目两个 worktree 由父级核对。
+    truncated: false
+  addressed_acceptance_ids:
+    - A10
+    - A9
+  checks: []
+  checks_truncated: false
+  known_limits: []
+  known_limits_truncated: false
+  review: null
+  submitted_at: 2026-12-11T23:00:08+08:00
+blockers: []
+verification:
+  candidate_id: 32bef6f48df429b6807d9df0b014bdcda57d37cd
+  identity_provider: skill-coordinated
+  verifier_execution_ref: 01a263c8-a751-7aa3-a0db-e1df472c79dd
+  iteration: 1
+  attempt: 1
+  assurance: skill-coordinated
+  verdict: pass
+  checks: []
+  reported_checks:
+    - name:
+        text: 独立复跑 24 项并核对 Windows 安装包和实机回执
+        truncated: false
+      result: passed
+      note:
+        text: 候选 32bef6f4 的 5 个定向文件共 24 项通过。实际 Windows 安装、目录选择、冷启动和活动进程报告文件已检查并与 Windows
+          x64 NSIS 包一并保留。macOS 与原生 Linux 是单独后续范围。
+        truncated: false
+      acceptance_ids:
+        - A10
+        - A9
+  summary:
+    text: 候选 32bef6f4 的 5 个定向文件共 24 项通过。实际 Windows 安装、目录选择、冷启动和活动进程报告文件已检查并与 Windows
+      x64 NSIS 包一并保留。macOS 与原生 Linux 是单独后续范围。
+    truncated: false
+  risks: []
+  risks_truncated: false
+  completed_at: 2026-12-11T23:00:08+08:00
+history: []
+history_overflow:
+  dropped_entries: 0
+  first_dropped_at: null
+  last_dropped_at: null
+  outcome_counts:
+    pass: 0
+    fail: 0
+    blocked: 0
+    execution-error: 0
+    recovery: 0
+verification_result: pass
+verification_report: verification.md
+archived: true
+created_at: 2026-12-11T23:00:08+08:00

@@ -5,7 +5,7 @@ description: 'Archive and deliver a Classic change. Use when the user invokes /c
 
 # Comet Phase 5: Archive
 
-On first entering a phase, handing off to a new Agent, or restoring context, read and follow [Task Context and Artifact Language](../comet-classic/reference/scripts.md#task-context-and-artifact-language). Prefer the current continuation or claimed Action's `contextRequest`; do not retrieve repeatedly during uninterrupted work in the same phase.
+On first entering a phase, handing off to a new Agent, or restoring context, read and follow [Task Context and Artifact Language](../comet-classic/reference/scripts.md#task-context-and-artifact-language). Check applicable preferences and rules. Read only missing information. Use `contextRequest` only for explicit retrieval.
 
 After entry returns layout, follow the [shared phase entry](../comet-classic/reference/scripts.md#shared-phase-entry) when receiving a phase for the first time or when its binding changes. Reuse the valid [layout](../comet-classic/reference/classic-layout.md); do not run an extra root show first. When edits require judgement, load edit continuation through the shared entry.
 
@@ -20,6 +20,8 @@ Reuse the latest valid response for the same change, workspace, and Run: `agent.
 3. Only with a valid `local|push|pr` decision, apply directly `comet guard <change-name> archive --apply`. Guard checks authorization, branch, and Verify receipts and archives OpenSpec once in the Run. After interruption inspect `state next --json` and `--recover`; do not apply an already completed archive again.
 4. Under the Archive and Git delivery section of SDK execution methods, inspect dirty-worktree ownership and explicitly stage this change's implementation, archive directory, main spec, and Design Doc/Plan annotations. Inspect the staged diff, then create one archive commit. SDK Guard does not perform Git operations. Do not use legacy `state set branch_status`, `state delivery`, or `archive-confirm`. For push, push only the approved remote/branch. For PR, push first, then create a PR with the approved target. On an unknown result, read the remote or PR before retrying.
 5. Run `comet state complete-delivery <change-name> --commit <sha>` with the real commit; for PR add `--pr-url <url>`. It validates the archive commit and approved remote/PR delivery and completes the Run; it does not commit, push, or create a PR. On failure preserve the Run and decision and address the reported gap. Claim delivery complete only when that response shows a completed Run and a done continuation; run `comet state next <change-name> --json` only if the terminal state is missing.
+
+For a Supervisor Change, first confirm separate archives and acceptance records for all children. Run OpenSpec Archive once for the parent to publish canonical specs. Retain `children.yaml` and each Child archive. Do not apply the Child spec snapshots again as deltas. After parent delivery and commit verification, follow [Supervisor coordination](../comet-classic/reference/sdk-methods.md#supervisor-change) to clean up the integrated temporary Child worktrees. If cleanup fails, preserve the workspace and resume only cleanup without repeating Archive or delivery.
 
 ## Compat path
 

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import os from 'node:os';
 import { promises as fs } from 'fs';
 import path from 'path';
+import { ensureCliBuilt } from '../../helpers/ensure-cli-built.js';
 
 const REPO_ROOT = path.resolve('');
 
@@ -25,19 +28,18 @@ async function readTree(root: string): Promise<Record<string, string>> {
   return result;
 }
 
-function registeredCommands(cliSource: string): Set<string> {
-  const matches = cliSource.matchAll(/\.command\(['"]([\w-]+)(?:\s[^'"]*)?['"]\)/gu);
-  const set = new Set<string>();
-  for (const match of matches) set.add(match[1]!);
-  return set;
-}
-
-function referencedCommands(doc: string): string[] {
-  const refs: string[] = [];
-  for (const match of doc.matchAll(/comet\s+(bundle|creator|publish|skill|eval)\s+([\w-]+)/gu)) {
-    refs.push(match[2]!);
-  }
-  return refs;
+function registeredEntries(root: string, home: string, command: string): Set<string> {
+  const help = execFileSync(
+    process.execPath,
+    [path.join(root, 'bin/comet.js'), command, '--help'],
+    {
+      cwd: home,
+      env: { ...process.env, HOME: home, USERPROFILE: home, COMET_DATA_DIR: home },
+      encoding: 'utf8',
+      windowsHide: true,
+    },
+  );
+  return new Set(Array.from(help.matchAll(/^  (?:-\w, )?([\w-]+)(?=\s|$)/gmu), (m) => m[1]!));
 }
 
 describe('comet-any skill contract', () => {
@@ -94,19 +96,36 @@ describe('comet-any skill contract', () => {
   });
 
   it('only references commands that are registered in the CLI', async () => {
-    const cliSource = await readText('app/cli/index.ts');
-    const registered = registeredCommands(cliSource);
-    const docs = await readTree(path.resolve(REPO_ROOT, 'assets/skills/comet-any'));
-    const referenced = new Set<string>();
-    for (const content of Object.values(docs)) {
-      for (const cmd of referencedCommands(content)) referenced.add(cmd);
+    const root = process.env.COMET_TEST_PACKAGE_ROOT ?? REPO_ROOT;
+    if (!process.env.COMET_TEST_PACKAGE_ROOT) await ensureCliBuilt(root);
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-any-help-'));
+    const entries = new Map<string, Set<string>>();
+    function unregisteredReferences(content: string): string[] {
+      const missing: string[] = [];
+      const refs = content.matchAll(
+        /comet\s+(bundle|creator|publish|skill|eval|runtime)\s+([\w-]+)/gu,
+      );
+      for (const match of refs) {
+        const command = match[1]!;
+        const available = entries.get(command) ?? registeredEntries(root, home, command);
+        entries.set(command, available);
+        if (!available.has(match[2]!)) missing.push(match[0]);
+      }
+      return missing;
     }
-    const unregistered = [...referenced].filter((cmd) => !registered.has(cmd));
-    expect(
-      unregistered,
-      `comet-any references unregistered commands: ${unregistered.join(', ')}`,
-    ).toEqual([]);
-  });
+    try {
+      for (const locale of ['skills', 'skills-zh']) {
+        const docs = await readTree(path.join(root, 'assets', locale, 'comet-any'));
+        for (const [file, content] of Object.entries(docs)) {
+          expect(unregisteredReferences(content), `${locale}/comet-any/${file}`).toEqual([]);
+        }
+      }
+      const invalid = ['comet eval --coverge', 'comet creator --coverage', 'comet runtime inspct'];
+      expect(unregisteredReferences(invalid.join('\n'))).toEqual(invalid);
+    } finally {
+      await fs.rm(home, { recursive: true, force: true });
+    }
+  }, 180_000);
 
   it('documents SDK application material and actual confirmation requests', async () => {
     for (const root of ['assets/skills/comet-any', 'assets/skills-zh/comet-any']) {
@@ -119,6 +138,13 @@ describe('comet-any skill contract', () => {
         'confirm-plan',
         'confirm-install',
         'proposalHash',
+        'proposal.workflowTests',
+        'comet creator diff',
+        '--base <',
+        'comet runtime inspect',
+        '--creator --project-root',
+        'comet eval --coverage',
+        '--baseline <',
       ])
         expect(reference).toContain(term);
     }

@@ -1,4 +1,6 @@
 export { listBuiltinDatasets, inspectBuiltinDataset } from './builtin-datasets.js';
+export { evalCoverageGuidance, compareEvalCoverage } from './eval-coverage.js';
+export { diagnoseEvalRun } from './eval-diagnosis.js';
 export type { DatasetPlan } from './builtin-datasets.js';
 export {
   listDatasetDownloads,

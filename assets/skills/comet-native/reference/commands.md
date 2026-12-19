@@ -6,7 +6,43 @@ Read only the sections needed for the current operation. Supervisor coordination
 
 ## SDK Run
 
+To understand a blocker, pending decision, or recovery path, run `comet runtime inspect <change> --application native --project-root <project> --json`. This reads the original Run without claiming work. If the outcome is unknown, check with the original executor and verify any side effects first.
+
+### Read-only progress and repository delivery
+
+When the user only asks for progress, run `comet status "<projectRoot>" --json`. Use `progress` to explain settled steps, current executors, blockers and the next safe step. Steps follow scheduling order. Do not infer completion times, claim work or make decisions for the user.
+
+For work across repositories, have the Agent save the agreed roles through the Runtime in the bound workspace. Single-repository tasks need no plan file. Include any number of project, nested, sibling, or linked worktree checkouts, regardless of their names or layout. List each checkout once. If the requirements repository also contains implementation code, use `implementation` and describe both responsibilities in `purpose`. Use `requirements` for planning only and `reference` for read-only sources.
+
+Pass the YAML below or equivalent JSON to `comet workflow plan save native/<change> --file - --json` on standard input, or use `--file <temporary-file>`. When resuming, read `comet workflow plan show native/<change> --json` first and preserve the original baseline and progress. For `revision: 0`, use `comet workflow plan import native/<change> --json` to adopt the existing `.comet/repository-plans/native/<change>.yaml` without deleting it. For updates send the complete plan through the same save command with `--revision <current-revision>`. Never hand-edit the state file or ask users to maintain the plan.
+
+Resume saved progress across sessions. On another device, use the project configuration and change documents synced by the user. Read the same `comet-state.yaml`. Verify each checkout, baseline and uncommitted change. If locations differ, confirm the corresponding checkout and retain its original baseline when updating the plan. Records do not replace code or proof of delivery. Save current scope and check results before Archive. Additional delivery records after Archive stay on the current device (`portable: false`). Inspect live checkouts and reconcile delivery without repeating commits based on an old record.
+
+```yaml
+schema: comet.repository-plan.v1
+workflow: native
+change: refund
+repositories:
+  - path: ../orders
+    role: implementation
+    purpose: Refund API
+    paths: [src/refund.ts]
+    checks: [{ name: unit, result: passed, evidence: unit.log }]
+  - { path: contracts, role: reference, purpose: Payment contract }
+  - { path: ., role: requirements, purpose: Refund requirements }
+```
+
+1. Record the paths, roles, and responsibilities from the approved plan. Review them with the read-only command `comet workflow workspace "<projectRoot>" --delivery native/refund --json`. Add `--repository ../orders` for each external repository. The plan grants no write or cross-repository commit authority.
+2. Before the first edit, record each implementation checkout's `observed.head` as `baseCommit`. Preserve that baseline and existing changes when resuming. Use project-relative or absolute checkout paths. Each checkout's `paths` are relative to that checkout. You can omit them initially and fill them in after reviewing the actual changes. Mix individual files with directories ending in `/`, such as `[src/orders/, tests/refund.ts]`. A directory match only shows that something under it changed. Review each diff for ownership and stage only the task's changes. Leave reference repositories untouched.
+3. Record actual check results and confirm commit authority separately for each repository. After committing, record its full commit ID in `delivery` and review `observed.committed`. Summarize by repository, including `uninspected` checkouts and each checkout's `remaining` items. Keep missing baselines, mismatched commits, and missing paths open for review. A clean tree alone cannot prove delivery.
+
 ### Task results
+
+For long handoffs, add `--compact` after `--json` on the original command. Use the JSON Pointers in `outputView.references` to restore repeated fields from the same response. The full `resultTemplate` remains available. Do not repeat the claim.
+
+Start verification with `task.acceptanceEvidence.review`. Investigate `needsAttentionIds` and fill evidence gaps for `missingEvidenceIds`. The `unlinkedChecks` count covers checks without an explicit link. Membership in `linkedAcceptanceIds` only indicates a link. Assess each item independently. For older records without a summary, review `items` individually.
+
+Verifiers can mark each entry in `checks[]` with `usage` set to `new`, `reused`, `rerun` or `invalidated`. When referring to a Builder check, include its zero-based `buildCheckIndex`. Preserve its original name, result and evidence when reusing it. Invalidated checks cannot pass. Explain scope and changes in `reason`. Mark unrelated issues with `scope: out-of-scope` and keep repairs within the approved scope. Only report measured `checksMs`, `waitingMs` and `verificationMs` in the verification result's `timing`. Never add overlapping intervals. Review `acceptanceEvidence.activity` and treat earlier candidates as historical context.
 
 Claim ordinary or Supervisor tasks in a new built-in SDK Run with `comet native next <change> --session <actual-session-id> --json`, including Shape preparation. A `comet.native.task-result.v1` response supplies `task`, `resultTemplate`, and `next.commandArgs`. Use `--details` for the full SDK projection. Fill in the actual `status`, `output`, and applicable business fields. When standard input is available, use `--result -` and pass one UTF-8 JSON object. For file submission, replace the placeholder with a temporary path outside the project. Keep `--action` for the original task and `--session` for the actual claimant.
 
@@ -74,11 +110,11 @@ If `supervisor.parent.deliver`, `archive.execute`, `archive.finalize`, or `super
 
 ## Memory integration
 
-When a claim response includes `data.contextDelivery`, read `data.context[].text` and start work without executing `contextRequest` again. `empty` means no new delivery. Continue the explicit task after `unavailable`. Use `data.contextActions.expand` for full text and `data.contextActions.restore` after context loss. Use `data.contextActions.complete` when submitting a batch learning file. New Agents use their own session IDs.
+Follow the [reading guide](../../comet/reference/memory.md) to check the current workspace. If sources, settings or applicability are unclear, run `comet task . --sources --json`. Use `contextRequest` only for explicit retrieval. Reuse `context[].text` from older or explicit `contextDelivery` results. Use `contextActions.restore` to recover explicit results.
 
-Without automatic delivery, after entering the change workspace and obtaining its current `phase`, prefer the current task packet's `contextRequest`, including Compat `supervisorTask.contextRequest`; use `continuation.contextRequest` when no task-specific request exists. SDK Builders, Verifiers and children use the `contextRequest` of their corresponding `pendingActions[]` or `activeActions[]`, after the receiver successfully claims the Action. Supply the original user request and the receiving Agent's own stable session ID. If the original request is missing, first recover the goal from the current brief.
+For an explicit query use the task-specific `contextRequest` or fall back to `continuation.contextRequest` with the original task and the receiving session ID.
 
-When the same session still has delivered context, use `--context-mode incremental` in the command template to retrieve newly applicable content after a phase, path, or operation change. Use `--context-mode snapshot` for the session's first delivery, a new Agent, or context loss. For older responses without `contextRequest`, use the following command with the mode that fits the session:
+For explicit queries where the same session still has delivered context, use `--context-mode incremental` in the command template to retrieve newly applicable content after a phase, path, or operation change. Use `--context-mode snapshot` for the session's first delivery, a new Agent, or context loss. For older responses without `contextRequest`, use the following command with the mode that fits the session:
 
 ```text
 comet task <project-root> --task "<original user request>" --phase "<phase>" --session "<receiving Agent stable identifier>" --context-mode snapshot --json
@@ -90,7 +126,7 @@ When the task needs full text, sources, or verification methods, run `comet task
 
 Include the receiver's `contextRequest` in handoffs, preserving the user's wording, applicability and sources. Give Verifiers applicable verification preferences, project constraints and objective evidence; do not pass Builder self-assessment as a verdict. Use the host's actual Skill loading interface for applicable Skill preferences, and explain unavailable Skills, conflicts with current instructions or incompatibility with a read-only role. Check context delivery, Skill loading and actual compliance separately. Skills do not replace Runtime checks, user authorization or independent verification. Continue with explicit instructions after empty or failed retrieval, without retry loops or workflow rollback caused by changed retrieval results.
 
-If `<active_policies>` includes `<verification command="...">`, include those commands in current Verify checks and record actual results. Runtime makes the policy mandatory only after its command executes successfully.
+Before Verify, follow the [reading guide](../../comet/reference/memory.md) to check `verification` in lesson files and the policies listed by `knowledge.enforced`. Include applicable, authorized checks in Verify and record actual results. Report missing permissions or evidence. Apply the same checks to `<verification command="...">` in an explicit `<active_policies>` result. Only a successful command can promote its policy to enforced.
 
 When troubleshooting a familiar issue, checking a project convention, or saving a reusable lesson after a fix passes verification, see [Use and save memory on demand](../../comet/reference/memory.md)..
 
@@ -105,13 +141,13 @@ Save lessons when they are verified in the current project and useful for future
 comet knowledge remember <project-root> --title "<concise title>" --text "<symptom, approach, verification>" --type <fact|decision|pattern|procedure|constraint|failure-resolution> --workflow native --change <change-id> --evidence "<source files, comma-separated>" --json
 ```
 
-The same title updates the existing entry. Save verified lessons that can be reused. Use `--evidence` to reference supporting project files, and omit it for collaboration decisions without file evidence. The returned `slug` is the write receipt. Before applying a lesson, expand it with the same task arguments plus `--expand-context "project-memory:<slug>"` and check its applicability against current evidence. If a reference is unavailable or the conclusion has changed, review the lesson and update the existing entry. Never save task summaries, one-off command output, or unverified guesses.
+The same title updates the existing entry. Save verified lessons that can be reused. Use `--evidence` to reference supporting project files, and omit it for collaboration decisions without file evidence. The returned `slug` is the write receipt. Read the linked lesson directly. For explicit queries you can also add `--expand-context "project-memory:<slug>"` and check its applicability against current evidence. If a reference is unavailable or the conclusion has changed, review the lesson and update the existing entry. Never save task summaries, one-off command output, or unverified guesses.
 
-Submit project learning as needed and keep the receipts for saved lessons. When there is no reusable project lesson or pending review for this change, record ordinary completion. A learning failure does not block completed development work.
+If there is no reusable project lesson, skip saving it and record task completion as usual. If saving fails, report the reason and continue with task completion.
 
 If a delivered personal memory is wrong or stale, correct it with `comet memory correct` or remove it with `comet memory forget`. Remove stale or incorrect project lessons with `comet knowledge forget`.
 
-If verification, compilation, or linting fails, address the error and rerun. When the task is complete, record it with `comet task <project-root> --complete --workflow native --change <change-id> --json`. Continue if a context command is unavailable or retrieval returns no content. On platforms without Hooks, this Skill calls the same interfaces. `comet memory context` is available for compatibility.
+If verification, compilation, or linting fails, address the error and rerun. When the task is complete, record it with `comet task <project-root> --complete --workflow native --change <change-id> --json`. Continue if a context command is unavailable or an explicit query fails or returns no content. Use the same reading guidance across platforms. `comet memory context` is available for compatibility.
 
 ## User Hook writes
 

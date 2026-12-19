@@ -44,6 +44,7 @@ export async function runClassicGroupFacade(args: readonly string[]): Promise<nu
         'Commands:',
         '  state current | state next <name>    Inspect the current change or next workflow action',
         '  context-cost <name> [--trace <file>]  Report the current phase context costs (read-only)',
+        '  state supervisor <name> revise|prepare|claim|report|archive|cleanup  Coordinate Classic Supervisor changes',
         '  state complete-build <name> --checks <file>  Submit platform check reports for a new Run',
         '  guard <name> verify --report <ref> --apply --checks <file>  Submit acceptance and check reports',
         '  check run <name> <build|verify> ...  Return platform execution guidance only (legacy)',
@@ -312,7 +313,6 @@ function splitIntegrationArgs(args: readonly string[]): ClassicIntegrationArgs {
   let contextPath: string | undefined;
   let phase: string | undefined;
   let workflow: string | undefined;
-  let summary: string | undefined;
   for (let index = 0; index < args.length; index += 1) {
     const value = args[index];
     if (value === '--') {
@@ -336,12 +336,11 @@ function splitIntegrationArgs(args: readonly string[]): ClassicIntegrationArgs {
     }
     cliArgs.push(value);
     if (value === '--project-root' && next !== undefined) projectRoot = next;
-    if (value === '--summary' && next !== undefined) summary = next;
   }
   return {
     cliArgs,
     projectRoot,
-    task: task ?? process.env.COMET_TASK ?? summary,
+    task: task ?? process.env.COMET_TASK,
     contextPath,
     phase,
     workflow,

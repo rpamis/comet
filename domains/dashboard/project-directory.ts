@@ -35,6 +35,7 @@ export interface DashboardProjectDirectory {
 
 export interface DashboardProjectDirectoryOptions {
   homeDir?: string;
+  openedProjects?: readonly string[];
 }
 
 export class DashboardProjectDirectoryError extends Error {
@@ -118,6 +119,9 @@ export async function collectDashboardProjectDirectory(
 
   const candidates = new Map<string, { path: string; lastSeenAt: string | null }>();
   candidates.set(currentKey, { path: currentPath, lastSeenAt: null });
+  for (const opened of options.openedProjects ?? []) {
+    candidates.set(canonicalKey(opened), { path: opened, lastSeenAt: null });
+  }
   for (const entry of registryProjects) {
     const key = canonicalKey(entry.canonicalPath || entry.path);
     const existing = candidates.get(key);

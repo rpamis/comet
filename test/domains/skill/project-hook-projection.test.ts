@@ -55,7 +55,7 @@ describe('project Hook projection', () => {
 
     const projectHooks = await fs.readFile(path.join(projectRoot, '.codex', 'hooks.json'), 'utf8');
     const command = JSON.parse(projectHooks).hooks.PreToolUse[0].hooks[0].command;
-    expect(readNodeHookArguments(command)).toEqual([
+    expect(readNodeHookArguments(command, projectRoot)).toEqual([
       path.join(projectRoot, '.agents/skills/comet/scripts/comet-hook-router.mjs'),
       '--platform',
       'codex',
@@ -109,11 +109,14 @@ describe('project Hook projection', () => {
       expect(config.hooks.events.PreToolUse[0].hooks[0]).toMatchObject({
         enabled: false,
         args: [
-          path.join(projectRoot, '.zcode/skills/comet/scripts/comet-hook-router.mjs'),
+          '-e',
+          expect.stringContaining('spawnSync'),
+          '--',
+          './.zcode/skills/comet/scripts/comet-hook-router.mjs',
           '--platform',
           'zcode',
           '--project-root',
-          projectRoot,
+          '.',
         ],
       });
       await expect(

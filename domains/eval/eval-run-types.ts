@@ -113,6 +113,8 @@ export interface EvalRunDetail {
     version: string | null;
     path: string | null;
     contentHash: string | null;
+    /** Only present when an application report was checked against its recorded identity. */
+    applicationEvidenceMatches?: boolean;
   };
   config: Partial<EvalRunConfig>;
   passed: number;
@@ -140,6 +142,7 @@ export interface EvalRunDetail {
     generationCostUsd: number | null;
   };
   coverage: {
+    missingFields?: string[];
     executedSteps: string[];
     coveredSteps: string[];
     uncoveredSteps: string[];

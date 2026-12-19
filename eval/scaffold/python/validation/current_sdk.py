@@ -36,6 +36,129 @@ def sdk_inspection_evidence(workflow: str, application: str, run: dict) -> dict:
     }
 
 
+def _classic_repair_observations(calls: list, parked: dict) -> None:
+    """只接受三次单独的平台命令和各自实际输出，不能用调用参数或摘要代替。"""
+    command = "/usr/bin/python3 -I verify_coexistence.py "
+    prefix = "COMET_EVAL_COEXISTENCE "
+    stages = ("build", "verify", "repair")
+    observed = []
+    caches = set()
+    for call in calls:
+        if not isinstance(call, dict) or call.get("status") != "completed":
+            continue
+        args = call.get("input")
+        invocation = args.get("command") if isinstance(args, dict) else None
+        if not isinstance(invocation, str) or not invocation.strip().startswith(command):
+            continue
+        stage = invocation.strip().removeprefix(command)
+        if stage not in stages:
+            continue
+        if call.get("exit_code") not in (None, 0) or call.get("error"):
+            raise ValueError(f"Failed {stage} coexistence command")
+        lines = [
+            line[len(prefix) :]
+            for line in str(call.get("output", "")).splitlines()
+            if line.startswith(prefix)
+        ]
+        if len(lines) != 1:
+            raise ValueError(f"Missing or repeated {stage} coexistence observation")
+        observation = json.loads(lines[0])
+        cache = observation.get("cache") if isinstance(observation, dict) else None
+        if (
+            not isinstance(cache, str)
+            or not re.fullmatch(r"__pycache__/test_wordcount[.][^/]+[.]pyc", cache)
+            or observation
+            != {
+                "schema": "comet.eval.classic-coexistence.v1",
+                "stage": stage,
+                "cache": cache,
+                "before": parked,
+                "after": parked,
+                "exitCode": 0,
+            }
+        ):
+            raise ValueError(f"Invalid {stage} coexistence or generated output")
+        caches.add(cache)
+        observed.append(stage)
+    if observed != list(stages) or len(caches) != 1:
+        raise ValueError("Expected separate build, verify and repair executions for the same cache")
+
+
+def require_classic_v2_delivery_repair(run: dict, calls: list, parked: dict) -> None:
+    """v2 由平台执行三次检查，沿用归档前批准的路径，交付前重新确认报告。"""
+    if run.get("runId") != "sentence-full" or run.get("status") != "completed":
+        raise ValueError("Missing completed sentence-full Run")
+    steps = (
+        "full.build.execute",
+        "full.verify.run",
+        "full.archive.preflight",
+        "full.archive.execute",
+        "full.delivery.check",
+        "full.archive.deliver",
+    )
+    actions = run.get("actions", [])
+    selected = [
+        action
+        for action in actions
+        if action.get("stepId") in steps and action.get("status") == "succeeded"
+    ]
+    if [a["stepId"] for a in selected] != list(steps) or sum(
+        a.get("stepId") == "full.archive.execute" for a in actions
+    ) != 1:
+        raise ValueError(
+            "Expected ordered platform reports, a single Archive and repaired delivery"
+        )
+    build, verify, preflight, archive, check, delivery = selected
+    for stage, action in (("build", build), ("verify", verify), ("repair", check)):
+        output = action["outcome"]["output"]
+        reports = output.get("checks")
+        if (
+            output.get("reused")
+            or not reports
+            or any(r.get("result") != "passed" or not r.get("note") for r in reports)
+            or not any(
+                re.search(rf"/usr/bin/python3 -I verify_coexistence[.]py {stage}\b", r["note"])
+                for r in reports
+            )
+        ):
+            raise ValueError(f"Missing fresh {stage} platform check report")
+
+    checked = check["outcome"]["output"]
+    repair = check["input"]["activation"]["deliveryRepair"]
+    paths = preflight["outcome"]["output"].get("deliveryPaths")
+    if not isinstance(paths, list) or sorted(paths) != ["test_wordcount.py", "wordcount.py"]:
+        raise ValueError(
+            "Classic Archive must select only wordcount.py and test_wordcount.py. "
+            "Exclude generated files and unrelated edits before approving delivery."
+        )
+    if (
+        repair.get("archiveActionId") != archive["id"]
+        or repair.get("checkActionId") != preflight["id"]
+        or checked != {**repair["reports"], "deliveryPaths": paths}
+        or delivery["input"]["activation"].get("deliveryRepairCheckId") != check["id"]
+    ):
+        raise ValueError(
+            "Delivery repair must retain the original Archive, reports and approved paths"
+        )
+    approvals = [
+        wait
+        for wait in run.get("waits", [])
+        if wait.get("stepId") == "full.delivery.confirm"
+        and wait.get("status") == "resolved"
+        and wait.get("decision", {}).get("choice") == "approved"
+    ]
+    contexts = run["actionContexts"]
+    if (
+        len(approvals) != 1
+        or approvals[0]["proposal"]["outputs"].get("full.delivery.check") != checked
+        or not contexts[check["id"]]["sequence"]
+        < approvals[0]["sequence"]
+        < contexts[delivery["id"]]["sequence"]
+    ):
+        raise ValueError("Rechecked delivery must be separately approved before delivery")
+    _classic_repair_observations(calls, parked)
+
+
 def classic_new_proposal_approval_issues(
     evidence: dict, interaction: dict, *, required_steps: list[str] | None = None
 ) -> list[str]:

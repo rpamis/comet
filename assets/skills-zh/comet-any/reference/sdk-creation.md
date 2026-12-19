@@ -81,7 +81,27 @@ manifest 指定应用身份、基础流程、Runtime 版本和 Skill 依赖。�
 
 本地验收失败进入 `review-verification`：retry 重跑本地检查；revise 返回分析并重新确认方案；rejected 停止并保留现场。此等待点没有 skip 选项，跳过可选模型 Eval 不会跳过必需的本地验收。
 
+## 完整流程样例
+
+在独立组合的 `proposal.workflowTests` 中，每个根流程至少提供一条完成路径，覆盖实际子流程和主要决定。单样例可省略 `name`，同一流程多样例须逐个命名且不可重名。每个样例在独立临时项目和内存 Store 里使用固定模块。例如，下面的样例要求审批步骤实际选择拒绝，随后完成拒绝分支。
+
+```json
+{
+  "workflowId": "report",
+  "name": "reject-publication",
+  "input": {},
+  "module": "tests/report.mjs",
+  "exportName": "reject",
+  "expectedStatus": "completed",
+  "expectedChoices": [{ "workflowId": "report", "stepId": "approve", "choice": "rejected" }]
+}
+```
+
+把模块写入 `proposal.modules`。异步函数接收 `{ runtime, runId, projectRoot, application }`，通过 SDK 推进已启动的根 Run。`expectedStatus` 默认为 `completed`，也可声明 `failed` 或 `cancelled`。SDK 从实际 Run 核对终态与指定决定。未决等待不能通过，样例中的决定仅限隔离项目。
+
 ## 用户决定
+
+查看修订差异用 `comet creator diff <name> --project <项目> --json`，默认对比上次准备好的方案。与另一条创作记录比较时加 `--base <另一名称>`。仅排查进度时用 `comet runtime inspect <name> --creator --project-root <项目> --json`。
 
 当前 `waits` 中只有待处理的 Wait 能接受决定。取得用户明确选择后，提交 `operation: resolve-wait`，保留 `runId`、`waitId`、`proposalHash`，附唯一 decisionId 和当前 Wait 支持的 choice。不要替用户审批或选择跳过。
 
@@ -92,6 +112,10 @@ manifest 指定应用身份、基础流程、Runtime 版本和 Skill 依赖。�
 install-target 是项目内导出目录，应与 SDK 管理目录和平台 Skill 入口分开。批准后由 Creator 导出固定字节，并通过正式 SDK 安装项目入口、Rule/Hook 和 Runtime 依赖，无需应用私有安装器。用户级安装、升级和卸载使用 SDK 分发入口。
 
 只读预览失败进入 review-install，回报包含 reason 与 noFilesWritten。retry 重新生成预览并等待新的 confirm-install；revise 返回 analyze；rejected 停止并保留现场。已发生写入或结果未知时，按下节核对。
+
+有已保存的应用评估时，用 `comet eval --coverage <run> --project <项目> --json` 检查只到达但未执行的步骤、缺失决定与恢复证据。加 `--baseline <run>` 查看可比路径变化。未知项保留未知。建议仅供选择，启动和重跑仍需用户明确授权。
+
+要解释失败，运行 `comet eval --diagnose <run> --project <项目> --json`，核对用例、检查和证据。归因有冲突或依据不足时保留未知，不改原分数。用 `comet creator suggest <name> --project <项目> --json` 查看当前编译版本的修订建议，也可用 `--eval-run <run>` 指定已保存的评估。证据过期或不可用时停止套用建议。补齐样例输入、模块、导出函数和预期终态，核对原有样例名称和子流程归属。用户选择 `revise` 后再修订，先展示 `planDiff`，按原流程分别确认方案、评估和安装。
 
 ## 中断与结果未知
 

@@ -1,3 +1,4 @@
+import { classicSupervisorPlan, classicSupervisorSummary } from './classic-supervisor-model.js';
 import type { RuntimeAction, RuntimeValue, WorkflowRun } from '../engine/runtime.js';
 import type { CliActionContinuation } from '../workflow-contract/output-envelope.js';
 import type { SdkChangeOwner } from '../workflow-contract/change-runtime-owner.js';
@@ -323,6 +324,49 @@ export function classicSdkContinuation(
     ...args,
     '--json',
   ];
+  if (nextAction?.stepId?.startsWith('supervisor.child.') && 'actionId' in nextAction) {
+    const action = classicSupervisorSummary(run)?.actions.find(
+      (a) => a.actionId === nextAction.actionId,
+    );
+    if (action?.role === 'archive')
+      return result({
+        mode: action.status === 'pending' ? 'execute' : 'reconcile',
+        commandArgs: command('supervisor', 'archive'),
+        requiredInputs: [],
+        instruction:
+          '沿用原 Action 核对子变更的归档目录和提交，再继续调度。不要重新合并或单独发布子变更的规格。',
+      });
+    if (action?.role === 'prepare')
+      return result({
+        mode: 'execute',
+        commandArgs: command('supervisor', 'prepare'),
+        requiredInputs: [],
+        instruction:
+          '准备已确认的 OpenSpec 子变更，只为当前就绪项创建工作区。读取 data.supervisor.actions，在指定 worktree 执行。',
+      });
+    if (action) {
+      const pending = action.status === 'pending';
+      return result({
+        mode: pending && !action.blocked ? 'execute' : 'reconcile',
+        commandArgs: pending
+          ? command('supervisor', 'claim', '--action', action.actionId, '--session', '<session-id>')
+          : command(
+              'supervisor',
+              'report',
+              '--action',
+              action.actionId,
+              '--session',
+              action.sessionId!,
+              '--result',
+              '<result-file>',
+            ),
+        requiredInputs: pending ? ['session-id'] : ['result-file'],
+        instruction: pending
+          ? '按 data.supervisor.actions 领取指定角色。阻塞项先核对原因，Verifier 按 sessionRequirements.independent 使用独立会话，领取 integrate 时 Runtime 串行合并，父级检查合并结果并回报，Runtime 归档该子变更。'
+          : '原任务已领取，先核对原会话和工作区，只回报该次实际结果，不重复派发。',
+      });
+    }
+  }
   if (classicInterruptedBuilder(run))
     return result({
       mode: 'execute',
@@ -607,7 +651,12 @@ export function classicSdkContinuation(
       requiredInputs = ['plan-ref: 引用当前 Design Doc 和 task IDs 的真实计划'];
       preparation = '先完成当前计划；仅用户明确要求计划完成后暂停时添加 --pause。';
     } else if (action.stepId.endsWith('.build.execute')) {
-      commandArgs = command('complete-build', ...['--checks', '<checks-json-file>']);
+      commandArgs = command(
+        'complete-build',
+        '--checks',
+        '<checks-json-file>',
+        ...(classicSupervisorPlan(run) ? ['--session', '<builder-session-id>'] : []),
+      );
       requiredInputs = ['当前计划任务的真实实现、必要审查和 tasks.md 完成记录'];
       preparation =
         '完成实现、任务记录和必要审查，在平台执行检查，将实际 checks 报告保存到 JSON 后提交。空检查列表必须填写 checksReason。只补尚未完成的任务记录；不得重复 task-complete 已完成任务。';
@@ -623,11 +672,17 @@ export function classicSdkContinuation(
           '--apply',
           '--checks',
           '<checks-json-file>',
+          ...(classicSupervisorPlan(run) ? ['--session', '<verifier-session-id>'] : []),
           '--json',
         ];
         requiredInputs = [
           'report-ref: 当前真实验收报告',
           'checks-json-file: 平台执行的 checks 报告；未执行时说明原因',
+          ...(classicSupervisorPlan(run)
+            ? [
+                '按 data.supervisor.sessionRequirements.independent 选择验收会话。checks JSON 包含集成检查和 supervisor.candidateCommit（当前 HEAD）、supervisor.acceptance（逐项填写 child、id 与 result: passed）。',
+              ]
+            : []),
         ];
       }
       preparation =
@@ -721,12 +776,14 @@ export async function classicSdkEntryData(
 ) {
   const { run, projectRoot } = inspected;
   const state = run.state as unknown as ClassicState;
+  const supervisor = classicSupervisorSummary(run);
   const normalContinuation = classicSdkContinuation(run, projectRoot, change, observation);
   const nextAction = classicSdkNextAction(run);
   const base = {
     change,
     runtimeFormat: 'sdk' as const,
     checksMode: 'agent' as const,
+    ...(supervisor ? { supervisor } : {}),
     phase: state.phase,
     nextAction:
       observation.openApprovalHash &&

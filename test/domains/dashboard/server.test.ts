@@ -78,6 +78,149 @@ describe('startDashboardServer', () => {
     await fs.rm(webDir, { recursive: true, force: true });
   });
 
+  async function requestDetailWithoutRepositoryPlan(
+    port: number,
+    detailPath: string,
+    workflow: 'native' | 'classic',
+    change: string,
+  ) {
+    const dir = path.join(projectDir, '.comet', 'repository-plans', workflow);
+    await fs.mkdir(dir, { recursive: true });
+    const file = path.join(dir, change + '.yaml');
+    const plan = JSON.stringify({
+      schema: 'comet.repository-plan.v1',
+      workflow,
+      change,
+      repositories: [
+        { path: '.', role: 'implementation', purpose: 'CLI', paths: ['feature.txt'] },
+        { path: '../sibling', role: 'reference', purpose: 'Interface' },
+      ],
+    });
+    await fs.writeFile(file, plan);
+    await fs.writeFile(path.join(projectDir, 'feature.txt'), 'uncommitted');
+    const read = async (suffix = '') => {
+      const response = await request(port, detailPath + suffix);
+      expect(response.status).toBe(200);
+      const detail = JSON.parse(response.body);
+      expect(detail.name).toBe(change);
+      expect(detail).not.toHaveProperty('repositoryPlan');
+      return detail;
+    };
+    const detail = await read();
+    await read('&delivery=1');
+    expect(await fs.readFile(file, 'utf8')).toBe(plan);
+    await fs.writeFile(file, 'invalid');
+    await read();
+    return detail;
+  }
+
+  it('previews only current Git changes and recent commit files without changing the index', async () => {
+    const git = (...args: string[]) =>
+      execFileSync(
+        'git',
+        [
+          '-c',
+          'user.name=Fixture',
+          '-c',
+          'user.email=fixture@example.test',
+          '-c',
+          'commit.gpgsign=false',
+          ...args,
+        ],
+        { cwd: projectDir, encoding: 'utf8', stdio: 'pipe' },
+      ).trim();
+    git('init', '-b', 'main');
+    const write = (name: string, data: string | Buffer) =>
+      fs.writeFile(path.join(projectDir, name), data);
+    await write('示例.ts', 'original');
+    await write('stable', 'not part of this change');
+    await write('old.ts', 'renamed');
+    await write('removed.ts', 'gone');
+    git('add', '.');
+    git('commit', '-m', 'first');
+    await write('示例.ts', 'committed');
+    git('commit', '-am', 'second');
+    const commit = git('rev-parse', '--short', 'HEAD');
+    await write('示例.ts', 'staged');
+    git('add', '示例.ts');
+    await write('示例.ts', 'working');
+    git('mv', 'old.ts', 'new.ts');
+    await write('new.ts', 'renamed and modified');
+    await fs.unlink(path.join(projectDir, 'removed.ts'));
+    await fs.mkdir(path.join(projectDir, 'new'));
+    await write('new/file.txt', 'hello');
+    await write('image.bin', Buffer.from([0, 1, 2]));
+    await write('large', Buffer.alloc(600000, 65));
+    const handle = await startDashboardServer({
+      projectPath: projectDir,
+      webRoot: webDir,
+      port: 0,
+    });
+    handles.push(handle);
+    const { currentProjectId } = JSON.parse(
+      (await request(handle.port, '/api/dashboard/projects')).body,
+    );
+    const url = '/api/dashboard/projects/' + currentProjectId + '/git-preview?';
+    const read = async (params: Record<string, string>) =>
+      request(handle.port, url + new URLSearchParams(params));
+    const before = git('status', '--porcelain');
+    const file = await read({ path: '示例.ts' });
+    expect(file.status).toBe(200);
+    expect(JSON.parse(file.body)).toMatchObject({
+      before: 'committed',
+      index: 'staged',
+      after: 'working',
+    });
+    expect(JSON.parse((await read({ path: 'new/file.txt' })).body)).toMatchObject({
+      before: '',
+      after: 'hello',
+    });
+    expect(JSON.parse((await read({ path: 'new.ts' })).body)).toMatchObject({
+      before: 'renamed',
+      index: 'renamed',
+      after: 'renamed and modified',
+    });
+    expect(JSON.parse((await read({ path: 'removed.ts' })).body)).toMatchObject({
+      before: 'gone',
+      after: '',
+    });
+    expect(
+      JSON.parse(
+        (await read({ commit: git('rev-parse', '--short', 'HEAD~1'), path: 'stable' })).body,
+      ),
+    ).toMatchObject({ before: '', after: 'not part of this change' });
+    expect(JSON.parse((await read({ commit })).body).files).toEqual([
+      { path: '示例.ts', status: 'M' },
+    ]);
+    expect(JSON.parse((await read({ commit, path: '示例.ts' })).body)).toMatchObject({
+      before: 'original',
+      after: 'committed',
+    });
+    for (const params of [
+      { path: 'stable' },
+      { path: '../stable' },
+      { path: '.git/config' },
+      { path: 'image.bin' },
+      { path: 'large' },
+      { commit, path: 'stable' },
+      { commit: 'HEAD~1', path: '示例.ts' },
+    ]) {
+      expect((await read(params)).status).toBe(404);
+    }
+    expect(
+      (
+        await request(
+          handle.port,
+          url,
+          { method: 'POST', headers: { 'content-type': 'application/json' } },
+          {},
+        )
+      ).status,
+    ).toBe(405);
+    expect(git('status', '--porcelain')).toBe(before);
+    expect(git('show', ':示例.ts')).toBe('staged');
+  });
+
   it('serves combined attention with exact evidence for a persisted Supervisor child Run', async () => {
     const git = (root: string, ...args: string[]) =>
       execFileSync(
@@ -624,7 +767,7 @@ describe('startDashboardServer', () => {
     const pageResponse = await request(handle.port, `${base}/changes?status=active&limit=5`);
     expect(pageResponse.status).toBe(200);
     const page = JSON.parse(pageResponse.body) as {
-      items: Array<{ id: string; locator: string; status: string }>;
+      items: Array<{ id: string; locator: string; status: string; name: string }>;
       total: number;
       nextCursor: string | null;
     };
@@ -632,12 +775,14 @@ describe('startDashboardServer', () => {
     expect(page.items).toHaveLength(5);
     expect(page.nextCursor).toEqual(expect.any(String));
 
-    const detailResponse = await request(
+    expect(page.items[0]).not.toHaveProperty('repositoryPlan');
+    const detail = await requestDetailWithoutRepositoryPlan(
       handle.port,
       `${base}/change?changeLocator=${encodeURIComponent(page.items[0].locator)}`,
+      'classic',
+      page.items[0].name,
     );
-    expect(detailResponse.status).toBe(200);
-    expect(JSON.parse(detailResponse.body)).toMatchObject({
+    expect(detail).toMatchObject({
       id: page.items[0].id,
       locator: page.items[0].locator,
       artifacts: expect.any(Object),
@@ -773,14 +918,16 @@ describe('startDashboardServer', () => {
     expect(first.items).toHaveLength(5);
     expect(first.items.every((item) => item.status === 'active')).toBe(true);
     expect(first.items[0]).not.toHaveProperty('artifacts');
+    expect(first.items[0]).not.toHaveProperty('repositoryPlan');
     expect(first.nextCursor).toEqual(expect.any(String));
 
-    const detailResponse = await request(
+    const detail = await requestDetailWithoutRepositoryPlan(
       handle.port,
       `${base}/native-change?status=active&changeLocator=${encodeURIComponent(first.items[0].locator)}`,
+      'native',
+      first.items[0].name,
     );
-    expect(detailResponse.status).toBe(200);
-    expect(JSON.parse(detailResponse.body)).toMatchObject({
+    expect(detail).toMatchObject({
       name: first.items[0].name,
       locator: first.items[0].locator,
       artifacts: expect.arrayContaining([
@@ -848,6 +995,11 @@ describe('startDashboardServer', () => {
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toContain('application/javascript');
     expect(res.body).toContain('console.log');
+
+    await fs.writeFile(path.join(webDir, 'ui.woff2'), 'wOF2');
+    const font = await request(handle.port, '/ui.woff2');
+    expect(font.status).toBe(200);
+    expect(font.headers['content-type']).toBe('font/woff2');
   });
 
   it('rejects static paths that escape its web root', () => {

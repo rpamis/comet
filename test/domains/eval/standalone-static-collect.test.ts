@@ -113,6 +113,31 @@ function pythonAccepts(manifest: string): boolean {
 describe('standalone static collector parity', () => {
   it.each<[string, string, number?]>([
     [
+      'sends a separate user reply for an explicit pending delivery approval',
+      'local/tests/scaffold/test_utils.py::test_claude_loop_sends_a_real_reply_to_pending_delivery_scope',
+    ],
+    [
+      'keeps historical and unrelated waiting text out of delivery approvals',
+      'local/tests/scaffold/test_utils.py::test_decision_point_rejects_historical_delivery_waits',
+    ],
+    [
+      'binds Classic v2 recovery to three platform checks and the approved delivery scope',
+      'local/tests/scaffold/test_sdk_task_validators.py::test_classic_v2_delivery_repair_binds_reports_and_scope',
+    ],
+    [
+      'observes generated outputs at each Classic v2 check without replaying Archive',
+      'local/tests/scaffold/test_classic_sdk_recovery.py::test_v2_recovery_helper_reports_actual_outputs',
+    ],
+    [
+      'keeps the single Classic recovery scenario aligned with the shared validator',
+      'local/tests/scaffold/test_classic_sdk_recovery.py::test_full_recovery_variant_preserves_shared_archive_and_repair_assertions',
+    ],
+    [
+      'runs each container validator once even when a separate Docker probe would fail',
+      'local/tests/scaffold/test_utils.py::test_docker_validator_uses_the_actual_execution_result',
+      6,
+    ],
+    [
       'reuses prior authorization while binding a required new reply to its pending proposal',
       'local/tests/scaffold/test_sdk_task_validators.py::test_classic_explicit_reply_scope_preserves_prior_authorization_and_binds_the_new_reply',
     ],

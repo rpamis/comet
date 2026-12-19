@@ -1,3 +1,6 @@
+import { classicSupervisorPlan } from './classic-supervisor-model.js';
+import { assertClassicParentVerification } from './classic-supervisor-evidence.js';
+import { assertClassicSupervisorPlanCurrent } from './classic-supervisor-plan.js';
 import { randomUUID } from 'node:crypto';
 import {
   classicSdkEvidenceInputHash,
@@ -180,6 +183,7 @@ export async function classicSdkOpenGuard(
     );
   }
   const ref = changeDirRef(run);
+  await assertClassicSupervisorPlanCurrent(projectRoot, run);
   const receipt = await classicOpenEvidenceReceipt(projectRoot, ref);
   const evidenceInputHash = classicSdkEvidenceInputHash(run, profile + '.open');
   const contentIssue = await classicOpenContentProblem(projectRoot, ref, state.language);
@@ -532,6 +536,7 @@ export async function classicSdkBuildGuard(options: {
 }
 /** Preview or finish Verify through report evidence and a real SDK check. */
 export async function classicSdkVerifyGuard(options: {
+  sessionId?: string;
   inspected?: ClassicSdkInspection;
   projectRoot: string;
   invocationCwd: string;
@@ -634,6 +639,8 @@ export async function classicSdkVerifyGuard(options: {
           (() => {
             throw new Error('Classic Verify requires --checks <checks-json-file>');
           })(),
+        change,
+        Boolean(classicSupervisorPlan(run)),
       )
     : {};
   if (argv?.length)
@@ -642,6 +649,7 @@ export async function classicSdkVerifyGuard(options: {
     );
   const context = { requestId: randomUUID(), projectRoot };
   if (verifyAction) {
+    await assertClassicParentVerification(projectRoot, run, options.sessionId, reports);
     const claimToken = randomUUID();
     run = await runtime.claim({
       runId: run.runId,
@@ -649,6 +657,7 @@ export async function classicSdkVerifyGuard(options: {
       actionId: verifyAction.id,
       attempt: verifyAction.attempt,
       inputHash: verifyAction.inputHash,
+      sessionId: options.sessionId,
       executorId: 'comet-classic-guard',
       claimToken,
     });

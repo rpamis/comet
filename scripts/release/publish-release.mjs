@@ -1,14 +1,56 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
-import { promises as fs } from 'node:fs';
+import { createReadStream, promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 
 const repository = 'rpamis/comet';
 const registry = 'https://registry.npmjs.org/';
 const github = `https://api.github.com/repos/${repository}`;
 const packageNames = ['@rpamis/comet', '@rpamis/comet-codex-plugin', 'comet-dsh-plugin'];
+const releaseActions = ['preview', 'publish', 'stage', 'finalize'];
+const desktopFormats = { windows: ['exe'], macos: ['dmg'], linux: ['deb', 'rpm', 'AppImage'] };
+
+export function desktopInstallerNames(version) {
+  return Object.entries(desktopFormats).flatMap(([platform, extensions]) =>
+    ['x64', 'arm64'].flatMap((arch) =>
+      extensions.map((ext) => `Comet-Desktop-${version}-${platform}-${arch}.${ext}`),
+    ),
+  );
+}
+
+async function requireDesktopInstallers(root, version) {
+  return Promise.all(
+    desktopInstallerNames(version).map(async (name) => {
+      const file = path.join(root, '.tmp', 'release', 'desktop', name);
+      const info = await fs.lstat(file).catch(() => null);
+      if (!info?.isFile() || info.size === 0)
+        throw new Error(`Missing or empty desktop installer: ${name}`);
+      return { name, file, size: info.size };
+    }),
+  );
+}
+
+async function uploadDesktopInstaller(draftId, { name, file, size }) {
+  const url = new URL(`https://uploads.github.com/repos/${repository}/releases/${draftId}/assets`);
+  url.searchParams.set('name', name);
+  const response = await fetch(url.href, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${process.env.GH_TOKEN}`,
+      'Content-Type': 'application/octet-stream',
+      'Content-Length': String(size),
+    },
+    body: createReadStream(file),
+    duplex: 'half',
+    signal: AbortSignal.timeout(300_000),
+  });
+  if (!response.ok)
+    throw new Error(`Upload failed for ${name}: HTTP ${response.status} ${await response.text()}`);
+  return response.json();
+}
 
 // Read-only inspection of staging records; finalize verifies public versions directly.
 function isReleaseRun(run) {
@@ -51,8 +93,7 @@ export async function findReleaseRun({ version }, services = {}) {
 
 export async function resolveReleaseSource(options, services = {}) {
   const { action = 'preview', sourceRunId, env = process.env } = options;
-  if (!['preview', 'stage', 'finalize'].includes(action))
-    throw new Error('Unknown release action.');
+  if (!releaseActions.includes(action)) throw new Error('Unknown release action.');
   if (action !== 'finalize') return env.GITHUB_SHA;
   if (!/^\d+$/.test(sourceRunId ?? '')) throw new Error('Finalize requires a source run ID.');
   const run = await (services.request ?? requestJson)(`${github}/actions/runs/${sourceRunId}`);
@@ -154,6 +195,7 @@ async function requestJson(url, body, method = body ? 'POST' : 'GET') {
   });
   if (response.status === 404 && !body) return null;
   if (!response.ok) throw new Error(`${url}: HTTP ${response.status} ${await response.text()}`);
+  if (response.status === 204) return null;
   return response.json();
 }
 
@@ -308,6 +350,10 @@ export async function publishRelease(options, services = {}) {
   const action = options.action ?? 'preview';
   const env = options.env ?? process.env;
   const candidate = await checkReleaseCandidate(options, { ...services, request });
+  const announce = action === 'publish' || action === 'finalize';
+  const installers = announce
+    ? await requireDesktopInstallers(options.root, candidate.version)
+    : [];
   const receiptPath = options.receiptPath ?? path.join(options.root, '.tmp/release/stage.json');
   let receipt;
   if (action === 'stage') {
@@ -356,7 +402,7 @@ export async function publishRelease(options, services = {}) {
     console.log(summary);
     if (process.env.GITHUB_STEP_SUMMARY)
       await fs.appendFile(process.env.GITHUB_STEP_SUMMARY, summary);
-    if (action === 'finalize' && (!candidate.release || candidate.release.draft)) {
+    if (announce && (!candidate.release || candidate.release.draft)) {
       const body = {
         tag_name: candidate.version,
         target_commitish: candidate.head,
@@ -365,9 +411,25 @@ export async function publishRelease(options, services = {}) {
         draft: false,
         prerelease: false,
       };
-      const release = candidate.release
-        ? await request(`${github}/releases/${candidate.release.id}`, body, 'PATCH')
-        : await request(`${github}/releases`, body);
+      const draft =
+        candidate.release ?? (await request(`${github}/releases`, { ...body, draft: true }));
+      const upload = services.uploadDesktopInstaller ?? uploadDesktopInstaller;
+      for (const installer of installers) {
+        const existing = draft.assets?.find((asset) => asset.name === installer.name);
+        if (existing)
+          await request(`${github}/releases/assets/${existing.id}`, undefined, 'DELETE');
+        const attached = await upload(draft.id, installer);
+        if (
+          attached.name !== installer.name ||
+          attached.size !== installer.size ||
+          attached.state !== 'uploaded'
+        ) {
+          throw new Error(
+            `GitHub did not confirm desktop installer ${installer.name}. Release remains a draft.`,
+          );
+        }
+      }
+      const release = await request(`${github}/releases/${draft.id}`, body, 'PATCH');
       console.log(`Release: ${release.html_url}`);
     }
     return { ...candidate, packages: results };
@@ -381,17 +443,17 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
     const args = process.argv.slice(2);
     if (args.length === 1 && args[0] === '--help') {
       console.log(
-        'Usage: node scripts/release/publish-release.mjs --version <x.y.z> [--action preview|stage|finalize]\nDefaults to preview. npm approval with 2FA is performed by the maintainer.',
+        `Usage: node scripts/release/publish-release.mjs --version <x.y.z> [--action ${releaseActions.join('|')}]\nDefaults to preview. Choose publish for direct npm and GitHub publication, or stage and finalize for manual npm approval.`,
       );
     } else {
       if (
         args[0] !== '--version' ||
         !args[1] ||
         (args.length !== 2 && args.length !== 4) ||
-        (args[2] && (args[2] !== '--action' || !['preview', 'stage', 'finalize'].includes(args[3])))
+        (args.length === 4 && (args[2] !== '--action' || !releaseActions.includes(args[3])))
       ) {
         throw new Error(
-          'Usage: publish-release.mjs --version <x.y.z> [--action preview|stage|finalize]',
+          `Usage: publish-release.mjs --version <x.y.z> [--action ${releaseActions.join('|')}]`,
         );
       }
       await publishRelease({
@@ -495,13 +557,36 @@ export async function publishPackages(packages, options, services) {
     }
     return items;
   }
-  if (action !== 'finalize') throw new Error('Unknown release action.');
-  if (items.some((item) => item.status !== 'published')) {
+  if (action !== 'publish' && action !== 'finalize') throw new Error('Unknown release action.');
+  if (action === 'finalize' && items.some((item) => item.status !== 'published')) {
     throw new Error(
       'Packages are still awaiting npm approval. Approve all staged versions with 2FA before finalizing.',
     );
   }
   for (const item of items) {
+    if (action === 'publish' && item.status === 'pending') {
+      console.log(`Publishing ${item.name}@${version} to npm`);
+      await runNpm([
+        'publish',
+        item.tarball,
+        '--access',
+        'public',
+        '--tag',
+        'latest',
+        '--registry',
+        registry,
+        '--ignore-scripts',
+      ]);
+      // A new version can take a moment to reach the public registry. Retry reads only.
+      let metadata = await inspect(item);
+      for (const wait of [1000, 2000, 4000, 8000, 15000]) {
+        if (metadata) break;
+        await delay(wait);
+        metadata = await inspect(item);
+      }
+      if (!metadata)
+        throw new Error(`${item.name}@${version} is not visible on npm after publishing.`);
+    }
     const [download] = JSON.parse(
       await runNpm([
         'pack',

@@ -1,11 +1,13 @@
+import { GitSidebar } from './git-review.jsx';
 import {
   useWorkflowSummary,
   matchesSummary,
   SummaryFilterBar,
+  WorkflowSummaryCard,
   SummaryDetails,
 } from './workflow-summary.jsx';
 import {
-  navigateDashboard,
+  navigateDashboard as navigateBrowser,
   readDashboardNavigation,
   useDashboardNavigation,
 } from './dashboard-navigation.js';
@@ -23,7 +25,16 @@ import {
   useDashboardAntDesignLocale,
   useDashboardLanguage,
 } from './dashboard-language.jsx';
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   App as AntApp,
   Button,
@@ -59,6 +70,7 @@ import {
   BulbOutlined,
   CheckCircleOutlined,
   CheckOutlined,
+  CloseCircleOutlined,
   CloseOutlined,
   CopyOutlined,
   DatabaseOutlined,
@@ -66,12 +78,15 @@ import {
   EditOutlined,
   FileTextOutlined,
   FlagOutlined,
+  FolderOpenOutlined,
+  ExclamationCircleOutlined,
   ExpandOutlined,
   CompressOutlined,
   InfoCircleOutlined,
   MenuFoldOutlined,
   MenuOutlined,
   MenuUnfoldOutlined,
+  MessageOutlined,
   PlusOutlined,
   ReloadOutlined,
   SafetyCertificateOutlined,
@@ -92,11 +107,24 @@ import {
   renderYamlTable,
   runMermaid,
 } from './markdown-preview.js';
+import {
+  ChangeTreeRow,
+  WorkflowChangeDetail,
+  WorkflowAcceptanceCard,
+  WorkflowExecutionPanel,
+  WorkflowLifecycle,
+  TreePill,
+  useSupervisorExpansion,
+  childStatusPresentation,
+} from './supervisor-tree.jsx';
 import { NativeWorkflowPanel } from './native-workflow-panel.jsx';
 import { WorkflowAttentionDrawer } from './workflow-attention.jsx';
 import { AnyWorkflowPanel } from './any-workflow-panel.jsx';
 import { EvalPanel } from './eval-panel.jsx';
 import { EvalSettings } from './eval-settings.jsx';
+import { DashboardAgentSettings } from './dashboard-agent-settings.jsx';
+import { createDemoAgentClient } from './dashboard-agent-demo.js';
+import { AgentClientContext, liveAgentClient, useDashboardAgent } from './dashboard-agent-data.js';
 import {
   DashboardAppearanceContext,
   DashboardAppearanceSettings,
@@ -106,6 +134,7 @@ import { DashboardVersion, DashboardUpdateModal, useDashboardUpdate } from './da
 import { WorkflowPhaseTrack } from './phase-progress-indicator.jsx';
 import {
   classicChangeStatusPresentation,
+  classicSupervisorBlockers,
   isClassicPhaseRunning,
 } from './classic-status-presentation.js';
 import {
@@ -127,6 +156,7 @@ import {
   dashboardResponseError,
   isStaleNativeDashboardCursorError,
   nativeDashboardChangeKey,
+  nativeDashboardTabTotal,
   refreshNativeDashboardPage,
   shouldAutoLoadDashboardDetail,
   shouldShowDashboardDetailLoading,
@@ -135,11 +165,18 @@ import {
   createDashboardRequestCoordinator,
   mergePartialPluginPage,
   resolveDashboardOverviewWorkflow,
+  projectKnowledgeCounts,
+  projectKnowledgeRows,
+  projectKnowledgeStateMatches,
   resolveDashboardProjectWorkflow,
 } from './dashboard-data.js';
 import './styles.css';
 import './dashboard-settings.css';
 import { localizedDemo } from './demo-locale.js';
+
+const DashboardAgentChat = lazy(async () => ({
+  default: (await import('./dashboard-agent-chat.jsx')).DashboardAgentChat,
+}));
 
 const AUTO_REFRESH_MS = 30_000;
 const MEMORY_COLLAPSE_THRESHOLD = 240;
@@ -148,10 +185,10 @@ const DASHBOARD_MONO_FONT_FAMILY = 'var(--font-mono)';
 const DASHBOARD_FONT_TOKENS = {
   fontSize: 14,
   fontSizeSM: 13,
-  fontSizeHeading1: 28,
-  fontSizeHeading2: 24,
-  fontSizeHeading3: 20,
-  fontSizeHeading4: 16,
+  fontSizeHeading1: 20,
+  fontSizeHeading2: 18,
+  fontSizeHeading3: 16,
+  fontSizeHeading4: 14,
   fontSizeHeading5: 14,
   fontWeightStrong: 600,
 };
@@ -404,17 +441,12 @@ function personalMemoryFilterMeta(key) {
 }
 
 function projectKnowledgeStateLabel(record) {
+  if (record.memorySlug) return t('当前有效');
   if (record.authority === 'user' && record.state !== 'superseded') return t('已启用');
   return (
     PROJECT_KNOWLEDGE_STATE_LABELS[record.state === 'trial' ? 'proven' : record.state] ??
     t('状态未知')
   );
-}
-
-function projectKnowledgeStateMatches(record, filter) {
-  if (filter === 'all') return true;
-  if (filter === 'active') return record.state !== 'superseded';
-  return record.state === filter;
 }
 
 function projectPolicyActivationLabel(activation) {
@@ -464,6 +496,12 @@ export function App({
   themeRoot = null,
   portalContainer = null,
 }) {
+  const useDemo = forceDemo || new URLSearchParams(window.location.search).has('demo');
+  const agentClient = useMemo(
+    () =>
+      useDemo ? createDemoAgentClient(globalThis.__COMET_DEMO_AGENT_PLATFORMS__) : liveAgentClient,
+    [useDemo],
+  );
   const language = useDashboardLanguage();
   const antdLocale = useDashboardAntDesignLocale();
   const { theme, updateTheme } = useTheme({ embedded, themeRoot });
@@ -497,6 +535,14 @@ export function App({
   return (
     <ConfigProvider
       locale={antdLocale}
+      alert={{
+        className: 'dashboard-notice',
+        variant: 'filled',
+        infoIcon: <InfoCircleOutlined />,
+        successIcon: <CheckCircleOutlined />,
+        warningIcon: <ExclamationCircleOutlined />,
+        errorIcon: <CloseCircleOutlined />,
+      }}
       getPopupContainer={portalContainer ? () => portalContainer : undefined}
       theme={{
         algorithm: theme === 'dark' ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
@@ -514,23 +560,38 @@ export function App({
           colorFillAlter: theme === 'dark' ? '#182131' : '#f6f8fb',
           colorInfoBg: theme === 'dark' ? '#1a202b' : '#e6f4ff',
           colorInfoBorder: theme === 'dark' ? '#34597f' : '#91caff',
-          borderRadius: 12,
+          borderRadius: 7,
+          borderRadiusLG: 12,
+          motionDurationFast: '0.1s',
+          motionDurationMid: '0.16s',
+          motionDurationSlow: '0.22s',
+          colorPrimaryHover: theme === 'dark' ? '#99bcff' : '#2054c1',
           fontFamily: DASHBOARD_FONT_FAMILY,
           fontFamilyCode: DASHBOARD_MONO_FONT_FAMILY,
           ...DASHBOARD_FONT_TOKENS,
           ...scaledFontTokens,
+        },
+        components: {
+          Button: { fontWeight: 500, primaryShadow: 'none' },
+          Table: { headerBg: theme === 'dark' ? '#1a202b' : '#f7f9fc' },
+          Tabs: { horizontalItemGutter: 24 },
         },
       }}
     >
       <DashboardAppearanceContext.Provider value={{ ...appearance, theme, updateTheme }}>
         <DashboardPortalProvider container={portalContainer}>
           <AntApp>
-            <DashboardApp
-              forceDemo={forceDemo}
-              demoPluginPages={demoPluginPages}
-              embedded={embedded}
-              portalContainer={portalContainer}
-            />
+            {!embedded && !useDemo && window.cometDesktop?.windowAction && (
+              <WindowControls onAction={window.cometDesktop.windowAction} />
+            )}
+            <AgentClientContext.Provider value={agentClient}>
+              <DashboardApp
+                useDemo={useDemo}
+                demoPluginPages={demoPluginPages}
+                embedded={embedded}
+                portalContainer={portalContainer}
+              />
+            </AgentClientContext.Provider>
           </AntApp>
         </DashboardPortalProvider>
       </DashboardAppearanceContext.Provider>
@@ -538,16 +599,62 @@ export function App({
   );
 }
 
+function WindowControls({ onAction }) {
+  return (
+    <div className="comet-window-controls">
+      <button type="button" aria-label={t('最小化窗口')} onClick={() => onAction('minimize')}>
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+          <path d="M1 6.5h10" />
+        </svg>
+      </button>
+      <button type="button" onClick={() => onAction('toggle-maximize')}>
+        <span className="comet-window-maximize">
+          <span className="sr-only">{t('最大化窗口')}</span>
+          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+            <rect x="1.5" y="1.5" width="9" height="9" rx="1" />
+          </svg>
+        </span>
+        <span className="comet-window-restore">
+          <span className="sr-only">{t('还原窗口')}</span>
+          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+            <path d="M3.5 3.5v-2h7v7h-2" />
+            <rect x="1.5" y="3.5" width="7" height="7" rx="1" />
+          </svg>
+        </span>
+      </button>
+      <button
+        type="button"
+        className="comet-window-close"
+        aria-label={t('关闭窗口')}
+        onClick={() => onAction('close')}
+      >
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+          <path d="m1.5 1.5 9 9m0-9-9 9" />
+        </svg>
+      </button>
+    </div>
+  );
+}
+
 function DashboardApp({
-  forceDemo = false,
+  useDemo,
   demoPluginPages = null,
   embedded = false,
   portalContainer = null,
 }) {
   const dashboardLanguage = useDashboardLanguage();
-  const navigation = useDashboardNavigation({ embedded });
-  const useDemo = forceDemo || new URLSearchParams(window.location.search).has('demo');
-  const cometUpdate = useDashboardUpdate(!embedded && !useDemo);
+  const browserNavigation = useDashboardNavigation({ embedded });
+  const [embeddedNavigation, setEmbeddedNavigation] = useState(browserNavigation);
+  const navigation = embedded ? embeddedNavigation : browserNavigation;
+  const navigateDashboard = useCallback(
+    (route, options) => {
+      if (embedded) setEmbeddedNavigation(route);
+      else navigateBrowser(route, options);
+    },
+    [embedded],
+  );
+  const desktop = !embedded && !useDemo ? window.cometDesktop : undefined;
+  const cometUpdate = useDashboardUpdate(!embedded && !useDemo && !desktop);
   const [updateOpen, setUpdateOpen] = useState(false);
   const [storedSnapshot, setSnapshot] = useState(null);
   const [activeProjectId, setActiveProjectId] = useState(null);
@@ -576,7 +683,7 @@ function DashboardApp({
         { view: 'workflow', projectId: activeProjectId, workflow },
         { replace: true },
       );
-  }, [activeProjectId, linkedChange, workflow]);
+  }, [activeProjectId, linkedChange, workflow, navigateDashboard]);
   const [workflowSource, setWorkflowSource] = useState(null);
   const [pluginSelection, setPluginSelection] = useState(() =>
     !embedded && navigation.view === 'plugin' ? navigation.pluginId : null,
@@ -606,6 +713,16 @@ function DashboardApp({
   const [applicationRefreshToken, setApplicationRefreshToken] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState('comet.personal-memory');
+  const agentAvailable = !embedded || useDemo;
+  const agentProjectId = useDemo ? 'demo' : activeProjectId;
+  const agentInSettings = settingsOpen && settingsSection === 'comet.agent';
+  const agent = useDashboardAgent(agentAvailable, navigation.view === 'chat', agentInSettings);
+  const chatSelected = agentAvailable && agent.config?.enabled && navigation.view === 'chat';
+  const [agentRefreshToken, setAgentRefreshToken] = useState(0);
+  function openAgentSettings() {
+    setSettingsSection('comet.agent');
+    setSettingsOpen(true);
+  }
   const [settingsPage, setSettingsPage] = useState(null);
   const [settingsConfig, setSettingsConfig] = useState(null);
   const [settingsLoading, setSettingsLoading] = useState(false);
@@ -647,6 +764,7 @@ function DashboardApp({
   const [tab, setTab] = useState('active');
   const [summaryFilter, setSummaryFilter] = useState(null);
   const [summaryDialog, setSummaryDialog] = useState(null);
+  const [gitTarget, setGitTarget] = useState(null);
   const [summaryTarget, setSummaryTarget] = useState(null);
   const summaryData = useWorkflowSummary({
     projectId: activeProjectId,
@@ -661,8 +779,9 @@ function DashboardApp({
     setSummaryTarget(null);
   }, [activeProjectId, workflow]);
 
-  const handleSummaryAction = (key) => {
+  const handleSummaryAction = (key, target = null) => {
     if (key === 'git') {
+      setGitTarget(target);
       setSummaryDialog(key);
       return;
     }
@@ -858,9 +977,10 @@ function DashboardApp({
           const currentPage = freshPage;
           pagesRef.current = nextPages;
           setPages(nextPages);
-          const nextNativePages = queryChanged
-            ? { active: null, archived: null, all: null }
-            : nativePagesRef.current;
+          const nextNativePages =
+            queryChanged || (overviewWorkflow === 'native' && !next.native)
+              ? { active: null, archived: null, all: null }
+              : nativePagesRef.current;
           nativePagesRef.current = nextNativePages;
           setNativePages(nextNativePages);
           if (!queryChanged && overviewWorkflow === 'native' && next.native) {
@@ -1242,6 +1362,7 @@ function DashboardApp({
       !settingsOpen ||
       !settingsSection ||
       settingsSection === 'comet.eval' ||
+      settingsSection === 'comet.agent' ||
       settingsSection === 'comet.appearance'
     )
       return undefined;
@@ -1286,6 +1407,7 @@ function DashboardApp({
       !settingsOpen ||
       !settingsSection ||
       settingsSection === 'comet.eval' ||
+      settingsSection === 'comet.agent' ||
       settingsSection === 'comet.appearance'
     )
       return undefined;
@@ -1737,14 +1859,9 @@ function DashboardApp({
   const activePage = pages[tab];
   const visibleTotal =
     summaryFilter || useDemo ? visible.length : (activePage?.total ?? visible.length);
-  const nativePage = nativePages[tab];
-  const nativeOverviewTotal =
-    tab === 'active'
-      ? (snapshot?.native?.activeChangeCount ?? 0)
-      : tab === 'archived'
-        ? (snapshot?.native?.archivedChangeCount ?? 0)
-        : (snapshot?.native?.totalChangeCount ?? 0);
-  const nativeViewKnownEmpty = !useDemo && Boolean(snapshot?.native) && nativeOverviewTotal === 0;
+  const nativeOverviewTotal = nativeDashboardTabTotal(snapshot, tab);
+  const nativeViewKnownEmpty = !useDemo && nativeOverviewTotal === 0;
+  const nativePage = nativeViewKnownEmpty ? null : nativePages[tab];
   const nativeVisibleTotal = useDemo
     ? (snapshot?.native?.changes?.length ?? 0)
     : (nativePage?.total ?? nativeOverviewTotal);
@@ -1808,7 +1925,7 @@ function DashboardApp({
         detailLoading,
         selectedId,
         selectedDetailId: selectedDetail ? dashboardChangeKey(selectedDetail) : null,
-        visibleIds: visible.map(dashboardChangeKey),
+        visibleIds: visible.flatMap(classicSelectionKeys),
         failedDetailId: detailError?.id ?? null,
       })
     )
@@ -1879,7 +1996,7 @@ function DashboardApp({
   }, []);
 
   useEffect(() => {
-    if (embedded) return;
+    if (embedded && navigation.view !== 'chat') return;
     if (
       navigation.projectId &&
       navigation.projectId !== activeProjectId &&
@@ -1898,13 +2015,14 @@ function DashboardApp({
 
   return (
     <main
+      data-desktop={desktop?.platform}
       className={`dashboard-workbench min-h-screen bg-surface text-fg antialiased lg:grid lg:grid-cols-[var(--rail-w)_1fr]${
         sidebarCollapsed ? ' is-sidebar-collapsed' : ''
-      }${embedded ? ' is-embedded' : ''}${useDemo ? ' is-demo' : ''}`}
+      }${embedded ? ' is-embedded' : ''}${useDemo ? ' is-demo' : ''}${chatSelected ? ' is-agent-chat' : ''}`}
     >
       <AntSidebar
         embedded={embedded}
-        update={useDemo ? null : cometUpdate}
+        update={useDemo || desktop ? null : cometUpdate}
         onUpdateSelect={() => {
           setSettingsOpen(false);
           setUpdateOpen(true);
@@ -1912,6 +2030,11 @@ function DashboardApp({
         open={railOpen}
         collapsed={sidebarCollapsed}
         workflow={workflow}
+        chatVisible={Boolean(agentAvailable && agent.config?.enabled)}
+        chatSelected={chatSelected}
+        onChat={() =>
+          navigateDashboard({ view: 'chat', projectId: activeProjectId }, { restore: true })
+        }
         evalSelected={evalOpen}
         contextUsageSelected={contextUsageOpen}
         onContextUsageSelect={() => {
@@ -1919,29 +2042,27 @@ function DashboardApp({
           setEvalOpen(false);
           setPluginSelection(null);
           setSettingsOpen(false);
-          if (!embedded) navigateDashboard({ view: 'context-usage', projectId: activeProjectId });
+          navigateDashboard({ view: 'context-usage', projectId: activeProjectId });
         }}
         onEvalSelect={() => {
           setContextUsageOpen(false);
           setEvalOpen(true);
           setSettingsOpen(false);
           setPluginSelection(null);
-          if (!embedded)
-            navigateDashboard({ view: 'eval', projectId: activeProjectId }, { restore: true });
+          navigateDashboard({ view: 'eval', projectId: activeProjectId }, { restore: true });
         }}
         onWorkflow={(nextWorkflow) => {
           setApplicationSelection(null);
           setContextUsageOpen(false);
           setEvalOpen(false);
-          if (!embedded)
-            navigateDashboard(
-              {
-                view: 'workflow',
-                workflow: nextWorkflow,
-                projectId: activeProjectId,
-              },
-              { restore: true },
-            );
+          navigateDashboard(
+            {
+              view: 'workflow',
+              workflow: nextWorkflow,
+              projectId: activeProjectId,
+            },
+            { restore: true },
+          );
           setSettingsOpen(false);
           if (nextWorkflow !== workflow) setTab('active');
           setWorkflow(nextWorkflow);
@@ -1951,6 +2072,10 @@ function DashboardApp({
         pluginSelection={pluginSelection}
         settingsOpen={settingsOpen}
         onSettings={() => {
+          if (chatSelected) {
+            openAgentSettings();
+            return;
+          }
           const preferredSection = evalOpen
             ? 'comet.eval'
             : (pluginSelection ??
@@ -1978,7 +2103,7 @@ function DashboardApp({
         onPluginSelect={(pluginId) => {
           setContextUsageOpen(false);
           setEvalOpen(false);
-          if (!embedded && pluginId)
+          if (pluginId)
             navigateDashboard(
               { view: 'plugin', pluginId, projectId: activeProjectId },
               { restore: true },
@@ -2006,12 +2131,13 @@ function DashboardApp({
         />
       )}
       <section
-        className={`min-w-0${pluginSelection ? ' dashboard-main-section-plugin-center' : ''}`}
+        className={`min-w-0${pluginSelection ? ' dashboard-main-section-plugin-center' : ''}${chatSelected ? ' dashboard-main-section-chat' : ''}`}
       >
         <Topbar
           project={snapshot?.project ?? activeProject}
           projects={projects}
           activeProjectId={activeProjectId}
+          onProjectOpen={desktop?.openProject}
           onProjectForget={async (entry) => {
             const res = await fetch(
               `/api/dashboard/projects/${encodeURIComponent(entry.id)}/forget`,
@@ -2031,19 +2157,21 @@ function DashboardApp({
             if (!embedded) {
               const routeProject = projects.find((project) => project.id === nextProjectId);
               navigateDashboard(
-                contextUsageOpen
-                  ? { view: 'context-usage', projectId: nextProjectId }
-                  : evalOpen
-                    ? { view: 'eval', projectId: nextProjectId }
-                    : pluginSelection
-                      ? { view: 'plugin', pluginId: pluginSelection, projectId: nextProjectId }
-                      : {
-                          view: 'workflow',
-                          projectId: nextProjectId,
-                          workflow: ['any', 'application'].includes(workflow)
-                            ? workflow
-                            : resolveDashboardProjectWorkflow(routeProject).workflow,
-                        },
+                chatSelected
+                  ? { view: 'chat', projectId: nextProjectId }
+                  : contextUsageOpen
+                    ? { view: 'context-usage', projectId: nextProjectId }
+                    : evalOpen
+                      ? { view: 'eval', projectId: nextProjectId }
+                      : pluginSelection
+                        ? { view: 'plugin', pluginId: pluginSelection, projectId: nextProjectId }
+                        : {
+                            view: 'workflow',
+                            projectId: nextProjectId,
+                            workflow: ['any', 'application'].includes(workflow)
+                              ? workflow
+                              : resolveDashboardProjectWorkflow(routeProject).workflow,
+                          },
                 { restore: true },
               );
             }
@@ -2060,6 +2188,7 @@ function DashboardApp({
           onQuery={setQuery}
           searchKey={`${workspaceScope}:${searchResetToken}`}
           showSearch={
+            !chatSelected &&
             !contextUsageOpen &&
             !pluginSelection &&
             (evalOpen || !['any', 'application'].includes(workflow))
@@ -2076,6 +2205,11 @@ function DashboardApp({
             !embedded && !useDemo && activeProjectId ? () => setAttentionOpen(true) : undefined
           }
           onRefresh={async () => {
+            if (chatSelected) {
+              await agent.refresh();
+              setAgentRefreshToken((value) => value + 1);
+              return;
+            }
             if (contextUsageOpen) {
               setPluginRefreshToken((value) => value + 1);
               return;
@@ -2097,7 +2231,11 @@ function DashboardApp({
           ref={workspaceScrollRef}
           data-dashboard-scroll="workspace"
           className={`dashboard-content-shell${
-            pluginSelection ? ' dashboard-content-shell-plugin-center' : ''
+            chatSelected
+              ? ' dashboard-content-shell-chat'
+              : pluginSelection
+                ? ' dashboard-content-shell-plugin-center'
+                : ''
           }`}
         >
           <div
@@ -2113,7 +2251,30 @@ function DashboardApp({
                 : ''
             }`}
           >
-            {contextUsageOpen && (activeProjectId || useDemo) ? (
+            {chatSelected ? (
+              <Suspense fallback={<LoadingState />}>
+                <DashboardAgentChat
+                  key={useDemo ? dashboardLanguage : agentProjectId}
+                  projectId={agentProjectId}
+                  projectName={
+                    useDemo
+                      ? (snapshot?.project?.name ?? 'Comet') + ' · ' + t('演示数据')
+                      : activeProject?.name
+                  }
+                  config={agent.config}
+                  closing={agent.closing}
+                  refreshToken={agentRefreshToken}
+                  sessionId={navigation.projectId === activeProjectId ? navigation.sessionId : null}
+                  onSettings={openAgentSettings}
+                  onSelect={(sessionId, options) =>
+                    navigateDashboard(
+                      { view: 'chat', projectId: activeProjectId, sessionId },
+                      options,
+                    )
+                  }
+                />
+              </Suspense>
+            ) : contextUsageOpen && (activeProjectId || useDemo) ? (
               <ContextUsageCenter
                 key={activeProjectId ?? 'demo'}
                 projectId={activeProjectId}
@@ -2213,6 +2374,17 @@ function DashboardApp({
               />
             ) : !snapshot ? (
               <LoadingState />
+            ) : workflow === 'native' && snapshot.nativeError ? (
+              <Alert
+                type="error"
+                showIcon
+                title={t('列表暂时无法读取')}
+                action={
+                  <Button aria-label={t('重试')} onClick={() => refresh(true)}>
+                    {t('重试')}
+                  </Button>
+                }
+              />
             ) : workflow === 'native' ? (
               <NativeWorkflowPanel
                 native={snapshot.native}
@@ -2250,6 +2422,7 @@ function DashboardApp({
               />
             ) : workflow === 'classic' ? (
               <Dashboard
+                query={query}
                 linkedChange={linkedChange}
                 summaryTarget={summaryTarget}
                 summaryData={summaryData}
@@ -2311,6 +2484,9 @@ function DashboardApp({
           rows={summaryData.rows.filter((change) => matchesSummary(change, summaryDialog))}
           summary={summaryData}
           git={snapshot?.git}
+          gitTarget={gitTarget}
+          projectId={activeProjectId}
+          demo={useDemo}
           loadDetail={loadSummaryDetail}
           onClose={() => setSummaryDialog(null)}
           onLocate={(change) => {
@@ -2326,6 +2502,8 @@ function DashboardApp({
           open={settingsOpen}
           readOnly={embedded}
           evalReadOnly={embedded || useDemo}
+          agent={agentAvailable ? agent : null}
+          agentProjectId={agentProjectId}
           onEvalSaved={() => setEvalRefreshToken((value) => value + 1)}
           section={settingsSection}
           pages={pluginPages}
@@ -2496,6 +2674,7 @@ function Topbar({
   activeProjectId,
   onProjectSelect,
   onProjectForget,
+  onProjectOpen,
   onMenu,
   onAttention,
   onRefresh,
@@ -2555,6 +2734,20 @@ function Topbar({
             ),
           }))}
         />
+        {onProjectOpen && (
+          <Tooltip title={t('打开项目文件夹')}>
+            <Button
+              type="text"
+              icon={<FolderOpenOutlined />}
+              aria-label={t('打开项目文件夹')}
+              onClick={() =>
+                void onProjectOpen().catch((error) =>
+                  modal.error({ title: t('无法打开项目'), content: error.message }),
+                )
+              }
+            />
+          </Tooltip>
+        )}
         {projects.some((entry) => entry.availability === 'missing' && !entry.isCurrent) && (
           <Popover
             trigger="click"
@@ -2636,6 +2829,7 @@ function Topbar({
 }
 
 function Dashboard({
+  query,
   linkedChange,
   summaryTarget,
   summaryData,
@@ -2694,12 +2888,7 @@ function Dashboard({
   const isEmptyView = !linkedChange && !pageLoading && visible.length === 0;
   const isLoadingView = !linkedChange && pageLoading && visible.length === 0;
   return (
-    <div className="mx-auto min-w-0 max-w-dashboard">
-      <WorkflowSuggestion
-        command={selected?.next?.command}
-        reason={t(selected?.next?.reason)}
-        description={t(selected?.next?.description)}
-      />
+    <div className="dashboard-overview-layout min-w-0">
       <AntSummaryCards
         snapshot={snapshot}
         summaryData={summaryData}
@@ -2718,6 +2907,7 @@ function Dashboard({
             stableFrame
             left={
               <AntChangesExplorer
+                query={query}
                 visible={visible}
                 total={visibleTotal}
                 selectedId={selectedId}
@@ -2741,7 +2931,15 @@ function Dashboard({
               ) : isLoadingView ? (
                 <ClassicWorkspaceLoadingDetail />
               ) : selected ? (
-                <AntChangeDetail change={selected} onPreview={onPreview} />
+                selected.supervisorChild || selected.children?.length ? (
+                  <ClassicSupervisorDetail
+                    change={selected}
+                    onPreview={onPreview}
+                    onSelect={onSelect}
+                  />
+                ) : (
+                  <AntChangeDetail change={selected} onPreview={onPreview} />
+                )
               ) : detailPending ? (
                 <ClassicWorkspaceLoadingDetail />
               ) : detailError ? (
@@ -2762,7 +2960,7 @@ function Dashboard({
               ) : isLoadingView ? (
                 <ClassicWorkspaceLoadingSidePanel />
               ) : selected ? (
-                <SidePanel change={selected} git={snapshot.git} />
+                <SidePanel change={selected} git={snapshot.git} onSummaryAction={onSummaryAction} />
               ) : null
             }
           />
@@ -2772,36 +2970,11 @@ function Dashboard({
   );
 }
 
-function WorkflowSuggestion({ command, reason, description }) {
-  useDashboardLanguage();
-  return (
-    <section className="dashboard-priority-banner" role="status" aria-label={t('工作流建议')}>
-      <div className="dashboard-priority-title">
-        <BulbOutlined aria-hidden="true" />
-        <span>{t('下一步建议')}</span>
-      </div>
-      <p>
-        {command ? (
-          <>
-            {t('优先执行 ')}
-            <code>{command}</code>
-            {description ? `，${description}` : t('，完成当前工作流阶段。')}
-          </>
-        ) : (
-          reason || t('当前变更没有待执行动作，可以继续检查产物与验证结果。')
-        )}
-      </p>
-    </section>
-  );
-}
-
 function SectionHead({ title, hint }) {
   useDashboardLanguage();
   return (
     <div className="mb-4 mt-6 flex flex-wrap items-baseline gap-3 first:mt-2">
-      <h2 className="dashboard-section-heading text-[20px] font-semibold leading-[1.3] tracking-[-0.018em]">
-        {title}
-      </h2>
+      <h2 className="dashboard-section-heading">{title}</h2>
       <span className="dashboard-section-hint text-[13px] leading-5 text-muted">{hint}</span>
     </div>
   );
@@ -2876,7 +3049,7 @@ function ArtifactList({ change, onPreview }) {
   return (
     <article className="min-w-0 rounded-xl border border-border-soft bg-bg px-5 py-4">
       <div className="mb-4 flex items-baseline justify-between">
-        <h4 className="text-lg font-semibold tracking-tight">{t('关键产物')}</h4>
+        <h4 className="dashboard-section-title">{t('关键产物')}</h4>
         <span className="font-mono text-[13px] text-meta">
           {ready}/{total}
         </span>
@@ -2998,7 +3171,7 @@ function TaskProgress({ change }) {
   return (
     <article className="min-w-0 rounded-xl border border-border-soft bg-bg px-5 py-4">
       <div className="mb-4 flex items-baseline justify-between">
-        <h4 className="text-lg font-semibold tracking-tight">{t('任务进度')}</h4>
+        <h4 className="dashboard-section-title">{t('任务进度')}</h4>
         <span
           className={`rounded-full px-2 py-0.5 text-[13px] font-medium ${isComplete ? 'bg-ok-soft text-success' : 'bg-accent-soft text-accent'}`}
         >
@@ -3036,7 +3209,7 @@ function TaskProgress({ change }) {
             />
           </svg>
           <div className="absolute inset-0 flex flex-col items-center justify-center">
-            <span className="text-[26px] font-bold leading-none tabular-nums">
+            <span className="text-[26px] font-semibold leading-none tabular-nums">
               {Math.round(animatedPercent)}%
             </span>
             <span className="mt-0.5 text-[13px] text-muted">{t('完成度')}</span>
@@ -3047,21 +3220,21 @@ function TaskProgress({ change }) {
       {/* Stats row */}
       <div className="mt-4 flex items-center justify-center gap-6 text-center">
         <div>
-          <div className="text-[18px] font-bold leading-none tabular-nums">
+          <div className="text-[18px] font-semibold leading-none tabular-nums">
             {Math.round(animatedCompleted)}
           </div>
           <div className="mt-1 text-[13px] text-muted">{t('已完成')}</div>
         </div>
         <div className="h-6 w-px bg-border-soft" />
         <div>
-          <div className="text-[18px] font-bold leading-none tabular-nums">
+          <div className="text-[18px] font-semibold leading-none tabular-nums">
             {animatedRemainingValue}
           </div>
           <div className="mt-1 text-[13px] text-muted">{t('剩余')}</div>
         </div>
         <div className="h-6 w-px bg-border-soft" />
         <div>
-          <div className="text-[18px] font-bold leading-none tabular-nums">
+          <div className="text-[18px] font-semibold leading-none tabular-nums">
             {Math.round(animatedDoneSections)}/{totalSections}
           </div>
           <div className="mt-1 text-[13px] text-muted">{t('分组')}</div>
@@ -3103,8 +3276,33 @@ function TaskProgress({ change }) {
   );
 }
 
-function SidePanel({ change, git }) {
+function SidePanel({ change, git, onSummaryAction }) {
   useDashboardLanguage();
+  if (change.children?.length || change.supervisorChild) {
+    const child = change.supervisorChild;
+    const running =
+      child?.actionStatus === 'running' ||
+      Boolean(change.children?.some((item) => item.actionStatus === 'running'));
+    const blockers = classicSupervisorBlockers(change);
+    return (
+      <WorkflowExecutionPanel
+        git={git}
+        onSummaryAction={onSummaryAction}
+        running={running}
+        source={
+          change.status === 'archived'
+            ? t('归档只读')
+            : running
+              ? t('业务任务已领取')
+              : t('任务由 Agent 平台执行')
+        }
+        stage={phaseLabel(change.phase)}
+        actor={child?.actor ?? (change.children?.length ? 'Supervisor' : '—')}
+        blockers={blockers}
+        emptyMessage={t('当前没有持久化阻塞项。')}
+      />
+    );
+  }
   return (
     <aside className="min-h-[480px] space-y-4">
       {change.status === 'archived' ? (
@@ -3113,7 +3311,7 @@ function SidePanel({ change, git }) {
         <NextAction change={change} />
       )}
       <RiskCard change={change} />
-      <GitSnapshot git={git} />
+      <GitSidebar git={git} title={t('Git 快照')} onOpen={onSummaryAction} />
     </aside>
   );
 }
@@ -3194,57 +3392,18 @@ function RiskCard({ change }) {
   );
 }
 
-function GitSnapshot({ git }) {
-  useDashboardLanguage();
-  return (
-    <Card
-      title={t('Git 快照')}
-      tag={git.dirtyFiles === null ? t('Git 状态未知') : t('{0} 个未提交', [git.dirtyFiles])}
-    >
-      <KeyValue k={t('分支')} v={git.branch ?? '—'} />
-      <KeyValue k="HEAD" v={git.head ?? '—'} />
-      <div className="pt-2 text-[13px] font-semibold uppercase text-meta">{t('最近提交')}</div>
-      <ul className="space-y-1">
-        {git.recentCommits.map((commit) => (
-          <li key={commit} className="truncate text-sm text-fg-2">
-            {commit}
-          </li>
-        ))}
-      </ul>
-      <div className="pt-2 text-[13px] font-semibold uppercase text-meta">{t('未提交文件')}</div>
-      <ul className="space-y-1">
-        {git.dirtyFileList.slice(0, 5).map((file) => (
-          <li key={file} className="break-all font-mono text-xs text-warn">
-            {file}
-          </li>
-        ))}
-      </ul>
-    </Card>
-  );
-}
-
 function Card({ title, tag, children }) {
   useDashboardLanguage();
   return (
     <article className="rounded-lg bg-bg p-5 shadow-card">
       <div className="mb-4 flex items-center gap-2">
-        <h4 className="text-lg font-semibold">{title}</h4>
+        <h4 className="dashboard-section-title">{title}</h4>
         {tag && (
           <span className="ml-auto rounded-full bg-surface px-3 py-1 text-xs text-fg-2">{tag}</span>
         )}
       </div>
       <div className="space-y-3">{children}</div>
     </article>
-  );
-}
-
-function KeyValue({ k, v }) {
-  useDashboardLanguage();
-  return (
-    <div className="flex items-center gap-3 text-sm">
-      <span className="w-16 shrink-0 text-muted">{k}</span>
-      <span className="min-w-0 truncate font-mono text-[13px]">{v}</span>
-    </div>
   );
 }
 
@@ -3429,7 +3588,7 @@ function ArtifactDrawer({ artifact, embedded = false, onClose }) {
         <header className="flex items-start gap-3 border-b border-border-soft p-5">
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-center gap-2">
-              <h2 className="min-w-0 truncate text-xl font-bold">{t(artifact.name)}</h2>
+              <h2 className="min-w-0 truncate dashboard-panel-title">{t(artifact.name)}</h2>
             </div>
             <div className="mt-1 flex items-center gap-1.5">
               {preview?.path && (
@@ -4106,29 +4265,36 @@ function Pill({ tone = 'neutral', children }) {
 function ClassicWarning({ error }) {
   useDashboardLanguage();
   return (
-    <div
+    <Alert
+      className="mb-4"
       role="status"
-      className="mb-4 rounded-lg border border-warn/30 bg-warn-soft p-4 shadow-card"
-    >
-      <h3 className="font-semibold text-warn">{t('Classic 数据部分读取失败')}</h3>
-      <p className="mt-1 break-words text-sm text-fg-2">
-        {t('已展示可读取的变更；请检查其余 Classic 产物目录后刷新。')}
-        {error.message}
-      </p>
-    </div>
+      type="warning"
+      showIcon
+      title={t('Classic 数据部分读取失败')}
+      description={
+        <>
+          {t('已展示可读取的变更；请检查其余 Classic 产物目录后刷新。')}
+          {error.message}
+        </>
+      }
+    />
   );
 }
 
 function ClassicErrorState({ error }) {
   useDashboardLanguage();
   return (
-    <div role="alert" className="rounded-lg border border-danger/30 bg-danger-soft p-6 shadow-card">
-      <h3 className="font-semibold text-danger">{t('Classic 数据读取失败')}</h3>
-      <p className="mt-2 break-words text-sm text-fg-2">{error.message}</p>
-      <p className="mt-3 text-sm text-muted">
-        {t('请检查 .comet/config.yaml 与 Classic 产物目录，然后刷新 Dashboard。')}
-      </p>
-    </div>
+    <Alert
+      type="error"
+      showIcon
+      title={t('Classic 数据读取失败')}
+      description={
+        <>
+          {error.message}
+          <div>{t('请检查 .comet/config.yaml 与 Classic 产物目录，然后刷新 Dashboard。')}</div>
+        </>
+      }
+    />
   );
 }
 
@@ -4157,7 +4323,7 @@ function ClassicWorkspaceEmptyDetail({ snapshot, tab, onTab }) {
   return (
     <AntCard
       className="change-detail classic-change-detail-empty min-w-0"
-      title={<h3 className="m-0 text-lg font-semibold">{title}</h3>}
+      title={<h3 className="dashboard-section-title">{title}</h3>}
     >
       <div className="dashboard-workspace-empty-detail text-center">
         <WorkflowEmptyIllustration />
@@ -4249,7 +4415,7 @@ function DashboardLineSkeleton({ className = '', label, rows = 4, titleWidth = n
 function LoadingState() {
   useDashboardLanguage();
   return (
-    <div className="dashboard-loading-state mx-auto max-w-dashboard rounded-lg bg-bg p-8 shadow-raised">
+    <div className="dashboard-loading-state w-full rounded-lg bg-bg p-8 shadow-raised">
       <DashboardLineSkeleton label={t('正在加载 Dashboard')} rows={6} titleWidth="28%" />
     </div>
   );
@@ -4562,7 +4728,13 @@ async function fetchDashboardChangeDetail(projectId, changeId, signal) {
 
 async function loadDemoSnapshot() {
   const module = await import('../demo.js');
-  return localizedDemo(withDemoArtifactPreviews(module.DEMO_SNAPSHOT));
+  const demo = withDemoArtifactPreviews(module.DEMO_SNAPSHOT);
+  const focus = new URLSearchParams(window.location.search).get('demo');
+  if (focus) {
+    const index = demo.changes.active.findIndex((change) => change.name === focus);
+    if (index > 0) demo.changes.active.unshift(...demo.changes.active.splice(index, 1));
+  }
+  return localizedDemo(demo);
 }
 
 async function loadDemoPluginPages() {
@@ -4601,7 +4773,18 @@ function withDemoArtifactPreviews(snapshot) {
         content,
       };
     });
-    return { ...change, artifactPreviews: previews };
+    return {
+      ...change,
+      artifactPreviews: previews,
+      ...(change.children?.length
+        ? {
+            children: change.children.map((child) => ({
+              ...child,
+              detail: hydrateChange(child.detail),
+            })),
+          }
+        : {}),
+    };
   };
 
   return {
@@ -4613,20 +4796,44 @@ function withDemoArtifactPreviews(snapshot) {
   };
 }
 
+function classicSelectionKeys(change) {
+  return [
+    dashboardChangeKey(change),
+    ...(change.children ?? []).map((child) => child.locator).filter(Boolean),
+  ];
+}
+
 function pickSelected(snapshot, previous) {
   const all = [...(snapshot.changes.active ?? []), ...(snapshot.changes.archived ?? [])];
-  if (previous && all.some((change) => dashboardChangeKey(change) === previous)) return previous;
+  if (previous && all.some((change) => classicSelectionKeys(change).includes(previous)))
+    return previous;
   const first = snapshot.changes.active?.[0] ?? snapshot.changes.archived?.[0];
   return first ? dashboardChangeKey(first) : null;
 }
 
 function findChange(snapshot, id) {
   if (!snapshot || !id) return null;
-  return (
-    [...(snapshot.changes.active ?? []), ...(snapshot.changes.archived ?? [])].find(
-      (change) => dashboardChangeKey(change) === id,
-    ) ?? null
+  const change = [...(snapshot.changes.active ?? []), ...(snapshot.changes.archived ?? [])].find(
+    (item) => classicSelectionKeys(item).includes(id),
   );
+  if (!change) return null;
+  const child = change.children?.find((item) => item.locator === id);
+  if (!child) return change;
+  return {
+    ...child.detail,
+    locator: child.locator,
+    supervisorChild: child,
+    supervisorParent: change.displayName,
+    ...(child.changeStatus === 'active'
+      ? {
+          next: {
+            command: 'comet state next ' + change.name + ' --json',
+            reason: child.summary,
+            description: child.message ?? '',
+          },
+        }
+      : {}),
+  };
 }
 
 function filterChanges(snapshot, tab, query) {
@@ -4647,6 +4854,13 @@ function filterChanges(snapshot, tab, query) {
       change.phase,
       change.workspace?.label,
       change.workspace?.branch,
+      ...(change.children ?? []).flatMap((child) => [
+        child.name,
+        child.summary,
+        child.message,
+        child.branch,
+        ...(child.covers ?? []),
+      ]),
     ]
       .filter(Boolean)
       .join(' ')
@@ -4765,6 +4979,7 @@ function personalMemoryOriginLabel(record) {
 }
 
 function projectKnowledgeOriginLabel(record) {
+  if (record.memorySlug) return 'Markdown';
   if (record.authority === 'user') return t('手动添加');
   if (record.authority === 'repository') return t('仓库生成');
   return t('自动整理');
@@ -4836,6 +5051,9 @@ function AntSidebar({
   collapsed,
   workflow,
   evalSelected = false,
+  chatSelected = false,
+  chatVisible = false,
+  onChat,
   contextUsageSelected = false,
   onContextUsageSelect,
   onEvalSelect,
@@ -4853,6 +5071,24 @@ function AntSidebar({
   useDashboardLanguage();
   const navigation = (
     <>
+      {chatVisible && (
+        <div className="dashboard-sidebar-group">
+          <Menu
+            className="dashboard-sidebar-menu"
+            mode="inline"
+            inlineCollapsed={collapsed}
+            inlineIndent={12}
+            selectedKeys={chatSelected ? ['chat'] : []}
+            items={[
+              { key: 'chat', icon: <MessageOutlined aria-hidden="true" />, label: t('聊天') },
+            ]}
+            onClick={() => {
+              onChat();
+              onClose();
+            }}
+          />
+        </div>
+      )}
       <div className="dashboard-sidebar-group">
         <div
           className="dashboard-sidebar-label"
@@ -4871,7 +5107,9 @@ function AntSidebar({
           inlineCollapsed={collapsed}
           inlineIndent={12}
           selectedKeys={
-            evalSelected || contextUsageSelected || pluginSelection || !workflow ? [] : [workflow]
+            chatSelected || evalSelected || contextUsageSelected || pluginSelection || !workflow
+              ? []
+              : [workflow]
           }
           items={[
             { key: 'classic', icon: <BranchesOutlined />, label: t('Classic 工作流') },
@@ -4893,7 +5131,11 @@ function AntSidebar({
           inlineCollapsed={collapsed}
           inlineIndent={12}
           selectedKeys={
-            !evalSelected && !contextUsageSelected && !pluginSelection && workflow === 'any'
+            !chatSelected &&
+            !evalSelected &&
+            !contextUsageSelected &&
+            !pluginSelection &&
+            workflow === 'any'
               ? ['any']
               : []
           }
@@ -4932,6 +5174,9 @@ function AntSidebar({
           }
           items={[
             ...pluginPages.map((page) => {
+              const builtIn = DASHBOARD_PLUGIN_NAV_PLACEHOLDERS.find(
+                (item) => item.pluginId === page.pluginId,
+              );
               const statusLabel = page.globallyDisabled
                 ? t('停用')
                 : page.projectPaused
@@ -4954,7 +5199,7 @@ function AntSidebar({
                   <span
                     className={`dashboard-plugin-menu-item${page.pending ? ' is-loading' : ''}`}
                   >
-                    <span>{t(page.label)}</span>
+                    <span>{builtIn?.label ?? t(page.label)}</span>
                     {statusLabel ? <Badge status="default" text={statusLabel} /> : null}
                   </span>
                 ),
@@ -5007,7 +5252,7 @@ function AntSidebar({
                   : (globalThis.__COMET_DASHBOARD_LOGO__ ?? '/favicon.png')
               }
               alt="Comet"
-              className="size-7 rounded-[7px]"
+              className="size-8 rounded-[7px]"
             />
             <div className="dashboard-sidebar-brand-copy" aria-hidden={collapsed}>
               <strong>Comet Dashboard</strong>
@@ -5265,7 +5510,7 @@ function PluginCenterPage({
   if (loading && !page) return <PluginWorkspaceSkeleton />;
   if (error && !page) {
     return (
-      <div className="mx-auto max-w-dashboard">
+      <div className="w-full">
         <SectionHead title={t('插件中心')} hint={t('页面暂时不可用')} />
         <Alert
           type="error"
@@ -5304,7 +5549,7 @@ function PluginCenterPage({
   }
   if (page.status === 'disabled') {
     return (
-      <div className="mx-auto max-w-dashboard">
+      <div className="w-full">
         <SectionHead title={t(page.label)} hint={t('插件中心')} />
         <Alert
           type="info"
@@ -5337,7 +5582,7 @@ function PluginCenterPage({
   return (
     <>
       {syncError}
-      <div className="mx-auto max-w-dashboard">
+      <div className="w-full">
         <SectionHead title={t(page.label)} hint={t('插件中心')} />
         <AntCard size="small">{t('该插件暂未提供可视化中心页。')}</AntCard>
       </div>
@@ -5346,6 +5591,8 @@ function PluginCenterPage({
 }
 
 function DashboardSettingsOverlay({
+  agent,
+  agentProjectId,
   open,
   readOnly = false,
   evalReadOnly = false,
@@ -5371,13 +5618,15 @@ function DashboardSettingsOverlay({
       open={open}
       title={t('Comet 设置')}
       subtitle={
-        section === 'comet.appearance'
-          ? t(readOnly ? '当前预览' : '此浏览器')
-          : readOnly
-            ? t('只读预览')
-            : section === 'comet.eval'
-              ? t('本机用户')
-              : t('当前项目')
+        section === 'comet.agent' && agent?.config?.demo
+          ? t('演示数据')
+          : section === 'comet.appearance'
+            ? t(readOnly ? '当前预览' : '此浏览器')
+            : readOnly
+              ? t('只读预览')
+              : section === 'comet.eval' || section === 'comet.agent'
+                ? t('本机用户')
+                : t('当前项目')
       }
       description={t('调整外观、工作流与项目能力')}
       onClose={onClose}
@@ -5393,6 +5642,8 @@ function DashboardSettingsOverlay({
       }
     >
       <DashboardSettingsPage
+        agent={agent}
+        agentProjectId={agentProjectId}
         active={open}
         evalReadOnly={evalReadOnly}
         onEvalSaved={onEvalSaved}
@@ -5413,6 +5664,8 @@ function DashboardSettingsOverlay({
 }
 
 function DashboardSettingsPage({
+  agent,
+  agentProjectId,
   active,
   evalReadOnly,
   onEvalSaved,
@@ -5434,6 +5687,9 @@ function DashboardSettingsPage({
   );
   const settingsPages = [
     { key: 'comet.appearance', icon: <SunOutlined />, label: t('外观') },
+    ...(agent
+      ? [{ key: 'comet.agent', icon: <MessageOutlined aria-hidden="true" />, label: 'Agent' }]
+      : []),
     {
       key: 'comet.personal-memory',
       icon: <UserOutlined />,
@@ -5450,6 +5706,10 @@ function DashboardSettingsPage({
     { key: 'comet.eval', icon: <CheckCircleOutlined />, label: 'Eval' },
   ];
   const currentData = section === 'comet.config' ? config : page;
+  const sectionReadOnly =
+    readOnly &&
+    section !== 'comet.appearance' &&
+    !(section === 'comet.agent' && agent?.config?.demo);
   return (
     <div className="dashboard-tool-page dashboard-settings-page min-w-0">
       <div className="dashboard-settings-shell">
@@ -5463,13 +5723,15 @@ function DashboardSettingsPage({
           />
         </aside>
         <section
-          className={`dashboard-settings-main${readOnly && section !== 'comet.appearance' ? ' is-read-only' : ''}`}
+          className={`dashboard-settings-main${sectionReadOnly ? ' is-read-only' : ''}`}
           aria-live="polite"
-          aria-disabled={(readOnly && section !== 'comet.appearance') || undefined}
+          aria-disabled={sectionReadOnly || undefined}
         >
           <div className="dashboard-settings-content">
             {section === 'comet.appearance' ? (
               <DashboardAppearanceSettings />
+            ) : section === 'comet.agent' && agent ? (
+              <DashboardAgentSettings agent={agent} projectId={agentProjectId} />
             ) : section === 'comet.eval' ? (
               active ? (
                 <EvalSettings readOnly={evalReadOnly} onSaved={onEvalSaved} />
@@ -6231,7 +6493,7 @@ function PersonalMemorySettings({ page, data, readOnly = false, onInvoke }) {
       <SettingsSectionHead
         icon={UserOutlined}
         title={t('个人记忆设置')}
-        description={t('控制当前项目的学习、注入、Provider 与同步')}
+        description={t('本地按需读文件，远程通过 CLI 查询。')}
         status={
           page.status === 'disabled' ? t('已停用') : provider === 'remote' ? 'Remote' : 'Local'
         }
@@ -6260,13 +6522,13 @@ function PersonalMemorySettings({ page, data, readOnly = false, onInvoke }) {
             </div>
             <div className="dashboard-memory-setting">
               <div className="dashboard-memory-setting-copy">
-                <strong>{t('记忆注入')}</strong>
+                <strong>{t('允许 Agent 使用个人记忆')}</strong>
                 <span>
                   {personalMemoryCapabilityLabel(
                     status,
                     'retrievalEnabled',
                     t('任务中可使用已保存内容'),
-                    t('已暂停任务注入'),
+                    t('已暂停'),
                   )}
                 </span>
               </div>
@@ -6278,7 +6540,7 @@ function PersonalMemorySettings({ page, data, readOnly = false, onInvoke }) {
                   status.availability === 'unavailable' ||
                   status.retrievalEnabled === undefined
                 }
-                aria-label={t('切换记忆注入')}
+                aria-label={t('允许 Agent 使用个人记忆')}
                 onChange={(enabled) => onInvoke('set-retrieval', { enabled })}
               />
             </div>
@@ -6287,17 +6549,17 @@ function PersonalMemorySettings({ page, data, readOnly = false, onInvoke }) {
             <div className="dashboard-settings-panel-head">
               <div>
                 <h4 id="memory-project-settings">{t('当前项目')}</h4>
-                <p>{t('单独设置当前项目的记忆注入')}</p>
+                <p>{t('关闭后不再提示 Agent 读取，文件权限不变。')}</p>
               </div>
             </div>
             <div className="dashboard-memory-setting">
               <div className="dashboard-memory-setting-copy">
-                <strong>{t('项目注入')}</strong>
+                <strong>{t('在当前项目使用')}</strong>
                 <span>
                   {!retrievalAllowed
-                    ? t('项目配置已禁止自动注入')
+                    ? t('已停用')
                     : retrievalPaused
-                      ? t('当前项目不注入记忆')
+                      ? t('已暂停')
                       : t('任务中可以使用已保存记忆')}
                 </span>
               </div>
@@ -6305,7 +6567,7 @@ function PersonalMemorySettings({ page, data, readOnly = false, onInvoke }) {
                 size="small"
                 checked={Boolean(projectKey && retrievalAllowed && !retrievalPaused)}
                 disabled={readOnly || !projectKey || !retrievalAllowed}
-                aria-label={t('切换当前项目记忆注入')}
+                aria-label={t('在当前项目使用')}
                 onChange={(enabled) =>
                   onInvoke('pause-project-retrieval', { projectKey, paused: !enabled })
                 }
@@ -6315,8 +6577,7 @@ function PersonalMemorySettings({ page, data, readOnly = false, onInvoke }) {
           <section className="dashboard-settings-panel" aria-labelledby="memory-provider-settings">
             <div className="dashboard-settings-panel-head">
               <div>
-                <h4 id="memory-provider-settings">{t('记忆注入')}</h4>
-                <p>{t('控制哪些个人记忆会提供给 Agent，以及一次最多提供多少文字')}</p>
+                <h4 id="memory-provider-settings">{t('个人记忆服务')}</h4>
               </div>
               {conflictingRecords.length > 0 && (
                 <Button size="small" onClick={() => setShowConflicts(true)}>
@@ -6369,7 +6630,7 @@ function PersonalMemorySettings({ page, data, readOnly = false, onInvoke }) {
                 </div>
               </div>
               <p className="dashboard-memory-budget-note">
-                {t('这是注入上限，不是记忆条数或存储容量。')}
+                {t('字符上限仅用于查询，不是记忆条数或存储容量，也不限制直接读取文件。')}
               </p>
               {providerMode === 'remote' && (
                 <>
@@ -6658,7 +6919,7 @@ function ProjectKnowledgeSettings({ page, data, readOnly = false, onInvoke }) {
             <div className="dashboard-settings-panel-head">
               <div>
                 <h4 id="knowledge-provider-settings">{t('知识服务与检索')}</h4>
-                <p>{t('选择项目知识来源，并控制 Agent 使用的检索服务')}</p>
+                <p>{t('切换知识服务后，项目记忆和仓库文档仍在本地。')}</p>
               </div>
             </div>
             <div className="dashboard-memory-setting dashboard-memory-setting-stack">
@@ -6904,7 +7165,7 @@ function ProjectKnowledgeSettings({ page, data, readOnly = false, onInvoke }) {
         <div className="dashboard-settings-panel-head">
           <div>
             <h4 id="knowledge-project-settings">{t('当前项目')}</h4>
-            <p>{t('单独控制这个项目是否为 Agent 提供项目知识')}</p>
+            <p>{t('关闭后不再提示 Agent 读取，文件权限不变。')}</p>
           </div>
         </div>
         <div className="dashboard-memory-setting">
@@ -6996,7 +7257,8 @@ function openProjectKnowledgeCorrection(record, onInvoke) {
 }
 
 function ProjectKnowledgeRegistry({
-  records,
+  counts,
+  onOpenMemory,
   workspaceTab,
   visibleRecords,
   selectedRecord,
@@ -7023,10 +7285,14 @@ function ProjectKnowledgeRegistry({
   const diagnosticCopy = firstDiagnostic
     ? projectKnowledgeDiagnosticCopy(firstDiagnostic)
     : { label: '', message: '' };
-  const countedRecords =
-    stateFilter === 'all'
-      ? records
-      : records.filter((record) => projectKnowledgeStateMatches(record, stateFilter));
+  const { total, byType, memoryTotal } = counts;
+  const stateOptions = [
+    { value: 'active', label: t('当前有效') },
+    { value: 'proven', label: t('已验证') },
+    { value: 'enforced', label: t('强制执行') },
+    { value: 'superseded', label: t('已替代') },
+    { value: 'all', label: t('全部记录') },
+  ];
   const categoryMotion = useDashboardMotion(`${workspaceTab}:${categoryFilter}`, 'fade');
 
   return (
@@ -7046,8 +7312,13 @@ function ProjectKnowledgeRegistry({
           className={`dashboard-knowledge-category ${categoryFilter === 'all' ? 'is-active' : ''}`}
           onClick={() => onCategoryFilterChange('all')}
         >
-          <span>{t('全部知识')}</span>
-          <span>{countedRecords.length}</span>
+          <span>
+            {t('全部知识')}
+            <span className="dashboard-knowledge-count-description">
+              {stateOptions.find((option) => option.value === stateFilter)?.label}
+            </span>
+          </span>
+          <span>{total}</span>
         </button>
         <div className="dashboard-knowledge-category-groups">
           {PROJECT_KNOWLEDGE_CATEGORY_GROUPS.filter(
@@ -7059,7 +7330,7 @@ function ProjectKnowledgeRegistry({
                 <small>{t('内置')}</small>
               </h3>
               {group.types.map((type) => {
-                const count = countedRecords.filter((record) => record.type === type).length;
+                const count = byType.get(type) ?? 0;
                 const typeMeta = projectKnowledgeTypeMeta(type);
                 return (
                   <Tooltip key={type} title={typeMeta.description} placement="right">
@@ -7077,6 +7348,19 @@ function ProjectKnowledgeRegistry({
             </section>
           ))}
         </div>
+        {memoryTotal !== null && (
+          <button
+            type="button"
+            className="dashboard-knowledge-category dashboard-knowledge-memory-link"
+            onClick={() => onOpenMemory()}
+          >
+            <span>
+              {t('Markdown 记忆')}
+              <span className="dashboard-knowledge-count-description">{t('可参与检索')}</span>
+            </span>
+            <span>{memoryTotal} →</span>
+          </button>
+        )}
         <div className="dashboard-knowledge-explorer-foot">
           <span>{t('知识提供方式')}</span>
           <strong>{provider}</strong>
@@ -7122,24 +7406,19 @@ function ProjectKnowledgeRegistry({
               value={stateFilter}
               aria-label={t('项目知识记录状态')}
               onChange={onStateFilterChange}
-              options={[
-                { value: 'active', label: t('当前有效') },
-                { value: 'proven', label: t('已验证') },
-                { value: 'enforced', label: t('强制执行') },
-                { value: 'superseded', label: t('已替代') },
-                { value: 'all', label: t('全部记录') },
-              ]}
+              options={stateOptions}
             />
           </div>
         </header>
         {diagnosticCopy.message && (
-          <div className="dashboard-knowledge-inline-warning" role="status">
-            <SafetyCertificateOutlined aria-hidden="true" />
-            <span>
-              <strong>{diagnosticCopy.label}</strong>
-              {diagnosticCopy.message}
-            </span>
-          </div>
+          <Alert
+            className="dashboard-knowledge-inline-warning"
+            role="status"
+            type="warning"
+            showIcon
+            title={diagnosticCopy.label}
+            description={diagnosticCopy.message}
+          />
         )}
         <div className="dashboard-knowledge-ledger-head" aria-hidden="true">
           <span>{t('知识标题与摘要')}</span>
@@ -7163,7 +7442,7 @@ function ProjectKnowledgeRegistry({
             data-dashboard-scroll="knowledge-ledger"
             aria-label={t('项目知识记录列表')}
           >
-            {visibleRecords.slice(0, 100).map((record) => {
+            {visibleRecords.map((record) => {
               const sources = projectKnowledgeRecordSources(record);
               return (
                 <button
@@ -7199,6 +7478,7 @@ function ProjectKnowledgeRegistry({
 
       <ProjectKnowledgeInspector
         record={selectedRecord}
+        onOpenMemory={onOpenMemory}
         indexedSourcePaths={indexedSourcePaths}
         readOnly={readOnly}
         onInvoke={onInvoke}
@@ -7321,6 +7601,7 @@ function ContextApplicationHistory({
 
 function ProjectKnowledgeInspector({
   record,
+  onOpenMemory,
   indexedSourcePaths = new Set(),
   readOnly = false,
   onInvoke,
@@ -7335,6 +7616,48 @@ function ProjectKnowledgeInspector({
     );
   }
 
+  if (record.memorySlug) {
+    return (
+      <aside
+        ref={detailMotion}
+        data-dashboard-motion="detail"
+        className="dashboard-knowledge-inspector"
+        aria-label={t('记录详情')}
+      >
+        <header>
+          <div>
+            <h3>{record.title}</h3>
+            <span className="dashboard-record-origin">{t('Markdown 记忆')}</span>
+          </div>
+          <p>{record.summary}</p>
+        </header>
+        <section>
+          <h4>{t('项目记忆详情')}</h4>
+          <dl>
+            <div>
+              <dt>{t('知识类型')}</dt>
+              <dd>{projectKnowledgeTypeLabel(record.type)}</dd>
+            </div>
+            <div>
+              <dt>{t('来源路径')}</dt>
+              <dd>{record.sourcePaths.join('、')}</dd>
+            </div>
+            <div>
+              <dt>{t('适用路径')}</dt>
+              <dd>{record.applicablePaths.join('、') || t('当前项目')}</dd>
+            </div>
+            <div>
+              <dt>{t('最近更新')}</dt>
+              <dd>{formatTimestamp(record.updatedAt)}</dd>
+            </div>
+          </dl>
+        </section>
+        <footer>
+          <Button onClick={() => onOpenMemory(record.memorySlug)}>{t('项目记忆详情')} →</Button>
+        </footer>
+      </aside>
+    );
+  }
   const sources = projectKnowledgeRecordSources(record);
   const references = projectKnowledgeRecordSourceReferences(record);
   const verification = projectKnowledgeVerificationLines(record);
@@ -7958,12 +8281,19 @@ function projectMemoryTypeLabel(type) {
   return PROJECT_MEMORY_TYPE_META[type]?.label ?? type ?? t('项目记忆');
 }
 
-function ProjectMemoryPanel({ summary, readOnly = false, onInvoke, viewScope }) {
+function ProjectMemoryPanel({
+  summary,
+  requestedMemory,
+  onSelectMemory,
+  readOnly = false,
+  onInvoke,
+  searchText,
+  setSearchText,
+  selectedSlug,
+  setSelectedSlug,
+}) {
   const dashboardLanguage = useDashboardLanguage();
   const tabMotion = useDashboardMotion('project-memory', 'fade');
-  const memoryScope = `${viewScope}:project-memory:${summary?.directory ?? ''}`;
-  const [searchText, setSearchText] = useDashboardViewState(memoryScope, 'searchText', '');
-  const [selectedSlug, setSelectedSlug] = useDashboardViewState(memoryScope, 'selectedSlug', null);
   const [detail, setDetail] = useState(null);
   const [detailPending, setDetailPending] = useState(false);
   const [detailError, setDetailError] = useState(null);
@@ -7993,6 +8323,18 @@ function ProjectMemoryPanel({ summary, readOnly = false, onInvoke, viewScope }) 
   const detailMotion = useDashboardMotion(`${directory}:${selectedKey ?? ''}`, 'fade');
   const currentDetail =
     detail?.directory === directory && detail?.value?.slug === selectedKey ? detail.value : null;
+  const panelRef = useRef(null);
+  useEffect(() => {
+    if (!selectedKey || requestedMemory !== selectedKey || (!currentDetail && !detailError)) return;
+    const panel = panelRef.current;
+    const inspector = panel?.querySelector('.dashboard-memory-inspector');
+    if (
+      inspector &&
+      inspector.getBoundingClientRect().top > panel.getBoundingClientRect().top + 1
+    ) {
+      inspector.scrollIntoView({ block: 'start' });
+    }
+  }, [selectedKey, currentDetail, detailError, requestedMemory]);
   useEffect(() => {
     if (selectedKey !== selectedSlug) setSelectedSlug(selectedKey);
   }, [selectedKey, selectedSlug]);
@@ -8029,7 +8371,11 @@ function ProjectMemoryPanel({ summary, readOnly = false, onInvoke, viewScope }) 
         '还没有项目记忆。任务结束时 Agent 会把验证过、可复用的经验通过 comet knowledge remember 写入这里。',
       );
   return (
-    <div className="dashboard-project-memory">
+    <div
+      ref={panelRef}
+      className="dashboard-project-memory"
+      data-detail-open={!!selectedKey && requestedMemory === selectedKey}
+    >
       <section className="dashboard-memory-registry" aria-label={t('项目记忆列表')}>
         <div className="dashboard-memory-registry-toolbar">
           <div>
@@ -8039,7 +8385,7 @@ function ProjectMemoryPanel({ summary, readOnly = false, onInvoke, viewScope }) 
                 ariaLabel={t('了解项目记忆')}
                 title={t('项目记忆')}
                 description={t('项目记忆是 Agent 在任务结束时直接写入的可复用经验')}
-                example={t('与项目知识不同：写入不经过评审队列，索引每次任务都会注入给 Agent。')}
+                example={t('项目记忆可从 MEMORY.md 按需查阅。')}
               />
             </span>
             <span>
@@ -8091,11 +8437,11 @@ function ProjectMemoryPanel({ summary, readOnly = false, onInvoke, viewScope }) 
                   role="button"
                   tabIndex={0}
                   aria-pressed={isSelected}
-                  onClick={() => setSelectedSlug(entry.slug)}
+                  onClick={() => onSelectMemory(entry.slug)}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' || event.key === ' ') {
                       event.preventDefault();
-                      setSelectedSlug(entry.slug);
+                      onSelectMemory(entry.slug);
                     }
                   }}
                 >
@@ -8300,6 +8646,20 @@ function ProjectKnowledgeCenter({ page, data, readOnly = false, onInvoke, viewSc
   const dashboardLanguage = useDashboardLanguage();
   const snapshot = data && typeof data === 'object' ? data : {};
   const [workspaceTab, setWorkspaceTab] = useDashboardViewState(viewScope, 'workspaceTab', 'model');
+  const memoryScope = `${viewScope}:project-memory:${snapshot.projectMemory?.directory ?? ''}`;
+  const [memorySearch, setMemorySearch] = useDashboardViewState(memoryScope, 'searchText', '');
+  const [memorySlug, setMemorySlug] = useDashboardViewState(memoryScope, 'selectedSlug', null);
+  const [requestedMemory, setRequestedMemory] = useState(null);
+  const selectMemory = (slug) => {
+    setRequestedMemory(slug);
+    setMemorySlug(slug);
+  };
+  const openMemory = (slug) => {
+    setMemorySearch('');
+    if (slug) selectMemory(slug);
+    else setRequestedMemory(null);
+    setWorkspaceTab('memory');
+  };
   const previousWorkspaceTab = useRef(workspaceTab);
   const [recordSearchText, setRecordSearchText] = useDashboardViewState(
     viewScope,
@@ -8346,23 +8706,18 @@ function ProjectKnowledgeCenter({ page, data, readOnly = false, onInvoke, viewSc
     () => (Array.isArray(snapshot.records) ? snapshot.records : []),
     [snapshot.records, dashboardLanguage],
   );
-  const workspaceRecords = useMemo(
-    () =>
-      workspaceTab === 'model'
-        ? records.filter((record) => PROJECT_MODEL_TYPES.has(record.type))
-        : workspaceTab === 'policy'
-          ? records.filter((record) => !PROJECT_MODEL_TYPES.has(record.type))
-          : workspaceTab === 'history'
-            ? records.filter((record) => record.state === 'superseded')
-            : records,
-    [records, workspaceTab, dashboardLanguage],
+  const knowledgeRows = useMemo(
+    () => projectKnowledgeRows(records, snapshot.projectMemory),
+    [records, snapshot.projectMemory],
   );
-  const visibleRecords = useMemo(() => {
+  const matchingRecords = useMemo(() => {
+    const candidates =
+      workspaceTab === 'history'
+        ? records.filter((record) => record.state === 'superseded')
+        : knowledgeRows;
     const search = recordSearchText.trim().toLocaleLowerCase(getDashboardLocale());
-    const filtered = workspaceRecords.filter((record) => {
-      if (!projectKnowledgeStateMatches(record, stateFilter)) return false;
-      if (categoryFilter !== 'all' && record.type !== categoryFilter) return false;
-      if (!search) return true;
+    if (!search) return candidates;
+    return candidates.filter((record) => {
       const searchable = [
         record.title,
         record.summary,
@@ -8370,6 +8725,7 @@ function ProjectKnowledgeCenter({ page, data, readOnly = false, onInvoke, viewSc
         knowledgeText(record, record.summary),
         record.id,
         projectKnowledgeTypeLabel(record.type),
+        projectKnowledgeOriginLabel(record),
         ...projectKnowledgeRecordSources(record),
       ]
         .filter(Boolean)
@@ -8377,19 +8733,32 @@ function ProjectKnowledgeCenter({ page, data, readOnly = false, onInvoke, viewSc
         .toLocaleLowerCase(getDashboardLocale());
       return searchable.includes(search);
     });
+  }, [records, knowledgeRows, workspaceTab, recordSearchText, dashboardLanguage]);
+  const workspaceRecords = useMemo(
+    () =>
+      workspaceTab === 'model'
+        ? matchingRecords.filter((record) => PROJECT_MODEL_TYPES.has(record.type))
+        : workspaceTab === 'policy'
+          ? matchingRecords.filter((record) => !PROJECT_MODEL_TYPES.has(record.type))
+          : matchingRecords,
+    [matchingRecords, workspaceTab],
+  );
+  const counts = useMemo(
+    () => projectKnowledgeCounts(workspaceRecords, stateFilter, snapshot.projectMemory),
+    [workspaceRecords, stateFilter, snapshot.projectMemory],
+  );
+  const visibleRecords = useMemo(() => {
+    const filtered = workspaceRecords.filter(
+      (record) =>
+        projectKnowledgeStateMatches(record, stateFilter) &&
+        (categoryFilter === 'all' || record.type === categoryFilter),
+    );
     return filtered.toSorted((left, right) => {
       const delta =
         new Date(right.updatedAt ?? 0).getTime() - new Date(left.updatedAt ?? 0).getTime();
       return sortOrder === 'oldest' ? -delta : delta;
     });
-  }, [
-    categoryFilter,
-    recordSearchText,
-    sortOrder,
-    stateFilter,
-    workspaceRecords,
-    dashboardLanguage,
-  ]);
+  }, [categoryFilter, sortOrder, stateFilter, workspaceRecords]);
   const selectedRecord =
     visibleRecords.find((record) => record.id === selectedRecordId) ?? visibleRecords[0] ?? null;
   const indexedSourcePaths = useMemo(
@@ -8530,13 +8899,11 @@ function ProjectKnowledgeCenter({ page, data, readOnly = false, onInvoke, viewSc
     snapshot.status?.healthy !== false &&
     snapshot.local?.available !== false &&
     diagnostics.length === 0;
-  const knowledgeCounts = snapshot.counts ?? {
-    active: records.filter((record) => record.state !== 'superseded').length,
-    trial: records.filter((record) => record.state === 'trial').length,
-    proven: records.filter((record) => record.state === 'proven').length,
-    enforced: records.filter((record) => record.state === 'enforced').length,
-    superseded: records.filter((record) => record.state === 'superseded').length,
-  };
+  const activeCount =
+    (snapshot.counts?.active ?? records.filter((record) => record.state !== 'superseded').length) +
+    (counts.memoryTotal ?? 0);
+  const historicalCount =
+    snapshot.counts?.superseded ?? records.filter((record) => record.state === 'superseded').length;
   const activeKnowledgeGroup =
     PROJECT_KNOWLEDGE_CATEGORY_GROUPS.find((group) => group.key === workspaceTab) ??
     PROJECT_KNOWLEDGE_CATEGORY_GROUPS[0];
@@ -8574,9 +8941,9 @@ function ProjectKnowledgeCenter({ page, data, readOnly = false, onInvoke, viewSc
           />
           <span className="dashboard-knowledge-workspace-meta">
             {t('当前有效 ')}
-            {knowledgeCounts.active}
+            {activeCount}
             {t(' 条 · 历史 ')}
-            {knowledgeCounts.superseded}
+            {historicalCount}
             {t(' 条')}
             {snapshot.truncated ? t(' · 列表已截断') : ''}
           </span>
@@ -8681,18 +9048,23 @@ function ProjectKnowledgeCenter({ page, data, readOnly = false, onInvoke, viewSc
             }}
             className={workspaceTab === key ? 'is-active' : ''}
             onClick={() => {
+              setRequestedMemory(null);
               setWorkspaceTab(key);
               setStateFilter(key === 'history' ? 'superseded' : 'active');
             }}
           >
             {label}
+            {key === 'memory' && counts.memoryTotal !== null
+              ? ' (' + counts.memoryTotal + ')'
+              : null}
           </button>
         ))}
       </nav>
-      {workspaceTab === 'model' || workspaceTab === 'policy' || workspaceTab === 'history' ? (
+      {['model', 'policy', 'history'].includes(workspaceTab) ? (
         <ProjectKnowledgeRegistry
           workspaceTab={workspaceTab}
-          records={workspaceRecords}
+          counts={counts}
+          onOpenMemory={openMemory}
           visibleRecords={visibleRecords}
           selectedRecord={selectedRecord}
           selectedRecordId={selectedRecordId}
@@ -8730,7 +9102,12 @@ function ProjectKnowledgeCenter({ page, data, readOnly = false, onInvoke, viewSc
         />
       ) : workspaceTab === 'memory' ? (
         <ProjectMemoryPanel
-          viewScope={viewScope}
+          requestedMemory={requestedMemory}
+          onSelectMemory={selectMemory}
+          searchText={memorySearch}
+          setSearchText={setMemorySearch}
+          selectedSlug={memorySlug}
+          setSelectedSlug={setMemorySlug}
           summary={snapshot.projectMemory}
           readOnly={readOnly}
           onInvoke={onInvoke}
@@ -9073,14 +9450,6 @@ function PersonalMemoryCenter({ data, readOnly = false, demo = false, onInvoke, 
   };
   const projectKey = data?.projectKey;
   const memoryFileCount = status.files?.length ?? 0;
-  const profileUsage = status.profile
-    ? t('个人偏好与事实 {0} 字符 · 单次注入预算 {1}', [
-        status.profile.usedChars,
-        status.profile.maxChars,
-      ])
-    : provider === 'remote'
-      ? t('由 Remote Provider 管理')
-      : t('0 / 2000 字符');
   const normalizedMemoryQuery = memoryQuery.trim().toLocaleLowerCase();
   const matchesMemoryQuery = (record) =>
     !readOnly ||
@@ -9405,10 +9774,9 @@ function PersonalMemoryCenter({ data, readOnly = false, demo = false, onInvoke, 
                     : 'is-muted'
                 }`}
               />
-              {t('任务注入')}
+              {t('个人记忆')}
               {personalMemoryCapabilityLabel(status, 'retrievalEnabled', t('已开启'), t('已暂停'))}
             </div>
-            <span>{profileUsage}</span>
             <span>
               {memoryFileCount}
               {t(' 个记忆文件 · ')}
@@ -9452,7 +9820,7 @@ function PersonalMemoryCenter({ data, readOnly = false, demo = false, onInvoke, 
           <div
             ref={filterMotion}
             data-dashboard-motion="tab"
-            className={`dashboard-memory-table-body${visibleMemoryRecords.length >= 4 ? ' is-filled-page' : ''}`}
+            className="dashboard-memory-table-body"
             data-dashboard-scroll="personal-memory-list"
           >
             {memoryLoading && (
@@ -9497,11 +9865,7 @@ function PersonalMemoryCenter({ data, readOnly = false, demo = false, onInvoke, 
               <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={memoryEmptyDescription} />
             ) : (
               memoryGroups.map((group) => (
-                <section
-                  key={group.key}
-                  className="dashboard-memory-group"
-                  style={{ '--memory-group-records': group.records.length }}
-                >
+                <section key={group.key} className="dashboard-memory-group">
                   <div className="dashboard-memory-group-title">
                     <strong>{group.title}</strong>
                     <span>{group.records.length}</span>
@@ -9921,6 +10285,7 @@ function AntSummaryCards({ snapshot, summaryData, selectedKey, onAction }) {
       t('当前 Classic workflow'),
       t('进行中'),
       FlagOutlined,
+      'info',
     ],
     [
       t('已归档变更'),
@@ -9932,6 +10297,7 @@ function AntSummaryCards({ snapshot, summaryData, selectedKey, onAction }) {
           ? t('正在读取记录')
           : t('已完成'),
       CheckCircleOutlined,
+      snapshot.classicArchiveCountError ? 'danger' : 'neutral',
     ],
     [
       t('Verify 失败'),
@@ -9941,6 +10307,7 @@ function AntSummaryCards({ snapshot, summaryData, selectedKey, onAction }) {
       t('验证结果'),
       snapshot.summary.verifyFailed ? t('阻塞') : t('健康'),
       SafetyCertificateOutlined,
+      snapshot.summary.verifyFailed ? 'danger' : 'success',
     ],
     [
       t('未完成任务'),
@@ -9953,6 +10320,7 @@ function AntSummaryCards({ snapshot, summaryData, selectedKey, onAction }) {
       t('任务推进情况'),
       snapshot.summary.tasksIncomplete ? t('待办') : t('清零'),
       CheckOutlined,
+      snapshot.summary.tasksIncomplete ? 'warning' : 'success',
     ],
     [
       t('Git 未提交'),
@@ -9964,6 +10332,7 @@ function AntSummaryCards({ snapshot, summaryData, selectedKey, onAction }) {
           ? t('未提交')
           : t('干净'),
       BranchesOutlined,
+      snapshot.summary.dirtyFiles ? 'warning' : 'success',
     ],
   ];
   return (
@@ -9971,15 +10340,15 @@ function AntSummaryCards({ snapshot, summaryData, selectedKey, onAction }) {
       className="dashboard-summary-strip dashboard-overview-summary-strip"
       aria-label={t('项目概览')}
     >
-      {cards.map(([title, value, note, status, Icon], index) => (
-        <AntSummaryCard
+      {cards.map(([title, value, note, status, Icon, tone], index) => (
+        <WorkflowSummaryCard
           key={title}
           title={title}
           value={value}
           note={note}
           status={status}
           icon={Icon}
-          tone={`dashboard-summary-tone-${index + 1}`}
+          tone={tone}
           selected={selectedKey === ['active', 'archived', 'failed', 'tasks', 'git'][index]}
           onClick={() => onAction(['active', 'archived', 'failed', 'tasks', 'git'][index])}
         />
@@ -9988,35 +10357,8 @@ function AntSummaryCards({ snapshot, summaryData, selectedKey, onAction }) {
   );
 }
 
-function AntSummaryCard({ title, value, note, status, icon: Icon, tone, selected, onClick }) {
-  useDashboardLanguage();
-  // 进入页面或数值变化时，从 0 滚动到目标值；数值不变则保持，避免每次自动刷新都重滚。
-  const animatedValue = useAnimatedNumber(value ?? 0, 850, value ?? 0);
-  return (
-    <button
-      type="button"
-      aria-pressed={selected}
-      className={`dashboard-overview-summary-card dashboard-summary-card dashboard-summary-metric-cell ${tone} ${selected ? 'dashboard-summary-primary' : ''}`}
-      onClick={onClick}
-    >
-      <div className="dashboard-summary-card-top">
-        <div className="min-w-0">
-          <div className="text-[13px] font-medium text-muted">{title}</div>
-          <div className="dashboard-summary-metric mt-1 text-[28px] font-semibold leading-none tabular-nums">
-            {value == null ? '—' : Math.round(animatedValue)}
-          </div>
-        </div>
-        <span className="dashboard-summary-icon" aria-hidden="true">
-          <Icon />
-        </span>
-      </div>
-      <span className="dashboard-summary-status">{status}</span>
-      <div className="mt-2 truncate text-[13px] text-meta">{note}</div>
-    </button>
-  );
-}
-
 function AntChangesExplorer({
+  query,
   visible,
   total,
   selectedId,
@@ -10038,7 +10380,7 @@ function AntChangesExplorer({
       className="classic-changes-explorer min-w-0"
       title={
         <span>
-          {t('变更浏览器')} <Badge count={total} showZero className="ml-2" />
+          {t('变更工作区')} <Badge count={total} showZero />
         </span>
       }
     >
@@ -10049,6 +10391,7 @@ function AntChangesExplorer({
           ...item,
           children: (
             <DashboardChangeList
+              query={query}
               visible={visible}
               selectedId={selectedId}
               onSelect={onSelect}
@@ -10065,7 +10408,8 @@ function AntChangesExplorer({
 
 function pickSelectedFromPage(page, previous) {
   const items = page?.items ?? [];
-  if (previous && items.some((change) => dashboardChangeKey(change) === previous)) return previous;
+  if (previous && items.some((change) => classicSelectionKeys(change).includes(previous)))
+    return previous;
   return items[0] ? dashboardChangeKey(items[0]) : null;
 }
 
@@ -10095,8 +10439,23 @@ function updateSnapshotChangeRows(snapshot, status, items) {
   };
 }
 
-function DashboardChangeList({ visible, selectedId, onSelect, hasMore, pageLoading, onLoadMore }) {
+function DashboardChangeList({
+  query,
+  visible,
+  selectedId,
+  onSelect,
+  hasMore,
+  pageLoading,
+  onLoadMore,
+}) {
   useDashboardLanguage();
+  const showTree = visible.some((change) => change.children?.length);
+  const { expandedParents, toggleParent } = useSupervisorExpansion(
+    visible,
+    selectedId,
+    query,
+    dashboardChangeKey,
+  );
   const listRef = useRef(null);
   const sentinelRef = useRef(null);
 
@@ -10139,6 +10498,37 @@ function DashboardChangeList({ visible, selectedId, onSelect, hasMore, pageLoadi
       ) : (
         visible.map((change) => {
           const statusPresentation = classicChangeStatusPresentation(change);
+          if (showTree) {
+            const key = dashboardChangeKey(change);
+            const { completed, total } = change.tasks;
+            const hasChildren = Boolean(change.children?.length);
+            return (
+              <ChangeTreeRow
+                key={key}
+                itemKey={key}
+                change={change}
+                selectedKey={selectedId}
+                expanded={expandedParents.has(key)}
+                toggleParent={toggleParent}
+                statusPresentation={statusPresentation}
+                phaseLabel={supervisorPhaseLabel}
+                rowClassName={
+                  hasChildren
+                    ? ''
+                    : key === selectedId
+                      ? 'dashboard-change-row dashboard-change-row-selected'
+                      : 'dashboard-change-row'
+                }
+                suffix={' · ' + completed + '/' + total}
+                fallbackProgress={{
+                  percent: total ? Math.round((completed / total) * 100) : 0,
+                  complete: total > 0 && completed === total,
+                }}
+                childChangeReference={(child) => (child.locator ? child : null)}
+                onSelect={(item) => onSelect(dashboardChangeKey(item))}
+              />
+            );
+          }
           return (
             <div
               key={dashboardChangeKey(change)}
@@ -10148,6 +10538,7 @@ function DashboardChangeList({ visible, selectedId, onSelect, hasMore, pageLoadi
                 className={`dashboard-change-row ${dashboardChangeKey(change) === selectedId ? 'dashboard-change-row-selected' : ''}`}
                 type="text"
                 block
+                aria-pressed={dashboardChangeKey(change) === selectedId}
                 onClick={() => onSelect(dashboardChangeKey(change))}
               >
                 <div className="flex w-full items-center gap-2.5 text-left">
@@ -10191,6 +10582,186 @@ function DashboardChangeList({ visible, selectedId, onSelect, hasMore, pageLoadi
         ) : null}
       </div>
     </div>
+  );
+}
+
+const supervisorPhases = [
+  ['open', 'Open'],
+  ['design', 'Design'],
+  ['build', 'Build'],
+  ['verify', 'Verify'],
+  ['archive', 'Archive'],
+];
+const supervisorPhaseLabel = (phase) =>
+  supervisorPhases.find(([key]) => key === phase)?.[1] ?? phaseLabel(phase);
+function ClassicSupervisorDetail({ change, onPreview, onSelect }) {
+  useDashboardLanguage();
+  const { message: messageApi } = AntApp.useApp();
+  const child = change.supervisorChild;
+  const archived = change.status === 'archived';
+  const phase = archived ? 'archive' : change.phase;
+  const currentIndex = Math.max(
+    0,
+    supervisorPhases.findIndex(([key]) => key === phase),
+  );
+  const label = supervisorPhaseLabel(phase);
+  const tone = archived ? 'ok' : phase === 'verify' ? 'warn' : 'info';
+  const copy = async () => {
+    try {
+      await copyText(change.name);
+      messageApi.success(t('Change 名称已复制'));
+    } catch {
+      messageApi.error(t('复制 Change 名称失败'));
+    }
+  };
+  return (
+    <WorkflowChangeDetail
+      className="change-detail classic-change-detail supervisor-change-detail"
+      name={change.displayName}
+      onCopyChangeName={copy}
+      phaseLabel={label}
+      tone={tone}
+      metadata={
+        <>
+          <span>classic</span>
+          <span className="min-w-0 break-words">
+            {child ? 'Supervisor · ' + change.supervisorParent : 'Supervisor'}
+          </span>
+          {!child && <span>{formatTimestamp(change.updatedAt)}</span>}
+        </>
+      }
+    >
+      <WorkflowLifecycle
+        phases={supervisorPhases}
+        currentIndex={currentIndex}
+        phaseLabel={label}
+        archived={archived}
+        running={child ? child.actionStatus === 'running' : isClassicPhaseRunning(change)}
+        ariaLabel={t('Classic 生命周期阶段')}
+      >
+        <p className="mt-4 text-center text-xs text-meta">
+          {child
+            ? childStatusPresentation(child.status).label
+            : classicChangeStatusPresentation(change).label}
+          {child?.actor ? ' · ' + child.actor : ''}
+        </p>
+      </WorkflowLifecycle>
+      <ArtifactList change={change} onPreview={onPreview} />
+      {child ? (
+        <ClassicChildDetails child={child} />
+      ) : (
+        <>
+          <SupervisorSection title={t('变更范围')} tag={String(change.children.length)}>
+            {change.children.map((item) => (
+              <button
+                type="button"
+                key={item.name}
+                disabled={!item.locator}
+                onClick={() => onSelect(item.locator)}
+                className="flex w-full flex-wrap items-start justify-between gap-2 rounded-lg border border-border-soft px-3 py-2 text-left text-sm hover:bg-surface"
+              >
+                <div className="min-w-0 flex-1 break-words">
+                  <p className="font-medium">{item.name}</p>
+                  <p className="text-xs text-muted">{item.summary}</p>
+                </div>
+                <TreePill tone={childStatusPresentation(item.status).tone}>
+                  {childStatusPresentation(item.status).label}
+                </TreePill>
+              </button>
+            ))}
+          </SupervisorSection>
+          <ClassicSupervisorAcceptance childrenInfo={change.children} />
+        </>
+      )}
+    </WorkflowChangeDetail>
+  );
+}
+
+function SupervisorSection({ title, tag, children }) {
+  return (
+    <article className="min-w-0 break-words rounded-xl border border-border-soft bg-bg px-5 py-4">
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <h4 className="dashboard-section-title">{title}</h4>
+        {tag && (
+          <span className="rounded-lg bg-surface px-3 py-1 font-mono text-xs text-fg-2">{tag}</span>
+        )}
+      </div>
+      <div className="space-y-3">{children}</div>
+    </article>
+  );
+}
+function ClassicSupervisorAcceptance({ childrenInfo, single = false }) {
+  const acceptance = { total: 0, passed: 0, failed: 0, blocked: 0, pending: 0 };
+  const items = childrenInfo.flatMap((child, index) => {
+    const results = new Map((child.acceptance ?? []).map(({ id, result }) => [id, result]));
+    return child.covers.map((criterion, i) => {
+      const result = results.get(criterion) ?? 'pending';
+      acceptance.total++;
+      acceptance[result]++;
+      return {
+        id: single ? String(i + 1) : [index + 1, i + 1].join('.'),
+        text: single ? criterion : child.name + ' · ' + criterion,
+        result,
+      };
+    });
+  });
+  return <WorkflowAcceptanceCard acceptance={acceptance} acceptanceItems={items} />;
+}
+
+function ClassicChildDetails({ child }) {
+  useDashboardLanguage();
+  const reports = child.reports ?? [];
+  const resultLabel = (result) =>
+    result === 'passed'
+      ? t('通过')
+      : result === 'failed'
+        ? t('失败')
+        : result === 'blocked'
+          ? t('已阻塞')
+          : t('待验证');
+  return (
+    <>
+      <SupervisorSection title={t('变更范围')}>
+        <p className="text-sm">{child.summary}</p>
+        {child.dependsOn?.length > 0 && (
+          <p className="text-sm text-muted">{t('汇合依赖：{0}', [child.dependsOn.join(', ')])}</p>
+        )}
+        {child.branch && <p className="font-mono text-xs text-meta">{child.branch}</p>}
+        {child.message && child.message !== child.summary && (
+          <p className="text-sm text-fg-2">{child.message}</p>
+        )}
+      </SupervisorSection>
+      <ClassicSupervisorAcceptance key={child.name} childrenInfo={[child]} single />
+      {reports.length > 0 && (
+        <section data-workflow-evidence>
+          <SupervisorSection title={t('检查结果')}>
+            {[...reports].reverse().map((report, i) => (
+              <div key={i} className="space-y-1 text-sm">
+                <strong>
+                  {
+                    { builder: 'Builder', verifier: 'Verifier', integrate: 'Integration' }[
+                      report.role
+                    ]
+                  }
+                </strong>
+                {report.commit && (
+                  <code className="ml-2 text-xs text-meta" title={report.commit}>
+                    {report.commit.slice(0, 10)}
+                  </code>
+                )}
+                <p className="text-fg-2">{report.summary}</p>
+                {report.checks.map((check, index) => (
+                  <p key={index} className="text-xs text-muted">
+                    {check.name} · {resultLabel(check.result)}
+                    {check.note ? ' · ' + check.note : ''}
+                  </p>
+                ))}
+              </div>
+            ))}
+          </SupervisorSection>
+        </section>
+      )}
+    </>
   );
 }
 

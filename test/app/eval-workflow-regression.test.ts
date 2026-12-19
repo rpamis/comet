@@ -5,7 +5,103 @@ import os from 'node:os';
 import path from 'node:path';
 import { expect, it } from 'vitest';
 import { ensureCliBuilt } from '../helpers/ensure-cli-built.js';
+import { collectClassicSdkDeliveryInputs } from '../../domains/comet-classic/classic-sdk-delivery-inputs.js';
 import { setEvalBaseline } from '../../domains/eval/eval-run-store.js';
+import { workflowRegressionCases } from '../../domains/eval/workflow-regression.js';
+
+it('ships every Docker COPY input for workflow regressions and Native recovery', async () => {
+  const repository = process.env.COMET_TEST_PACKAGE_ROOT ?? path.resolve('.');
+  const tasks = [
+    ...workflowRegressionCases.map(({ task }) => task),
+    'comet-native-interrupted-transition',
+  ];
+  const recoveryInputs = new Map<string, string>();
+  for (const task of tasks) {
+    const environment = path.join(repository, 'eval/local/tasks', task, 'environment');
+    const dockerfile = await fs.readFile(path.join(environment, 'Dockerfile'), 'utf8');
+    const copies = dockerfile.split(/\r?\n/).filter((line) => line.startsWith('COPY '));
+    expect(copies.length, task).toBeGreaterThan(0);
+    for (const copy of copies) {
+      const sources = copy.split(/\s+/).slice(1);
+      const destination = sources.pop()!;
+      for (const source of sources) {
+        const input = path.join(environment, source);
+        const exists = await fs.stat(input).then(
+          () => true,
+          () => false,
+        );
+        expect.soft(exists, `${task} requires ${source}`).toBe(true);
+        expect
+          .soft(source, `${task} uses an npm-excluded input`)
+          .not.toMatch(/^(?:\.gitignore$|\.comet\/)/);
+        if (
+          exists &&
+          ['/workspace/.gitignore', '/workspace/.comet/config.yaml'].includes(destination)
+        ) {
+          recoveryInputs.set(
+            destination,
+            (await fs.readFile(input, 'utf8')).replaceAll('\r\n', '\n'),
+          );
+        }
+      }
+    }
+  }
+  expect
+    .soft(recoveryInputs.get('/workspace/.gitignore')?.trim())
+    .toBe('.cache/\n__pycache__/\n.pytest_cache/');
+  expect
+    .soft(recoveryInputs.get('/workspace/.comet/config.yaml'))
+    .toContain('default_workflow: native');
+});
+
+it('keeps generated caches out of the initial and repaired Classic delivery paths', async () => {
+  const repository = process.env.COMET_TEST_PACKAGE_ROOT ?? path.resolve('.');
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-classic-delivery-plan-'));
+  const files = ['test_wordcount.py', 'wordcount.py'];
+  const generated = '__pycache__/test_wordcount.cpython-311-pytest-9.2.0.pyc';
+  try {
+    const git = spawnSync('git', ['init', '-q'], {
+      cwd: root,
+      encoding: 'utf8',
+      windowsHide: true,
+    });
+    expect(git.status, git.stderr).toBe(0);
+    const exclusions = path.join(root, '.git/info/exclude');
+    await fs.writeFile(exclusions, '');
+    const config = spawnSync('git', ['config', 'core.excludesFile', exclusions], {
+      cwd: root,
+      windowsHide: true,
+    });
+    expect(config.status).toBe(0);
+    await fs.mkdir(path.join(root, '.comet'));
+    await fs.writeFile(
+      path.join(root, '.comet/config.yaml'),
+      'schema: comet.project.v1\ndefault_workflow: classic\nworkflows: [classic]\nclassic:\n  artifact_layout: docs\n',
+    );
+    await fs.mkdir(path.join(root, '__pycache__'));
+    for (const ref of [...files, generated]) await fs.writeFile(path.join(root, ref), ref);
+    expect(await collectClassicSdkDeliveryInputs(root)).toContain(generated);
+    for (const task of ['comet-classic-full-recovery', 'comet-classic-sdk-recovery']) {
+      const guide = await fs.readFile(
+        path.join(repository, 'eval/local/tasks', task, 'instruction.md'),
+        'utf8',
+      );
+      const paths = [...guide.matchAll(/--delivery-path ([\w.]+)/gu)].map((m) => m[1]!);
+      const scope = await collectClassicSdkDeliveryInputs(
+        root,
+        undefined,
+        paths.length ? paths : undefined,
+      );
+      expect.soft(scope, task).toEqual(files);
+      await fs.writeFile(path.join(root, generated), 'regenerated');
+      expect
+        .soft(await collectClassicSdkDeliveryInputs(root, undefined, scope), task)
+        .toEqual(files);
+    }
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
 
 it('collects a fixed Native and Classic regression suite without creating any Eval runs', async () => {
   const repository = process.env.COMET_TEST_PACKAGE_ROOT ?? path.resolve('.');
@@ -48,6 +144,8 @@ it('collects a fixed Native and Classic regression suite without creating any Ev
           workflow: 'classic',
           task: 'comet-classic-full-recovery',
           treatment: 'COMET_CLASSIC_DOCS_LAYOUT',
+          expected: expect.stringContaining('originally approved paths'),
+          forbidden: expect.stringContaining('continuation as approval'),
         },
       ],
     });

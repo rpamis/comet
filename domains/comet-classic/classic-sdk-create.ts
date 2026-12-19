@@ -1,4 +1,8 @@
 import path from 'node:path';
+import {
+  readClassicSupervisorPlan,
+  classicSupervisorRevisionValidator,
+} from './classic-supervisor-plan.js';
 
 import {
   createRuntime,
@@ -25,17 +29,23 @@ export async function createClassicSdkRun(options: {
   initialState: ClassicState;
   recoverySourceHash?: string;
   recoverySource?: string;
+  supervisorMode?: string;
 }): Promise<WorkflowRun> {
+  const changeDir = path.relative(options.projectRoot, options.changeDir).replaceAll('\\', '/');
+  const supervisor = options.supervisorMode
+    ? await readClassicSupervisorPlan(options.projectRoot, changeDir, options.supervisorMode)
+    : undefined;
   const initialInput = {
     change: options.name,
-    changeDir: path.relative(options.projectRoot, options.changeDir).replaceAll('\\', '/'),
+    changeDir,
+    ...(supervisor ? { supervisor } : {}),
     ...(options.recoverySourceHash ? { recoverySourceHash: options.recoverySourceHash } : {}),
     ...(options.recoverySource ? { recoverySource: options.recoverySource } : {}),
   };
   const input = options.recoverySourceHash
     ? initialInput
     : await bindClassicSdkWorkspaceBaseline(options.projectRoot, initialInput);
-  const application = defineClassicAgentWorkflowApplication(options.profile);
+  const application = defineClassicAgentWorkflowApplication(options.profile, Boolean(supervisor));
   const persistentStore = createClassicSdkStateStore(options.projectRoot);
   const store: RuntimeStore<WorkflowRun> = {
     async read(runId) {
@@ -73,6 +83,7 @@ export async function createClassicSdkRun(options: {
     transitionHandlers: [application.transitionHandler],
     evidenceValidators: application.evidenceValidators,
     validators: application.validators,
+    commandValidators: supervisor ? [classicSupervisorRevisionValidator] : [],
   });
   return runtime.start({
     runId: options.name,

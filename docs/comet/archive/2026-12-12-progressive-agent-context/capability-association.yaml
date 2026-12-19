@@ -1,0 +1,14 @@
+schema: comet.capability-association.v1
+status: explicit
+workflow: native
+capability: context-injection
+current_spec: docs/comet/specs/context-injection/spec.md
+current_hash: fc133def33b52023788c4d8846fb32884deb9f2020b8b9bf113f25b1c5d9f2c6
+confidence: high
+query: 可以的，改成这样吧，先把整体要做成这样的想法提案为feat的模板放在github，英文版的，分配给我自己，然后开一个comet
+  change实现这个内容，让项目知识、项目记忆、项目规范、个人记忆等等都更容易被agent使用
+reason: 用户显式指定能力，已直接核对当前总 Spec 路径。
+historical_sources: []
+evidence:
+  - source: docs/comet/specs/context-injection/spec.md
+    kind: native-spec

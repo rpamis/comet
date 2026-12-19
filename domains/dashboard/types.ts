@@ -78,6 +78,7 @@ export interface VerifySummary {
 }
 
 export interface NextAction {
+  progress?: import('../engine/runtime-inspection.js').RuntimeProgress;
   command: string | null;
   reason: string;
   description: string;
@@ -90,7 +91,16 @@ export interface ArchiveInfo {
   archivePath: string;
 }
 
+export type ClassicDashboardChild = NonNullable<
+  ReturnType<typeof import('../comet-classic/classic-sdk-status.js').classicSupervisorSummary>
+>['children'][number] & {
+  locator: string;
+  changeStatus: ChangeStatus;
+};
 export interface ChangeDashboardItem {
+  children?: ClassicDashboardChild[];
+  supervisorParent?: string;
+  supervisorChild?: ClassicDashboardChild;
   id: string;
   locator: string;
   name: string;
@@ -139,6 +149,7 @@ export interface DashboardSummary {
 export type DashboardChangeTab = 'active' | 'archived' | 'all';
 
 export interface DashboardChangeListItem {
+  children?: ClassicDashboardChild[];
   id: string;
   locator: string;
   name: string;

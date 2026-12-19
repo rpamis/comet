@@ -7,7 +7,7 @@ import { ensureCliBuilt } from '../helpers/ensure-cli-built.js';
 import { prepareClassicLegacyProject } from '../helpers/classic-project.js';
 import { collectDashboardChangeDetail } from '../../domains/dashboard/collector.js';
 
-const repositoryRoot = path.resolve('.');
+const repositoryRoot = process.env.COMET_TEST_PACKAGE_ROOT ?? path.resolve('.');
 const cli = path.join(repositoryRoot, 'bin/comet.js');
 const nativeNext = path.join(
   repositoryRoot,
@@ -21,7 +21,9 @@ const brief =
 let directory: string;
 let project: string;
 
-beforeAll(() => ensureCliBuilt(repositoryRoot), 120_000);
+beforeAll(async () => {
+  if (!process.env.COMET_TEST_PACKAGE_ROOT) await ensureCliBuilt(repositoryRoot);
+}, 120_000);
 
 beforeEach(async () => {
   directory = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-resume-guidance-'));
@@ -62,6 +64,16 @@ function createNative() {
 async function writeBrief() {
   await fs.writeFile(path.join(project, 'docs/comet/changes', name, 'brief.md'), brief);
 }
+
+it('keeps project activation exclusive to resolve when listing workspace checkouts', async () => {
+  const resolve = run(cli, ['workflow', 'resolve', '--help']);
+  const workspace = run(cli, ['workflow', 'workspace', '--help']);
+  expect(resolve).toContain('--activate');
+  expect(workspace).toContain('--repository <dir>');
+  expect(workspace).not.toContain('--activate');
+  run(cli, ['workflow', 'workspace', '--activate'], 1);
+  expect(await fs.readdir(project)).toEqual([]);
+});
 
 it('resumes a Native change with the original pending user decision', async () => {
   createNative();
@@ -146,6 +158,7 @@ it('returns the selected worktree and pending Native action without reading its 
 
   project = linked;
   createNative();
+  await writeBrief();
   expect(resume()).toMatchObject({
     action: 'auto_resume',
     resume: {
@@ -164,9 +177,101 @@ it('returns the selected worktree and pending Native action without reading its 
     },
   });
   project = primary;
+  const workspace = command(
+    'workflow',
+    'workspace',
+    primary,
+    '--repository',
+    primary,
+    '--repository',
+    linked,
+  );
+  expect(workspace.repositories).toMatchObject([
+    { root: primary, kind: 'repository', commonDirectory: path.join(primary, '.git') },
+    {
+      root: linked,
+      kind: 'worktree',
+      branch: 'linked',
+      commonDirectory: path.join(primary, '.git'),
+    },
+  ]);
+  const fromOtherCheckout = command('resume-probe', linked, '--utterance', `Continue ${name}`);
+  expect(fromOtherCheckout.projectRoot).toBe(linked);
+  expect(fromOtherCheckout.resume.projectRoot).toBe(await fs.realpath(linked));
+  expect(fromOtherCheckout.resume.kind).toBe('continue');
+  const args = fromOtherCheckout.resume.commandArgs
+    .slice(1)
+    .map((arg: string) => (arg === '<summary>' ? 'Resume a change.' : arg));
+  const next = JSON.parse(run(cli, args));
+  expect(next.data.continuation).toMatchObject({ requiresUserDecision: true, change: name });
+  expect(command('resume-probe', linked, '--utterance', `Continue ${name}`).resume).toMatchObject({
+    runId: name,
+    kind: 'decision',
+    stepId: 'shape.confirm',
+  });
   expect(resume().resume.kind).toBe('reconcile');
   expect(command('native', 'status', name).data.run).toEqual(original);
 });
+
+it('keeps separate projects across a package, a submodule and a namesake nested repository', async () => {
+  const primary = project;
+  const child = path.join(primary, 'nested');
+  const module = path.join(primary, 'module');
+  const origin = path.join(directory, 'library');
+  const pkg = path.join(primary, 'packages', 'app');
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync(
+      'git',
+      ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', ...args],
+      { cwd, stdio: 'pipe' },
+    );
+  await fs.mkdir(pkg, { recursive: true });
+  await fs.mkdir(origin);
+  git(primary, 'init', '-q');
+  git(primary, 'commit', '--allow-empty', '-qm', 'parent');
+  git(origin, 'init', '-q');
+  git(origin, 'commit', '--allow-empty', '-qm', 'fixture');
+  git(primary, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', origin, 'module');
+  git(primary, 'init', '-q', 'nested');
+  createNative();
+  const first = command('native', 'next', name, '--session', session);
+  const parentRun = command('native', 'status', name).data.run;
+  const probe = (start: string) =>
+    command('resume-probe', start, '--utterance', `Continue ${name}`);
+  for (const cwd of [pkg, module, child]) {
+    project = cwd;
+    expect(probe(primary)).toMatchObject({
+      projectRoot: primary,
+      workflow: 'native',
+      changeName: name,
+      resume: {
+        projectRoot: await fs.realpath(primary),
+        kind: 'reconcile',
+        actionId: first.data.task.actionId,
+      },
+    });
+    expect(probe('.').projectRoot).toBe(cwd === pkg ? primary : cwd);
+  }
+  createNative();
+  const nestedRun = command('native', 'status', name).data.run;
+  expect(probe('.')).toMatchObject({ projectRoot: child, resume: { kind: 'continue' } });
+  expect(probe(primary)).toMatchObject({ projectRoot: primary, resume: { kind: 'reconcile' } });
+  const listing = command('workflow', 'workspace', primary);
+  expect(listing.repositories.map((repo: { root: string }) => repo.root)).toEqual([
+    primary,
+    module,
+    child,
+  ]);
+  expect(listing.repositories.map((repo: { kind: string }) => repo.kind)).toEqual([
+    'repository',
+    'submodule',
+    'repository',
+  ]);
+  expect(listing.repositories[1].superprojectRoot).toBe(primary);
+  expect(command('native', 'status', name).data.run).toEqual(nestedRun);
+  project = primary;
+  expect(command('native', 'status', name).data.run).toEqual(parentRun);
+}, 90_000);
 
 it('resumes Classic at the stored SDK decision and shows it in the Dashboard', async () => {
   await prepareClassicLegacyProject(project);

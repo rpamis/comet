@@ -19,6 +19,9 @@ import {
   listBuiltinDatasets,
   inspectBuiltinDataset,
   compareEvalRuns,
+  compareEvalCoverage,
+  evalCoverageGuidance,
+  diagnoseEvalRun,
   readEvalRun,
   type DatasetPlan,
 } from '../../domains/eval/index.js';
@@ -53,6 +56,9 @@ interface EvalCommandOptions {
   workflowRegression?: true | string;
   workflowRegressionCase?: (typeof workflowRegressionCases)[number];
   compare?: string;
+  coverage?: string;
+  diagnose?: string;
+  json?: boolean;
   baseline?: string;
   baselineContextCost?: string;
   candidateContextCost?: string;
@@ -634,10 +640,91 @@ export async function evalCollectCommand(options: EvalCommandOptions = {}): Prom
   await executeEval(options, true);
 }
 
+async function showCoverage(runId: string, options: EvalCommandOptions) {
+  const project = path.resolve(options.project ?? '.');
+  const pair = options.baseline ? await compareEvalRuns(project, runId, options.baseline) : null;
+  const run = pair?.candidate ?? (await readEvalRun(project, runId, { includeCaseContent: false }));
+  const view = evalCoverageGuidance(run);
+  const comparison = pair ? compareEvalCoverage(pair) : null;
+  if (options.json) {
+    console.log(JSON.stringify({ ...view, comparison }, null, 2));
+    return;
+  }
+  const lines = [`SDK coverage · ${view.runId} · ${view.status}`, ...view.reasons];
+  if (view.missingFields.length) lines.push(`Unknown fields: ${view.missingFields.join(', ')}`);
+  if (view.status !== 'unavailable') {
+    lines.push(
+      `Observed steps: ${view.coveredSteps?.length ?? 'unknown'} · Executed steps: ${view.executedSteps?.length ?? 'unknown'} · Recovery: ${view.recovery}`,
+    );
+    for (const item of view.suggestions)
+      lines.push(`- ${item.target ?? 'Recovery'} · ${item.instruction}`);
+  }
+  if (comparison) {
+    lines.push(`Baseline: ${comparison.baseline}`, ...comparison.reasons);
+    if (comparison.configurationChanges.length)
+      lines.push(`Configuration changes: ${comparison.configurationChanges.join(', ')}`);
+    if (comparison.comparable) {
+      for (const field of ['steps', 'executedSteps', 'choices', 'recoveredActions'] as const)
+        for (const [change, items] of Object.entries(comparison[field]!))
+          if (items.length) lines.push(`${field} · ${change}: ${items.join(', ')}`);
+    }
+  }
+  console.log(lines.join('\n'));
+}
+
 export async function evalCommand(
   target?: string,
   options: EvalCommandOptions = {},
 ): Promise<number> {
+  if (options.diagnose !== undefined) {
+    const allowed = new Set(['diagnose', 'project', 'suite', 'json']);
+    if (
+      !options.diagnose.trim() ||
+      target ||
+      (options.suite && options.suite !== 'local') ||
+      Object.entries(options).some(([key, value]) => value !== undefined && !allowed.has(key))
+    )
+      throw new Error('Use --diagnose <run> only with --project <dir> or --json.');
+    const run = await readEvalRun(path.resolve(options.project ?? '.'), options.diagnose, {
+      includeCaseContent: false,
+    });
+    const result = diagnoseEvalRun(run);
+    if (options.json) console.log(JSON.stringify(result, null, 2));
+    else {
+      console.log(
+        `${result.runId} · ${result.conclusion} · ${result.passed}/${result.total} · ${result.integrity}`,
+      );
+      for (const finding of result.findings)
+        console.log(
+          [
+            `[${finding.category} · ${finding.basis}] ${finding.caseId ?? result.runId}`,
+            finding.check,
+            ...finding.evidence,
+            ...finding.artifacts,
+            finding.next,
+          ]
+            .filter(Boolean)
+            .join('\n'),
+        );
+    }
+    return 0;
+  }
+  if (options.coverage !== undefined) {
+    const allowed = new Set(['coverage', 'baseline', 'project', 'suite', 'json']);
+    if (
+      !options.coverage.trim() ||
+      target ||
+      (options.suite && options.suite !== 'local') ||
+      Object.entries(options).some(([key, value]) => value !== undefined && !allowed.has(key))
+    )
+      throw new Error(
+        'Use --coverage <run> only with --baseline <run>, --project <dir> or --json.',
+      );
+    await showCoverage(options.coverage, options);
+    return 0;
+  }
+  if (options.json && !options.compare)
+    throw new Error('Use --json with --coverage <run>, --diagnose <run> or --compare <run>.');
   if (
     options.compare ||
     options.baseline ||

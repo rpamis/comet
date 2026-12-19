@@ -5,6 +5,160 @@ import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { selectDashboardLanguage } from '../../helpers/dashboard-browser.js';
 
+for (const width of [1444, 390]) {
+  test(`reviews read-only workflow evidence with the keyboard at ${width}px`, async ({ page }) => {
+    const remote: string[] = [];
+    page.on('request', (request) => {
+      if (request.url().includes('/api/dashboard')) remote.push(request.url());
+    });
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 901 });
+    await page.goto('/?demo');
+    async function goTo(name: string | RegExp) {
+      const link = page.getByRole('menuitem', { name });
+      if (width === 390) await page.getByRole('button', { name: '打开导航' }).click();
+      await link.click();
+      if (width === 390)
+        await expect(page.getByRole('dialog', { name: 'Comet 工作台' })).toBeHidden();
+    }
+    async function review(label: string, expected: string) {
+      const panel = page.locator('.dashboard-insights').filter({ hasText: label }).first();
+      const header = panel.locator('.ant-collapse-header').first();
+      await header.press('Enter');
+      await expect(panel.locator('.dashboard-insights-body')).toContainText(expected);
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
+        .toBeLessThanOrEqual(1);
+      await expect
+        .poll(() => panel.evaluate((node) => node.scrollWidth - node.clientWidth))
+        .toBeLessThanOrEqual(1);
+    }
+    const runProgress = page.locator('.dashboard-insights').filter({ hasText: '任务进度' });
+    await goTo('Classic 工作流');
+    await expect(page.getByRole('img', { name: /任务完成度/ })).toBeVisible();
+    await expect(runProgress).toHaveCount(0);
+    await expect(page.getByText('多仓交付清单')).toHaveCount(0);
+    await goTo('Native 工作流');
+    await expect(page.getByRole('list', { name: 'Native 生命周期阶段' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '关键产物', exact: true })).toBeVisible();
+    await expect(runProgress).toHaveCount(0);
+    await expect(page.getByText('多仓交付清单')).toHaveCount(0);
+    await page.getByText('align-dashboard-copy', { exact: true }).first().click();
+    await review('检查复用与耗时', '1840 ms');
+    await expect(runProgress).toHaveCount(0);
+    await expect(
+      page.locator('.dashboard-insights-body').filter({ hasText: '1840 ms' }),
+    ).toContainText('未知');
+    await goTo('Comet Any');
+    await page.getByRole('tab', { name: '执行记录', exact: true }).click();
+    await expect(page.locator('.any-history')).toBeVisible();
+    await expect(runProgress).toHaveCount(0);
+    await page.getByRole('tab', { name: '验证证据', exact: true }).click();
+    await review('方案变化', 'independent-review');
+    await review('修订建议', 'confirm-plan');
+    await goTo(/评估 Eval/);
+    await page
+      .locator('.dashboard-eval-history-table button')
+      .filter({ hasText: '报告工作流' })
+      .first()
+      .click();
+    await review('失败诊断', 'missing-source');
+    expect(remote).toEqual([]);
+  });
+}
+
+test('keeps Classic task counts and ignores Run progress and repository plans at 125% text scale', async ({
+  page,
+}, testInfo) => {
+  const { DEMO_SNAPSHOT } = await import('../../../domains/dashboard/web/demo.js');
+  const { changes, ...overview } = DEMO_SNAPSHOT;
+  const longStep = 'orders.' + 'checkout-'.repeat(18) + 'verify';
+  const change = changes.active[0];
+  const active = {
+    ...change,
+    locator: 'fixture-1',
+    next: {
+      ...change.next,
+      progress: {
+        kind: 'action',
+        succeeded: 1,
+        failed: 0,
+        latestSettled: { stepId: longStep, status: 'succeeded' },
+      },
+    },
+    repositoryPlan: {
+      workflow: 'classic',
+      repositories: [{ role: 'implementation', path: '.', purpose: 'Orders', paths: ['order.ts'] }],
+    },
+  };
+  const pageData = { items: [active], total: 1, nextCursor: null };
+  const checks: string[] = [];
+  await page.addInitScript(() => {
+    localStorage.setItem('comet-dashboard-language', 'en');
+    localStorage.setItem('comet-dashboard-font-scale', '125');
+    localStorage.setItem('comet-theme', 'dark');
+  });
+  await page.route('**/api/dashboard/**', async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.searchParams.has('delivery')) checks.push(request.url());
+    if (url.pathname.endsWith('/projects'))
+      return route.fulfill({
+        json: {
+          currentProjectId: 'fixture',
+          projects: [
+            {
+              id: 'fixture',
+              name: 'Orders',
+              path: '/orders',
+              availability: 'available',
+              defaultWorkflow: 'classic',
+              workflowSource: 'configured',
+              isCurrent: true,
+            },
+          ],
+        },
+      });
+    if (url.pathname.endsWith('/overview'))
+      return route.fulfill({
+        json: {
+          ...overview,
+          summary: { ...overview.summary, activeChanges: 1, archivedChanges: 0 },
+          initialChanges: { ...pageData, status: 'active' },
+        },
+      });
+    if (url.pathname.endsWith('/change-summary') || url.pathname.endsWith('/changes'))
+      return route.fulfill({ json: pageData });
+    if (url.pathname.endsWith('/change')) return route.fulfill({ json: active });
+    return route.fulfill({ json: { pages: [] } });
+  });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/');
+  const heading = page.getByRole('heading', { name: 'Task progress', exact: true });
+  const panel = page.locator('article').filter({ has: heading });
+  for (const width of [1280, 1600, 390]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    await expect(panel.getByRole('img', { name: /Task completion/ })).toBeVisible();
+    await expect(
+      page.locator('.dashboard-insights').filter({ hasText: 'Task progress' }),
+    ).toHaveCount(0);
+    await expect(page.getByText(longStep)).toHaveCount(0);
+    await expect(page.getByText(/Repository delivery checklist|Inspect local changes/)).toHaveCount(
+      0,
+    );
+    await expect
+      .poll(() => panel.evaluate((node) => node.scrollWidth - node.clientWidth))
+      .toBeLessThanOrEqual(1);
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+      .toBeLessThanOrEqual(width);
+    expect(
+      await heading.evaluate((node) => parseFloat(getComputedStyle(node).fontSize)),
+    ).toBeGreaterThanOrEqual(16);
+    await panel.screenshot({ path: testInfo.outputPath('progress-' + width + '.png') });
+  }
+  expect(checks).toEqual([]);
+});
+
 type DashboardTestWindow = typeof window & {
   sidebarIconFrames: { x: number; y: number }[][];
   nativeArchiveCounts: number[];
@@ -565,6 +719,10 @@ test('pages through current personal memory demo records and keeps search local'
   await page.goto('/?demo');
   await page.getByRole('menuitem', { name: '个人记忆' }).click();
   const registry = page.getByRole('region', { name: '个人记忆列表' });
+  const railSummary = page.locator('.dashboard-memory-filter-summary');
+  await expect(railSummary).toContainText('个人记忆已开启');
+  await expect(railSummary).toContainText(/记忆文件.*遗忘保护/u);
+  await expect(railSummary).not.toContainText(/查询上限|\d+\s*\/\s*\d+\s*字符/u);
   const pagination = registry.getByLabel('个人记忆分页');
   const previous = pagination.getByRole('button', { name: '上一页', exact: true });
   const next = pagination.getByRole('button', { name: '下一页', exact: true });
@@ -603,7 +761,7 @@ test('pages through current personal memory demo records and keeps search local'
   expect(writes).toEqual([]);
 });
 
-test('fills a regular personal memory page without stretching a single search result', async ({
+test('fills the personal memory list pane without stretching records or search results', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1900, height: 1170 });
@@ -611,17 +769,64 @@ test('fills a regular personal memory page without stretching a single search re
   await page.getByRole('menuitem', { name: '个人记忆' }).click();
   const list = page.locator('[data-dashboard-scroll="personal-memory-list"]');
   await expect(list.locator('.dashboard-memory-table-row')).toHaveCount(5);
-  const emptySpace = await list.evaluate((element) => {
-    const lastRow = [...element.querySelectorAll('.dashboard-memory-table-row')].at(-1)!;
-    return element.getBoundingClientRect().bottom - lastRow.getBoundingClientRect().bottom;
-  });
-  expect(emptySpace).toBeLessThanOrEqual(12);
+  const pagination = page.getByLabel('个人记忆分页');
+  const footer = await pagination.boundingBox();
+  const pane = await list.boundingBox();
+  expect(Math.abs(footer!.y - (pane!.y + pane!.height))).toBeLessThanOrEqual(12);
+  await expect(list.locator('.dashboard-memory-table-row').last()).toBeInViewport();
   await page.screenshot({ path: test.info().outputPath('personal-memory-filled-page.png') });
 
   await page.getByRole('textbox', { name: '搜索个人记忆' }).fill('窄屏导航验收');
   const result = list.locator('.dashboard-memory-table-row');
   await expect(result).toHaveCount(1);
   expect((await result.boundingBox())?.height).toBeLessThan(160);
+  expect((await pagination.boundingBox())?.y).toBe(footer!.y);
+});
+
+test('keeps personal memory row density consistent across categories on tall screens', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 2450, height: 1440 });
+  await page.goto('/?demo');
+  await page.getByRole('menuitem', { name: '个人记忆' }).click();
+  const filters = page.locator('.dashboard-memory-filter-rail nav');
+  const rows = page.locator('.dashboard-memory-table-row');
+  const pagination = page.getByLabel('个人记忆分页');
+  const spacing = () =>
+    rows.evaluateAll((items) =>
+      items.map(
+        (row) =>
+          row.getBoundingClientRect().height -
+          row.querySelector('.dashboard-memory-table-copy')!.getBoundingClientRect().height,
+      ),
+    );
+  await filters.getByRole('button', { name: /^历史记录/ }).click();
+  await expect(rows).toHaveCount(1);
+  const [reference] = await spacing();
+  expect(reference).toBeLessThan(24);
+  const footer = await pagination.boundingBox();
+  for (const [category, count] of [
+    ['协作约定', 4],
+    ['任务经验', 4],
+    ['个人偏好与事实', 3],
+    ['已替代', 1],
+    ['当前记忆', 5],
+  ] as const) {
+    await filters.getByRole('button', { name: new RegExp('^' + category) }).click();
+    await expect(rows).toHaveCount(count);
+    if (category === '协作约定') {
+      await page.mouse.move(0, 0);
+      await expect(page.getByRole('tooltip')).toHaveCount(0);
+      await page.screenshot({
+        path: test.info().outputPath('memory-compact.png'),
+        animations: 'disabled',
+      });
+    }
+    for (const gap of await spacing()) {
+      expect.soft(gap, category).toBeCloseTo(reference, 0);
+    }
+    expect((await pagination.boundingBox())?.y).toBe(footer!.y);
+  }
 });
 
 test('keeps personal memory page controls steady on hover and press', async ({ page }) => {
@@ -3729,7 +3934,7 @@ test('shows Project Knowledge status and project pause transitions', async ({ pa
   }
   expect(
     Math.abs(
-      sourceHeaderBox.x + sourceHeaderBox.width - (sourceExpandBox.x + sourceExpandBox.width) - 20,
+      sourceHeaderBox.x + sourceHeaderBox.width - (sourceExpandBox.x + sourceExpandBox.width) - 24,
     ),
   ).toBeLessThanOrEqual(2);
   await expect(sourcePreview.getByRole('heading', { name: 'Rule', level: 1 })).toBeVisible();
@@ -3920,6 +4125,7 @@ test('shows Project Knowledge status and project pause transitions', async ({ pa
   ).toHaveText('项目知识暂停');
   const projectSettings = settingsDialog.getByRole('region', { name: '当前项目' });
   await expect(projectSettings).toContainText('当前项目已暂停向 Agent 提供知识');
+  await expect(projectSettings).toContainText('文件权限不变');
   await expect(
     projectSettings.getByRole('switch', { name: '切换当前项目知识检索' }),
   ).not.toBeChecked();
@@ -4462,6 +4668,8 @@ test('adds global or project memory, explains application, and permanently delet
   const settings = page.getByLabel('个人记忆设置');
   await expect(settings).toBeVisible();
   await expect(settings.getByRole('button', { name: /待确认/u })).toHaveCount(0);
+  await expect(page.getByText(/字符上限仅用于查询/u)).toBeVisible();
+  await expect(page.getByRole('switch', { name: '允许 Agent 使用个人记忆' })).toBeVisible();
 });
 
 test('collapses long personal memory records until the user expands them', async ({ page }) => {
@@ -4942,6 +5150,11 @@ test('loads the demo dashboard and previews an artifact', async ({ page }) => {
     page.getByRole('list', { name: 'Native 生命周期阶段' }).locator('.dashboard-phase-origin-wave'),
   ).toHaveCount(0);
   await expect(page.getByText(/Build ↔ Verify Loop · 已完成/u)).toBeVisible();
+  for (const name of ['验收状态', '检查结果', '执行历史']) {
+    await expect(
+      page.locator('.native-change-detail').getByRole('heading', { name, exact: true }),
+    ).toHaveCount(1);
+  }
   await expect(page.getByText('你已确认接受不完整验证结果', { exact: true })).toBeVisible();
   await expect(page.getByText('归档只读', { exact: true }).first()).toBeVisible();
 
@@ -5077,33 +5290,40 @@ test('keeps shared typography and memory reading space at medium and mobile widt
 }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto('/?demo');
-  await expect(page.getByRole('heading', { name: '关键产物', exact: true })).toHaveCSS(
-    'font-size',
-    '16px',
+  await expect(page.locator('.classic-changes-explorer .ant-card-head-title')).toContainText(
+    '变更工作区',
   );
-  await expect(page.getByRole('heading', { name: '下一步建议', exact: true })).toHaveCSS(
-    'font-size',
-    '16px',
-  );
-  const bannerContrast = () =>
-    page.locator('.dashboard-priority-banner p').evaluate((element) => {
-      const luminance = (color: string) => {
-        const channels = color
-          .match(/[\d.]+/g)!
-          .slice(0, 3)
-          .map((value) => {
-            const channel = Number(value) / 255;
-            return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
-          });
-        return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
-      };
-      const foreground = luminance(getComputedStyle(element).color);
-      const background = luminance(getComputedStyle(element.parentElement!).backgroundColor);
-      return (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
-    });
-  expect(await bannerContrast()).toBeGreaterThanOrEqual(4.5);
+  for (const name of ['关键产物', '下一步建议', '任务进度']) {
+    const heading = page.getByRole('heading', { name, exact: true });
+    await expect(heading).toHaveCSS('font-size', '14px');
+    await expect(heading).toHaveCSS('font-weight', '600');
+  }
+  const nextStepContrast = () =>
+    page
+      .locator('.dashboard-workspace-right article')
+      .filter({ hasText: '下一步建议' })
+      .locator('p')
+      .first()
+      .evaluate((element) => {
+        const luminance = (color: string) => {
+          const channels = color
+            .match(/[\d.]+/g)!
+            .slice(0, 3)
+            .map((value) => {
+              const channel = Number(value) / 255;
+              return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+            });
+          return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+        };
+        const foreground = luminance(getComputedStyle(element).color);
+        const background = luminance(getComputedStyle(element.closest('article')!).backgroundColor);
+        return (
+          (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05)
+        );
+      });
+  expect(await nextStepContrast()).toBeGreaterThanOrEqual(4.5);
   await setDashboardTheme(page, 'dark');
-  expect(await bannerContrast()).toBeGreaterThanOrEqual(4.5);
+  expect(await nextStepContrast()).toBeGreaterThanOrEqual(4.5);
   await setDashboardTheme(page, 'light');
 
   await page.getByRole('menuitem', { name: '个人记忆' }).click();
@@ -5134,7 +5354,7 @@ test('keeps shared typography and memory reading space at medium and mobile widt
     'white-space',
     'nowrap',
   );
-  await expect(page.locator('.dashboard-knowledge-inspector h3')).toHaveCSS('font-size', '20px');
+  await expect(page.locator('.dashboard-knowledge-inspector h3')).toHaveCSS('font-size', '16px');
 });
 
 test('keeps personal memory and project knowledge text readable at desktop density', async ({
@@ -5195,7 +5415,7 @@ test('keeps personal memory and project knowledge text readable at desktop densi
     'font-size',
     supportingText,
   );
-  await expect(projectInspector.locator('h4').first()).toHaveCSS('font-size', '16px');
+  await expect(projectInspector.locator('h4').first()).toHaveCSS('font-size', '14px');
   await expect(projectInspector.locator('dt').first()).toHaveCSS('font-size', supportingText);
   await expect(projectInspector.locator('dd').first()).toHaveCSS('font-size', bodyText);
 
@@ -5232,7 +5452,7 @@ test('keeps context detail previews flat and readable', async ({ page }) => {
   );
   await expect(memoryDialog.locator('.dashboard-settings-modal-title-row > strong')).toHaveCSS(
     'font-size',
-    '20px',
+    '18px',
   );
   const memoryField = memoryDialog
     .locator('.dashboard-project-knowledge-detail > dl > div')
@@ -5259,7 +5479,7 @@ test('keeps context detail previews flat and readable', async ({ page }) => {
   );
   await expect(sourceDialog.locator('.dashboard-settings-modal-title-row > strong')).toHaveCSS(
     'font-size',
-    '20px',
+    '18px',
   );
   await expect(
     sourceDialog.getByRole('heading', { name: 'Dashboard 检索语料', level: 1 }),
@@ -5500,6 +5720,12 @@ test('keeps memory columns aligned and project knowledge timestamps visible', as
   await expect
     .poll(() => knowledgeTime.evaluate((element) => element.scrollWidth <= element.clientWidth + 1))
     .toBe(true);
+  for (const width of [1444, 1401]) {
+    await page.setViewportSize({ width, height: 901 });
+    await compareColumnStart(knowledgeHead.locator('span').nth(3), knowledgeTime);
+    await expect(knowledgeTime).toBeInViewport({ ratio: 1 });
+    expect(await knowledgeRow.evaluate((row) => row.scrollWidth <= row.clientWidth + 1)).toBe(true);
+  }
 });
 
 test('keeps personal memory context and application history easy to scan', async ({ page }) => {
@@ -5543,6 +5769,137 @@ test('keeps personal memory context and application history easy to scan', async
   const knowledgeInspector = page.getByRole('complementary', { name: '记录详情' });
   await expect(knowledgeInspector.locator('h3').first()).toHaveText('Dashboard 前端验证入口');
   await expect(knowledgeInspector.getByRole('heading', { name: '应用条件' })).toBeVisible();
+});
+
+for (const width of [1444, 390]) {
+  test(`shows the same Supervisor tree and child detail in Classic at ${width}px`, async ({
+    page,
+  }, testInfo) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 901 });
+    await page.goto('/?demo');
+    if (width === 390) await page.getByRole('button', { name: '打开导航' }).click();
+    await page.getByRole('menuitem', { name: 'Classic 工作流' }).click();
+    const list = page.locator('.classic-changes-explorer');
+    const row = list
+      .locator('.native-change-list-item')
+      .filter({ hasText: 'migrate-config-to-yaml' });
+    const toggle = row.locator('.native-change-disclosure');
+    await expect(toggle).toHaveAccessibleName('收起 migrate-config-to-yaml 的子变更');
+    await expect(row.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '33');
+    await expect(row).toContainText('1/3 子变更');
+    const children = row.locator('.native-child-change-row');
+    await expect(children).toHaveCount(3);
+    await expect(children.first()).toContainText('已集成');
+    await expect(children.nth(1)).toContainText('进行中');
+    await expect(children.last()).toContainText('等待依赖');
+    await toggle.press('Enter');
+    await expect(children).toHaveCount(0);
+    await toggle.click();
+    await children.first().click();
+    const detail = page.locator('.classic-change-detail');
+    await expect(detail).toContainText('Supervisor · migrate-config-to-yaml');
+    await expect(detail).toContainText('config-mapping.test.ts');
+    await expect(detail).toContainText('100% 已处理');
+    await expect(children.first()).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByText('多仓交付清单')).toHaveCount(0);
+    await expect(detail.getByText('任务进度', { exact: true })).toHaveCount(0);
+    await children.nth(1).click();
+    await expect(detail).toContainText('汇合依赖：map-config-keys');
+    await expect(detail).not.toContainText('config-mapping.test.ts');
+    await row.locator('.native-change-row').click();
+    await expect(detail).not.toContainText('Supervisor ·');
+    await expect(detail).toContainText('33% 已处理');
+    await expect(page.getByText('当前没有持久化阻塞项。', { exact: true })).toBeVisible();
+    await children.last().click();
+    await expect(detail).toContainText('等待依赖');
+    await expect(page.getByText('当前没有持久化阻塞项。', { exact: true })).toBeVisible();
+    await row.locator('.native-change-row').click();
+    await expect(detail.getByText('任务进度', { exact: true })).toHaveCount(0);
+    await detail.getByRole('button').filter({ hasText: 'migrate-config-files' }).click();
+    await expect(children.nth(1)).toHaveAttribute('aria-pressed', 'true');
+    await expect(detail).toContainText('0% 已处理');
+    await row.locator('.native-change-row').click();
+    await toggle.click();
+    if (width === 1444) {
+      await page.getByPlaceholder('搜索变更、产物或文件…').fill('document-config-migration');
+      await expect(children).toHaveCount(3);
+      await expect(list.locator('.dashboard-change-row')).toHaveCount(0);
+    } else await toggle.click();
+    await children.nth(1).click();
+    await expect(detail).toContainText('migrate-config-files');
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
+      .toBeLessThanOrEqual(1);
+    await page.screenshot({
+      path: testInfo.outputPath('classic-supervisor-' + width + '.png'),
+      fullPage: true,
+    });
+    if (width === 1444) {
+      await selectDashboardLanguage(page, 'English');
+      await expect(row).toContainText('1/3');
+      await expect(detail).toContainText('Acceptance status');
+      await expect(children.nth(1)).toHaveAttribute('aria-pressed', 'true');
+    }
+    expect(errors).toEqual([]);
+  });
+}
+
+test('matches Native Supervisor row, heading, lifecycle and artifact geometry for a Classic Child change', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1444, height: 901 });
+  await page.goto('/?demo');
+  async function measure(workflow: 'Classic' | 'Native', name: string) {
+    await page.getByRole('menuitem', { name: workflow + ' 工作流' }).click();
+    const child = page.locator('.native-child-change-row:visible').filter({ hasText: name });
+    await child.click();
+    const detail = page.locator('.' + workflow.toLowerCase() + '-change-detail:visible');
+    await expect(detail).toContainText(name);
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+    });
+    const row = await child.boundingBox();
+    const section = detail.getByRole('heading', { name: '关键产物', exact: true });
+    await expect(section).toBeVisible();
+    const head = await detail.getByRole('heading', { name, exact: true }).boundingBox();
+    const phase = await detail
+      .getByRole('heading', { name: '生命周期阶段', exact: true })
+      .boundingBox();
+    const artifacts = await section.boundingBox();
+    const box = await detail.boundingBox();
+    return [
+      row!.x,
+      row!.height,
+      row!.width,
+      head!.x,
+      head!.y - box!.y,
+      phase!.x,
+      phase!.y - box!.y,
+      artifacts!.x,
+      artifacts!.y - box!.y,
+      box!.width,
+    ];
+  }
+  const native = await measure('Native', 'render-parent-child-tree');
+  const classic = await measure('Classic', 'migrate-config-files');
+  for (const [i, value] of classic.entries())
+    expect(Math.abs(value - native[i])).toBeLessThanOrEqual(1);
+  const detail = page.locator('.classic-change-detail');
+  await expect(detail.getByText('OpenSpec', { exact: true })).toBeVisible();
+  await detail.getByRole('button').filter({ hasText: 'proposal' }).click();
+  const preview = page.locator('.dashboard-artifact-preview-panel');
+  await expect(
+    preview.getByRole('heading', { name: 'migrate-config-files', exact: true }),
+  ).toBeVisible();
+  await expect(preview).toContainText('迁移脚本');
+  await expect(preview).not.toContainText('config-mapping.test.ts');
+  await page.keyboard.press('Escape');
+  await expect(preview).toBeHidden();
+  await expect(detail.getByText('任务状态', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: '任务状态', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '当前阻塞', exact: true })).toBeVisible();
 });
 
 test('keeps the demo Native detail visible after selecting a child change', async ({ page }) => {
@@ -5668,7 +6025,9 @@ test('gives the workbench restrained surface depth and interactive card feedback
   await expect(workbench).toHaveCSS('border-radius', '24px');
 
   await setDashboardTheme(page, 'dark');
-  await expect(page.locator('.ant-alert-info')).toHaveCSS('background-color', 'rgb(20, 36, 58)');
+  await expect(page.locator('.ant-alert-info')).toHaveCSS('background-color', 'rgb(26, 32, 43)');
+  await expect(page.locator('.ant-alert-info')).toHaveCSS('border-width', '0px');
+  await expect(page.locator('.ant-alert-description')).toHaveCSS('color', 'rgb(183, 192, 206)');
   await expect(page.locator('.ant-alert-title')).toHaveCSS('color', 'rgb(228, 232, 239)');
 });
 
@@ -5739,10 +6098,7 @@ test('fully applies dark surfaces without page-wide color-transition jank', asyn
     'background-color',
     'rgb(23, 30, 41)',
   );
-  await expect(page.locator('.dashboard-priority-banner')).toHaveCSS(
-    'background-color',
-    'rgb(23, 30, 41)',
-  );
+  await expect(page.locator('.dashboard-priority-banner')).toHaveCount(0);
   await expect(page.locator('.comet-header-search .ant-input-affix-wrapper')).toHaveCSS(
     'background-color',
     'rgb(21, 25, 35)',
@@ -5765,10 +6121,9 @@ test('fully applies dark surfaces without page-wide color-transition jank', asyn
   await expect(
     page.locator('.dashboard-phase-item.is-pending .dashboard-phase-label').first(),
   ).toHaveCSS('color', 'rgb(165, 180, 200)');
-  await expect(page.locator('.dashboard-priority-title svg')).toHaveCSS(
-    'background-color',
-    'rgb(29, 59, 101)',
-  );
+  await expect(
+    page.locator('.dashboard-overview-summary-card').nth(1).locator('.dashboard-summary-icon'),
+  ).toHaveCSS('background-color', 'rgba(151, 162, 180, 0.14)');
   await expect(page.locator('.dashboard-sidebar')).toHaveCSS(
     'border-right-color',
     'rgb(37, 44, 55)',
@@ -5795,14 +6150,15 @@ test('fully applies dark surfaces without page-wide color-transition jank', asyn
   await expect(nativeSummaryStatuses.nth(0)).toHaveCSS('color', 'rgb(23, 78, 166)');
   await expect(nativeSummaryStatuses.nth(0)).toHaveCSS('background-color', 'rgb(219, 234, 254)');
   await expect(nativeSummaryStatuses.nth(1)).toHaveCSS('color', 'rgb(183, 192, 206)');
-  await expect(nativeSummaryStatuses.nth(2)).toHaveCSS('color', 'rgb(255, 154, 174)');
-  await expect(nativeSummaryStatuses.nth(3)).toHaveCSS('color', 'rgb(121, 217, 155)');
+  await expect(nativeSummaryStatuses.nth(2)).toHaveCSS('color', 'rgb(121, 217, 155)');
+  await expect(nativeSummaryStatuses.nth(3)).toHaveCSS('color', 'rgb(255, 154, 174)');
   await expect(nativeSummaryStatuses.nth(4)).toHaveCSS('color', 'rgb(243, 200, 102)');
   await page.locator('.dashboard-overview-summary-card').nth(2).click();
-  await expect(nativeSummaryStatuses.nth(2)).toHaveCSS('color', 'rgb(255, 154, 174)');
-  await expect(nativeSummaryStatuses.nth(2)).toHaveCSS(
-    'background-color',
-    'rgba(240, 113, 142, 0.14)',
+  await expect(nativeSummaryStatuses.nth(2)).toHaveCSS('color', 'rgb(23, 78, 166)');
+  await expect(nativeSummaryStatuses.nth(2)).toHaveCSS('background-color', 'rgb(219, 234, 254)');
+  await expect(page.locator('.dashboard-summary-primary')).toHaveCSS(
+    'background-image',
+    /linear-gradient\(135deg, rgb\(31, 111, 229\).*rgb\(54, 127, 233\)/,
   );
 
   await page.locator('.comet-project-select').click();
@@ -5857,15 +6213,15 @@ test('uses the reference surface hierarchy across the workbench shell', async ({
   );
   await expect(summaryStatuses.nth(0)).toHaveCSS('color', 'rgb(23, 78, 166)');
   await expect(summaryStatuses.nth(0)).toHaveCSS('background-color', 'rgb(219, 234, 254)');
-  await expect(summaryStatuses.nth(1)).toHaveCSS('color', 'rgb(102, 112, 133)');
-  await expect(summaryStatuses.nth(2)).toHaveCSS('color', 'rgb(201, 68, 98)');
-  await expect(summaryStatuses.nth(3)).toHaveCSS('color', 'rgb(35, 131, 75)');
-  await expect(summaryStatuses.nth(4)).toHaveCSS('color', 'rgb(154, 101, 14)');
+  await expect(summaryStatuses.nth(1)).toHaveCSS('color', 'rgb(88, 101, 121)');
+  await expect(summaryStatuses.nth(2)).toHaveCSS('color', 'rgb(23, 110, 64)');
+  await expect(summaryStatuses.nth(3)).toHaveCSS('color', 'rgb(175, 52, 81)');
+  await expect(summaryStatuses.nth(4)).toHaveCSS('color', 'rgb(134, 88, 11)');
   await page.locator('.dashboard-overview-summary-card').nth(2).click();
-  await expect(summaryStatuses.nth(2)).toHaveCSS('color', 'rgb(201, 68, 98)');
-  await expect(summaryStatuses.nth(2)).toHaveCSS('background-color', 'rgb(253, 236, 239)');
+  await expect(summaryStatuses.nth(2)).toHaveCSS('color', 'rgb(23, 78, 166)');
+  await expect(summaryStatuses.nth(2)).toHaveCSS('background-color', 'rgb(219, 234, 254)');
   const archivedIcon = page.locator(
-    '.dashboard-overview-summary-card.dashboard-summary-tone-2 .dashboard-summary-icon',
+    '.dashboard-overview-summary-card.dashboard-summary-tone-neutral .dashboard-summary-icon',
   );
   await expect(archivedIcon).toHaveCSS('color', 'rgb(95, 107, 124)');
   await expect(archivedIcon).toHaveCSS('background-color', 'rgb(238, 241, 245)');
@@ -5968,7 +6324,11 @@ test('keeps collapsed sidebar menu icons aligned with their expanded positions',
       await page.getByRole('button', { name, exact: true }).click();
       await page.waitForTimeout(550);
       const frames = await page.evaluate(() => (window as DashboardTestWindow).sidebarIconFrames);
-      expect(frames[0].length).toBe(9);
+      // Nine existing navigation and settings icons, plus Chat in the demo.
+      await expect(
+        page.locator('.dashboard-sidebar .ant-menu-item > .anticon-message'),
+      ).toHaveCount(1);
+      expect(frames[0].length).toBe(10);
       const drift = frames[0].map((_, index) => {
         const ys = frames.map((frame) => frame[index].y);
         return Math.max(...ys) - Math.min(...ys);
@@ -6019,9 +6379,13 @@ test('uses the reference dashboard rhythm for suggestions and grouped metrics', 
 }) => {
   await page.goto('/?demo');
 
-  const suggestion = page.getByRole('status', { name: '工作流建议' });
-  await expect(suggestion).toBeVisible();
-  await expect(suggestion).toContainText('下一步建议');
+  await expect(
+    page.locator('.dashboard-overview-layout > .dashboard-summary-strip:first-child'),
+  ).toBeVisible();
+  await expect(page.getByRole('status', { name: '工作流建议' })).toHaveCount(0);
+  await expect(
+    page.locator('.dashboard-workspace-right').getByRole('heading', { name: '下一步建议' }),
+  ).toBeVisible();
 
   const summary = page.locator('.dashboard-summary-strip');
   await expect(summary).toBeVisible();
@@ -6030,6 +6394,103 @@ test('uses the reference dashboard rhythm for suggestions and grouped metrics', 
     '15px',
   );
   await expect(summary.locator('.dashboard-summary-metric-cell')).toHaveCount(5);
+  await expect(summary).toHaveCSS('column-gap', '12px');
+  const cards = await summary.locator('.dashboard-summary-metric-cell').evaluateAll((nodes) =>
+    nodes.map((card) => ({
+      width: card.getBoundingClientRect().width,
+      metricBottom: card.querySelector('.dashboard-summary-metric')!.getBoundingClientRect().bottom,
+      statusTop: card.querySelector('.dashboard-summary-status')!.getBoundingClientRect().top,
+    })),
+  );
+  const available = await summary.evaluate((node) => node.clientWidth);
+  for (const card of cards) {
+    expect(Math.abs(card.width - (available - 4 * 12) / 5)).toBeLessThan(1);
+    expect(card.statusTop).toBeGreaterThan(card.metricBottom);
+  }
+});
+
+test('keeps workflow typography, focus and metric alignment at larger text sizes', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.addInitScript(() => {
+    localStorage.setItem('comet-dashboard-language', 'en');
+    localStorage.setItem('comet-dashboard-font-scale', '125');
+  });
+  await page.goto('/?demo');
+  await expect(page.locator('.classic-changes-explorer .ant-card-head-title')).toHaveCSS(
+    'font-size',
+    '20px',
+  );
+  await expect(
+    page.locator('.classic-change-detail > .ant-card-head .ant-card-head-title'),
+  ).toHaveCSS('font-size', '20px');
+  await expect(page.locator('.dashboard-summary-metric').first()).toHaveCSS(
+    'font-family',
+    /^Geist,/u,
+  );
+  await expect(
+    page
+      .locator('.dashboard-workspace-right .font-mono')
+      .filter({ hasText: 'comet build' })
+      .first(),
+  ).toHaveCSS('font-family', /^"Geist Mono",/u);
+  await page.evaluate(() => document.fonts.ready);
+  for (const family of ['Geist', 'Geist Mono']) {
+    expect(
+      await page.evaluate(
+        (name) =>
+          Array.from(document.fonts).some(
+            (face) => face.family === name && face.status === 'loaded',
+          ),
+        family,
+      ),
+    ).toBe(true);
+  }
+  const cards = page.locator('.dashboard-overview-summary-card');
+  await cards.first().focus();
+  await page.keyboard.press('Tab');
+  await expect(cards.nth(1)).toBeFocused();
+  await expect(cards.nth(1)).toHaveCSS('outline-style', 'solid');
+  await cards.nth(1).hover();
+  await expect(cards.nth(1)).toHaveCSS('transform', 'none');
+  for (const workflow of ['Classic', 'Native']) {
+    await page.getByRole('menuitem', { name: workflow + ' workflow' }).click();
+    const workspace = page.locator(
+      workflow === 'Classic'
+        ? '.classic-changes-explorer .ant-card-head-title'
+        : '.native-changes-explorer-header h3',
+    );
+    await expect(workspace).toContainText('Change workspace');
+    await expect(workspace).toHaveCSS('font-size', '20px');
+    await expect(
+      page.locator('.dashboard-workspace-region .dashboard-section-title').first(),
+    ).toHaveCSS('font-size', '17.5px');
+    await expect(cards).toHaveCount(5);
+    const metrics = await page
+      .locator('.dashboard-summary-metric')
+      .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().top));
+    expect(Math.max(...metrics) - Math.min(...metrics)).toBeLessThanOrEqual(1);
+    for (const element of [
+      page.locator('.dashboard-sidebar-brand-copy > strong'),
+      ...(await cards.all()),
+    ]) {
+      expect(await element.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+    }
+  }
+  await page.getByRole('menuitem', { name: 'Project knowledge' }).click();
+  const inspector = page.locator('.dashboard-knowledge-inspector');
+  await expect(inspector.locator('footer button').first()).toBeVisible();
+  expect(await inspector.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Open navigation' }).click();
+  await page.getByRole('menuitem', { name: 'Classic workflow' }).click();
+  await expect(cards.last()).toBeVisible();
+  expect(
+    await cards
+      .last()
+      .evaluate((node) => Math.abs(node.clientWidth - node.parentElement!.clientWidth)),
+  ).toBeLessThanOrEqual(2);
 });
 
 test('keeps Classic and Native overview metrics visually aligned and selectable', async ({
@@ -6042,7 +6503,14 @@ test('keeps Classic and Native overview metrics visually aligned and selectable'
   await expect(classicCards).toHaveCount(5);
   await expect(classicSummary.locator('.dashboard-summary-icon')).toHaveCount(5);
   await expect(classicCards.first()).toHaveClass(/dashboard-summary-primary/);
+  const selectedGradient = /linear-gradient\(135deg, rgb\(31, 115, 237\).*rgb\(60, 146, 250\)/;
+  await expect(classicCards.first()).toHaveCSS('background-image', selectedGradient);
   await classicCards.nth(3).click();
+  await expect(classicCards.nth(3).locator('.dashboard-summary-metric')).toHaveCSS(
+    'color',
+    'rgb(255, 255, 255)',
+  );
+  await expect(classicCards.first()).toHaveCSS('background-image', 'none');
   await expect(classicCards.nth(3)).toHaveClass(/dashboard-summary-primary/);
   await expect(classicCards.first()).not.toHaveClass(/dashboard-summary-primary/);
   const pendingDialog = page.getByRole('dialog', { name: /^未完成任务/u });
@@ -6058,8 +6526,13 @@ test('keeps Classic and Native overview metrics visually aligned and selectable'
   await expect(cards.first()).toHaveClass(/dashboard-summary-primary/);
   await expect(summary.locator('.dashboard-summary-icon')).toHaveCount(5);
   await expect(cards.first()).toHaveCSS('color', 'rgb(255, 255, 255)');
+  await expect(cards.first()).toHaveCSS('background-image', selectedGradient);
+  await expect(cards.first().locator('.dashboard-summary-icon')).toHaveCSS('border-radius', '50%');
   await cards.nth(1).click();
   await expect(cards.nth(1)).toHaveClass(/dashboard-summary-primary/);
+  await expect(cards.nth(1)).toHaveCSS('border-color', 'rgb(47, 123, 234)');
+  await expect(cards.nth(1).locator('.text-meta')).toHaveCSS('color', 'rgb(255, 255, 255)');
+  await expect(cards.nth(1)).toHaveCSS('background-image', selectedGradient);
   await expect(cards.first()).not.toHaveClass(/dashboard-summary-primary/);
 });
 
@@ -6207,24 +6680,48 @@ test('keeps the next-step alert clear of its neighboring detail sections', async
 test('keeps a useful center-panel empty state when the Native change filter has no results', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1728, height: 1000 });
-  await page.goto('/?demo');
-  await page.getByRole('menuitem', { name: 'Native 工作流' }).click();
-  await page.getByPlaceholder('搜索变更、产物或文件…').fill('does-not-match-any-native-change');
+  for (const width of [1600, 1728]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.goto('/?demo');
+    await page.getByRole('menuitem', { name: 'Native 工作流' }).click();
+    const detail = page.locator('.native-change-detail');
+    await expect(detail.locator('h3.truncate')).toBeVisible();
+    const before = (await detail.boundingBox())!;
+    await page.getByPlaceholder('搜索变更、产物或文件…').fill('does-not-match-any-native-change');
 
-  const emptyState = page
-    .getByRole('heading', { name: '没有匹配的 Native change' })
-    .locator('xpath=ancestor::section[1]');
-  await expect(emptyState).toBeVisible();
+    const emptyState = page
+      .getByRole('heading', { name: '没有匹配的 Native change' })
+      .locator('xpath=ancestor::section[1]');
+    await expect(emptyState).toBeVisible();
 
-  const emptyBox = await emptyState.boundingBox();
-  if (!emptyBox) throw new Error('Expected Native center empty state to have measurable bounds');
-  expect(emptyBox.width).toBeGreaterThan(700);
+    const emptyBox = await emptyState.boundingBox();
+    if (!emptyBox) throw new Error('Expected Native center empty state to have measurable bounds');
+    // The empty state fills the same center track as the selected change.
+    const workspace = (await page.locator('.dashboard-workspace-region').boundingBox())!;
+    if (width === 1600) {
+      expect(workspace.width).toBeLessThanOrEqual(1368);
+      expect(Math.abs(emptyBox.width - (workspace.width - 2 * 320 - 2 * 18))).toBeLessThanOrEqual(
+        1,
+      );
+    } else {
+      expect(workspace.width).toBeGreaterThan(1368);
+      // The wide layout scales all three columns in the 320:692:320 ratio.
+      expect(
+        Math.abs(emptyBox.width - ((workspace.width - 2 * 18) * 692) / (1368 - 36)),
+      ).toBeLessThanOrEqual(1);
+    }
+    expect(Math.abs(emptyBox.width - before.width)).toBeLessThanOrEqual(1);
+    expect(Math.abs(emptyBox.x - before.x)).toBeLessThanOrEqual(1);
+    expect(await emptyState.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(
+      1,
+    );
+  }
 });
 
 test('keeps Classic and Native three-pane workspaces during empty and loading views', async ({
   page,
 }) => {
+  let nativeState: 'configured' | 'absent' | 'failed' = 'configured';
   const nativePageRequests: string[] = [];
   const classicPageRequests: string[] = [];
   let releaseClassicArchive = () => {};
@@ -6263,17 +6760,22 @@ test('keeps Classic and Native three-pane workspaces during empty and loading vi
             dirtyFiles: 0,
           },
           initialChanges: { status: 'active', items: [], total: 0, nextCursor: null },
-          native: {
-            schema: 'comet.dashboard.native.v2',
-            generatedAt: '2026-08-24T00:00:00.000Z',
-            totalChangeCount: 1,
-            visibleChangeCount: 0,
-            archivedChangeCount: 1,
-            changes: [],
-            activeChangeCount: 0,
-            omittedChangeCount: 1,
-            changesTruncated: true,
-          },
+          nativeError:
+            nativeState === 'failed' ? { code: 'native-dashboard-unavailable' } : undefined,
+          native:
+            nativeState !== 'configured'
+              ? undefined
+              : {
+                  schema: 'comet.dashboard.native.v2',
+                  generatedAt: '2026-08-24T00:00:00.000Z',
+                  totalChangeCount: 1,
+                  visibleChangeCount: 0,
+                  archivedChangeCount: 1,
+                  changes: [],
+                  activeChangeCount: 0,
+                  omittedChangeCount: 1,
+                  changesTruncated: true,
+                },
           git: {
             branch: 'main',
             head: 'abc1234',
@@ -6309,7 +6811,7 @@ test('keeps Classic and Native three-pane workspaces during empty and loading vi
     await route.continue();
   });
 
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1444, height: 901 });
   await page.goto('/');
   await expect(page.getByRole('heading', { name: '当前没有活跃的 Classic change' })).toBeVisible();
   await expect(page.locator('.dashboard-workspace-region')).toHaveCount(1);
@@ -6339,6 +6841,205 @@ test('keeps Classic and Native three-pane workspaces during empty and loading vi
   await expect(page.getByLabel('Native 变更状态')).toBeVisible();
   await expect(page.locator('.dashboard-workspace-region')).toHaveCount(1);
   expect(nativePageRequests).toEqual([]);
+
+  nativeState = 'absent';
+  await page.getByRole('button', { name: '立即刷新' }).click();
+  await expect(page.getByRole('heading', { name: '还没有 Native change' })).toBeVisible();
+  await expect(page.getByLabel('正在加载 Native 变更列表')).toHaveCount(0);
+  await expect(page.getByLabel('Native 变更状态')).toBeVisible();
+  nativeState = 'failed';
+  await page.getByRole('button', { name: '立即刷新' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: '列表暂时无法读取' })).toBeVisible();
+  nativeState = 'configured';
+  await page.getByRole('button', { name: '重试', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '当前没有活跃的 Native change' })).toBeVisible();
+  expect(nativePageRequests).toEqual([]);
+});
+
+for (const platform of ['win32', 'linux'] as const) {
+  test(`fills the Electron window and keeps desktop controls clear of the native caption on ${platform}`, async ({
+    page,
+  }) => {
+    await page.addInitScript((platform) => {
+      Object.assign(window, {
+        cometDesktop: {
+          platform,
+          openProject: async () => {},
+          windowAction: (action: string) => {
+            document.documentElement.dataset.captionAction = action;
+          },
+        },
+      });
+    }, platform);
+    const { DEMO_PLUGIN_PAGES } = await import('../../../domains/dashboard/web/demo.js');
+    await stubContextPages(page, (id) => DEMO_PLUGIN_PAGES.find((entry) => entry.pluginId === id));
+    await page.goto('/');
+    const workbench = page.locator('.dashboard-workbench');
+    await expect(workbench).toHaveAttribute('data-desktop', platform);
+    await expect(workbench).toHaveCSS('border-radius', '24px');
+    const outline = () =>
+      page.evaluate(() => {
+        const style = getComputedStyle(document.body, '::after');
+        return [style.borderTopWidth, style.borderRadius, style.pointerEvents];
+      });
+    expect(await outline()).toEqual(['1px', '24px', 'none']);
+    const controls = page.locator('.comet-window-controls');
+    const caption = controls.getByRole('button');
+    await expect(caption).toHaveCount(3);
+    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+    await expect(caption.first()).toHaveCSS('color', 'rgb(183, 192, 206)');
+    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
+    await expect(caption.first()).toHaveCSS('color', 'rgb(77, 89, 107)');
+    await expect(caption.nth(1)).toHaveAccessibleName('最大化窗口');
+    for (const [i, action] of ['minimize', 'toggle-maximize', 'close'].entries()) {
+      const button = caption.nth(i);
+      await button.hover();
+      await expect(button).toHaveCSS('border-radius', '8px');
+      await expect(button).toHaveCSS('height', '32px');
+      if (action === 'close')
+        await expect(button).toHaveCSS('background-color', 'rgb(220, 38, 38)');
+      await button.click();
+      await expect(page.locator('html')).toHaveAttribute('data-caption-action', action);
+    }
+    await page.evaluate(() =>
+      document.documentElement.toggleAttribute('data-window-expanded', true),
+    );
+    await expect(caption.nth(1)).toHaveAccessibleName('还原窗口');
+    await expect(workbench).toHaveCSS('border-radius', '0px');
+    expect((await outline())[0]).toEqual('0px');
+    await page.evaluate(() =>
+      document.documentElement.toggleAttribute('data-window-expanded', false),
+    );
+    for (const width of [1444, 1280, 1024, 938, 480]) {
+      await page.setViewportSize({ width, height: 901 });
+      const header = page.locator('.comet-workbench-header');
+      await expect(header).toBeVisible();
+      const bounds = (await controls.boundingBox())!;
+      // Renderer clicks bypass the native title bar hit test. Check the drag region itself.
+      const drag = await header.evaluate((node) => {
+        const area = getComputedStyle(node, '::before');
+        return {
+          header: getComputedStyle(node).getPropertyValue('app-region'),
+          region: area.getPropertyValue('app-region'),
+          right: node.getBoundingClientRect().right - parseFloat(area.right),
+        };
+      });
+      expect(drag.header).not.toBe('drag');
+      expect(drag.region).toBe('drag');
+      expect(drag.right).toBeLessThanOrEqual(bounds.x);
+      expect(drag.right).toBeGreaterThan(bounds.x - 16);
+      expect(bounds.y).toBeGreaterThanOrEqual(12);
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(width - 12);
+      await expect
+        .poll(async () =>
+          header.evaluate((node) => {
+            const actions = node.querySelector('.comet-header-actions')!.getBoundingClientRect();
+            const folder = node
+              .querySelector('.comet-header-context button')!
+              .getBoundingClientRect();
+            const box = node.closest('main')!.getBoundingClientRect();
+            return (
+              box.x === 0 &&
+              box.y === 0 &&
+              box.width === innerWidth &&
+              actions.right <= innerWidth - 138 &&
+              folder.right <= actions.left &&
+              document.documentElement.scrollWidth === innerWidth
+            );
+          }),
+        )
+        .toBe(true);
+      await page.locator('.comet-header-context button').first().click();
+    }
+    await page.setViewportSize({ width: 1444, height: 901 });
+    await page.goto('/?demo');
+    await expect(workbench).not.toHaveAttribute('data-desktop', platform);
+    await expect(controls).toHaveCount(0);
+    await expect(workbench).toHaveCSS('margin-left', '16px');
+    await expect(workbench).toHaveCSS('border-radius', '24px');
+  });
+}
+
+test('keeps macOS traffic lights outside the drag region at every sidebar width', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.assign(window, { cometDesktop: { platform: 'darwin', openProject: async () => {} } });
+  });
+  const { DEMO_PLUGIN_PAGES } = await import('../../../domains/dashboard/web/demo.js');
+  await stubContextPages(page, (id) => DEMO_PLUGIN_PAGES.find((entry) => entry.pluginId === id));
+  await page.setViewportSize({ width: 1444, height: 901 });
+  await page.goto('/');
+  const workbench = page.locator('.dashboard-workbench');
+  await expect(workbench).toHaveAttribute('data-desktop', 'darwin');
+  await expect(page.locator('.comet-window-controls')).toHaveCount(0);
+  const brand = page.locator('.dashboard-sidebar-brand');
+  const header = page.locator('.comet-workbench-header');
+  const checkDrag = async (area: typeof header) => {
+    await expect(area).toHaveCSS('app-region', 'no-drag');
+    const start = await area.evaluate((node) => {
+      const drag = getComputedStyle(node, '::before');
+      return drag.getPropertyValue('app-region') === 'drag'
+        ? node.getBoundingClientRect().left + parseFloat(drag.left)
+        : 0;
+    });
+    expect(start).toBeGreaterThanOrEqual(88);
+  };
+  await checkDrag(brand);
+  const collapse = page.locator('.dashboard-sidebar-collapse');
+  await collapse.click();
+  await expect(collapse).toHaveAttribute('aria-expanded', 'false');
+  await expect.poll(async () => (await brand.boundingBox())!.width).toBeLessThanOrEqual(64);
+  expect((await collapse.boundingBox())!.y).toBeGreaterThanOrEqual(48);
+  await checkDrag(header);
+  await collapse.click();
+  await expect(collapse).toHaveAttribute('aria-expanded', 'true');
+  for (const width of [938, 480]) {
+    await page.setViewportSize({ width, height: 901 });
+    await checkDrag(header);
+    expect((await page.locator('.comet-header-menu').boundingBox())!.x).toBeGreaterThanOrEqual(88);
+    await page.locator('.comet-header-context button').first().click();
+  }
+});
+
+test('centers the blue clover on the rounded white Dashboard and tray icon', async ({ page }) => {
+  await page.goto('/?demo');
+  const centers = await page.evaluate(async () => {
+    const img = new Image();
+    img.src = '/favicon.png';
+    await img.decode();
+    return [img.naturalWidth, 32].map((size) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = size;
+      const ctx = canvas.getContext('2d')!;
+      ctx.drawImage(img, 0, 0, size, size);
+      const { data } = ctx.getImageData(0, 0, size, size);
+      let x = 0,
+        y = 0,
+        total = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        // Blue coverage excludes the white tile and transparent corners.
+        const weight = (255 - data[i]) * data[i + 3];
+        x += (((i / 4) % size) + 0.5) * weight;
+        y += (Math.floor(i / 4 / size) + 0.5) * weight;
+        total += weight;
+      }
+      return {
+        size,
+        x: x / total,
+        y: y / total,
+        corner: data[3],
+        edge: [...ctx.getImageData(0, size / 2, 1, 1).data],
+      };
+    });
+  });
+  expect(centers[0].size).toBe(512);
+  for (const { size, x, y, corner, edge } of centers) {
+    expect(corner).toBe(0);
+    expect(edge).toEqual([255, 255, 255, 255]);
+    expect(Math.abs(x - size / 2)).toBeLessThan(2);
+    expect(Math.abs(y - size / 2)).toBeLessThan(2);
+  }
 });
 
 test('pins the desktop workbench frame while rich content scrolls in the center pane', async ({
@@ -7036,7 +7737,7 @@ test('expands a Native parent and keeps child selection in the existing detail c
     ['active', '进行中', '正在执行', 'warn'],
     ['blocked', '已阻塞', '等待解除阻塞', 'danger'],
   ];
-  const parent = nativeDetail('parent-change', 'parent-locator', parentWorkspace, [
+  const parentDetail = nativeDetail('parent-change', 'parent-locator', parentWorkspace, [
     childSummary,
     ...supervisorStates.map(([status]) => ({
       ...childSummary,
@@ -7048,6 +7749,16 @@ test('expands a Native parent and keeps child selection in the existing detail c
       workspace: null,
     })),
   ]);
+  const parent = {
+    ...parentDetail,
+    progress: {
+      kind: 'child',
+      succeeded: 4,
+      failed: 0,
+      latestSettled: { stepId: 'supervisor.prepare', status: 'succeeded' },
+      children: ['child-a'],
+    },
+  };
   const child = nativeDetail('child-a', 'child-locator', childWorkspace);
   const detailRequests: string[] = [];
 
@@ -7126,6 +7837,10 @@ test('expands a Native parent and keeps child selection in the existing detail c
 
   const disclosure = page.locator('.native-change-disclosure');
   await expect(disclosure).toHaveAccessibleName('收起 parent-change 的子变更');
+  const detail = page.locator('.native-change-detail');
+  await expect(detail.locator('h3')).toHaveText('parent-change');
+  await expect(detail.getByText('任务进度', { exact: true })).toHaveCount(0);
+  await expect(detail.getByText('supervisor.prepare', { exact: false })).toHaveCount(0);
   await expect(disclosure).toHaveAttribute('aria-expanded', 'true');
   await expect(
     page.locator('.native-change-row-shell').filter({ hasText: 'parent-change' }),
@@ -7414,14 +8129,15 @@ test('keeps Classic and Native side panels within the center panel height', asyn
       const nativeList = workspace.locator('.native-change-list');
       const nativeDetail = workspace.locator('.native-change-detail');
       const rightPanel = workspace.locator('.dashboard-workspace-right');
+      await expect(nativeExplorer.locator('h3').first()).toContainText('变更工作区');
       const nativeCount = nativeExplorer.locator('.native-changes-count .ant-badge-count');
       await expect(nativeCount).toHaveText(/^\d+$/);
       await expect(nativeCount).toHaveClass(/ant-scroll-number/u);
       await expect
         .poll(() => nativeCount.locator('.ant-scroll-number-only').count())
         .toBeGreaterThan(0);
-      await expect(nativeCount).toHaveCSS('background-color', 'rgb(11, 24, 51)');
-      await expect(nativeCount).toHaveCSS('color', 'rgb(255, 255, 255)');
+      await expect(nativeCount).toHaveCSS('background-color', 'rgb(238, 241, 245)');
+      await expect(nativeCount).toHaveCSS('color', 'rgb(77, 89, 107)');
       await expect(nativeCount).toHaveCSS('min-width', '20px');
       await expect(nativeCount).toHaveCSS('padding', '0px 8px');
       await expect(nativeCount).toHaveCSS('font-weight', '400');
@@ -7720,6 +8436,54 @@ for (const workspace of ['个人记忆', '项目知识'] as const) {
   });
 }
 
+test('keeps knowledge counts and the Markdown shortcut readable in the demo', async ({ page }) => {
+  for (const english of [false, true]) {
+    await page.setViewportSize({ width: 1444, height: 901 });
+    if (english)
+      await page.addInitScript(() => {
+        localStorage.setItem('comet-dashboard-language', 'en');
+        localStorage.setItem('comet-dashboard-font-scale', '125');
+        localStorage.setItem('comet-theme', 'dark');
+      });
+    await page.goto('/?demo');
+    await page.getByRole('menuitem', { name: english ? 'Project knowledge' : '项目知识' }).click();
+    await page.getByRole('tab', { name: english ? 'Project policies' : '项目规范' }).click();
+    const explorer = page.locator('.dashboard-knowledge-explorer');
+    const link = explorer.locator('.dashboard-knowledge-memory-link');
+    await expect(link).toContainText('2');
+    await expect(explorer).toContainText(english ? 'All knowledge' : '全部知识');
+    for (const width of [1444, 1600, 1280, 390]) {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 901 });
+      await link.scrollIntoViewIfNeeded();
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+        .toBe(true);
+      await expect
+        .poll(() =>
+          explorer
+            .locator(':scope > button')
+            .evaluateAll((buttons) =>
+              buttons.every(
+                (el) =>
+                  el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1,
+              ),
+            ),
+        )
+        .toBe(true);
+      if (width === 1444 || width === 390)
+        await explorer.screenshot({
+          path: test
+            .info()
+            .outputPath('knowledge-' + (english ? 'en' : 'zh') + '-' + width + '.png'),
+        });
+    }
+    await link.click();
+    await expect(
+      page.getByRole('tab', { name: english ? 'Project memory' : '项目记忆' }),
+    ).toHaveAttribute('aria-selected', 'true');
+  }
+});
+
 test('shows the project memory tab on the demo knowledge page', async ({ page }) => {
   const consoleErrors: string[] = [];
   page.on('console', (message) => {
@@ -7893,6 +8657,26 @@ test('scrolls a long project memory list inside the knowledge page', async ({ pa
   await page.goto('/');
   await page.getByRole('menuitem', { name: '项目知识' }).click();
   const knowledgeRows = page.getByLabel('项目知识记录列表');
+  const overview = page.getByRole('tab', { name: '项目概况' });
+  const policies = page.getByRole('tab', { name: '项目规范' });
+  const all = page
+    .getByLabel('知识分类', { exact: true })
+    .getByRole('button', { name: /全部知识/u });
+  await expect(page.getByRole('tab', { name: '全部知识' })).toHaveCount(0);
+  await expect(overview).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.dashboard-knowledge-workspace-meta')).toContainText('当前有效 56 条');
+  await expect(all.locator(':scope > span:last-child')).toHaveText('32');
+  await expect(knowledgeRows.locator('button')).toHaveCount(32);
+  await policies.click();
+  await expect(all.locator(':scope > span:last-child')).toHaveText('24');
+  await expect(knowledgeRows.locator('button')).toHaveCount(24);
+  await expect(knowledgeRows.locator('button').filter({ hasText: 'Markdown' })).toHaveCount(24);
+  await page.getByRole('button', { name: /技术决策\s*0/u }).click();
+  await expect(knowledgeRows).toHaveCount(0);
+  await all.click();
+  await expect(policies).toHaveAttribute('aria-selected', 'true');
+  await expect(knowledgeRows.locator('button')).toHaveCount(24);
+  await overview.click();
   await expect(knowledgeRows.locator('button')).toHaveCount(32);
   await knowledgeRows.hover();
   await page.mouse.wheel(0, 400);
@@ -7980,7 +8764,7 @@ test('scrolls a long project memory list inside the knowledge page', async ({ pa
     .toBeCloseTo(listTop, 0);
 });
 
-for (const scenario of ['stable reads', 'loading spacing'] as const) {
+for (const scenario of ['stable reads', 'loading spacing', 'separate decision counts'] as const) {
   test(`project memory detail ${scenario}`, async ({ page }) => {
     await page.addInitScript(() => {
       (window as DashboardTestWindow).memoryMotionCount = 0;
@@ -8001,7 +8785,7 @@ for (const scenario of ['stable reads', 'loading spacing'] as const) {
       slug: `memory-${String(index + 1).padStart(2, '0')}`,
       title: `项目记忆 ${index + 1}`,
       description: '用于验证项目记忆条数过多时，列表可以沿用 Dashboard 内页滚动查看。',
-      type: 'procedure',
+      type: scenario === 'separate decision counts' ? 'decision' : 'procedure',
       created: '2026-09-20T09:12:00.000Z',
       updated: '2026-09-20T09:12:00.000Z',
       body: `项目记忆 ${index + 1} 的完整内容。`,
@@ -8113,6 +8897,66 @@ for (const scenario of ['stable reads', 'loading spacing'] as const) {
     await page.clock.install();
     await page.goto('/');
     await page.getByRole('menuitem', { name: '项目知识' }).click();
+    if (scenario === 'separate decision counts') {
+      await page.getByRole('tab', { name: '项目规范' }).click();
+      const explorer = page.getByLabel('知识分类', { exact: true });
+      const all = explorer.locator(':scope > .dashboard-knowledge-category').first();
+      await expect(all).toContainText('全部知识', { timeout: 3000 });
+      await expect(all).toContainText('当前有效');
+      await expect(page.locator('.dashboard-knowledge-workspace-meta')).toContainText(
+        '当前有效 2 条',
+      );
+      await expect(all.locator(':scope > span:last-child')).toHaveText('2');
+      await explorer.getByRole('button', { name: /技术决策\s*2/u }).click();
+      const rows = page.getByLabel('项目知识记录列表');
+      await expect(rows.getByRole('button')).toHaveCount(2);
+      const search = page.getByLabel('搜索项目知识记录');
+      await search.fill('项目记忆 2');
+      await expect(rows.getByRole('button')).toHaveCount(1);
+      await expect(rows).toContainText('Markdown');
+      await expect(all.locator(':scope > span:last-child')).toHaveText('1');
+      await search.clear();
+      const jump = explorer.getByRole('button', { name: /Markdown.*2/u });
+      await expect(page.getByRole('tab', { name: '项目记忆' })).toContainText('(2)');
+      await expect(jump).toContainText('检索');
+      await page.getByLabel('项目知识记录状态').click();
+      await page.locator('.ant-select-item-option').filter({ hasText: '已替代' }).click();
+      await expect(all).toContainText('已替代');
+      await expect(explorer.getByRole('button', { name: /技术决策\s*0/u })).toBeVisible();
+      await expect(jump).toBeVisible();
+      for (const width of [1444, 1280, 390]) {
+        await page.setViewportSize({ width, height: width === 390 ? 844 : 901 });
+        await expect
+          .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+          .toBe(true);
+        expect(
+          await jump.evaluate(
+            (el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight,
+          ),
+        ).toBe(true);
+      }
+      await jump.click();
+      await expect(page.getByRole('tab', { name: '项目记忆' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
+      await expect(page.getByRole('region', { name: '项目记忆列表' })).toContainText('项目记忆 1');
+      await page.getByRole('textbox', { name: '搜索项目记忆' }).fill('项目记忆 1');
+      await page.getByRole('tab', { name: '项目规范' }).click();
+      await all.click();
+      await rows.getByRole('button', { name: /项目记忆 2/u }).click();
+      const detail = page.getByRole('complementary', { name: '记录详情' });
+      await expect(detail.getByRole('button', { name: '纠正记录' })).toHaveCount(0);
+      await detail.getByRole('button', { name: '项目记忆详情' }).click();
+      await expect(page.getByRole('complementary', { name: '项目记忆详情' })).toContainText(
+        '项目记忆 2 的完整内容',
+      );
+      await expect(page.locator('.dashboard-project-memory-body')).toBeInViewport();
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+        .toBe(true);
+      return;
+    }
     await page.getByRole('tab', { name: '项目记忆' }).click();
 
     const inspector = page.getByRole('complementary', { name: '项目记忆详情' });
@@ -8313,7 +9157,16 @@ test('opens the Any proposal on the first frame without a height transition', as
   });
   expect(heights[0]).toBeGreaterThan(100);
   expect(new Set(heights).size).toBe(1);
-  await expect(disclosure.locator('pre')).toContainText('proposal');
+  await expect(disclosure).toContainText('增加独立审查与恢复路径。');
+  await expect(disclosure).toContainText('1.2.0');
+  await expect(disclosure.locator('pre')).toHaveCount(0);
+  await expect(disclosure).not.toContainText('"proposal"');
+  const raw = page.getByRole('button', { name: '运行标识与原始记录' });
+  await raw.click();
+  await expect(
+    page.locator('.any-detail-content pre').filter({ hasText: '"proposal"' }),
+  ).toBeVisible();
+  await raw.click();
   await summary.focus();
   await page.keyboard.press('Enter');
   await expect(disclosure).not.toHaveAttribute('open');
@@ -8453,6 +9306,15 @@ for (const workflow of ['Native', 'Classic']) {
     await page.screenshot({
       path: test.info().outputPath(`${workflow.toLowerCase()}-artifact-fullscreen.png`),
     });
+    // The compact Classic preview fits at 900px. Exercise the TOC with scrollable content.
+    await page.setViewportSize({ width: 1440, height: 600 });
+    await expect
+      .poll(() =>
+        article.evaluate(
+          ({ parentElement }) => parentElement!.scrollHeight - parentElement!.clientHeight,
+        ),
+      )
+      .toBeGreaterThan(0);
     const tocLink = panel.getByRole('navigation', { name: '文档目录' }).getByRole('link').last();
     await tocLink.click();
     const targetId = (await tocLink.getAttribute('href'))!.slice(1);
@@ -8548,6 +9410,50 @@ test('explains external memory and knowledge service fields before saving', asyn
   }
 });
 
+test('reviews Git changes and recent commits in Classic and Native without a local project in demo', async ({
+  page,
+}) => {
+  const requests: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().includes('/git-preview')) requests.push(request.url());
+  });
+  await page.setViewportSize({ width: 1444, height: 901 });
+  await page.goto('/?demo');
+  const sidebar = page.locator('.git-sidebar');
+  const dialog = page.getByRole('dialog');
+  const marker = sidebar.locator('[data-ext=html]');
+  expect(await marker.evaluate((el) => el.getBoundingClientRect().height)).toBeLessThan(22);
+  await sidebar.getByRole('button', { name: /index.html/ }).click();
+  await expect(dialog.locator('.git-line[data-kind=add]').first()).toContainText('zh-CN');
+  await expect(dialog.locator('.git-line[data-kind=remove]').first()).toContainText('lang="en"');
+  await dialog.getByText('并排', { exact: true }).click();
+  await expect(
+    dialog.locator('.git-scroll[data-mode=split] .git-line-pair').first().locator('.git-line'),
+  ).toHaveCount(2);
+  await dialog.getByRole('button', { name: '下一处更改' }).click();
+  await expect(dialog.locator('[data-current]')).toContainText('Dashboard');
+  await dialog.getByText('完整文件', { exact: true }).click();
+  await expect(dialog.locator('.git-scroll[data-mode=file]')).toContainText('Comet Dashboard');
+  await expect(dialog.locator('.git-scroll')).not.toContainText('lang="en"');
+  await dialog.getByRole('button', { name: /styles.css/ }).click();
+  await expect(dialog.locator('.git-scroll[data-mode=file]')).toContainText(
+    'grid-template-columns',
+  );
+  await page.keyboard.press('Escape');
+  await sidebar.locator('.git-commit').first().click();
+  await expect(dialog.locator('.git-scroll')).toContainText('Promise.all');
+  await page.keyboard.press('Escape');
+  await page.getByRole('menuitem', { name: 'Native 工作流' }).click();
+  await sidebar.getByRole('button', { name: /collector.ts/ }).click();
+  await expect(dialog.locator('.git-scroll')).toContainText('collectOverview');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await dialog.getByRole('button', { name: '文件列表' }).click();
+  await dialog.getByRole('button', { name: /index.html/ }).click();
+  await expect(dialog.locator('.git-scroll')).toContainText('zh-CN');
+  expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  expect(requests).toEqual([]);
+});
+
 for (const width of [1600, 1280, 390]) {
   test(`Git file details keep paths readable at ${width}px`, async ({ page }, testInfo) => {
     const { DEMO_SNAPSHOT } = await import('../../../domains/dashboard/web/demo.js');
@@ -8567,6 +9473,8 @@ for (const width of [1600, 1280, 390]) {
         : []),
     ];
     const dirtyFiles = dirtyEntries.length + (mobile ? 4 : 0);
+    let content = 'initialVersion';
+    if (width === 1600) await page.clock.install();
     await page.setViewportSize({ width, height: mobile ? 780 : 960 });
     if (mobile) {
       await page.addInitScript(() => {
@@ -8595,6 +9503,8 @@ for (const width of [1600, 1280, 390]) {
             ],
           },
         });
+      if (pathname.endsWith('/git-preview'))
+        return route.fulfill({ json: { before: 'base', after: content } });
       if (pathname.endsWith('/overview'))
         return route.fulfill({
           json: {
@@ -8640,6 +9550,16 @@ for (const width of [1600, 1280, 390]) {
       path: testInfo.outputPath('git-file-details.png'),
       animations: 'disabled',
     });
+    if (width === 1600) {
+      await dialog.getByText('完整文件', { exact: true }).click();
+      const preview = dialog.locator('.git-scroll[data-mode=file]');
+      await expect(preview).toContainText(content);
+      content = 'updatedVersion';
+      const overviewRefresh = page.waitForResponse(/\/overview\b/);
+      await page.clock.fastForward(30_000);
+      await overviewRefresh;
+      await expect(preview).toContainText(content, { timeout: 5000 });
+    }
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
   });
@@ -9068,3 +9988,188 @@ test('keeps Native search typing local and refreshes one selected detail once', 
   await expect(search).toHaveValue('');
   await expect(page.locator('.native-change-detail h3.truncate')).toHaveText(row.name);
 });
+
+test('keeps Native scope metrics inside their columns with enlarged English type', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 901 });
+  await page.addInitScript(() => {
+    localStorage.setItem('comet-dashboard-language', 'en');
+    localStorage.setItem('comet-dashboard-font-scale', '125');
+    localStorage.setItem('comet-theme', 'dark');
+  });
+  await page.goto('/?demo');
+  await page.getByRole('menuitem', { name: /Native workflow/i }).click();
+  const label = page
+    .locator('.native-change-detail')
+    .getByText('Modified', { exact: true })
+    .first();
+  await expect(label).toBeVisible();
+  expect(await label.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+});
+
+for (const width of [390, 938, 1280, 1444, 1600, 1920, 2200, 2560]) {
+  test(`aligns Dashboard page edges and workspace columns at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 901 });
+    await page.goto('/?demo');
+    const edges = async (selector: string) => {
+      const target = page.locator(selector).first();
+      await expect(target).toBeVisible();
+      const { x, width, y, height } = (await target.boundingBox())!;
+      return { left: x, right: x + width, top: y, bottom: y + height };
+    };
+    const navigate = async (name: string) => {
+      if (width < 1024) await page.getByRole('button', { name: '打开导航' }).click();
+      await page.getByRole('menuitem', { name }).click();
+    };
+    const toolbar = async () => ({
+      left: (await edges(width < 1024 ? '.comet-header-menu' : '.comet-header-context')).left,
+      right: (await edges('.comet-header-actions')).right,
+    });
+    const top = await toolbar();
+    const aligned = async (selector: string, reference = top) => {
+      const rect = await edges(selector);
+      expect.soft(Math.abs(rect.left - reference.left), selector + ' left').toBeLessThanOrEqual(1);
+      expect
+        .soft(Math.abs(rect.right - reference.right), selector + ' right')
+        .toBeLessThanOrEqual(1);
+    };
+    if (width >= 1024) {
+      const rail = await edges('.dashboard-sidebar');
+      const frame = await edges('.dashboard-workbench');
+      for (const selector of ['.comet-workbench-header', '.dashboard-content-shell']) {
+        const box = await edges(selector);
+        expect
+          .soft(Math.abs(box.left - rail.right), selector + ' next to sidebar')
+          .toBeLessThanOrEqual(1);
+        expect
+          .soft(Math.abs(frame.right - box.right), selector + ' fills frame')
+          .toBeLessThanOrEqual(1);
+      }
+    }
+    if (width < 1024) await aligned('.comet-header-search');
+    else
+      expect
+        .soft(
+          Math.abs(
+            (await edges('.dashboard-sidebar-brand')).bottom -
+              (await edges('.comet-workbench-header')).bottom,
+          ),
+        )
+        .toBeLessThanOrEqual(1);
+    const overview = await edges('.dashboard-overview-layout');
+    const workflowWidth = overview.right - overview.left;
+    const available = top.right - top.left;
+    expect
+      .soft(Math.abs(overview.left + overview.right - top.left - top.right))
+      .toBeLessThanOrEqual(1);
+    expect.soft(Math.abs(workflowWidth - Math.min(available, 1512))).toBeLessThanOrEqual(1);
+    for (const workflow of ['Classic', 'Native']) {
+      if (workflow === 'Native') {
+        await navigate('Native 工作流');
+        await edges('.native-changes-explorer');
+      }
+      const firstRow = await edges(
+        '.dashboard-overview-layout > .dashboard-summary-strip:first-child',
+      );
+      expect
+        .soft(Math.abs(firstRow.top - overview.top), workflow + ' starts with metrics')
+        .toBeLessThanOrEqual(1);
+      await aligned('.dashboard-summary-strip', overview);
+      await aligned('.dashboard-workspace-region', overview);
+      const header = await toolbar();
+      expect.soft(header).toEqual(top);
+      if (width < 761) continue;
+      const cards = page.locator('.dashboard-overview-summary-card');
+      await expect(cards).toHaveCount(5);
+      const widths = await cards.evaluateAll((elements) =>
+        elements.map((el) => el.getBoundingClientRect().width),
+      );
+      expect.soft(Math.max(...widths) - Math.min(...widths)).toBeLessThanOrEqual(1);
+      const shell = await edges('.dashboard-content-shell');
+      const inset = width < 1024 ? 24 : 34;
+      expect.soft(Math.abs(top.left - shell.left - inset)).toBeLessThanOrEqual(1);
+      expect.soft(Math.abs(shell.right - top.right - inset)).toBeLessThanOrEqual(1);
+      for (const card of widths)
+        expect.soft(Math.abs(card - (workflowWidth - 4 * 12) / 5)).toBeLessThanOrEqual(1);
+      const metrics = await cards.evaluateAll((elements) =>
+        elements.map((el) => {
+          const box = el.getBoundingClientRect();
+          return {
+            heightError: Math.abs(box.height - (box.width * 138) / 200),
+            overflow: Math.max(el.scrollHeight - el.clientHeight, el.scrollWidth - el.clientWidth),
+          };
+        }),
+      );
+      expect
+        .soft(Math.max(...metrics.map((m) => m.heightError)), workflow + ' card proportions')
+        .toBeLessThanOrEqual(2);
+      expect
+        .soft(Math.max(...metrics.map((m) => m.overflow)), workflow + ' card content')
+        .toBeLessThanOrEqual(1);
+      const search = await edges('.comet-header-search');
+      expect
+        .soft(Math.abs((search.left + search.right - shell.left - shell.right) / 2))
+        .toBeLessThanOrEqual(1);
+      if (workflowWidth < 936) continue;
+      const left = await edges('.dashboard-workspace-left');
+      const center = await edges('.dashboard-workspace-center');
+      const right = await edges('.dashboard-workspace-right');
+      expect
+        .soft(Math.max(left.top, center.top, right.top) - Math.min(left.top, center.top, right.top))
+        .toBeLessThanOrEqual(1);
+      expect
+        .soft(Math.abs(left.right - left.left - (right.right - right.left)))
+        .toBeLessThanOrEqual(1);
+      const sideWidth =
+        workflowWidth > 1368
+          ? ((workflowWidth - 36) * 320) / (1368 - 36)
+          : Math.min(320, workflowWidth * 0.28);
+      expect.soft(Math.abs(left.right - left.left - sideWidth)).toBeLessThanOrEqual(1);
+      expect
+        .soft(Math.abs(center.right - center.left - (workflowWidth - sideWidth * 2 - 36)))
+        .toBeLessThanOrEqual(1);
+      expect.soft(Math.abs(center.left - left.right - 18)).toBeLessThanOrEqual(1);
+      expect.soft(Math.abs(right.left - center.right - 18)).toBeLessThanOrEqual(1);
+    }
+    await navigate('自定义工作流');
+    await edges('.is-application .any-columns');
+    expect.soft(await toolbar()).toEqual(top);
+    await aligned('.is-application .any-columns');
+    const explorer = await edges('.any-explorer');
+    await navigate('Comet Any');
+    await aligned('.is-creator .any-columns');
+    expect.soft(await toolbar()).toEqual(top);
+    expect
+      .soft(Math.abs((await edges('.any-explorer')).right - explorer.right))
+      .toBeLessThanOrEqual(1);
+    await navigate('评估 Eval');
+    await aligned('.dashboard-eval-summary-band');
+    await navigate('个人记忆');
+    const memory = await edges('.dashboard-plugin-context-meta');
+    expect.soft(Math.abs(memory.left - top.left)).toBeLessThanOrEqual(1);
+    await aligned('.dashboard-context-manifest-summary');
+    await navigate('项目知识');
+    await aligned('.dashboard-knowledge-tabs');
+    await aligned('.dashboard-context-manifest-summary');
+    await navigate('可观测');
+    await aligned('.dashboard-observability-controls');
+    await navigate('聊天');
+    await edges('.dashboard-agent-start');
+    const dock = await edges('.dashboard-agent-dock');
+    const reading = await edges('.dashboard-agent-reading');
+    expect.soft(Math.abs(dock.left - reading.left)).toBeLessThanOrEqual(1);
+    expect.soft(Math.abs(dock.right - reading.right)).toBeLessThanOrEqual(1);
+    if (width < 761) await aligned('.dashboard-agent-dock');
+    else if (width < 1024) {
+      const list = await edges('.dashboard-agent-list');
+      await aligned('.dashboard-agent-dock', {
+        left: top.left + list.right - list.left,
+        right: top.right,
+      });
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    );
+  });
+}

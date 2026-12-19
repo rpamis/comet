@@ -8,9 +8,15 @@ Project Knowledge helps the Agent understand the repository, check sources and r
 - **Project Model** holds repository facts such as structure, modules and dependencies. Local indexing and deterministic extraction use current repository evidence.
 - **Project Policy** covers decisions, patterns, procedures, constraints and fixes. SQLite retains manually created historical records, repository-derived records and command-verified policies produced by extraction. Existing records remain editable. Legacy trial records are read as active.
 
-## Retrieval and delivery
+## Direct reading
 
-On claim, the Context Director selects records by project, phase, operation and path. A required phase or operation must match. When the path is unknown, a relevant path-limited rule can appear as an expandable summary. With a matching path, the context budget can include full text. Applicable enforced policies include their verification commands. Dashboard shows the actual delivery history, including delivery mode, time and match reason.
+Start with project guidance, current specs and architecture docs. Use `comet task . --sources --json` for unknown sources. Check `knowledge.specs` for current specs and `knowledge.archives` for history. For local sources, `knowledge.include` lists configured Markdown patterns whose literal file or fixed directory exists. Locating sources does not traverse directories, so a pattern may match no files. Follow relative links in the MEMORY.md file at `knowledge.index`. Skip disabled sources and report remote failures.
+
+Before Verify, check `verification` in lesson files. Use `comet knowledge list . --state enforced --json` from `knowledge.enforced` for structured policies. Check the current path, phase, operation and project evidence. Run applicable checks within the authorized scope and record actual results.
+
+## Explicit retrieval and delivery
+
+For `comet task --task` or an SDK claim with `--with-context`, the Context Director selects records by project, phase, operation and path. A required phase or operation must match. When the path is unknown, a relevant path-limited rule can appear as an expandable summary. With a matching path, the context budget can include full text. Applicable enforced policies include their verification commands. Dashboard shows the actual delivery history, including delivery mode, time and match reason.
 
 ```text
 comet knowledge status .

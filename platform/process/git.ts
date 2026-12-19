@@ -115,6 +115,7 @@ export function readGitCommitPaths(cwd: string, commits: readonly string[]): Map
 async function executeGitCommandAsync(cwd: string, args: readonly string[]): Promise<string> {
   try {
     return await runExternalCommandAsync('git', ['-C', cwd, ...args], {
+      env: independentGitEnvironment(),
       timeoutMs: GIT_TIMEOUT_MS,
       maxBufferBytes: GIT_MAX_BUFFER,
     });
@@ -280,9 +281,10 @@ export function readGitStatusPorcelainAsync(
 export async function readGitStatusObservationAsync(
   cwd: string,
   pathspecs: readonly string[] = [],
-  options: { allowUnborn?: boolean; includeIgnored?: boolean } = {},
+  options: { allowUnborn?: boolean; includeIgnored?: boolean; readOnly?: boolean } = {},
 ): Promise<{ head: string; branch: string; status: string }> {
   const raw = await executeGitCommandAsync(cwd, [
+    ...(options.readOnly ? ['--no-optional-locks', '-c', 'core.fsmonitor=false'] : []),
     'status',
     '--porcelain=v2',
     '--branch',
@@ -394,6 +396,37 @@ function gitStatusPorcelainArgs(pathspecs: readonly string[]): string[] {
     '--',
     ...pathspecs,
   ];
+}
+
+/** Compare the observed HEAD with an ancestor in this checkout. A clean index alone proves nothing. */
+export async function inspectGitDeliveryStatus(cwd: string, baseCommit?: string) {
+  const { head, status } = await readGitStatusObservationAsync(cwd, [], {
+    allowUnborn: true,
+    readOnly: true,
+  });
+  const changedPaths = parseGitStatusPaths(status);
+  let committedPaths: string[] | null = null;
+  if (baseCommit && head !== 'unborn') {
+    try {
+      await executeGitCommandAsync(cwd, ['merge-base', '--is-ancestor', baseCommit, head]);
+      const raw = await executeGitCommandAsync(cwd, [
+        'diff',
+        '--no-ext-diff',
+        '--no-textconv',
+        '--no-renames',
+        '--ignore-submodules=none',
+        '--name-only',
+        '-z',
+        baseCommit,
+        head,
+        '--',
+      ]);
+      committedPaths = raw.split('\0').filter(Boolean);
+    } catch {
+      // Preserve the worktree observation when the baseline is missing or no longer an ancestor.
+    }
+  }
+  return { head: head === 'unborn' ? null : head, changedPaths, committedPaths };
 }
 
 export function gitStatusPaths(cwd: string): string[] {

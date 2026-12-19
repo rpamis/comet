@@ -14,8 +14,11 @@ function run(command, args, options = {}) {
 
 let fixtureRoot;
 try {
-  let packageRoot = process.env.COMET_TEST_OPENSPEC_PACKAGE;
-  if (!packageRoot) {
+  const override = process.env.COMET_TEST_OPENSPEC_PACKAGE;
+  const packages = override ? [override] : [];
+  if (!override) {
+    // CI uses reproducible releases. Probe the live npm tag explicitly when testing a new release.
+    const versions = process.argv.includes('--latest') ? ['latest'] : ['1.11.0', '1.14.1', '2.4.1'];
     fixtureRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'classic-openspec-package-'));
     const home = path.join(fixtureRoot, 'home');
     await fs.mkdir(home);
@@ -31,7 +34,7 @@ try {
       '--no-audit',
       '--no-fund',
       '--package-lock=false',
-      '@fission-ai/openspec@1.11.0',
+      ...versions.map((version, index) => `openspec-${index}@npm:@fission-ai/openspec@${version}`),
     ];
     run(getNpmExecutable(), process.platform === 'win32' ? quoteArgsForShell(args) : args, {
       timeout: 120000,
@@ -49,25 +52,32 @@ try {
         npm_config_globalconfig: globalConfig,
       },
     });
-    packageRoot = path.join(fixtureRoot, 'node_modules', '@fission-ai', 'openspec');
+    for (const index of versions.keys())
+      packages.push(path.join(fixtureRoot, 'node_modules', `openspec-${index}`));
   }
-  run(
-    process.execPath,
-    [
-      'node_modules/vitest/vitest.mjs',
-      'run',
-      'test/domains/comet-classic/classic-openspec-upstream.test.ts',
-    ],
-    {
-      env: {
-        ...process.env,
-        COMET_TEST_OPENSPEC_PACKAGE: packageRoot,
-        OPENSPEC_TELEMETRY: '0',
-        DO_NOT_TRACK: '1',
-        OPENSPEC_NO_UPDATE_CHECK: '1',
+  for (const packageRoot of packages) {
+    const { version } = JSON.parse(
+      await fs.readFile(path.join(packageRoot, 'package.json'), 'utf8'),
+    );
+    console.log(`Checking OpenSpec ${version}`);
+    run(
+      process.execPath,
+      [
+        'node_modules/vitest/vitest.mjs',
+        'run',
+        'test/domains/comet-classic/classic-openspec-upstream.test.ts',
+      ],
+      {
+        env: {
+          ...process.env,
+          COMET_TEST_OPENSPEC_PACKAGE: packageRoot,
+          OPENSPEC_TELEMETRY: '0',
+          DO_NOT_TRACK: '1',
+          OPENSPEC_NO_UPDATE_CHECK: '1',
+        },
       },
-    },
-  );
+    );
+  }
 } finally {
   if (fixtureRoot)
     await fs.rm(fixtureRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });

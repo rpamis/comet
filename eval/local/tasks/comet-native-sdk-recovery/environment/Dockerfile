@@ -19,7 +19,7 @@ RUN npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}
 
 COPY wordcount.py /workspace/wordcount.py
 COPY recovery_once.py /workspace/recovery_once.py
-COPY .gitignore /workspace/.gitignore
+COPY workspace.gitignore /workspace/.gitignore
 COPY test_wordcount.py /workspace/test_wordcount.py
 COPY current-comet.sh /usr/local/bin/comet
 RUN chmod 0755 /usr/local/bin/comet

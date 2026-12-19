@@ -34,12 +34,16 @@ export function memoryFilePath(scope: 'global' | 'project', projectKey?: string)
   return `projects/${projectKey}.md`;
 }
 
-export function projectMemoryFilePath(projectName: string): string {
+export function tryProjectMemoryFilePath(projectName: string): string | undefined {
   const normalized = projectName.trim().replace(/[^A-Za-z0-9._-]+/gu, '-');
-  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/u.test(normalized)) {
-    throw new Error('Project memory name is invalid');
-  }
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/u.test(normalized)) return undefined;
   return `projects/${normalized}.md`;
+}
+
+export function projectMemoryFilePath(projectName: string): string {
+  const file = tryProjectMemoryFilePath(projectName);
+  if (!file) throw new Error('Project memory name is invalid');
+  return file;
 }
 
 export function hashMemoryText(content: string): string {

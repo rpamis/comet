@@ -10,6 +10,9 @@ import {
   setEvalBaseline,
   clearEvalBaseline,
   compareEvalRuns,
+  diagnoseEvalRun,
+  evalCoverageGuidance,
+  compareEvalCoverage,
   readEvalArtifact,
   readEvalCasePage,
   readEvalCase,
@@ -131,11 +134,17 @@ export async function handleDashboardEvalRequest(
     throw new EvalRunError('运行身份编码无效');
   }
   const action = match[2];
-  if (read && !action)
+  if (read && !action) {
+    const run = await reconcileEvalRun(project, id, { includeCaseContent: false });
     return {
       status: 200,
-      body: await reconcileEvalRun(project, id, { includeCaseContent: false }),
+      body: {
+        ...run,
+        diagnosis: diagnoseEvalRun(run),
+        ...(run.coverage ? { coverageGuidance: evalCoverageGuidance(run) } : {}),
+      },
     };
+  }
   if (read && action === 'cases')
     return {
       status: 200,
@@ -175,8 +184,18 @@ export async function handleDashboardEvalRequest(
         tail: query.get('tail') === '1',
       }),
     };
-  if (read && action === 'compare')
-    return { status: 200, body: await compareEvalRuns(project, id, query.get('baseline') ?? '') };
+  if (read && action === 'compare') {
+    const result = await compareEvalRuns(project, id, query.get('baseline') ?? '');
+    return {
+      status: 200,
+      body: {
+        ...result,
+        ...(result.candidate.coverage || result.baseline.coverage
+          ? { coverageComparison: compareEvalCoverage(result) }
+          : {}),
+      },
+    };
+  }
   if (method === 'POST' && action === 'stop')
     return { status: 202, body: await requestStopEvalRun(project, id) };
   if (method === 'POST' && action === 'baseline/clear')

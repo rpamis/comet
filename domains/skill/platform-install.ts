@@ -1,7 +1,11 @@
 import path from 'path';
 import {
-  buildNodeHookCommand,
+  buildRouterHookCommand,
+  buildRouterHookArguments,
   readNodeHookArguments,
+  HOOK_ROUTER_RUNTIME_FILES,
+  OMP_HOOK_RELATIVE_PATH,
+  ZCODE_ROUTER_PROJECT_ROOT,
 } from '../../platform/process/hook-command.js';
 import { existsSync } from 'fs';
 import { readFile, writeFile, lstat, unlink, symlink, rm, readdir, realpath } from 'fs/promises';
@@ -19,7 +23,6 @@ import {
 import type { InstallScope, InstallMode } from '../../platform/install/types.js';
 import { resolveArtifactLanguage } from './languages.js';
 import type { LanguageConfig, SkillLanguageId } from './languages.js';
-import { installCometProjectInstructions } from './project-instructions.js';
 import { readJsonObjectFile } from './json-object.js';
 import type { InitWorkflowSelection } from '../comet-entry/types.js';
 import {
@@ -61,12 +64,8 @@ type Manifest = {
   languages?: LanguageConfig[];
 };
 
-export const HOOK_ROUTER_RUNTIME_FILES = [
-  'comet-hook-router.mjs',
-  'comet-hook-router-guard.mjs',
-] as const;
+export { HOOK_ROUTER_RUNTIME_FILES, OMP_HOOK_RELATIVE_PATH, ZCODE_ROUTER_PROJECT_ROOT };
 const HOOK_ROUTER_SCRIPT = `comet/scripts/${HOOK_ROUTER_RUNTIME_FILES[0]}`;
-export const OMP_HOOK_RELATIVE_PATH = ['hooks', 'pre', 'comet-hook-router.ts'] as const;
 export const OMP_HOOK_MARKER = '// Managed by Comet: Oh My Pi Hook Router bridge';
 const LEGACY_HOOK_SCRIPTS = [
   'comet/scripts/comet-hook-guard.mjs',
@@ -142,50 +141,11 @@ export function renderOmpHookModule(): string {
     '  });',
     '}',
     '',
-    'function readContext(stdout: string): string | undefined {',
-    '  for (const line of stdout.trim().split(/\\r?\\n/u).reverse()) {',
-    '    if (!line.trim()) continue;',
-    '    try {',
-    '      const value = JSON.parse(line) as {',
-    '        additionalContext?: unknown;',
-    '        hookSpecificOutput?: { additionalContext?: unknown };',
-    '      };',
-    '      const context = value.hookSpecificOutput?.additionalContext ?? value.additionalContext;',
-    "      if (typeof context === 'string' && context.trim()) return context;",
-    '    } catch {',
-    '      continue;',
-    '    }',
-    '  }',
-    '  return undefined;',
-    '}',
-    '',
     'function sessionId(ctx: { sessionManager?: { getSessionFile?: () => string | undefined } }): string | undefined {',
     '  return ctx.sessionManager?.getSessionFile?.();',
     '}',
     '',
     'export default function cometHook(pi: ExtensionAPI): void {',
-    "  pi.on('before_agent_start', async (event, ctx) => {",
-    '    const result = await runRouter(',
-    '      JSON.stringify({',
-    "        hook_event_name: 'before_agent_start',",
-    '        task: event.prompt,',
-    '        cwd: ctx.cwd,',
-    '        session_id: sessionId(ctx),',
-    '      }),',
-    '    );',
-    '    if (result.code !== 0) return;',
-    '    const context = readContext(result.stdout);',
-    '    if (!context) return;',
-    '    return {',
-    '      message: {',
-    "        customType: 'comet.context-manifest',",
-    '        content: context,',
-    '        display: false,',
-    "        details: { source: 'comet.context-director' },",
-    '      },',
-    '    };',
-    '  });',
-    '',
     "  pi.on('tool_call', async (event, ctx) => {",
     '    const result = await runRouter(',
     '      JSON.stringify({',
@@ -1689,7 +1649,13 @@ function buildHookInvocation(
     if (context.scope === 'project') {
       args.push('--project-root', projectRoot);
     }
-    return { command: 'node', args };
+    return {
+      command: 'node',
+      args:
+        context.platformId === 'claude' || context.platformId === 'zcode'
+          ? buildRouterHookArguments(args)
+          : args,
+    };
   }
   args.push('--project-root', projectRoot);
   return { command: 'node', args };
@@ -1702,7 +1668,9 @@ function buildHookCommand(
   scriptRelPath: string,
   context?: HookCommandContext,
 ): string {
-  return buildNodeHookCommand(buildHookInvocation(baseDir, skillsDir, scriptRelPath, context).args);
+  return buildRouterHookCommand(
+    buildHookInvocation(baseDir, skillsDir, scriptRelPath, context).args,
+  );
 }
 
 export function parseCommandTokens(command: string): string[] | undefined {
@@ -1767,7 +1735,8 @@ function isManagedHookCommand(command: unknown, scriptRelPaths: string[], args?:
 
   if (Array.isArray(args)) {
     const executable = command.replace(/\\/g, '/').split('/').pop()?.toLowerCase();
-    const scriptPath = args[0];
+    const scriptPath =
+      args[0] === '-e' ? readNodeHookArguments(command, undefined, args)?.[0] : args[0];
     return (
       (executable === 'node' || executable === 'node.exe') &&
       typeof scriptPath === 'string' &&
@@ -2267,7 +2236,6 @@ export function matchesZcodeHookInvocation(
   );
 }
 
-export const ZCODE_ROUTER_PROJECT_ROOT = 'cometRouterProjectRoot';
 export const ZCODE_PROJECT_HOOK_TRUST_NOTICE =
   'Removing Comet entries changed the positions of retained ZCode project Hooks. Review the affected Hooks in ZCode and trust them again if prompted.';
 
@@ -2275,21 +2243,34 @@ export function matchesZcodeRouterInvocation(
   hook: unknown,
   invocation: HookInvocation,
   skillsDir: string,
-  recordedProjectRoot: unknown,
+  ...roots: unknown[]
 ): hook is Record<string, unknown> {
   if (matchesZcodeHookInvocation(hook, invocation)) return true;
-  if (
-    invocation.args[3] !== '--project-root' ||
-    typeof recordedProjectRoot !== 'string' ||
-    !path.isAbsolute(recordedProjectRoot)
-  )
+  if (!invocation.args.includes('--project-root') || !hook || typeof hook !== 'object')
     return false;
-  // Only rebind the previous installation recorded in this workspace's config.
-  const previous = buildHookInvocation(recordedProjectRoot, skillsDir, HOOK_ROUTER_SCRIPT, {
-    platformId: 'zcode',
-    scope: 'project',
+  const handler = hook as Record<string, unknown>;
+  if (handler.type !== 'process' || handler.command !== 'node' || !Array.isArray(handler.args))
+    return false;
+  // 初始化后项目可能才纳入 Git。两种标准启动命令都属于当前项目。
+  if (handler.args[0] === '-e')
+    return readNodeHookArguments('node', undefined, handler.args)?.[2] === 'zcode';
+  return roots.some((root) => {
+    if (typeof root !== 'string') return false;
+    const paths = path.posix.isAbsolute(root) ? path.posix : path.win32;
+    return (
+      paths.isAbsolute(root) &&
+      matchesZcodeHookInvocation(hook, {
+        command: 'node',
+        args: [
+          paths.join(root, skillsDir, 'skills', HOOK_ROUTER_SCRIPT),
+          '--platform',
+          'zcode',
+          '--project-root',
+          root,
+        ],
+      })
+    );
   });
-  return matchesZcodeHookInvocation(hook, previous);
 }
 
 export function zcodeMatcherCoversRouter(matcher: unknown, routerMatcher: string): boolean {
@@ -2353,6 +2334,7 @@ function findZcodeRouter(
   invocation: HookInvocation,
   skillsDir: string,
   recordedProjectRoot: unknown,
+  currentRoot: string,
 ): ZcodeRouterCandidate | undefined {
   const current: ZcodeRouterCandidate[] = [];
   const previous: ZcodeRouterCandidate[] = [];
@@ -2360,7 +2342,7 @@ function findZcodeRouter(
     const record = group as { matcher?: unknown; hooks?: unknown } | null;
     const hooks = asHookGroup(record?.hooks);
     for (const hook of hooks) {
-      const isCurrent = matchesZcodeHookInvocation(hook, invocation);
+      const isCurrent = matchesZcodeRouterInvocation(hook, invocation, skillsDir, currentRoot);
       if (
         !isCurrent &&
         !matchesZcodeRouterInvocation(hook, invocation, skillsDir, recordedProjectRoot)
@@ -2436,6 +2418,7 @@ async function installZcodeHooks(
       invocation,
       skillsDir,
       recordedProjectRoot,
+      path.resolve(baseDir),
     );
     const moveToDedicatedGroup =
       existing &&
@@ -2443,7 +2426,13 @@ async function installZcodeHooks(
       existing.hooks.some(
         (hook) =>
           !matchesZcodeHookInvocation(hook, legacyGuard) &&
-          !matchesZcodeRouterInvocation(hook, invocation, skillsDir, recordedProjectRoot),
+          !matchesZcodeRouterInvocation(
+            hook,
+            invocation,
+            skillsDir,
+            recordedProjectRoot,
+            path.resolve(baseDir),
+          ),
       );
     const hook: ZcodeProcessHook = {
       ...existing?.hook,
@@ -2451,6 +2440,15 @@ async function installZcodeHooks(
       ...invocation,
       timeoutMs: 60_000,
     };
+    // 项目之后才执行 git init 时保留原有启动参数，避免使 ZCode 的信任失效。
+    const priorArgs = existing?.hook.args;
+    if (
+      protectedPath &&
+      Array.isArray(priorArgs) &&
+      priorArgs[0] === '-e' &&
+      existsSync(path.join(baseDir, '.git'))
+    )
+      hook.args = priorArgs;
     if (disableRouter || moveToDedicatedGroup || !existing) hook.enabled = false;
     else if (existing.hook.enabled === undefined) delete hook.enabled;
     else hook.enabled = existing.hook.enabled === true;
@@ -2475,7 +2473,13 @@ async function installZcodeHooks(
       !replacements.has(hook) &&
       (matchesZcodeHookInvocation(hook, legacyGuard) ||
         routerInvocations.some((invocation) =>
-          matchesZcodeRouterInvocation(hook, invocation, skillsDir, recordedProjectRoot),
+          matchesZcodeRouterInvocation(
+            hook,
+            invocation,
+            skillsDir,
+            recordedProjectRoot,
+            path.resolve(baseDir),
+          ),
         )),
     protectedPath !== undefined,
   );
@@ -2494,8 +2498,7 @@ async function installZcodeHooks(
     }),
     ...Object.entries(matcherGroups).map(([matcher, hooks]) => ({ matcher, hooks })),
   ];
-  const projectRoot = protectedPath ? path.resolve(baseDir) : undefined;
-  if (isDeepStrictEqual(merged, existingEvents.PreToolUse) && recordedProjectRoot === projectRoot) {
+  if (isDeepStrictEqual(merged, existingEvents.PreToolUse) && recordedProjectRoot === undefined) {
     return { status: 'installed' };
   }
 
@@ -2504,7 +2507,7 @@ async function installZcodeHooks(
     events: { ...existingEvents, PreToolUse: merged },
   };
   if (protectedPath) {
-    settings[ZCODE_ROUTER_PROJECT_ROOT] = projectRoot;
+    delete settings[ZCODE_ROUTER_PROJECT_ROOT];
     await atomicWriteContainedJson(configPath, settings, {
       containedRoot: protectedPath.projectRoot,
       exclusive: !protectedPath.exists,
@@ -2823,6 +2826,7 @@ async function mergeProjectConfig(
   artifactLayoutDefault: 'legacy' | 'docs' = 'docs',
   completeProjectConfig = false,
   enableClassicWorkflow = completeProjectConfig,
+  ambientResume?: boolean,
 ): Promise<void> {
   let existing: Record<string, string> = {};
   let parsedRoot: Record<string, unknown> = {};
@@ -2871,6 +2875,7 @@ async function mergeProjectConfig(
   for (const f of fields.top) {
     root[f.key] = coerceConfigScalar(existing[f.key] ?? f.def);
   }
+  if (ambientResume !== undefined) root.ambient_resume = ambientResume;
 
   // Native settings are managed only when the project already has a Native block. This lets
   // update add new Native defaults without activating Native in Classic-only installations.
@@ -2938,10 +2943,8 @@ async function mergeProjectConfig(
 
 async function createWorkingDirs(
   projectPath: string,
-  language: string = 'en',
   artifactLayout: 'legacy' | 'docs' = 'docs',
   initializationPermit?: ClassicLayoutInitializationPermit,
-  platformIds: readonly string[] = ['claude'],
 ): Promise<void> {
   const layout = await assertClassicLayoutInitializationSafe(
     projectPath,
@@ -2964,12 +2967,6 @@ async function createWorkingDirs(
     });
   }
   await checkpointClassicLayoutInitialization(projectPath, layout.initializationPermit);
-
-  await installCometProjectInstructions(
-    projectPath,
-    language === 'zh-CN' ? 'zh' : 'en',
-    platformIds,
-  );
 }
 
 export {

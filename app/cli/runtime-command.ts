@@ -10,6 +10,22 @@ export function registerRuntimeCommand(program: Command, quietErrors = false): C
     .description('Run portable Skill workflows through the Runtime SDK');
 
   runtime
+    .command('inspect <run-id>')
+    .description('Explain recorded work, decisions and recovery without advancing the Run')
+    .option(
+      '--application <id>',
+      'native, classic-full, classic-hotfix, classic-tweak or a fixed application ID',
+    )
+    .option('--creator', 'Read a Creator Run')
+    .option('--root-dir <dir>', 'Read a portable SDK Run from its file store')
+    .option('--project-root <dir>', 'Project containing the application or Creator Run', '.')
+    .option('--json', 'Output as JSON')
+    .action(async (runId, options) => {
+      const { runtimeInspectCommand } = await import('../commands/runtime-inspect.js');
+      await runtimeInspectCommand(runId, options);
+    });
+
+  runtime
     .command('dispatch')
     .description('Submit a JSON Runtime request and return its result as JSON')
     .requiredOption('--request <file>', 'JSON request containing operation and command fields')
@@ -30,6 +46,7 @@ export function registerRuntimeCommand(program: Command, quietErrors = false): C
       '--path <path>',
       'Known project-relative target for context on a Native or built-in Classic claim',
     )
+    .option('--with-context', '显式请求在领取时检索任务上下文')
     .option('--json', 'Output as JSON (default)')
     .option(
       '--details',

@@ -38,7 +38,10 @@ export function ContextUsagePanel({ snapshot, title }) {
       label: t('全文交付'),
       value: count(snapshot?.fullDeliveries),
       detail: t('含按需展开，按应用记录去重'),
-      help: t('仅推荐摘要不算全文交付。交付不代表 Agent 已采用。'),
+      help: [
+        t('仅推荐摘要不算全文交付。交付不代表 Agent 已采用。'),
+        t('仅统计 Comet 记录的请求，不含 Agent 直接读取文件。'),
+      ].join(' '),
     },
     {
       label: t('检索耗时 P95'),

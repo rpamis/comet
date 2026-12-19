@@ -1,47 +1,58 @@
 # 发布 Comet
 
-Release 工作流支持 preview（预览）、stage（暂存）和 finalize（完成公告）三个动作。
-三个安装包托管在 npm：`@rpamis/comet`、`@rpamis/comet-codex-plugin` 和无 scope 的
-`comet-dsh-plugin`。工作流不上传 GitHub Release 附件，只在 Actions 内保存暂存记录。
-插件包继续使用中文 Skills。
+在 [Actions → Release](https://github.com/rpamis/comet/actions/workflows/release.yml) 选择
+`master`、版本号和 `publish`，手动运行一次即可发布三个 npm 包和带桌面安装包的 GitHub Release。
+合并到 master 不会触发发布。默认动作 `preview` 仅预览，仍可用 `stage` 和 `finalize` 分步发布。
 
 ## 首次配置
 
-用各包的 npm 管理账号进入 Settings → Trusted Publisher → GitHub Actions，分别填写：
+分别打开 `@rpamis/comet`、`@rpamis/comet-codex-plugin` 和 `comet-dsh-plugin` 的 npm
+Settings → Trusted Publisher → GitHub Actions。已有配置时编辑对应的发布者。
 
-| 字段                 | 内容                                               |
-| -------------------- | -------------------------------------------------- |
-| Organization or user | `rpamis`                                           |
-| Repository           | `comet`                                            |
-| Workflow filename    | `release.yml`                                      |
-| Environment name     | 留空                                               |
-| Allowed actions      | 仅允许 `npm stage publish`，关闭直接 `npm publish` |
+| 字段                 | 内容                                            |
+| -------------------- | ----------------------------------------------- |
+| Organization or user | `rpamis`                                        |
+| Repository           | `comet`                                         |
+| Workflow filename    | `release.yml`                                   |
+| Environment name     | 留空                                            |
+| Allowed actions      | 开启 `npm publish`，无需额外授权 `npm dist-tag` |
 
 这里的 rpamis 指 GitHub 仓库所有者，与 npm 包的 scope 或管理账号无关。
 三个包各自授权同一个工作流；管理账号启用 2FA，并可在 Publishing access 选择
-Require two-factor authentication and disallow tokens。OIDC 暂存仍可正常工作。
+Require two-factor authentication and disallow tokens。发布时由 npm 校验 GitHub Actions 的 OIDC 身份。
+若只授权了暂存，请先为三个包都开启直接发布，避免部分包已公开、后续包被拒绝。
 无需配置 NPM_TOKEN，也不要将 OTP、Passkey 或登录会话交给 Actions。
 工作流使用 GitHub 托管的 Ubuntu、Node.js 24 和 npm 11.21.0。
 
 参考：[npm 暂存发布](https://docs.npmjs.com/staged-publishing/)、
 [Trusted Publisher 权限](https://docs.npmjs.com/trusted-publishers/)。
 
-## 每次发版
+## 一次运行完成发布
 
 1. 准备版本号、发布元数据、Codex 市场清单和英文 CHANGELOG，合并到 master。
-2. 打开 Actions → Release → Run workflow，分支选 master，填写版本号（如 0.5.4，不带 v）。
-   action 默认 preview，只检查、打包和生成公告预览。
-3. 准备好后选择 action=stage。工作流检查并将三个包暂存到 npm，Summary 显示每个 stage ID
+2. 打开 Actions → Release → Run workflow，分支选 master，填写版本号（如 0.6.0，不带 v）。
+3. 选择 `action=publish` 并运行。工作流先检查十份桌面安装包和三个 npm 包的版本、来源及 latest。
+   再按主包、Codex、DSH 的顺序直接发布到 npm，每个包公开后核对 gitHead 并下载验证，成功后才处理下一个。
+4. 三个包全部通过后，工作流将本次构建的安装包上传到 GitHub Release 草稿。全部上传成功后公开公告，
+   tag 指向本次手动触发时的 master 提交。无需单独运行 finalize 或逐包审批。
+
+## 可选的人工审批流程
+
+1. 需要人工批准时选择 `action=stage`。工作流检查并将三个包暂存到 npm，Summary 显示每个 stage ID
    作为运行记录；无需复制运行 ID。它不会直接公开 npm 版本，也不会创建 Git tag 或公告。
-4. 到 npm 的 Staged Packages 页面检查包名、版本和发布标签，通过 2FA 批准。
+2. 到 npm 的 Staged Packages 页面检查包名、版本和发布标签，通过 2FA 批准。
    先批准主包，再批准插件；支持批量审批的账号也可批量处理，但批量操作并非原子操作，需确认三项均成功。
-5. 再从最新 master 新建 Release 运行，版本号不变，action=finalize。
-   工作流确认指定版本的三个 npm 包已公开且可下载，然后以本次 master 提交创建 GitHub Release。
+3. 再从最新 master 新建 Release 运行，版本号不变，action=finalize。
+   工作流确认指定版本的三个 npm 包已公开且可下载，把本次 master 提交构建出的桌面安装包上传到对应草稿，再公开 GitHub Release。
    不需要填写运行 ID，也不需要原暂存记录。
+
+## 构建与检查范围
+
+四个动作均在各目标系统的原生 runner 上构建 x64 和 ARM64 安装包。Windows 提供 EXE，macOS 提供 DMG，Linux 提供 DEB、RPM 和 AppImage，一共十份。preview 和 stage 的安装包可以在 Actions 运行页下载。publish 和 finalize 使用本次运行的安装包，并在处理 npm 包前检查版本、平台和架构对应的文件是否齐全。插件包继续使用中文 Skills。
 
 **不等待 master CI。** Release 自行执行生成物检查、构建、发布文件扫描、SDK API 检查、
 发布定向测试和主包安装 E2E；任一检查失败便停止。finalize 使用本次 master 的代码，重新核对
-版本、生成物、构建和发布文件，并验证指定 npm 版本；不重复暂存前的测试与安装 E2E，也不重新打包上传。
+版本、生成物、构建和发布文件，并验证指定 npm 版本。npm 包安装 E2E 在 preview、publish 和 stage 执行，finalize 重新构建并上传桌面附件。
 这不等于完整仓库 CI，Release 不声明完整 CI 已通过，也不自动启动真实模型或容器 Eval。
 
 ## finalize 的版本与公告
@@ -58,7 +69,7 @@ master 可以领先 stage 时的提交。因此，GitHub tag 与 npm 包的源�
 分类正文、New Contributors（有则保留）、Full Changelog 比较链接。标题前后补齐空行，保留
 代码块内容。stage 保存的旧公告不覆盖本次内容。上个 tag 从 Changelog 下一版本标题取得，
 必须是本次 master 的祖先。已公开的同版公告会在预检时明确报错并停止，提示选择新版本；
-preview、stage 和 finalize 都不会继续生成公告、打包、下载或发布。master 已前进时也先报告版本已发布，
+四个动作都不会继续生成公告、打包 npm 包、下载或发布。master 已前进时也先报告版本已发布，
 不将它误报为 tag 提交不一致。同版草稿仍沿用原 ID，在验证后更新并公开。
 
 工作流仅使用默认 GITHUB_TOKEN 的 Contents 写权限，无需额外令牌。
@@ -66,6 +77,11 @@ preview、stage 和 finalize 都不会继续生成公告、打包、下载或发
 参考：[GitHub 创建 Release 的权限要求](https://docs.github.com/en/rest/releases/releases#create-a-release)。
 
 ## 失败与恢复
+
+直接发布不具备跨包回滚能力。某个包失败时，已公开的版本仍然保留，工作流停止处理后续包和公告。
+若上传结果不明，先检查 npm 上的版本和来源。修复权限或网络问题后，重跑原 `publish` 运行以使用同一提交。
+工作流会重新下载验证同版本同提交的包，仅发布缺失的包。来源不匹配或 npm latest 更高时会停止。
+上传桌面附件失败时保留草稿，重跑会替换同名附件。不要用新的 master 提交混发同一版本。
 
 Actions 的 comet-release-stage artifact 只保存版本、原提交、公告、各包 stage ID 和提交状态，
 不保存 npm 安装包或认证信息，保留 30 天。
@@ -79,6 +95,7 @@ Actions 的 comet-release-stage artifact 只保存版本、原提交、公告、
   artifact 不存在时，恢复步骤会停止，不猜测旧上传结果。
 - finalize 发现指定 npm 版本尚未公开、不可下载或 npm 服务异常时停止，不创建公告、不代替用户批准。
   完成 npm 批准或修复下载后，从最新 master 新建相同版本的 finalize 运行。
+- 桌面构建或安装包检查失败时停止发布。上传失败会保留草稿，重跑 finalize 会替换草稿内的同名安装包，全部上传成功后才公开。
 - 本次 master 的版本与输入不一致，或已有 tag 指向其他提交时停止；不移动已有 tag。
 - stage 发现已有同版 npm 包来自其他提交，或 npm latest 已高于待发布版本时停止。
 - 旧 finalize 运行的 Re-run 仍使用旧工作流，不能带入这次修复。需要从最新 master 新建运行。
@@ -94,10 +111,10 @@ node scripts/release/publish-release.mjs --help
 构建后可在干净检出中设置 GH_TOKEN 并运行默认预览：
 
 ```text
-node scripts/release/publish-release.mjs --version 0.5.4
+node scripts/release/publish-release.mjs --version 0.6.0
 ```
 
-stage 和 finalize 的写入只接受本仓库 master 上明确触发、提交匹配的 Actions 运行。
+publish、stage 和 finalize 的写入只接受本仓库 master 上明确触发、提交匹配的 Actions 运行。
 原 --publish 及 publish 布尔输入已由 action 取代，source_run_id 不再是表单输入。
 
 以下记录描述早期实现；finalize 当前采用上文的人工 master 发布规则。

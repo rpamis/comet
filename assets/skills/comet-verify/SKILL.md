@@ -5,11 +5,13 @@ description: 'Verify a Classic change and record the results. Use when the user 
 
 # Comet Phase 4: Verify
 
-On first entering a phase, handing off to a new Agent, or restoring context, read and follow [Task Context and Artifact Language](../comet-classic/reference/scripts.md#task-context-and-artifact-language). Prefer the current continuation or claimed Action's `contextRequest`; do not retrieve repeatedly during uninterrupted work in the same phase.
+On first entering a phase, handing off to a new Agent, or restoring context, read and follow [Task Context and Artifact Language](../comet-classic/reference/scripts.md#task-context-and-artifact-language). Check applicable preferences and rules. Read only missing information. Use `contextRequest` only for explicit retrieval.
 
 After entry returns layout, follow the [shared phase entry](../comet-classic/reference/scripts.md#shared-phase-entry) when receiving a phase for the first time or when its binding changes. Reuse the valid [layout](../comet-classic/reference/classic-layout.md); do not run an extra root show first. When edits require judgement, load edit continuation through the shared entry.
 
 ## SDK Run path
+
+For a Supervisor Change, select verification sessions according to `data.supervisor.sessionRequirements.independent` and the user's requirements. The parent Verifier checks each Child's archive and acceptance records before verifying every scenario, including cross-child behavior, on the integrated candidate. Pass the actual `--session` and include `supervisor.candidateCommit` and `supervisor.acceptance` in the `--checks` JSON. Follow [Supervisor coordination](../comet-classic/reference/sdk-methods.md#supervisor-change) to check integration and reports. Reuse evidence only when still applicable to the current candidate and environment. On failure, follow the parent Verify repair path and keep integrated results.
 
 First follow [ordinary commands and checks](../comet/reference/platform-execution.md). New and upgraded Runs use platform tools and submit actual reports to the original Run. Automatic upgrades do not restore old check executors. Phase preparation, user choices, task completion, and acceptance requirements remain in force.
 

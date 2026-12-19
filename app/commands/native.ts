@@ -140,7 +140,6 @@ function splitIntegrationArgs(args: readonly string[]): NativeIntegrationArgs {
   let contextPath: string | undefined;
   let phase: string | undefined;
   let workflow: string | undefined;
-  let summary: string | undefined;
   let expectedAction: string | undefined;
   for (let index = 0; index < args.length; index += 1) {
     const value = args[index];
@@ -161,7 +160,6 @@ function splitIntegrationArgs(args: readonly string[]): NativeIntegrationArgs {
     }
     cliArgs.push(value);
     if (value === '--project-root' && next !== undefined) projectRoot = next;
-    if (value === '--summary' && next !== undefined) summary = next;
     if (value === '--expected-action') expectedAction = next;
   }
   const requestedTask = task ?? process.env.COMET_TASK;
@@ -181,7 +179,7 @@ function splitIntegrationArgs(args: readonly string[]): NativeIntegrationArgs {
   return {
     cliArgs,
     projectRoot,
-    task: requestedTask ?? summary,
+    task: requestedTask,
     contextPath,
     phase,
     workflow,

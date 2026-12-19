@@ -16,6 +16,7 @@ import {
 } from '../comet-native/native-paths.js';
 import { installOpenSpec } from '../integrations/openspec.js';
 import { projectCometHooksFromInstalledScope } from '../skill/project-hook-projection.js';
+import { repairProjectHooksOnActivation } from '../skill/project-hook-recovery.js';
 import {
   defaultWorkflowProjectConfig,
   ensureCometProjectGitignore,
@@ -169,6 +170,7 @@ export async function resolveOrActivateCometEntry(
 ): Promise<CometEntryResolution> {
   const projectRoot = await discoverNativeProject(startPath);
   const existing = await readWorkflowProjectConfig(projectRoot);
+  if (existing) await repairProjectHooksOnActivation(projectRoot, options.onNotice);
   const activated = existing ? null : await activateCometProject(projectRoot, options);
   const config = existing ?? activated!.config;
   return {

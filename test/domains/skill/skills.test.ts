@@ -1,8 +1,9 @@
 import {
-  buildNodeHookCommand,
+  buildRouterHookCommand,
   readNodeHookArguments,
 } from '../../../platform/process/hook-command.js';
 import { readSkillWithCompat } from '../../helpers/skill-content.js';
+import { installCometProjectInstructions } from '../../../domains/skill/project-instructions.js';
 import { writeLegacyZcodeUserHook } from '../../helpers/zcode-hook-config.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { spawnSync } from 'child_process';
@@ -902,7 +903,14 @@ describe('skills', () => {
     it('installs ambient resume instructions while preserving user content', async () => {
       await fs.writeFile(path.join(tmpDir, 'AGENTS.md'), '# User\n\nKeep this.\n', 'utf-8');
 
-      await createWorkingDirs(tmpDir, 'zh-CN');
+      await createWorkingDirs(tmpDir);
+      expect(await fs.readFile(path.join(tmpDir, 'AGENTS.md'), 'utf8')).toBe(
+        '# User\n\nKeep this.\n',
+      );
+      await expect(fs.access(path.join(tmpDir, 'CLAUDE.md'))).rejects.toMatchObject({
+        code: 'ENOENT',
+      });
+      await installCometProjectInstructions(tmpDir, 'zh');
 
       const agents = await fs.readFile(path.join(tmpDir, 'AGENTS.md'), 'utf-8');
       const claude = await fs.readFile(path.join(tmpDir, 'CLAUDE.md'), 'utf-8');
@@ -967,7 +975,7 @@ describe('skills', () => {
           }
 
           await expect(
-            createWorkingDirs(tmpDir, 'en', 'docs', initialization.initializationPermit),
+            createWorkingDirs(tmpDir, 'docs', initialization.initializationPermit),
           ).rejects.toThrow(/symbolic link(?:, junction or invalid directory| or junction)/iu);
           await expect(fs.access(path.join(outsideRoot, ...escapedWrite))).rejects.toMatchObject({
             code: 'ENOENT',
@@ -1130,7 +1138,7 @@ describe('skills', () => {
       baseDir = tmpDir,
       scope: 'project' | 'global' = 'project',
     ) =>
-      buildNodeHookCommand([
+      buildRouterHookCommand([
         path.join(baseDir, skillsDir, 'skills', ...currentCometScript.split('/')),
         '--platform',
         platformId,
@@ -1230,11 +1238,14 @@ describe('skills', () => {
         type: 'command',
         command: 'node',
         args: [
-          path.join(tmpDir, '.claude', 'skills', 'comet', 'scripts', 'comet-hook-router.mjs'),
+          '-e',
+          expect.stringContaining('spawnSync'),
+          '--',
+          './.claude/skills/comet/scripts/comet-hook-router.mjs',
           '--platform',
           'claude',
           '--project-root',
-          tmpDir,
+          '.',
         ],
       });
     });
@@ -1288,7 +1299,7 @@ describe('skills', () => {
 
       const patch = await fs.readFile(path.join(tmpDir, '.dsh', 'cordis.patch.yml'), 'utf8');
       expect(patch).toContain('dsh-hooks-claude-code');
-      expect(patch).toContain(path.join(tmpDir, '.dsh', 'hooks.json').replaceAll('\\', '/'));
+      expect(patch).toContain('./.dsh/hooks.json');
     });
 
     it('installs the Native Copilot Hook with a write matcher and structured denial output', async () => {
@@ -1967,11 +1978,14 @@ describe('skills', () => {
         type: 'command',
         command: 'node',
         args: [
-          path.join(tmpDir, '.claude', 'skills', 'comet', 'scripts', 'comet-hook-router.mjs'),
+          '-e',
+          expect.stringContaining('spawnSync'),
+          '--',
+          './.claude/skills/comet/scripts/comet-hook-router.mjs',
           '--platform',
           'claude',
           '--project-root',
-          tmpDir,
+          '.',
         ],
       });
 
@@ -2280,11 +2294,14 @@ describe('skills', () => {
               type: 'process',
               command: 'node',
               args: [
-                path.join(tmpDir, '.zcode', 'skills', 'comet', 'scripts', 'comet-hook-router.mjs'),
+                '-e',
+                expect.stringContaining('spawnSync'),
+                '--',
+                './.zcode/skills/comet/scripts/comet-hook-router.mjs',
                 '--platform',
                 'zcode',
                 '--project-root',
-                tmpDir,
+                '.',
               ],
               timeoutMs: 60000,
               enabled: false,
@@ -2913,12 +2930,8 @@ describe('skills', () => {
       expect(zhScripts).toContain('comet classic intent route --stdin');
       expect(zhScripts).not.toContain('<comet-intent-script>');
       expect(zhComet).toContain('`comet-classic/reference/decision-point.md`');
-      expect(zhDecisionPoint).toContain('存在 `AskUserQuestion` 就使用它展示单选/多选选项');
-      expect(zhDecisionPoint).toContain('若无法使用 `AskUserQuestion`');
-      expect(zhDecisionPoint).toContain('本会话后续决策点不得反复重试它');
-      expect(zhDecisionPoint).toContain('否则在对话中提出明确选项');
-      expect(zhDecisionPoint).toContain('结束当前回复');
-      expect(zhDecisionPoint).toContain('需要提问时');
+      expect(zhDecisionPoint).toContain('host-check.md#用户提问与审批');
+      expect(zhDecisionPoint).toContain('在对话中提出明确选项并结束当前回复');
       expect(zhDecisionPoint).toContain('等待实际答复后再执行依赖该决定的命令');
       expect(zhDecisionPoint).toContain('不得用推荐规则、默认值、历史偏好');
       expect(zhOpen).toContain('### 1b. 整理需求并确定 Change 名称');
@@ -3202,7 +3215,7 @@ describe('skills', () => {
       );
 
       // Entries may name the preferred tool; the shared protocol owns platform fallback.
-      expect(zhComet).toContain('`AskUserQuestion` 优先规则');
+      expect(zhComet).toContain('原生卡片');
       for (const phase of [zhOpen, zhDesign, zhBuild, zhVerify, zhArchive, zhHotfix, zhTweak]) {
         expect(phase).toContain('comet-classic/reference/decision-point.md');
         expect(phase).not.toContain('本会话结构化提问不可用');
@@ -3349,14 +3362,14 @@ describe('skills', () => {
       expect(enScripts).not.toContain('<comet-intent-script>');
       expect
         .soft(enDecisionPoint)
-        .toContain('use `AskUserQuestion` for single-select or multi-select choices');
-      expect(enDecisionPoint).toContain('If `AskUserQuestion` cannot be used');
-      expect(enDecisionPoint).toContain('Do not repeatedly retry it at later decision points');
-      expect.soft(enDecisionPoint).toContain('otherwise present clear text options');
+        .toContain('matching single-select, multi-select, or approval card');
+      expect(enDecisionPoint).toContain('host-check.md#user-questions-and-approvals');
+      expect(enDecisionPoint).toContain('If the question needs a text fallback');
+      expect.soft(enDecisionPoint).toContain('present clear options');
       expect(enDecisionPoint).toContain('end the current response');
       expect(enDecisionPoint).toContain('When a question is needed');
       expect(enDecisionPoint).toContain(
-        'wait for the actual answer before running dependent commands',
+        'Wait for the actual answer before running dependent commands',
       );
       expect
         .soft(enDecisionPoint)
@@ -3760,7 +3773,7 @@ describe('skills', () => {
       // Entry and clarification phases link the shared tool priority and fallback rules.
       for (const content of [enComet, enOpen, enDesign]) {
         expect(content).toContain('comet-classic/reference/decision-point.md');
-        expect(content).toContain('AskUserQuestion');
+        expect(content).toContain('card');
       }
       expect(enComet).toContain('`comet-classic/reference/decision-point.md`');
       expect(enComet).toContain('`auto_transition: false`');
@@ -4326,15 +4339,19 @@ describe('skills', () => {
       expect(claude.trim()).toBe('@AGENTS.md');
 
       const agents = await fs.readFile(path.resolve('AGENTS.md'), 'utf-8');
-      expect(agents).toContain('## Skill 触发表述规范');
-      expect(agents).toContain(
-        '中文统一使用：`**立即执行：** 使用 Skill 工具加载 <skill-name> 技能。禁止跳过此步骤。`',
+      const guide = agents
+        .replaceAll('\r\n', '\n')
+        .split('## 文档与 Skill\n')[1]
+        ?.split('\n## ')[0];
+      expect(guide).toContain('新增或调整依赖 Skill 的触发句时，按语言原样使用以下模板。');
+      expect(guide).toContain(
+        '中文模板\n\n`**立即执行：** 使用 Skill 工具加载 <skill-name> 技能。禁止跳过此步骤。`',
       );
-      expect(agents).toContain(
-        '英文统一使用：`**Immediately execute:** Use the Skill tool to load the <skill-name> skill. Skipping this step is prohibited.`',
+      expect(guide).toContain(
+        '英文模板\n\n`**Immediately execute:** Use the Skill tool to load the <skill-name> skill. Skipping this step is prohibited.`',
       );
-      expect(agents).toContain(
-        '后续输入、上下文或执行要求写在“技能加载后 / After the skill loads”段落',
+      expect(guide).toContain(
+        '后续输入、上下文和执行要求放在“技能加载后 / After the skill loads”段落',
       );
     });
   });

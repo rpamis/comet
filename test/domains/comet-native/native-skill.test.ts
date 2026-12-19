@@ -120,6 +120,7 @@ describe('Comet Native Skills', () => {
       expect(links).toEqual([
         '../comet/reference/change-walkthrough.md',
         '../comet/reference/host-check.md',
+        '../comet/reference/memory.md',
         '../comet/reference/platform-execution.md',
         'reference/artifacts.md',
         'reference/clarification.md',
@@ -638,9 +639,9 @@ describe('Comet Native Skills', () => {
           '实现选择',
           '建立并持续维护一棵决策树',
           '可以将彼此独立的事实调查委派给 subagent',
-          '优先使用结构化提问',
+          'host-check.md#用户提问与审批',
           'Sequential 模式一次提交一个单选或多选问题',
-          'Batch 模式在一次请求中提交本轮完整的问题集合',
+          'Batch 模式先确定本轮完整的问题集合',
           '`prepare-shape-confirmation`',
           '不要为最终确认再写一条 `[blocking]`',
         ],
@@ -653,9 +654,9 @@ describe('Comet Native Skills', () => {
           'Implementation choice',
           'create and continuously maintain a decision tree',
           'independent fact-finding can be delegated to subagents',
-          'prefer a structured question',
+          'host-check.md#user-questions-and-approvals',
           'Sequential mode submits one single-choice or multiple-choice question',
-          'Batch mode submits the complete current question set',
+          'Batch mode first identifies the full set of questions',
           '`prepare-shape-confirmation`',
           'do not create another confirmation blocker',
         ],
@@ -689,7 +690,7 @@ describe('Comet Native Skills', () => {
     const batch = section(clarification, 'batch-模式');
     expect(batch.indexOf('保存 `- [blocking] Q1:')).toBeGreaterThan(-1);
     expect(batch.indexOf('保存 `- [blocking] Q1:')).toBeLessThan(
-      batch.indexOf('一次提出本轮全部问题'),
+      batch.indexOf('用工具提交本轮问题'),
     );
     expect(batch).toContain('每个独立决定保留为单独问题');
     expect(batch).toContain('后续轮次不把已有标识改用于其他问题');
@@ -706,7 +707,7 @@ describe('Comet Native Skills', () => {
     );
     const enBatch = section(en, 'batch-mode');
     expect(enBatch.indexOf('Before asking, save all questions')).toBeLessThan(
-      enBatch.indexOf('Ask the complete current set at once'),
+      enBatch.indexOf('Submit the questions'),
     );
     expect(enBatch).toContain('Keep each independent decision as a separate question');
     expect(enBatch).toContain('Never reuse an existing ID for another question');
@@ -1087,12 +1088,12 @@ describe('Comet Native Skills', () => {
         language === 'zh'
           ? [
               '用户已指定交付方式时直接执行并核对',
-              '无单选工具时用简短文字菜单',
+              '单选卡',
               '推送、创建 PR、删除 change 分支分别需要用户明确授权',
             ]
           : [
               "Carry out and verify the user's existing delivery instruction",
-              'selection UI or a short text menu',
+              'present the available options and effects in a single-select card',
               'Pushing, opening a PR, and deleting the change branch each require explicit authorization',
             ];
       for (const term of requirements) expect(instructions).toContain(term);
@@ -1107,7 +1108,7 @@ describe('Comet Native Skills', () => {
           '当前目录有未提交工作',
           '已有其他 active Native change',
           'Runtime 默认的 `current`',
-          '结构化单选工具',
+          '单选卡',
           '| A | 当前目录（`current`）',
           '| B | 新分支（`branch`）',
           '| C | 新 worktree（`worktree`）',
@@ -1121,7 +1122,7 @@ describe('Comet Native Skills', () => {
           'current directory has uncommitted work',
           'Another active Native change exists',
           "Runtime's default `current`",
-          'structured single-choice tool',
+          'single-select card',
           '| A | Current directory (`current`)',
           '| B | New branch (`branch`)',
           '| C | New worktree (`worktree`)',

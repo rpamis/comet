@@ -238,6 +238,11 @@ describe('Comet Any observations', () => {
       goal: '让发布说明自动附带证据',
       status: 'running',
     });
+    const draft = page.items.find((i) => i.runId === 'creator-draft')!;
+    expect(await collectDashboardApplicationRunDetail(project, draft.locator)).toMatchObject({
+      progress: { revision: expect.any(Number) },
+      revisionPreview: { readOnly: true, status: 'missing', suggestions: [] },
+    });
     expect(page.items.find((i) => i.runId === 'stopped')?.status).toBe('stopped');
     expect(page.items.find((i) => i.runId === 'delivered')?.status).toBe('delivered');
   });

@@ -3,11 +3,65 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   createDashboardRequestCoordinator,
   mergePartialPluginPage,
+  projectKnowledgeCounts,
+  projectKnowledgeRows,
   resolveDashboardProjectWorkflow,
   resolveDashboardOverviewWorkflow,
 } from '../../../domains/dashboard/web/src/dashboard-data.js';
 
 describe('Dashboard data coordination', () => {
+  it('combines project memories and records by type without assigning verification to notes', () => {
+    const records = [
+      { id: 'shared', title: 'Same title', type: 'decision', state: 'proven' },
+      { id: 'old', type: 'decision', state: 'superseded' },
+    ];
+    const memory = {
+      entries: ['decision', 'fact', 'pattern', 'procedure', 'constraint', 'failure-resolution'].map(
+        (type, i) => ({
+          slug: i ? type : 'shared',
+          title: 'Same title',
+          description: 'note',
+          type,
+          updated: '2026-12-16',
+        }),
+      ),
+    };
+    const rows = projectKnowledgeRows(records, memory);
+    expect(new Set(rows.map((row) => row.id)).size).toBe(8);
+    expect(records).toHaveLength(2);
+    expect(projectKnowledgeRows(records, undefined)).toEqual(records);
+    const counts = (state: string) => projectKnowledgeCounts(rows, state, memory);
+    expect(counts('active').total).toBe(7);
+    expect(counts('active').byType.get('decision')).toBe(2);
+    for (const type of memory.entries.slice(1))
+      expect(counts('active').byType.get(type.type)).toBe(1);
+    expect(counts('all').total).toBe(8);
+    expect(counts('proven').total).toBe(1);
+    expect(counts('superseded').total).toBe(1);
+    expect(counts('enforced').total).toBe(0);
+  });
+  it('counts Markdown decisions separately from state-filtered structured records', () => {
+    const memory = { entries: [{ type: 'decision' }], total: 1 };
+    const records = [
+      { type: 'decision', state: 'superseded' },
+      { type: 'fact', state: 'proven' },
+    ];
+    const active = projectKnowledgeCounts(records, 'active', memory);
+    expect(active.total).toBe(1);
+    expect(active.byType.get('decision') ?? 0).toBe(0);
+    expect(active.memoryTotal).toBe(1);
+    const history = projectKnowledgeCounts(records, 'superseded', memory);
+    expect(history.byType.get('decision')).toBe(1);
+    expect(history.memoryTotal).toBe(1);
+    expect(projectKnowledgeCounts(records, 'all', undefined)).toMatchObject({
+      total: 2,
+      memoryTotal: null,
+    });
+    expect(projectKnowledgeCounts([], 'active', { entries: [] })).toMatchObject({
+      total: 0,
+      memoryTotal: 0,
+    });
+  });
   it('only requests a workflow overview for the visible Native or Classic workspace', () => {
     expect(resolveDashboardOverviewWorkflow({ workflow: 'native' })).toBe('native');
     expect(resolveDashboardOverviewWorkflow({ workflow: 'classic' })).toBe('classic');

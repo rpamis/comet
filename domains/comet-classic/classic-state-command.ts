@@ -3,7 +3,11 @@ import { randomUUID } from 'node:crypto';
 import path from 'path';
 import { Document, parseDocument } from 'yaml';
 import { readRunState } from '../../domains/engine/state.js';
-import { inspectGitWorktree, samePath } from '../../platform/paths/git-worktree.js';
+import {
+  inspectGitWorktree,
+  listGitWorktrees,
+  samePath,
+} from '../../platform/paths/git-worktree.js';
 import { measureCometGitCommand } from '../../platform/process/runtime-metrics.js';
 import {
   createPortableRunCheckpoint,
@@ -121,7 +125,12 @@ import {
   decideClassicSdkEscalation,
   proposeClassicSdkEscalation,
 } from './classic-sdk-escalation.js';
-import { classicSdkEntryData as sdkEntryData } from './classic-sdk-output.js';
+import {
+  inspectClassicSupervisorChild,
+  runClassicSupervisorCommand,
+} from './classic-supervisor-command.js';
+import { assertNotClassicSupervisorChild } from './classic-supervisor-changes.js';
+import { classicSdkRunSummary, classicSdkEntryData as sdkEntryData } from './classic-sdk-output.js';
 import { inspectClassicSdkRevisionReadiness } from './classic-sdk-revision-readiness.js';
 import { rebindClassicSdkWork, reviseClassicSdkWork } from './classic-sdk-revision.js';
 import { CLASSIC_MANAGED_RUN_MARKER } from './classic-sdk-state-store.js';
@@ -739,11 +748,22 @@ async function init(
   isolation: string | null = null,
   runtimeFormat: 'compat' | 'sdk' = 'compat',
   select = false,
+  supervisorMode?: string,
 ): Promise<void> {
   validateChangeName(name);
   validateEnum(workflow, PROFILES);
   if (isolation !== null) validateEnum(isolation, ['current', 'branch', 'worktree']);
   const boundBranch = isolation !== null ? liveGitBranch(classicCommandProjectRoot()) : null;
+  if (
+    supervisorMode &&
+    (workflow !== 'full' ||
+      runtimeFormat !== 'sdk' ||
+      !boundBranch ||
+      !gitOutput(['rev-parse', '--verify', 'HEAD']))
+  )
+    fail(
+      'Classic Supervisor requires a full SDK Run with --isolation on an attached Git branch and an initial commit',
+    );
   if (isolation !== null && isolation !== 'current' && boundBranch === null) {
     fail(
       `ERROR: cannot bind isolation=${isolation} while HEAD is detached; checkout a branch first`,
@@ -758,6 +778,7 @@ async function init(
     }
     const change = await ensureClassicActiveChangeDirectory(name, projectRoot);
     const { label, directory } = change;
+    await assertNotClassicSupervisorChild(projectRoot, directory);
     const file = await resolveClassicStateFile(directory, {
       ...(runtimeFormat === 'compat' ? { defaultFileName: LEGACY_CLASSIC_STATE_FILE } : {}),
     });
@@ -805,6 +826,7 @@ async function init(
         profile: workflow as ClassicProfile,
         changeDir: directory,
         initialState: projection.classic,
+        supervisorMode,
       });
       document.set(
         PORTABLE_RUN_CHECKPOINT_KEY,
@@ -1159,8 +1181,41 @@ async function next(
       '--continue requires the current built-in Classic SDK Run; use the Compat continuation command.',
     );
   const { file, label, directory } = await stateFile(name);
-  if (!(await exists(file)))
-    fail(`ERROR: ${path.basename(file)} not found at ${label}/${path.basename(file)}`);
+  if (!(await exists(file))) {
+    const scoped = !owner && (await inspectClassicSupervisorChild(projectRoot, directory, name));
+    if (scoped) {
+      const { run, child } = scoped;
+      const commandArgs = ['comet', 'state', 'next', run.runId, '--json'];
+      output.data = {
+        change: name,
+        runtimeFormat: 'sdk',
+        phase: child.phase ?? 'build',
+        supervisorParent: run.runId,
+        supervisorChild: child,
+        projectRoot,
+        workspace: { projectRoot },
+        run: classicSdkRunSummary(run),
+        continuation: {
+          mode: run.status === 'completed' ? 'done' : 'execute',
+          commandArgs,
+          instruction: '在父级查看和继续本子变更，不单独推进或重复归档。',
+        },
+      };
+      output.stdout.push(
+        'CHILD: ' + name + ' · ' + child.status,
+        'SUPERVISOR: ' + run.runId,
+        'COMMAND: ' + formatCliCommandArgs(commandArgs),
+      );
+      return;
+    }
+    const hint =
+      !owner && listGitWorktrees(projectRoot).length > 1
+        ? '. Check agent.workspace.cwd from the original Run. For a Supervisor Child, run comet state next ' +
+          name +
+          ' --json in the parent integration workspace.'
+        : '';
+    fail(`ERROR: ${path.basename(file)} not found at ${label}/${path.basename(file)}${hint}`);
+  }
   const record = (await readDocument(file, readOnly && !owner ? name : undefined)).toJS() as Record<
     string,
     unknown
@@ -2228,6 +2283,7 @@ const MUTATING_STATE_COMMANDS = new Set([
   'decide-delivery-repair',
   'reopen-verification',
   'init',
+  'supervisor',
   'restore',
   'set',
   'task-complete',
@@ -2279,6 +2335,7 @@ async function assertStateChangeNotSdkOwned(
   }
   if (
     subcommand === 'delivery' ||
+    subcommand === 'supervisor' ||
     subcommand === 'continue-build' ||
     subcommand === 'continue-work' ||
     subcommand === 'rebind' ||
@@ -2497,9 +2554,10 @@ export const classicStateCommand: ClassicCommandHandler = withProjectContext(
         required(rest, 2, 'Usage: comet state init <change-name> <workflow>');
         const initOptions = rest.slice(2);
         const usage =
-          'Usage: comet state init <change-name> <workflow> [--isolation <mode>] [--runtime compat|sdk] [--select]';
+          'Usage: comet state init <change-name> <workflow> [--isolation <mode>] [--runtime compat|sdk] [--select] [--supervisor single-session|multi-session]';
         let isolation: string | null = null;
         let runtimeFormat: 'compat' | 'sdk' | null = null;
+        let supervisorMode: string | undefined;
         let select = false;
         const seen = new Set<string>();
         for (let index = 0; index < initOptions.length; index++) {
@@ -2511,18 +2569,34 @@ export const classicStateCommand: ClassicCommandHandler = withProjectContext(
             continue;
           }
           const value = initOptions[++index];
-          if (!['--isolation', '--runtime'].includes(option) || !value || value.startsWith('--'))
+          if (
+            !['--isolation', '--runtime', '--supervisor'].includes(option) ||
+            !value ||
+            value.startsWith('--')
+          )
             fail(usage);
           if (option === '--isolation') isolation = value;
-          else {
+          else if (option === '--supervisor') {
+            validateEnum(value, ['single-session', 'multi-session']);
+            supervisorMode = value;
+          } else {
             validateEnum(value, ['compat', 'sdk']);
             runtimeFormat = value as 'compat' | 'sdk';
           }
         }
         const gitWorkTree = isGitWorkTree(classicCommandProjectRoot());
         runtimeFormat ??= gitWorkTree ? 'sdk' : 'compat';
-        await init(output, rest[0], rest[1], isolation, runtimeFormat, select);
+        await init(output, rest[0], rest[1], isolation, runtimeFormat, select, supervisorMode);
         initializedSdk = runtimeFormat === 'sdk';
+      } else if (subcommand === 'supervisor') {
+        required(
+          rest,
+          2,
+          'Usage: comet state supervisor <change> revise|prepare|claim|report|archive|cleanup',
+        );
+        const root = classicCommandProjectRoot();
+        const run = await runClassicSupervisorCommand(root, rest[0], rest.slice(1));
+        await nextSdk(output, rest[0], run, root);
       } else if (subcommand === 'restore') {
         requiredExact(rest, 2, 'Usage: comet state restore <change-name> --confirmed');
         validateChangeName(rest[0]);

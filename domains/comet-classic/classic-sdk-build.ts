@@ -1,5 +1,7 @@
+import { classicSupervisorPlan } from './classic-supervisor-model.js';
 import { isDeepStrictEqual } from 'node:util';
 import { readClassicAgentCheckReports } from './classic-sdk-application.js';
+import { assertClassicSupervisorPlanCurrent } from './classic-supervisor-plan.js';
 import { randomUUID } from 'node:crypto';
 import { classicSdkEvidenceInputHash } from './classic-sdk-application.js';
 
@@ -265,6 +267,7 @@ export async function submitClassicSdkBuildPlan(options: {
   const receipt = await classicPlanEvidenceReceipt(projectRoot, planRef, changeDirRef);
   const designEvidence = await classicAcceptedDesignEvidence(projectRoot, inspected);
 
+  await assertClassicSupervisorPlanCurrent(projectRoot, inspected);
   const requirePause = pause || state.buildPause === 'plan-ready';
   let run = inspected;
   if (action) {
@@ -455,6 +458,15 @@ export async function completeClassicSdkBuild(options: {
   if (!changeDirRef) throw new Error('Classic SDK Run has no change directory');
   if (!replay) await assertClassicBuildReady(projectRoot, changeDirRef, state, run);
   if (
+    classicSupervisorPlan(run) &&
+    (!options.sessionId ||
+      options.sessionId !== options.sessionId.trim() ||
+      /[\r\n]/u.test(options.sessionId))
+  )
+    throw new Error(
+      'Classic Supervisor Build requires --session with the actual Builder execution reference',
+    );
+  if (
     options.sessionId !== undefined &&
     (!options.sessionId.trim() || options.sessionId.includes('\0'))
   )
@@ -467,6 +479,7 @@ export async function completeClassicSdkBuild(options: {
             (() => {
               throw new Error('Classic Build requires --checks <checks-json-file>');
             })(),
+          replay ? undefined : change,
         )
       : {};
   const output = { event: 'build-complete', ...reports };

@@ -181,6 +181,7 @@ interface NativeDashboardChangeIdentity {
 export type NativeDashboardChangeListItem = NativeDashboardChangeIdentity;
 
 export interface NativeDashboardChangeProjection extends NativeDashboardChangeIdentity {
+  progress?: import('../engine/runtime-inspection.js').RuntimeProgress;
   supervisorParent?: string;
   acceptanceEvidence?: ReturnType<typeof projectNativeSdkAcceptanceEvidence>;
   artifacts: NativeDashboardArtifactPreview[];

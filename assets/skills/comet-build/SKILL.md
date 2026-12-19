@@ -5,11 +5,13 @@ description: 'Plan, implement, and accept Classic tasks. Use when the user invok
 
 # Comet Phase 3: Plan and Build
 
-On first entering a phase, handing off to a new Agent, or restoring context, read and follow [Task Context and Artifact Language](../comet-classic/reference/scripts.md#task-context-and-artifact-language). Prefer the current continuation or claimed Action's `contextRequest`; do not retrieve repeatedly during uninterrupted work in the same phase.
+On first entering a phase, handing off to a new Agent, or restoring context, read and follow [Task Context and Artifact Language](../comet-classic/reference/scripts.md#task-context-and-artifact-language). Check applicable preferences and rules. Read only missing information. Use `contextRequest` only for explicit retrieval.
 
 After entry returns layout, follow the [shared phase entry](../comet-classic/reference/scripts.md#shared-phase-entry) when receiving a phase for the first time or when its binding changes. Reuse the valid [layout](../comet-classic/reference/classic-layout.md); do not run an extra root show first. When edits require judgement, load edit continuation through the shared entry.
 
 ## SDK Run path
+
+With `data.supervisor`, include each Child’s scope and acceptance responsibilities in the parent configuration and plan. Follow [Supervisor coordination](../comet-classic/reference/sdk-methods.md#supervisor-change) first for `supervisor.child.*`. Check each integrated Child Change’s separate archive. Only when all children are archived and `full.build.execute` appears, reconcile remaining parent tasks, prepare overall verification and submit Build results. Include the actual `--session` with parent `complete-build`.
 
 First follow [ordinary commands and checks](../comet/reference/platform-execution.md). New and upgraded Runs use platform tools and submit actual reports to the original Run. Automatic upgrades do not restore old check executors. Phase preparation, user choices, task completion, and acceptance requirements remain in force.
 

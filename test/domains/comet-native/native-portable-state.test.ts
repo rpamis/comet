@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { stringify } from 'yaml';
+import { parse, stringify } from 'yaml';
 
 import {
   appendNativePortableHistory,
@@ -31,6 +31,38 @@ describe('Native portable state', () => {
 
   afterEach(async () => {
     await fs.rm(root, { recursive: true, force: true });
+  });
+
+  it('keeps a saved plan across a compat state transition without adding it to the business state', async () => {
+    const state = createNativePortableState({
+      name: 'portable-resume',
+      language: 'zh-CN',
+      createdAt: '2026-12-15T00:00:00.000Z',
+      nextAction: '确认验收项',
+    });
+    const plan = {
+      schema: 'comet.repository-plan.v1',
+      workflow: 'native',
+      change: state.name,
+      repositories: [{ path: '../api', role: 'implementation', purpose: 'API' }],
+    };
+    const checkpoint = {
+      schema: 'comet.workspace-checkpoint.v1',
+      workflow: 'native',
+      change: state.name,
+      instance: state.created_at,
+      plan: { revision: 1, value: plan },
+    };
+    await fs.writeFile(file, stringify({ ...state, workspace_checkpoint: checkpoint }));
+    const next = { ...state, state_version: state.state_version + 1 };
+    await compareAndSwapNativePortableState({
+      file,
+      containedRoot: root,
+      expectedStateVersion: state.state_version,
+      next,
+    });
+    expect(await readNativePortableState(file)).toEqual(next);
+    expect(parse(await fs.readFile(file, 'utf8')).workspace_checkpoint).toEqual(checkpoint);
   });
 
   it('round-trips the v4 portable schema and rejects unknown fields at every level', async () => {

@@ -351,13 +351,13 @@ export async function projectNativeSdkDispatchResult(options: {
           };
         })
       : undefined;
-  // 领取方使用当前 Action 的请求；完整协议仍由状态响应和 Skill 提供。
   const { contextRequest: _phaseContext, ...continuationWithoutContext } = projection.continuation;
   void _phaseContext;
-  const hasClaimedContext = activeActions?.some(
-    (current) => current.id === action.id && 'contextRequest' in current,
-  );
-  const contextRequest = activeActions?.find((current) => current.id === action.id)?.contextRequest;
+  // Keep the full instruction once on the claimed task, outside the compact action index.
+  const contextRequest =
+    'activeActions' in projection
+      ? projection.activeActions?.find((current) => current.id === action.id)?.contextRequest
+      : undefined;
   const verifier = ['verify.verifier', 'supervisor.child.verifier'].includes(action.stepId);
   const builder = [
     'build.builder',
@@ -413,7 +413,7 @@ export async function projectNativeSdkDispatchResult(options: {
     state,
     action,
     ...projection,
-    ...(hasClaimedContext ? { continuation: continuationWithoutContext } : {}),
+    ...(contextRequest ? { continuation: continuationWithoutContext } : {}),
     ...(activeActions ? { activeActions } : {}),
     inspection: {
       commandArgs: [
@@ -439,8 +439,8 @@ export function nativeSdkEvidenceInstruction(
 ): string {
   if (verifier)
     return language === 'zh-CN'
-      ? '独立核对每条验收项。用 checks[].acceptanceIds 关联实际检查，新增或重跑的检查在 checks[].reason 说明原因。结果不明、超时和未运行可分别记录 unknown、timeout、not-run。'
-      : 'Independently assess every criterion. Link observed checks using checks[].acceptanceIds. For added or repeated checks state why in checks[].reason. Record unknown, timeout, and not-run when applicable.';
+      ? '独立核对每条验收项。先看 acceptanceEvidence.review 中的异常和缺口，核对未关联的检查再补证据。用 checks[].acceptanceIds 关联实际检查，新增或重跑的检查在 checks[].reason 说明原因。可用 usage 标注 new、reused、rerun 或 invalidated，引用 Builder 时填写从 0 开始的 buildCheckIndex。范围外标 scope: out-of-scope，实测耗时可填 timing。结果不明、超时和未运行可分别记录 unknown、timeout、not-run。'
+      : 'Independently assess every criterion. Start with gaps and concerns in acceptanceEvidence.review and check unlinked reports first. Link observed checks using checks[].acceptanceIds. For added or repeated checks state why in checks[].reason. Optional usage is new, reused, rerun or invalidated. Include zero-based buildCheckIndex for Builder references. Mark scope: out-of-scope when applicable and report only measured timing. Record unknown, timeout, and not-run when applicable.';
   return language === 'zh-CN'
     ? '用 checks[].acceptanceIds 将实际检查关联到验收项。填写可选的 acceptanceReview 时，记录范围内各项的 id、status、evidence、note。'
     : 'Link actual checks using checks[].acceptanceIds. When supplying optional acceptanceReview, use id, status, evidence, and note for each criterion in scope.';
@@ -700,28 +700,47 @@ export async function projectNativeSdkContinuation(
     ? { ...projection, continuation: { ...projection.continuation, recovery } }
     : projection;
 }
+
+function nativeSdkActionScope(action: RuntimeAction) {
+  type Scope = {
+    child?: string;
+    worktree?: string;
+    integrationWorktree?: string;
+    acceptance?: Array<{ text: string }>;
+  };
+  const input = action.input as (Scope & { activation?: Scope }) | null;
+  return input?.activation ?? input;
+}
+
+/** Resolve the actual worktree for both the task and its optional context request. */
+export function nativeSdkActionProjectRoot(
+  action: RuntimeAction,
+  state: NativePortableState,
+  projectRoot: string,
+  run?: WorkflowRun,
+) {
+  const scope = nativeSdkActionScope(action);
+  const parent =
+    state.children_contract_ref && !scope?.child
+      ? (run?.outputs['supervisor.prepare']?.value as { integrationWorktree?: string } | undefined)
+      : undefined;
+  const worktree =
+    (action.stepId === 'supervisor.child.integration-repair'
+      ? scope?.integrationWorktree
+      : scope?.worktree) ??
+    scope?.integrationWorktree ??
+    parent?.integrationWorktree;
+  return typeof worktree === 'string' && worktree ? worktree : projectRoot;
+}
+
 /** Task and diagnostic responses use the same context for the committed claim. */
 export function nativeSdkActionContextRequest(
   action: RuntimeAction,
   state: NativePortableState,
   projectRoot: string,
+  { run, includeTask = true }: { run?: WorkflowRun; includeTask?: boolean } = {},
 ) {
-  const input = action.input as {
-    worktree?: unknown;
-    child?: string;
-    acceptance?: Array<{
-      text: string;
-    }>;
-    activation?: {
-      worktree?: unknown;
-      child?: string;
-      acceptance?: Array<{
-        text: string;
-      }>;
-    };
-  } | null;
-  const scope = input?.activation ?? input;
-  const worktree = scope?.worktree;
+  const scope = nativeSdkActionScope(action);
   const verifying = action.ref?.includes('verifier');
   const editing = [
     'build.builder',
@@ -731,18 +750,20 @@ export function nativeSdkActionContextRequest(
   ].includes(action.stepId);
   return nativeTaskContextRequest({
     name: state.name,
-    phase: verifying ? 'verify' : 'build',
+    phase: action.stepId === 'shape.prepare' ? 'shape' : verifying ? 'verify' : 'build',
     operation: verifying ? 'verify' : editing ? 'edit' : undefined,
     language: state.language,
-    projectRoot: typeof worktree === 'string' ? worktree : projectRoot,
+    projectRoot: nativeSdkActionProjectRoot(action, state, projectRoot, run),
     sessionId: action.claim?.sessionId,
-    task: [
-      state.name,
-      ...(scope?.child ? [scope.child] : []),
-      ...(scope?.acceptance ?? (scope?.child ? [] : state.acceptance)).map(({ text }) => text),
-    ]
-      .join('\n')
-      .slice(0, 4000),
+    task: includeTask
+      ? [
+          state.name,
+          ...(scope?.child ? [scope.child] : []),
+          ...(scope?.acceptance ?? (scope?.child ? [] : state.acceptance)).map(({ text }) => text),
+        ]
+          .join('\n')
+          .slice(0, 4000)
+      : undefined,
   });
 }
 async function projectNativeSdkContinuationValue(options: {
@@ -884,7 +905,7 @@ async function projectNativeSdkContinuationValue(options: {
           : sdkCommandArgs(['comet', 'native', 'next', state.name], projectRoot),
       ...(action.type === 'handoff'
         ? {
-            contextRequest: nativeSdkActionContextRequest(action, state, projectRoot),
+            contextRequest: nativeSdkActionContextRequest(action, state, projectRoot, { run }),
             ...(action.ref?.includes('verifier')
               ? {
                   sessionRequirements: {
@@ -1347,8 +1368,8 @@ async function projectNativeSdkContinuationValue(options: {
             )
           : handoff
             ? localized(
-                'Use the pending Action claimRequest with a real stable session ID and unique claim token. After the claim succeeds, the receiving Agent reads context[].text; execute contextRequest only when the response has no contextDelivery. Use the returned Action input; Verifiers need a separate read-only session. Submit the original Action outcome, then follow the returned Run.',
-                '在待执行 Action 的 claimRequest 中填入真实稳定的会话标识和唯一领取令牌。领取成功后，接收 Agent 先读取 context[].text；响应没有 contextDelivery 时才执行自己的 contextRequest，再按返回的 Action 输入开展工作；Verifier 必须使用独立只读会话。提交原 Action 的结果后按返回的 Run 继续。',
+                'Use the pending Action claimRequest with a real stable session ID and unique claim token. Follow the claimed contextRequest in the task workspace. For unknown sources, settings or conditions use comet task . --sources --json. Use the returned Action input. Verifiers need a separate read-only session. Submit the original Action outcome, then follow the returned Run.',
+                '在待执行 Action 的 claimRequest 中填入真实稳定的会话标识和唯一领取令牌。领取成功后在任务工作区按 contextRequest 核对偏好和规则，来源、开关或条件不明时用 comet task . --sources --json 定位，再按返回的 Action 输入开展工作。Verifier 必须使用独立只读会话。提交原 Action 的结果后按返回的 Run 继续。',
               )
             : archive
               ? localized(
@@ -1449,8 +1470,12 @@ async function projectNativeSdkContinuationValue(options: {
             ref: action.ref,
             claim: action.claim,
             ...(action.reason ? { reason: action.reason } : {}),
-            ...(action.type === 'handoff'
-              ? { contextRequest: nativeSdkActionContextRequest(action, state, projectRoot) }
+            ...(action.type === 'handoff' || action.stepId === 'shape.prepare'
+              ? {
+                  contextRequest: nativeSdkActionContextRequest(action, state, projectRoot, {
+                    run,
+                  }),
+                }
               : {}),
             commandArgs: dispatchCommandArgs,
             ...{ resultRequest: nativeSdkResultRequest(run, action, state) },

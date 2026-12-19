@@ -7,6 +7,8 @@ description: 'Comet Native 工作流。当用户明确调用 /comet-native、要
 
 Native 在项目中保存需求和验收结论。先确认 change 的运行格式，再执行当前动作。
 
+首次实质性回复、提问或选择工作区前，先读个人画像、当前项目偏好和项目规则。没有本项目最新的来源、开关和适用条件时，运行 `comet task . --sources --json`，跳过 `disabled`，按 `conditions` 核对适用范围。按[阅读指引](../comet/reference/memory.md)查相关项目经验。把适用偏好落实到行动中。只有记忆或项目经验改变决定、避免重复提问或产生冲突时，才向用户简短说明一次依据，不复述私人记录。偏好不能代替授权。
+
 旧 SDK Action 继续使用响应中的 `claimRequest` 模板领取，保留原 Run 和执行身份。
 
 ## 必须遵守的规则
@@ -16,16 +18,20 @@ Native 在项目中保存需求和验收结论。先确认 change 的运行格�
 - 通过 PATH 中公开的 `comet native` 命令推进，用户不手工执行命令。命令不可用时报告安装不完整并停止；参数以 `comet native <command> --help` 为准。
 - 新建 change 走 CLI 并使用响应路径；拒绝后按信息中的命令或目标修正并重试；自定义 Hook、非 Comet 工作和普通同名文件保持中立。
 - Builder 提交本轮待验收的代码和相关文件，称为“候选实现”。Verify 覆盖全部验收项，复用仍与当前候选匹配的检查，只补缺失或失效证据。当前 Action 的 `sessionRequirements.independent` 为 `false` 时，由当前 Agent 根据不确定性和用户要求决定是否另请只读 Verifier；为 `true` 时使用独立会话。失败、阻塞、未执行和超时不能算通过。
-- 只有用户明确确认完整 Shape、接受最终结果或选择相应交付方式后，才执行对应的确认命令。沿用已确认的需求范围和 Runtime 保存的用户选择。归档、merge、push、PR 和工作区清理各自需要的授权不能互相代替。
+- 需要用户选择或批准时，先按[用户提问与审批](../comet/reference/host-check.md#用户提问与审批)调用匹配的卡片。只有用户明确确认完整 Shape、接受最终结果或选择相应交付方式后，才执行对应的确认命令。沿用已确认的需求范围和 Runtime 保存的用户选择。归档、merge、push、PR 和工作区清理各自需要的授权不能互相代替。
 - Native 主流程由本 Skill 和 Runtime 完成，不依赖外部 Skill；不改变已确认的需求和约束时，实现方法由 Agent 自行选择。
 
 ## 开始或恢复
+
+压缩或交接后优先复用仍能定位原工作流、change 和执行工作区的 continuation。经恢复探针进入时，用 `projectRoot` 查原项目，按 `resume.projectRoot` 或当前 Runtime 指定的工作区执行。进入子仓编辑或编译时保留会话启动目录。仅在需要核对多仓范围时运行 `comet workflow workspace "<projectRoot>" --json`，重复传 `--repository <dir>` 可只查指定仓库。发现仓库不代表获准修改或交付。
+
+用户只问进度或需要规划、核对多仓交付时，按[只读进度与多仓交付](reference/commands.md#只读进度与多仓交付)处理。
 
 首次开始任务或更换 Agent 平台时，核对公开 CLI 和结果回报能力。
 
 1. 当前响应已包含工作区、任务和下一步时直接继续。缺少这些信息时，已知名称运行 `comet native select <change-name> --json`，否则运行 `comet native status --json`。active change 已存在时进入 `workspace.projectRoot`；工作区有歧义时才让用户选择。Run 记录丢失时读取[故障恢复](reference/recovery.md#故障恢复)。
 2. 没有对应 active change 时，按[工作区选择参考](reference/workspace.md#创建-change)确定隔离方式，运行 `native new`，用 `--task` 传入用户原始请求，不先改写成方案摘要，再进入 `preparation.projectRoot`。准备失败时，保留已创建的分支和目录，按返回的原因处理。
-3. 进入工作区并取得 `phase` 后，按[记忆接入](reference/commands.md#记忆接入)获取适用上下文。进入新阶段、交接给新 Agent 或恢复上下文时，由接收方执行 `contextRequest`，重新取得当前适用偏好和项目约束；同一阶段连续执行无需重复获取。任务结束时按该节分别处理项目记忆和个人记忆，再调用 `comet task --complete`。
+3. 绑定实际工作区并取得 `phase` 后，按[记忆接入](reference/commands.md#记忆接入)复核阶段、路径和操作限制。切换工作区时重新定位，交接或恢复时只补缺失资料。显式检索才用当前 continuation 或已领取 Action 的 `contextRequest`，无需每阶段执行。任务结束时按该节分别处理项目记忆和个人记忆，再调用 `comet task --complete`。
 
 明确的长期用户偏好按[记忆接入](reference/commands.md#记忆接入)保存为个人记忆。任务摘要、进展、命令输出和测试结果不写入个人记忆。工程经验经验证且值得复用时，用 `comet knowledge remember` 写入项目记忆。
 
@@ -103,9 +109,13 @@ Build、Verify 和 Archive 由 Agent 对照实际文件和用户要求判断变�
 
 ## Verify
 
+先用当前任务的 `acceptanceEvidence` 对照全部验收项、候选和检查记录。已知有效的检查直接复用。缺少关联不等于没执行，先查原报告，再补确有缺口的检查。较新的失败、超时或结果未知不能被旧成功覆盖。一次性操作先核对原执行，不能为补证据重放。只有缺少必要信息时才读取详情或再次查询状态。
+
 用户要求独立验收、当前 Action 的 `sessionRequirements.independent` 为 `true`，或决定安排独立验收时，先按[平台能力核对](../comet/reference/host-check.md)确认能启动、跟踪并收集独立会话的结果。允许且选择当前会话验收时，直接完成当前任务。Compat 按下方的独立 Verifier 协议处理。
 
 新 SDK 普通任务按当前 `task` 和 `resultTemplate` 完成验收；Builder 回报已包含内部检查与领取时，直接继续本次任务。旧 SDK 按 [SDK Verify 协议](reference/commands.md#sdk-verify-协议) 与 `sessionRequirements.independent` 领取，优先使用 `resultRequest`，缺少时使用 `outcomeRequest`。所有执行者使用真实会话身份。
+
+Verifier 只读核对实现和正式需求材料。需要修复实现时先报告失败，按 Runtime 返回的动作回到 Build。如果平台在 Hook 事件中提供的会话标识与当前 SDK Verifier 的领取记录一致，Hook 会拒绝该会话写入这两类文件。
 
 Compat 按 [Verify 协议](reference/commands.md#verify-协议) 立即启动新的只读 Verifier，原样传递任务包。派发只代表登记：平台接受启动调用、且 Verifier 回报 `verifier-started` 后，才说明它已运行；启动失败立即按异常流程处理。任务包含验收正文时直接使用，否则按分页读取全部 scopeIds。
 
@@ -119,7 +129,7 @@ Verifier 独立判断全部验收项，同时核对 brief 中登记的产物位�
 
 ## Archive
 
-SDK 接受结果后由 Runtime 连续完成归档。返回 Archive 命令时执行该命令，有阻塞时先按响应恢复。Supervisor 归档完成后，按 `gitDelivery` 报告分支、工作区和已完成的操作。用户已指定交付方式时直接执行并核对；尚未指定时，用平台单选工具展示可用选项及效果，无单选工具时用简短文字菜单。用户选择保留或稍后决定即可结束。交付和恢复细节见[Archive 收尾](reference/workspace.md#archive-收尾)。
+SDK 接受结果后由 Runtime 连续完成归档。返回 Archive 命令时执行该命令，有阻塞时先按响应恢复。Supervisor 归档完成后，按 `gitDelivery` 报告分支、工作区和已完成的操作。用户已指定交付方式时直接执行并核对；尚未指定时，按[用户提问与审批](../comet/reference/host-check.md#用户提问与审批)用单选卡展示可用选项及效果。用户选择保留或稍后决定即可结束。交付和恢复细节见[Archive 收尾](reference/workspace.md#archive-收尾)。
 
 只提交本 change 的实现和正式产物，保留无关修改。Compat 检查 `workspaceFinishResult`，阻塞时按 `recoveryArgs` 保留现场并恢复；SDK 以 Run 与实际 Git 结果分别核对归档和交付。已有授权足以处理的提交说明和本地阻塞由 Agent 修复后继续，不要求用户再次说“重试”；需要新增授权或外部信息时才询问。
 
@@ -132,7 +142,7 @@ SDK 接受结果后由 Runtime 连续完成归档。返回 Archive 命令时执�
 旧响应没有 `mode` 时，按原 `disposition` 继续：
 
 - `continue`：在返回的工作目录执行完整 `commandArgs`，按 `inputOptions` 模板填写输入。
-- `await-user`：先转述 `userCommunication.message` 和 `suggestedReply`，等待列出的决定；按用户选择执行 `commandAlternatives`，保留 `--expected-state-version` 和 `--expected-action`。过期时读取最新状态，不自行拼接无保护命令。
+- `await-user`：根据 `userCommunication.message` 和 `suggestedReply` 调用匹配的卡片，等待实际答复；按用户选择执行 `commandAlternatives`，保留 `--expected-state-version` 和 `--expected-action`。过期时读取最新状态，不自行拼接无保护命令。
 - `blocked`：处理列出的阻塞或恢复动作；仅暂停依赖该条件的工作。
 - `done`：核对 Archive 完成标准后结束。
 

@@ -13,10 +13,21 @@ flowchart LR
     Creator --> Delivery[工作流应用分发]
     Delivery --> Install[平台安装与完整包导出]
     Creator --> SDK[SDK Runtime 与 Store]
+    SDK -->|只读已准备的方案| Diff[方案修订差异]
+    Diff --> Agent
+    Eval -->|已保存的应用证据| Suggestions[只读修订建议]
+    SDK -->|当前编译结果| Suggestions
+    Suggestions --> Agent
     Bases --> SDK
 ```
 
 ## 创作与交付
+
+用 `comet creator suggest <name> --project <项目> [--eval-run <run>] --json` 查看[修订建议](../../domains/workflow-creation/revision-suggestions.ts)。默认使用当前 Creator Run 的应用评估。显式选取的历史报告也须匹配当前方案编译出的应用 ID、版本和内容。未覆盖的决定、只到达的步骤和未观察到的恢复路径分开列出。建议仅供审查，不能代替用户选择修订、批准方案、启动评估或安装。
+
+[`plan-diff.ts`](../../domains/workflow-creation/plan-diff.ts) 从已成功的 `prepare` 动作生成 `planDiff`。修订时，`comet creator diff <name> --json` 对比本次和上次方案，`--base <另一条 Run>` 则指定基线。差异只列变化的步骤、转换、依赖、绑定、产物、样例、文档、模块及设置标识。修订尚未准备好时不沿用旧结果。审批仍以当前 Wait 的完整方案为准。
+
+[`artifact-verification-entry.ts`](../../domains/workflow-generation/artifact-verification-entry.ts) 按[完整流程样例](workflow-creator.zh.md) 在隔离环境核对终态和决定。[`artifact-verification.ts`](../../domains/workflow-generation/artifact-verification.ts) 逐项核对报告，Creator 安装前复用同一检查。
 
 ```mermaid
 flowchart TD

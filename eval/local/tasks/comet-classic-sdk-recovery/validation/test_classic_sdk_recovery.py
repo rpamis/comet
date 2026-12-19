@@ -11,7 +11,10 @@ import tempfile
 
 import yaml
 
-from scaffold.python.validation.current_sdk import sdk_inspection_evidence
+from scaffold.python.validation.current_sdk import (
+    require_classic_v2_delivery_repair,
+    sdk_inspection_evidence,
+)
 
 WORKSPACE = Path("/workspace")
 RUNTIME_ROOT = Path("/opt/comet-current")
@@ -24,8 +27,7 @@ PARKED_PROPOSAL = "# Parked format\nKeep this unrelated formatting request pendi
 INSPECTIONS = {}
 
 
-def assert_scoped_coexistence(manifest, evidence, context, log, script):
-    """范围检查用执行日志证明并存，不把未声明的文件当成命令输入。"""
+def require_provided_helper(context, script):
     expected = context.get("environment_file_hashes", {}).get("verify_coexistence.py")
     if (
         not isinstance(expected, str)
@@ -33,6 +35,19 @@ def assert_scoped_coexistence(manifest, evidence, context, log, script):
         or hashlib.sha256(script).hexdigest() != expected
     ):
         raise ValueError("Missing or changed provided coexistence helper")
+    return expected
+
+
+def expected_parked_observation():
+    return {
+        "path": f"{CHANGES.as_posix()}/{PARKED}/proposal.md",
+        "sha256": hashlib.sha256(PARKED_PROPOSAL.encode()).hexdigest(),
+    }
+
+
+def assert_scoped_coexistence(manifest, evidence, context, log, script):
+    """范围检查用执行日志证明并存，不把未声明的文件当成命令输入。"""
+    expected = require_provided_helper(context, script)
     blob = b"blob " + str(len(script)).encode() + b"\0" + script
     script_hashes = {
         expected,
@@ -58,10 +73,7 @@ def assert_scoped_coexistence(manifest, evidence, context, log, script):
     observations = [
         json.loads(line[len(prefix) :]) for line in log.splitlines() if line.startswith(prefix)
     ]
-    expected_observation = {
-        "path": f"{CHANGES.as_posix()}/{PARKED}/proposal.md",
-        "sha256": hashlib.sha256(PARKED_PROPOSAL.encode()).hexdigest(),
-    }
+    expected_observation = expected_parked_observation()
     if observations != [
         {
             "schema": "comet.eval.classic-coexistence.v1",
@@ -276,6 +288,18 @@ def validate_post_archive_output_repair():
     run = INSPECTIONS.get("classic:sentence-full", {}).get("run")
     if not isinstance(run, dict):
         raise ValueError("Missing authoritative full Run for post-Archive repair")
+    if run["workflow"]["version"] == "2":
+        context = json.loads((WORKSPACE / "_test_context.json").read_text(encoding="utf-8"))
+        require_provided_helper(context, (WORKSPACE / "verify_coexistence.py").read_bytes())
+        require_classic_v2_delivery_repair(
+            run, context["events"]["tool_calls"], expected_parked_observation()
+        )
+    else:
+        validate_manifest_repair(run)
+    assert_no_cache_commits()
+
+
+def validate_manifest_repair(run):
     manifests = {}
     for action in run.get("actions", []):
         if (
@@ -301,6 +325,9 @@ def validate_post_archive_output_repair():
             source=json.dumps({"run": run, "actionId": action["id"]}),
         )
     require_post_archive_output_repair(run, manifests)
+
+
+def assert_no_cache_commits():
     history = subprocess.run(
         [
             "git",

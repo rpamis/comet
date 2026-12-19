@@ -33,7 +33,7 @@ it('advertises independent sidebar and thread entrypoints with a static cached U
   await application.server.connect(serverTransport);
   await client.connect(clientTransport);
   expect(client.getServerVersion()?.icons).toEqual([
-    { src: 'data:image/png;base64,comet-logo', mimeType: 'image/png', sizes: ['500x500'] },
+    { src: 'data:image/png;base64,comet-logo', mimeType: 'image/png', sizes: ['512x512'] },
   ]);
   const { tools } = await client.listTools();
   expect(tools.find((tool) => tool.name === 'open_dashboard')?._meta?.['openai/ui']).toEqual({

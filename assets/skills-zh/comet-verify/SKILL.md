@@ -5,11 +5,13 @@ description: '验证 Classic change 并记录结果。在用户调用 /comet-ver
 
 # Comet 阶段 4：验证（Verify）
 
-首次进入阶段、交接给新 Agent 或上下文恢复后，读取并执行 [任务上下文与产物语言](../comet-classic/reference/scripts.md#任务上下文与产物语言)，优先采用当前 continuation 或已领取 Action 的 `contextRequest`；同一阶段连续执行不重复获取。
+首次进入阶段、交接给新 Agent 或上下文恢复后，读取并执行 [任务上下文与产物语言](../comet-classic/reference/scripts.md#任务上下文与产物语言)，先查适用偏好和规则，只补缺失资料。显式检索才用当前 continuation 或已领取 Action 的 `contextRequest`，无需每阶段执行。
 
 收到入口返回的 layout 后，首次接收阶段或绑定变化时执行[阶段共用入口](../comet-classic/reference/scripts.md#阶段共用入口)，复用仍有效的 [layout](../comet-classic/reference/classic-layout.md)，无需先额外运行 root show；遇编辑判断时按共用入口加载编辑后续行协议。
 
 ## SDK Run 路径
+
+Supervisor Change 按 `data.supervisor.sessionRequirements.independent` 和用户要求选择验收会话。父级 Verifier 先核对每个 Child Change 的归档与验收记录，再在实际集成候选上覆盖全部验收项和跨变更场景。提交时附上真实的 `--session`，在 `--checks` JSON 中提供 `supervisor.candidateCommit` 和 `supervisor.acceptance`。按[Supervisor 协作](../comet-classic/reference/sdk-methods.md#supervisor-change)核对实际集成与报告。仅在当前候选和环境仍适用时复用证据。父级失败沿用 Verify 返修流程，保留已集成的结果。
 
 先读取并执行[普通命令与检查](../comet/reference/platform-execution.md)。新旧 Run 均使用平台工具执行普通命令，在原 Run 提交实际检查报告；自动升级不恢复旧检查执行器。阶段准备、用户选择、任务完成和验收要求继续有效。
 

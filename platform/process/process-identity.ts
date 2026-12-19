@@ -82,6 +82,16 @@ async function inspectProcessIdentity(pid: number): Promise<string | null> {
 
 export type ProcessLiveness = 'alive' | 'dead' | 'unknown';
 
+export function isProcessGone(pid: number): boolean {
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ESRCH';
+  }
+}
+
 // The two Windows probe sources format creation time differently; a mismatch
 // between them says which probe ran, not that the pid was reused.
 const INTERCHANGEABLE_IDENTITY_SOURCES = new Set(['win32-wmic', 'win32-ps']);
@@ -103,11 +113,7 @@ export async function inspectProcessLiveness(
   identity?: string,
 ): Promise<ProcessLiveness> {
   if (!Number.isSafeInteger(pid) || pid <= 0) return 'alive';
-  try {
-    process.kill(pid, 0);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ESRCH') return 'dead';
-  }
+  if (isProcessGone(pid)) return 'dead';
   // A legacy or degraded owner without a creation identity cannot prove that
   // the currently live PID is the process that created the lock. Keep it in
   // the conservative unknown state so explicit repair can recover it safely.

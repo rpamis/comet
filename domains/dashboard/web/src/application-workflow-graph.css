@@ -1,11 +1,22 @@
 .application-workflow-graph {
+  --graph-line: color-mix(in srgb, var(--color-muted) 45%, var(--color-border));
   position: relative;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
-  gap: 62px;
-  padding: 28px 28px 18px;
-  isolation: isolate;
+  gap: 44px;
+  margin: 2px 4px 0;
+  padding: 24px 20px 16px;
   min-width: 0;
+  border: 1px solid var(--color-border-soft);
+  border-radius: 12px;
+  background-color: color-mix(in srgb, var(--color-surface-warm) 70%, var(--color-bg));
+  background-image: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--color-muted) 17%, transparent) 0.8px,
+    transparent 1px
+  );
+  background-size: 16px 16px;
 }
 .application-graph-edges {
   position: absolute;
@@ -18,13 +29,12 @@
 }
 .application-graph-edges > path {
   fill: none;
-  stroke: var(--color-border);
-  stroke-width: 1.4;
+  stroke: var(--graph-line);
+  stroke-width: 1.5;
 }
 .application-graph-edges > path.is-cycle {
   stroke: var(--color-warn);
   stroke-dasharray: 4 4;
-  opacity: 0.8;
 }
 .application-graph-edges marker path {
   fill: var(--color-muted);
@@ -33,56 +43,82 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 22px;
+  gap: 16px;
   min-width: 0;
 }
-.application-graph-layer > .any-flow-node {
-  width: 220px;
-  flex: 1 1 170px;
-  max-width: 280px;
+.application-workflow-graph .application-graph-layer > .any-flow-node {
+  flex: 1 1 168px;
+  min-width: 0;
+  max-width: 264px;
   border: 1px solid var(--color-border);
-  border-radius: 10px;
+  border-radius: 11px;
   background: var(--color-bg);
-  box-shadow: var(--shadow-card);
+  box-shadow: 0 2px 4px rgb(16 24 39 / 4%);
   padding: 0;
-  min-width: 0;
-  transition: box-shadow 120ms ease-out;
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease;
 }
-.application-graph-layer > .any-flow-node:hover {
-  box-shadow: var(--shadow-raised);
+.application-graph-layer > .any-flow-node:is(:hover, :focus-within) {
+  border-color: color-mix(in srgb, var(--color-accent) 45%, var(--color-border));
+  box-shadow: 0 3px 10px rgb(16 24 39 / 7%);
 }
 .application-graph-layer > .any-flow-node.selected {
-  border-color: color-mix(in oklab, var(--color-accent) 35%, var(--color-border));
-  background: var(--color-accent-softer);
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px var(--color-accent-soft);
 }
-.application-graph-layer .any-step-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 16px 12px;
-  align-items: flex-start;
+.application-graph-layer .any-flow-node > .any-step-row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  align-items: start;
+  padding: 12px;
+  gap: 7px 9px;
+  min-height: 100%;
   border: 0;
+  border-radius: inherit;
   background: none;
-  border-radius: 8px;
-  box-shadow: none;
 }
-.application-graph-layer .any-step-copy {
-  flex: 1 1 calc(100% - 30px);
-  min-width: 0;
+.application-graph-layer .any-flow-node > .any-step-row:has(+ .any-flow-activations) {
+  min-height: 0;
 }
-.application-graph-layer .any-step-copy b {
+.application-node-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: var(--color-surface-warm);
+  color: var(--color-fg-2);
+  font-size: 16px;
+}
+.any-flow-node:is([data-status='succeeded'], [data-status='completed'], [data-status='resolved'])
+  .application-node-icon {
+  color: var(--color-success);
+  background: var(--color-ok-soft);
+}
+.any-flow-node:is([data-status='waiting'], [data-status='evidence']) .application-node-icon {
+  color: var(--color-warn);
+  background: var(--color-warn-soft);
+}
+.any-flow-node:is([data-status='failed'], [data-status='rejected']) .application-node-icon {
+  color: var(--color-danger);
+  background: var(--color-danger-soft);
+}
+.any-flow-node:is([data-status='running'], [data-status='child']) .application-node-icon {
+  color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+.application-graph-layer .any-flow-node .any-step-copy b {
   font-size: 14px;
-  line-height: 1.5;
+  font-weight: 600;
 }
-.application-graph-layer .any-step-copy small {
-  line-height: 1.5;
-  font-size: 13px;
-}
-.application-graph-layer .any-flow-tags {
-  margin-left: 22px;
-  flex-wrap: wrap;
+.application-graph-layer .any-flow-node .any-flow-tags {
+  grid-column: 2;
+  gap: 6px;
+  margin: 0;
+  align-items: center;
   justify-content: flex-start;
-  max-width: calc(100% - 22px);
+  max-width: 100%;
 }
 .application-graph-layer .any-flow-activations {
   padding: 0 10px 10px;
@@ -91,17 +127,18 @@
   font-size: 13px;
   color: var(--color-muted);
   line-height: 1.6;
-  margin-top: -32px;
+  margin: -20px 0 0;
+  text-align: center;
 }
-@media (max-width: 760px) {
+@container run (max-width: 38em) {
   .application-workflow-graph {
-    padding: 24px 18px 16px;
-    gap: 42px;
+    padding: 18px 16px 14px;
+    gap: 32px;
   }
   .application-graph-layer {
-    gap: 16px;
+    gap: 12px;
   }
-  .application-graph-layer > .any-flow-node {
+  .application-workflow-graph .application-graph-layer > .any-flow-node {
     max-width: 100%;
     flex-basis: 100%;
   }

@@ -373,6 +373,7 @@ export function projectNativeSupervisorTask(
     contextRequest: nativeTaskContextRequest({
       name: task.child,
       phase: task.role === 'verifier' ? 'verify' : 'build',
+      operation: task.role === 'verifier' ? 'verify' : 'edit',
       language: 'en',
       projectRoot: task.projectRoot,
     }),

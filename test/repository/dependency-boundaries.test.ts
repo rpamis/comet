@@ -50,6 +50,9 @@ describe('resolved dependency boundaries', () => {
     ['minimatch', '11.0.10'],
     ['cross-spawn', '7.1.0'],
     ['dompurify', '3.5.0'],
+    ['vite', '8.2.6'],
+    ['tar', '8.0.2'],
+    ['semver', '7.8.6'],
   ])('excludes vulnerable %s versions from both Node lockfiles', (name, minimum) => {
     const npm = JSON.parse(readRepositoryFile('package-lock.json')) as {
       packages: Record<string, { version?: string }>;
@@ -57,20 +60,21 @@ describe('resolved dependency boundaries', () => {
     const pnpm = parseYaml(readRepositoryFile('pnpm-lock.yaml')) as {
       packages: Record<string, unknown>;
     };
-    expectPatchedVersions(
-      Object.entries(npm.packages)
-        .filter(
-          ([path]) => path === `node_modules/${name}` || path.endsWith(`/node_modules/${name}`),
-        )
-        .map(([, entry]) => entry.version!),
-      minimum,
-    );
-    expectPatchedVersions(
-      Object.keys(pnpm.packages)
-        .filter((key) => key.startsWith(`${name}@`))
-        .map((key) => key.slice(name.length + 1)),
-      minimum,
-    );
+    // The semver advisory applies only to the 7.x line.
+    const affectedLine = (version: string) => name !== 'semver' || version.startsWith('7.');
+    const npmVersions = Object.entries(npm.packages)
+      .filter(([path]) => path === `node_modules/${name}` || path.endsWith(`/node_modules/${name}`))
+      .map(([, entry]) => entry.version!);
+    const pnpmVersions = Object.keys(pnpm.packages)
+      .filter((key) => key.startsWith(`${name}@`))
+      .map((key) => key.slice(name.length + 1));
+    for (const versions of [npmVersions, pnpmVersions]) {
+      expectPatchedVersions(versions.filter(affectedLine), minimum);
+      if (name === 'vite') {
+        const minor83 = versions.filter((version) => version.startsWith('8.3.'));
+        if (minor83.length) expectPatchedVersions(minor83, '8.3.7');
+      }
+    }
   });
 
   it.each([

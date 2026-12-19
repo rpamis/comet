@@ -36,7 +36,7 @@ import {
 import { configuredHookWritePath } from '../workflow-contract/hook-write-policy.js';
 import type { CometHookDecision, CometHookRequest } from './hook-types.js';
 import type { CometWorkflow } from './types.js';
-import { collectCometHookContext, collectCometPluginContext } from './plugin-context.js';
+import type { collectCometPluginContext } from './plugin-context.js';
 import { readSelectedWorkflowApplication } from '../workflow-application/application.js';
 
 export interface ActiveHookChange {
@@ -90,7 +90,6 @@ const DEFAULT_DEPENDENCIES: HookRouterDependencies = {
   getClassic: resolveActiveClassicHookChange,
   inspectNative: inspectNativeHookGuard,
   inspectClassic: inspectClassicHookGuard,
-  collectContext: collectCometHookContext,
 };
 
 function enabledWorkflows(
@@ -427,14 +426,13 @@ export async function inspectCometHook(
   dependencies: HookRouterDependencies = DEFAULT_DEPENDENCIES,
 ): Promise<CometHookDecision> {
   if (request.intent === 'context') {
+    if (!dependencies.collectContext)
+      return { allowed: true, reason: 'No automatic context retrieval' };
     try {
-      const [context] = await (dependencies.collectContext ?? collectCometHookContext)(
-        projectRoot,
-        {
-          task: request.task?.trim() || 'Current agent task',
-          ...(request.sessionId === undefined ? {} : { sessionId: request.sessionId }),
-        },
-      );
+      const [context] = await dependencies.collectContext(projectRoot, {
+        task: request.task?.trim() || 'Current agent task',
+        ...(request.sessionId === undefined ? {} : { sessionId: request.sessionId }),
+      });
       return context?.text
         ? { allowed: true, reason: 'Comet context selected', context: context.text }
         : { allowed: true, reason: 'No matching Comet context' };

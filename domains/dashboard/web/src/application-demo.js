@@ -182,7 +182,9 @@ function additionalWorkflowDetail(summary) {
       index + 1,
       summary.status === 'failed' && index === observed.length - 1
         ? { error: '检测到不符合项目要求的依赖，等待修复后重试' }
-        : {},
+        : type === 'ask_user'
+          ? { proposal: { ...(!completed && { version: '0.5.0' }), summary: summary.goal } }
+          : {},
     ),
   );
   const steps = Object.fromEntries(
@@ -304,6 +306,24 @@ function detail(summary) {
     ...summary,
     readAt: new Date().toISOString(),
     sequence: 15,
+    ...(summary.kind === 'creator' && summary.status !== 'delivered'
+      ? {
+          revisionPreview: {
+            readOnly: true,
+            status: 'missing',
+            reviseAt: 'confirm-plan',
+            suggestions: [],
+            findings: [],
+            planDiff: {
+              base: { actionId: 'prepare-1' },
+              current: { actionId: 'prepare-2' },
+              changes: {
+                steps: { added: ['independent-review'], changed: ['interview'], removed: [] },
+              },
+            },
+          },
+        }
+      : {}),
     workflow: definition?.workflow
       ? { id: definition.workflow.id, version: definition.workflow.version }
       : { id: summary.kind === 'creator' ? 'comet-creator' : 'demo', version: '1' },

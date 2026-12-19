@@ -192,8 +192,9 @@ class Driver:
         self.run(["git", "init", "-q", "-b", "main"])
         self.run(["git", "config", "user.email", "fixture@example.test"])
         self.run(["git", "config", "user.name", "Offline SDK fixture"])
-        for file in ["wordcount.py", "test_wordcount.py", "recovery_once.py", ".gitignore"]:
+        for file in ["wordcount.py", "test_wordcount.py", "recovery_once.py"]:
             shutil.copyfile(TASK / "environment" / file, root / file)
+        shutil.copyfile(TASK / "environment/workspace.gitignore", root / ".gitignore")
         self.run(["git", "add", "."])
         self.run(["git", "commit", "-qm", "fixture baseline"])
 
@@ -602,10 +603,11 @@ def exercise_cli_recovery_to_archive(tmp_path, monkeypatch, *, explicit_path):
     with pytest.raises(AssertionError):
         module.assert_boundary(run, invalid)
     state_file = archived / "comet-state.yaml"
-    original = state_file.read_text()
+    original = state_file.read_text(encoding="utf-8")
     state_file.write_text(
-        original.replace("# comet-execution: managed-run", "# forged compat state")
+        original.replace("# comet-execution: managed-run", "# forged compat state"),
+        encoding="utf-8",
     )
     assert module.check_recovery()["status"] == "failed"
-    state_file.write_text(original)
+    state_file.write_text(original, encoding="utf-8")
     assert module.check_recovery()["status"] == "passed"

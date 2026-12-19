@@ -1,5 +1,10 @@
 import path from 'node:path';
-import { buildNodeHookCommand, readNodeHookArguments } from '../process/hook-command.js';
+import {
+  buildRouterHookCommand,
+  buildRouterHookArguments,
+  replacesAbsoluteProjectHook,
+  readNodeHookArguments,
+} from '../process/hook-command.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, readFile } from 'node:fs/promises';
 import { promises as fs, type Stats } from 'node:fs';
@@ -432,12 +437,10 @@ async function planIntegration(
     const invocationArgs = [routerPath, '--platform', platformId];
     if (options.scope === 'project')
       invocationArgs.push('--project-root', path.resolve(options.projectRoot));
-    // 使用编码后的参数，避免宿主的 shell 把路径中的字符当作命令执行。
-    const command = platformId === 'claude' ? 'node' : buildNodeHookCommand(invocationArgs);
+    const command = platformId === 'claude' ? 'node' : buildRouterHookCommand(invocationArgs);
+    const args = platformId === 'claude' ? buildRouterHookArguments(invocationArgs) : undefined;
     const handler: Record<string, unknown> =
-      platformId === 'claude'
-        ? { type: 'command', command, args: invocationArgs }
-        : { type: 'command', command };
+      platformId === 'claude' ? { type: 'command', command, args } : { type: 'command', command };
     const legacyQuote = (value: string): string =>
       `"${value.replaceAll('\\', '/').replaceAll('"', '\\"')}"`;
     const legacyCommand = `node ${legacyQuote(routerPath)} --platform ${legacyQuote(platformId)}${options.scope === 'project' ? ` --project-root ${legacyQuote(path.resolve(options.projectRoot))}` : ''}`;
@@ -463,7 +466,13 @@ async function planIntegration(
         const preservedHandlers: unknown[] = [];
         for (const entry of group.hooks) {
           const entryObject = object(entry, 'Hook handler');
-          if (platformId !== 'claude' && entryObject.command === legacyCommand) {
+          if (
+            (platformId !== 'claude' && entryObject.command === legacyCommand) ||
+            replacesAbsoluteProjectHook(
+              { command, args },
+              { command: entryObject.command, args: entryObject.args },
+            )
+          ) {
             if (group.matcher !== matcher && group.matcher !== 'Write|Edit')
               throw new Error('Legacy shared Comet Hook matcher differs from preview');
             legacyMatches++;
@@ -474,8 +483,7 @@ async function planIntegration(
           const encodedArguments = readNodeHookArguments(entryObject.command) ?? [];
           if (
             entryObject.command === command &&
-            (platformId !== 'claude' ||
-              JSON.stringify(argumentsList) === JSON.stringify(invocationArgs))
+            (platformId !== 'claude' || JSON.stringify(argumentsList) === JSON.stringify(args))
           )
             matches.push({ group, index });
           else if (

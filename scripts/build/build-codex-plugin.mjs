@@ -98,7 +98,7 @@ export async function buildCodexPlugin({ outputRoot, language = 'zh' } = {}) {
     path.join(pluginRoot, 'hooks/hooks.json'),
   );
   await copyFile(
-    resolveRepositoryPath(layout.codexPlugin.icon),
+    resolveRepositoryPath('domains/dashboard/web/public/favicon.png'),
     path.join(pluginRoot, 'assets/icon.png'),
   );
   await copyFile(

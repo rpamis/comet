@@ -1,4 +1,6 @@
 import path from 'path';
+import { readFile } from 'node:fs/promises';
+import { atomicWriteContainedBytes } from '../workflow-contract/contained-atomic-write.js';
 
 import { copyFile, fileExists } from '../../platform/fs/file-system.js';
 import { getPlatformSkillsDir, type Platform } from '../../platform/install/platforms.js';
@@ -62,6 +64,22 @@ export async function copyHookRouterRuntime(
   )) {
     await copyFile(source, destination);
   }
+}
+
+/** 恢复时仅补缺失的文件。先确认安装包具备所需资源，再向当前项目写入。 */
+export async function restoreMissingHookRuntime(projectRoot: string, platform: Platform) {
+  const files = hookRouterRuntimePaths(projectRoot, platform, 'project');
+  const targets = await resolveProjectHookDestinations(
+    projectRoot,
+    files.map((f) => f.destination),
+  );
+  const missing = [];
+  for (const [index, target] of targets.entries()) {
+    if (!(await fileExists(target)))
+      missing.push({ target, bytes: await readFile(files[index].source) });
+  }
+  for (const { target, bytes } of missing)
+    await atomicWriteContainedBytes(target, bytes, { containedRoot: projectRoot, exclusive: true });
 }
 
 export interface ProjectHookProjectionFailure {

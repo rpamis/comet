@@ -21,6 +21,7 @@ import {
   createNativePortableState,
   parseNativePortableState,
   parseNativeReportedChecks,
+  parseNativeVerificationTiming,
   readNativePortableState,
 } from './native-portable-state.js';
 import { toNativePortableText } from './native-portable-text.js';
@@ -78,6 +79,7 @@ interface NativeSupervisorChildArchiveBinding {
     durationMs: number;
   }>;
   reportedChecks?: NativeBuilderCheckSummary[];
+  timing?: ReturnType<typeof parseNativeVerificationTiming>;
   childChecksCompletedAt: string;
   integrationChecksCompletedAt: string;
   scopedAcceptance: Array<{ id: string; source: string; text: string }>;
@@ -217,6 +219,7 @@ async function childArchiveBinding(
     risks?: unknown;
     acceptance?: Array<{ id?: unknown; result?: unknown; reason?: unknown }>;
     checks?: unknown;
+    timing?: unknown;
   };
   const builder = succeededChildAction(
     run,
@@ -335,7 +338,10 @@ async function childArchiveBinding(
     childChecks: childCheckRows,
     ...(legacyVerifier
       ? {}
-      : { reportedChecks: parseNativeReportedChecks(verifierEvidence.checks ?? []) }),
+      : {
+          reportedChecks: parseNativeReportedChecks(verifierEvidence.checks ?? []),
+          timing: parseNativeVerificationTiming(verifierEvidence.timing),
+        }),
     childChecksCompletedAt: childChecksOutput?.completedAt ?? integrationCompletedAt,
     integrationChecksCompletedAt: integrationCompletedAt,
     scopedAcceptance,
@@ -554,6 +560,7 @@ function buildChildArchiveState(binding: NativeSupervisorChildArchiveBinding): N
           : 'skill-coordinated',
       verdict: 'pass',
       ...(binding.reportedChecks ? { reported_checks: binding.reportedChecks } : {}),
+      ...(binding.timing ? { timing: binding.timing } : {}),
       checks: binding.childChecks.map((check) => ({
         id: check.id,
         name: toNativePortableText(check.name),

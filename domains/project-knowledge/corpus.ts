@@ -6,6 +6,7 @@ import { parse } from 'yaml';
 import { DEFAULT_WORKFLOW_KNOWLEDGE_LOCAL_CONFIG } from '../workflow-contract/project-config.js';
 import { readWorkflowProjectConfig } from '../workflow-contract/project-config-reader.js';
 import {
+  inspectProtectedProjectPath,
   protectedProjectFileExists,
   readProtectedProjectFile,
 } from '../workflow-contract/protected-project-path.js';
@@ -209,8 +210,40 @@ async function discoverCustomMarkdown(
   return documents;
 }
 
-function classicRoot(projectRoot: string, layout: 'legacy' | 'docs'): string {
-  return path.join(projectRoot, layout === 'docs' ? 'docs' : '', 'openspec');
+/** Both the file-reading guide and corpus discovery use the configured workflow layout. */
+export function projectKnowledgeSources(config: WorkflowProjectConfig | null) {
+  const workflows = config?.workflows ?? [config?.default_workflow];
+  const roots: { workflow: 'native' | 'classic'; specs: string; archive: string }[] = [];
+  if (config?.native && workflows.includes('native')) {
+    const base = path.posix.join(config.native.artifact_root, 'comet');
+    roots.push({ workflow: 'native', specs: base + '/specs', archive: base + '/archive' });
+  }
+  if (config?.classic && workflows.includes('classic')) {
+    const base = config.classic.artifact_layout === 'docs' ? 'docs/openspec' : 'openspec';
+    roots.push({ workflow: 'classic', specs: base + '/specs', archive: base + '/changes/archive' });
+  }
+  const include =
+    config?.knowledge?.provider === 'local' ? (config.knowledge.local?.include ?? []) : [];
+  return { roots, include };
+}
+
+/** Check literal files or the fixed prefix of a glob without traversing the project. */
+export async function readableKnowledgeIncludes(projectRoot: string, patterns: readonly string[]) {
+  const readable = await Promise.all(
+    patterns.map(async (pattern) => {
+      const glob = /[*?]/u.test(pattern);
+      const relative = glob
+        ? relativeSource(projectRoot, customCorpusRoot(projectRoot, pattern))
+        : pattern;
+      if (!relative) return true;
+      const result = await inspectProtectedProjectPath(projectRoot, relative, {
+        label: relative,
+        expected: glob ? 'directory' : 'file',
+      }).catch(() => null);
+      return result?.exists;
+    }),
+  );
+  return patterns.filter((_, index) => readable[index]);
 }
 
 function archiveDateFromPath(file: string): string | undefined {
@@ -363,16 +396,16 @@ export async function discoverProjectKnowledgeCorpusSnapshot(
   };
   const maxFileBytes = localLimits.maxFileMb * BYTES_PER_MB;
   const maxTotalBytes = localLimits.maxTotalMb * BYTES_PER_MB;
-  const enabledWorkflows = new Set(config.workflows ?? [config.default_workflow]);
+  const { roots, include } = projectKnowledgeSources(config);
   const documents: ProjectKnowledgeDocument[] = [];
   const historicalRoots: Array<() => Promise<ProjectKnowledgeDocument[]>> = [];
-  if (config.native && enabledWorkflows.has('native')) {
-    const nativeRoot = path.join(projectRoot, config.native.artifact_root, 'comet');
+  for (const { workflow, specs, archive } of roots) {
+    const archiveRoot = path.join(projectRoot, archive);
     documents.push(
       ...(await walkMarkdown(
-        path.join(nativeRoot, 'specs'),
+        path.join(projectRoot, specs),
         projectRoot,
-        'native-spec',
+        `${workflow}-spec`,
         undefined,
         options.reportDiagnostic,
         budget,
@@ -380,50 +413,22 @@ export async function discoverProjectKnowledgeCorpusSnapshot(
     );
     historicalRoots.push(() =>
       walkMarkdown(
-        path.join(nativeRoot, 'archive'),
+        archiveRoot,
         projectRoot,
-        'native-archive',
+        `${workflow}-archive`,
         undefined,
         options.reportDiagnostic,
         budget,
       ),
     );
+    if (workflow === 'classic')
+      historicalRoots.push(() =>
+        discoverSuperpowers(projectRoot, archiveRoot, options.reportDiagnostic, budget),
+      );
   }
-  if (config.classic && enabledWorkflows.has('classic')) {
-    const root = classicRoot(projectRoot, config.classic.artifact_layout ?? 'legacy');
-    const archiveRoot = path.join(root, 'changes', 'archive');
+  if (include.length) {
     documents.push(
-      ...(await walkMarkdown(
-        path.join(root, 'specs'),
-        projectRoot,
-        'classic-spec',
-        undefined,
-        options.reportDiagnostic,
-        budget,
-      )),
-    );
-    historicalRoots.push(() =>
-      walkMarkdown(
-        path.join(archiveRoot),
-        projectRoot,
-        'classic-archive',
-        undefined,
-        options.reportDiagnostic,
-        budget,
-      ),
-    );
-    historicalRoots.push(() =>
-      discoverSuperpowers(projectRoot, archiveRoot, options.reportDiagnostic, budget),
-    );
-  }
-  if (config.knowledge?.provider === 'local' && config.knowledge.local?.include.length) {
-    documents.push(
-      ...(await discoverCustomMarkdown(
-        projectRoot,
-        config.knowledge.local.include,
-        options.reportDiagnostic,
-        budget,
-      )),
+      ...(await discoverCustomMarkdown(projectRoot, include, options.reportDiagnostic, budget)),
     );
   }
   for (const discover of historicalRoots) {

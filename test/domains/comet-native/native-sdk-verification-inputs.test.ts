@@ -1,4 +1,5 @@
 import '../../helpers/isolated-agent-home.js';
+import { expandCompactOutput } from '../../helpers/expand-compact-output.js';
 import { projectNativeSdkContinuation } from '../../../domains/comet-native/native-sdk-continuation.js';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { promises as fs } from 'node:fs';
@@ -50,6 +51,9 @@ type Report = {
   note: string;
   acceptanceIds?: string[];
   reason?: string;
+  usage?: 'new' | 'reused' | 'rerun' | 'invalidated';
+  buildCheckIndex?: number;
+  scope?: 'in-scope' | 'out-of-scope';
 };
 const roots: string[] = [];
 afterEach(async () => {
@@ -293,6 +297,7 @@ async function verify(
   verdict: 'pass' | 'fail' = 'pass',
   checks: Report[] = f.observations as Report[],
   receipt = 'verifier-final',
+  timing?: { checksMs?: number; waitingMs?: number; verificationMs?: number },
 ) {
   const state = run.state as NativePortableState,
     session = run.actions.at(-1)!.claim?.sessionId ?? 'verifier-session';
@@ -303,13 +308,19 @@ async function verify(
     {
       candidateId: state.builder_handoff!.candidate_id,
       verifierExecutionRef: session,
-      checks: checks.map(({ name, result, note, acceptanceIds, reason }) => ({
-        name,
-        result,
-        note,
-        ...(acceptanceIds ? { acceptanceIds } : {}),
-        ...(reason ? { reason } : {}),
-      })),
+      ...(timing ? { timing } : {}),
+      checks: checks.map(
+        ({ name, result, note, acceptanceIds, reason, usage, buildCheckIndex, scope }) => ({
+          name,
+          result,
+          note,
+          ...(acceptanceIds ? { acceptanceIds } : {}),
+          ...(reason ? { reason } : {}),
+          ...(usage ? { usage } : {}),
+          ...(scope ? { scope } : {}),
+          ...(buildCheckIndex !== undefined ? { buildCheckIndex } : {}),
+        }),
+      ),
       response: {
         kind: 'final-result',
         result: {
@@ -381,6 +392,12 @@ it('shows current acceptance evidence to the independent Native Verifier and on 
   const expected = {
     runId: f.run.runId,
     candidateId: (f.run.state as NativePortableState).builder_handoff!.candidate_id,
+    review: {
+      linkedAcceptanceIds: ['A1'],
+      needsAttentionIds: [],
+      missingEvidenceIds: [],
+      unlinkedChecks: 0,
+    },
     child: null,
     items: [
       {
@@ -408,11 +425,187 @@ it('shows current acceptance evidence to the independent Native Verifier and on 
   expect(JSON.parse(fromBundle).data.acceptanceEvidence).toMatchObject(expected);
 });
 
+it('keeps a real compact Verify handoff lossless and reuses the submitted check list without another claim', async () => {
+  const checks = Array.from({ length: 12 }, (_, index) => ({
+    name: 'Check ' + index,
+    result: 'passed',
+    note: 'Read value.ts and checked the selected export in the working directory. ' + index,
+    acceptanceIds: ['A1'],
+  }));
+  const f = await candidate({ builderOverrides: { checks } });
+  const action = f.run.actions.find((a) => a.stepId === 'verify.verifier')!;
+  const args = [
+    'next',
+    f.run.runId,
+    '--action',
+    action.id,
+    '--session',
+    'compact-verifier',
+    '--project-root',
+    f.root,
+    '--json',
+  ];
+  const first = await runNativeCli(args);
+  const before = await f.runtime.inspect(f.run.runId);
+  const bundle = path.join(
+    process.env.COMET_TEST_PACKAGE_ROOT ?? fileURLToPath(new URL('../../../', import.meta.url)),
+    'assets/skills/comet-native/scripts/comet-native-next.mjs',
+  );
+  const snapshot = (flags: string[]) =>
+    execFileSync(process.execPath, [bundle, ...args.slice(1), ...flags], { encoding: 'utf8' });
+  const full = snapshot([]);
+  const compact = snapshot(['--compact']);
+  const result = JSON.parse(compact);
+  expect(expandCompactOutput(result)).toEqual(JSON.parse(full));
+  expect(result.data.resultTemplate).toEqual(JSON.parse(first.stdout).data.resultTemplate);
+  expect(result.data.resultTemplate.output.checks).toHaveLength(12);
+  expect(result.outputView.references['/data/task/checks']).toBe(
+    '/data/resultTemplate/output/checks',
+  );
+  expect(JSON.parse(full).data.task.checks).toEqual(result.data.resultTemplate.output.checks);
+  expect(result.data.task.acceptanceEvidence.review).toEqual(
+    JSON.parse(full).data.task.acceptanceEvidence.review,
+  );
+  expect(Buffer.byteLength(compact)).toBeLessThan(Buffer.byteLength(full));
+  expect((await f.runtime.inspect(f.run.runId)).revision).toBe(before.revision);
+});
+
+function inspectVerification(project: string, runId: string, asJson = false) {
+  const cli = path.join(
+    process.env.COMET_TEST_PACKAGE_ROOT ?? fileURLToPath(new URL('../../../', import.meta.url)),
+    'bin/comet.js',
+  );
+  return execFileSync(
+    process.execPath,
+    [
+      cli,
+      'runtime',
+      'inspect',
+      runId,
+      '--application',
+      'native',
+      '--project-root',
+      project,
+      ...(asJson ? ['--json'] : []),
+    ],
+    { encoding: 'utf8', windowsHide: true },
+  );
+}
+
+it('separates explicit verification usage from equal names and retains wall-clock observations', async () => {
+  const f = await candidate();
+  const original = f.observations[0]!;
+  const checks: Report[] = [
+    { ...original, usage: 'reused', buildCheckIndex: 0 },
+    {
+      ...original,
+      usage: 'rerun',
+      reason: 'Recheck after environment change.',
+      buildCheckIndex: 0,
+    },
+    { ...original, name: 'CLI smoke', usage: 'new', reason: 'Observe the entry point.' },
+    { ...original },
+  ];
+  const run = await verify(f, f.run, 'pass', checks, 'reported-usage', {
+    checksMs: 120,
+    waitingMs: 30,
+    verificationMs: 200,
+  });
+  await refreshNativeSdkVerificationReport(f.root, run);
+  const response = await runNativeCli(['status', f.run.runId, '--project-root', f.root, '--json']);
+  const activity = JSON.parse(response.stdout).data.acceptanceEvidence.activity;
+  expect(activity).toMatchObject({
+    counts: { reused: 1, rerun: 1, new: 1, unknown: 1, invalidated: 0 },
+    timing: { checksMs: 120, waitingMs: 30, verificationMs: 200 },
+  });
+  expect(activity.checks[1]).toMatchObject({
+    buildCheckIndex: 0,
+    reason: 'Recheck after environment change.',
+  });
+  const report = await fs.readFile(path.join(f.changeDir, 'verification.md'), 'utf8');
+  expect(report).toContain('200 ms');
+  expect(report).toContain('120 ms');
+  expect(JSON.parse(inspectVerification(f.root, run.runId, true)).activity).toEqual(activity);
+  expect(inspectVerification(f.root, run.runId)).toContain('Recheck after environment change.');
+});
+
+it('rejects mismatched reuse and preserves out-of-scope failures without authorizing repair', async () => {
+  const f = await candidate();
+  const original = f.observations[0]!;
+  await expect(
+    verify(
+      f,
+      f.run,
+      'pass',
+      [{ ...original, usage: 'reused', buildCheckIndex: 99 }],
+      'bad-reference',
+    ),
+  ).rejects.toThrow(/buildCheckIndex|reused/u);
+  const claimed = await f.runtime.inspect(f.run.runId);
+  await expect(
+    verify(
+      f,
+      claimed,
+      'pass',
+      [{ ...original, usage: 'reused', buildCheckIndex: 0, note: 'different evidence' }],
+      'wrong-evidence',
+    ),
+  ).rejects.toThrow(/reused/u);
+  const reuse: Report = { ...original, usage: 'reused', buildCheckIndex: 0 };
+  await expect(
+    verify(f, await f.runtime.inspect(f.run.runId), 'pass', [reuse, reuse], 'duplicate-reuse'),
+  ).rejects.toThrow(/once/u);
+  await expect(
+    verify(
+      f,
+      await f.runtime.inspect(f.run.runId),
+      'pass',
+      [{ ...reuse, usage: 'invalidated' }],
+      'invalidated-pass',
+    ),
+  ).rejects.toThrow(/invalidated/u);
+  await expect(
+    verify(f, await f.runtime.inspect(f.run.runId), 'pass', [], 'bad-clock', {
+      verificationMs: 1,
+      checksMs: 2,
+    }),
+  ).rejects.toThrow(/timing/u);
+  const result = await verify(
+    f,
+    await f.runtime.inspect(f.run.runId),
+    'fail',
+    [
+      {
+        ...original,
+        usage: 'new',
+        scope: 'out-of-scope',
+        reason: 'Separate check.',
+        result: 'failed',
+      },
+    ],
+    'outside',
+  );
+  const after = await runNativeCli(['status', result.runId, '--project-root', f.root, '--json']);
+  const evidence = JSON.parse(after.stdout).data.acceptanceEvidence;
+  expect(evidence.activity).toBeUndefined();
+  const text = inspectVerification(f.root, result.runId);
+  expect(text).toContain('Previous candidate only');
+  expect(text).toContain('out-of-scope');
+  expect(text).toContain('Verification unknown');
+  expect(evidence.previousCandidate.activity).toMatchObject({
+    outsideScope: 1,
+    timing: { checksMs: null, waitingMs: null, verificationMs: null },
+  });
+});
+
 it('keeps unlinked historical reports visible and renders why a Verifier repeated a check', async () => {
   const f = await candidate({ omitBuilderReview: true });
   const before = await runNativeCli(['status', f.run.runId, '--project-root', f.root, '--json']);
   expect(JSON.parse(before.stdout).data).toMatchObject({
-    acceptanceEvidence: { items: [{ id: 'A1', gap: 'no-linked-evidence', checks: [] }] },
+    acceptanceEvidence: {
+      review: { linkedAcceptanceIds: [], missingEvidenceIds: ['A1'], unlinkedChecks: 1 },
+      items: [{ id: 'A1', gap: 'no-linked-evidence', checks: [] }],
+    },
   });
   const run = await verify(f, f.run, 'pass', [
     {
@@ -472,12 +665,38 @@ it('does not carry old evidence into a repaired candidate or turn unchecked resu
       items: [{ id: 'A1', result: 'failed', reason: expect.any(String) }],
     },
   });
+  expect(JSON.parse(building.stdout).data.acceptanceEvidence).not.toHaveProperty('review');
   await builder(f, failed, [], 'successor-candidate');
   const successor = await runNativeCli(['status', f.run.runId, '--project-root', f.root, '--json']);
   const evidence = JSON.parse(successor.stdout).data.acceptanceEvidence;
   expect(evidence.candidateId).not.toBe(originalId);
   expect(evidence.items).toMatchObject([{ id: 'A1', result: 'pending', checks: [] }]);
   expect(evidence).not.toHaveProperty('previousCandidate');
+  expect(evidence.review.needsAttentionIds).toEqual([]);
+});
+
+it('flags mixed check results for the current Verifier without recommending replay or passing a criterion', async () => {
+  const checks = (['passed', 'unknown', 'timeout', 'not-run', 'failed'] as const).map((result) => ({
+    name: 'Targeted check',
+    result,
+    acceptanceIds: ['A1'],
+    note: 'Actual recorded outcome: ' + result,
+  }));
+  const f = await candidate({ builderOverrides: { checks } });
+  const before = await f.runtime.inspect(f.run.runId);
+  const status = await runNativeCli(['status', f.run.runId, '--project-root', f.root, '--json']);
+  const evidence = JSON.parse(status.stdout).data.acceptanceEvidence;
+  expect(evidence.review).toEqual({
+    linkedAcceptanceIds: ['A1'],
+    needsAttentionIds: ['A1'],
+    missingEvidenceIds: [],
+    unlinkedChecks: 0,
+  });
+  expect(evidence.items[0].result).toBe('pending');
+  expect(evidence.items[0].checks.map((check: Report) => check.result)).toEqual(
+    checks.map((check) => check.result),
+  );
+  expect(await f.runtime.inspect(f.run.runId)).toEqual(before);
 });
 async function archive(f: Fixture, run: WorkflowRun) {
   if (run.waits.at(-1)?.status === 'pending') run = await approve(f, run);

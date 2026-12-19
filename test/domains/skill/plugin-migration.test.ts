@@ -5,7 +5,11 @@ import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { parse } from 'smol-toml';
 import { migratePluginInstallation } from '../../../domains/skill/plugin-migration.js';
-import { buildNodeHookCommand } from '../../../platform/process/hook-command.js';
+import { restorePluginInstallation } from '../../../domains/skill/plugin-restore.js';
+import {
+  buildNodeHookCommand,
+  buildRouterHookCommand,
+} from '../../../platform/process/hook-command.js';
 import { buildPluginIntegration } from '../../../scripts/build/build-plugin-integration.mjs';
 
 let root: string;
@@ -114,6 +118,36 @@ it('preserves edited Comet definitions, explicit Codex choices and linked platfo
   );
   expect((await migratePluginInstallation(options('dsh', true))).changed).toEqual([]);
   expect(await fs.readFile(path.join(outside, 'skills/comet/SKILL.md'), 'utf8')).toBe(definition);
+});
+
+it('migrates only the exact portable Codex Router after plugin execution', async () => {
+  const command = buildRouterHookCommand([
+    path.join(project, '.agents/skills/comet/scripts/comet-hook-router.mjs'),
+    '--platform',
+    'codex',
+    '--project-root',
+    project,
+  ]);
+  const file = path.join(project, '.codex/hooks.json');
+  const custom = { type: 'command', command: command + '; echo user' };
+  const original = JSON.stringify({
+    hooks: { PreToolUse: [{ matcher: 'Write', hooks: [{ type: 'command', command }, custom] }] },
+  });
+  await put(file, original);
+  await migratePluginInstallation(options('codex'));
+  expect(await fs.readFile(file, 'utf8')).toBe(original);
+  await migratePluginInstallation(options('codex', true));
+  const migrated = JSON.parse(await fs.readFile(file, 'utf8'));
+  expect(migrated.hooks.PreToolUse[0].hooks).toEqual([custom]);
+  const added = { type: 'command', command: 'node another-hook.js' };
+  migrated.hooks.PreToolUse[0].hooks.push(added);
+  await put(file, JSON.stringify(migrated));
+  await restorePluginInstallation(options('codex'));
+  expect(JSON.parse(await fs.readFile(file, 'utf8')).hooks.PreToolUse[0].hooks).toEqual([
+    { type: 'command', command },
+    custom,
+    added,
+  ]);
 });
 
 it('migrates only owned hook entries and DSH rule blocks after hook execution with backups', async () => {

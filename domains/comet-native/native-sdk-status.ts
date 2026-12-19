@@ -14,6 +14,7 @@ import {
 } from './native-sdk-acceptance-evidence.js';
 import { inspectNativeSdkCancellation } from './native-sdk-cancellation.js';
 import { projectNativeSdkContinuation } from './native-sdk-continuation.js';
+import { inspectRuntimeExecution } from '../engine/runtime-inspection.js';
 import { inspectNativeSdkRunDiagnostics } from './native-sdk-diagnostics.js';
 import {
   nativeSdkArchivedReportWarning,
@@ -138,11 +139,31 @@ async function projectNativeSdkStatusOnce(
   const reportWarning = await nativeSdkArchivedReportWarning(options.projectRoot, run);
   const children = nativeSdkAcceptanceEvidenceChildren(run, state);
   const workspace = projectNativePortableWorkspace({ projectRoot: options.projectRoot }, state);
+  const diagnostics = await inspectNativeSdkRunDiagnostics(options.projectRoot, run, {
+    portableArchive: Boolean(options.portableArchiveRef),
+  });
+  const projected = await projectNativeSdkContinuation({
+    run,
+    state,
+    projectRoot: options.projectRoot,
+    applicationId: application?.identity.id,
+    implementationRevisionAvailable:
+      !application ||
+      application.implementation.workflows.some(
+        (workflow) =>
+          workflow.id === 'comet-native' && Boolean(workflow.commands?.['revise-implementation']),
+      ),
+    skillExecutors: application?.implementation.executors,
+    cancellationObservation: cancellation,
+  });
   return {
     schema: 'comet.native.sdk-status.v1' as const,
-    diagnostics: await inspectNativeSdkRunDiagnostics(options.projectRoot, run, {
-      portableArchive: Boolean(options.portableArchiveRef),
-    }),
+    diagnostics,
+    progress: inspectRuntimeExecution(run, {
+      diagnostics,
+      blocked: projected.continuation.disposition === 'blocked',
+      requiresDecision: projected.continuation.requiresUserDecision,
+    }).progress,
     runtimeFormat: 'sdk' as const,
     ...(application
       ? { application: application.identity, skillWork: applicationSkillWork(application, run) }
@@ -254,20 +275,7 @@ async function projectNativeSdkStatusOnce(
         status,
       })),
     },
-    ...(await projectNativeSdkContinuation({
-      run,
-      state,
-      projectRoot: options.projectRoot,
-      applicationId: application?.identity.id,
-      implementationRevisionAvailable:
-        !application ||
-        application.implementation.workflows.some(
-          (workflow) =>
-            workflow.id === 'comet-native' && Boolean(workflow.commands?.['revise-implementation']),
-        ),
-      skillExecutors: application?.implementation.executors,
-      cancellationObservation: cancellation,
-    })),
+    ...projected,
     ...(options.details ? { details: { state } } : {}),
   };
 }

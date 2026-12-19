@@ -6,7 +6,43 @@ Runtime 不再以 PID、进程创建身份或线程绑定决定恢复。进程�
 
 ## SDK Run
 
+需要解释阻塞、待决问题或恢复路径时，运行 `comet runtime inspect <change> --application native --project-root <项目> --json`。它只读原 Run，不领取任务。结果未知时先核对原执行者和副作用。
+
+### 只读进度与多仓交付
+
+用户只问进度时，运行 `comet status "<projectRoot>" --json`，从 `progress` 说明已处理步骤、当前执行者、阻塞和下一步。步骤按调度顺序排列，不能推断完成时间。不要为回答进度领取任务或替用户决定。
+
+涉及多仓时，按实际任务确认各仓职责。由 Agent 在绑定工作区使用 Runtime 保存清单。单仓任务无需创建清单。仓库数量、名称和层级不限，可混用当前项目、子仓、同级仓和独立工作树。每个检出只写一次。需求仓也实施代码时用 `implementation`，在 `purpose` 中写明两种职责。纯需求仓用 `requirements`，只读仓用 `reference`。
+
+首次保存时将下方 YAML 或等价 JSON 通过标准输入交给 `comet workflow plan save native/<change> --file - --json`。也可用 `--file <临时文件>`。恢复时先用 `comet workflow plan show native/<change> --json` 读取，保留原基线和进度。返回 `revision: 0` 时用 `comet workflow plan import native/<change> --json` 接管旧 `.comet/repository-plans/native/<change>.yaml`，保留旧文件。后续修改使用同一 save 命令，加 `--revision <当前版本>` 提交完整清单正文。不要手写状态文件或让用户维护清单。
+
+换会话时读取原记录。换机时使用用户同步的项目配置和 change 文档，从同一份 `comet-state.yaml` 恢复。逐仓核对实际路径、基线和未提交改动，位置变化时先确认对应检出，再保留原基线更新清单。记录不能代替源码或交付证据。归档前保存最新范围和检查结果。归档后追加的交付记录仅保存在本机（`portable: false`）。按当前检出重新核对交付，不能仅凭原记录重放提交。
+
+```yaml
+schema: comet.repository-plan.v1
+workflow: native
+change: refund
+repositories:
+  - path: ../orders
+    role: implementation
+    purpose: Refund API
+    paths: [src/refund.ts]
+    checks: [{ name: unit, result: passed, evidence: unit.log }]
+  - { path: contracts, role: reference, purpose: Payment contract }
+  - { path: ., role: requirements, purpose: Refund requirements }
+```
+
+1. 先按已确认的方案记录路径、角色和职责。使用 `comet workflow workspace "<projectRoot>" --delivery native/refund --json` 只读核对。项目外仓库显式加 `--repository ../orders`，可重复指定。清单不授予写入或跨仓提交权限。
+2. 首次改动前把各实施仓的 `observed.head` 记为该仓的 `baseCommit`，恢复时保留原基线和已有改动。路径以选定的项目根为基准，可用绝对路径。清单中的 `paths` 则相对于各仓，开始时可省略，实施后由 Agent 核对并补齐。可以混用文件和以斜杠结尾的目录，如 `[src/orders/, tests/refund.ts]`。目录命中只说明该范围内有改动。逐项检查差异和归属，不整目录提交。只读参考仓不写入。
+3. 记录各仓实际检查结果，逐仓核对提交授权。提交后把该仓的完整提交 ID 记为 `delivery`，再查 `observed.committed`。按仓概括结果，报告 `uninspected` 中未检查的仓库和每仓的 `remaining`。基线缺失、提交不符或路径遗漏时保留待办。工作区干净不能证明已交付。
+
 ### 任务结果回报
+
+长交接可在原命令的 `--json` 后加 `--compact`。按 `outputView.references` 的 JSON Pointer 在同一响应中还原重复字段。保留完整 `resultTemplate`，无需重跑领取命令。
+
+验收时先看 `task.acceptanceEvidence.review`。按 `needsAttentionIds` 核对异常，按 `missingEvidenceIds` 补证。`unlinkedChecks` 是没有显式关联的检查数。`linkedAcceptanceIds` 只标明关联，每项结论仍须独立判断。旧记录没有摘要时逐项读 `items`。
+
+Verifier 在验收后可在 `checks[]` 中用 `usage` 标明 `new`、`reused`、`rerun` 或 `invalidated`。引用 Builder 时带上从 0 开始的 `buildCheckIndex`，复用时保留原名称、结果和证据。失效检查不能报通过。用 `reason` 说明范围和调整原因，范围外问题标 `scope: out-of-scope`，不要擅自扩大修复范围。仅有实测时在验收结果的 `timing` 中填写 `checksMs`、`waitingMs`、`verificationMs`，重叠区间不相加。核对 `acceptanceEvidence.activity`，旧候选的结果只用于回顾。
 
 新建内置 SDK 的普通任务与 Supervisor 任务用 `comet native next <change> --session <实际会话标识> --json` 领取。当前响应是 `comet.native.task-result.v1` 时直接使用 `task`、`resultTemplate` 和 `next.commandArgs`；`--details` 才附带完整 SDK 状态。按模板填写实际 `status`、`output` 和需要的业务字段。有标准输入时改用 `--result -`，传入一个 UTF-8 JSON 对象。使用文件时以项目外的临时路径替换占位符。保留命令中绑定原任务的 `--action` 和绑定实际领取者的 `--session`。
 
@@ -74,11 +110,11 @@ Builder 已部分执行且原 Action 已提交 `failed` 时，保留工作区和
 
 ## 记忆接入
 
-领取响应含 `data.contextDelivery` 时，读取 `data.context[].text` 后直接工作，无需再执行 `contextRequest`；`empty` 表示没有新增交付，`unavailable` 时按明确任务继续。需要正文时使用 `data.contextActions.expand`，上下文丢失时使用 `data.contextActions.restore`。需要用学习文件批量提交时，使用 `data.contextActions.complete`。新 Agent 使用自己的会话标识，不复用其他执行者的上下文回执。
+按[按需使用与记录记忆](../../comet/reference/memory.md)核对本工作区的资料。来源、开关或适用条件不明时用 `comet task . --sources --json`。显式检索才用当前 continuation 或已领取 Action 的 `contextRequest`，无需每阶段执行。旧版或显式检索响应已有 `contextDelivery` 时，复用 `context[].text`。仅需恢复显式结果时用 `contextActions.restore`。
 
-没有自动交付时，进入 change 工作区并取得当前 `phase` 后，优先执行当前任务包的 `contextRequest`（包括 Compat 的 `supervisorTask.contextRequest`）；没有任务专属请求时使用 `continuation.contextRequest`。SDK 的 Builder、Verifier 和子任务使用对应 `pendingActions[]` 或 `activeActions[]` 中的 `contextRequest`，由接收方在领取成功后执行。命令中的任务填用户原始请求，会话填接收 Agent 自己的稳定标识；原始请求缺失时先从当前 brief 恢复目标。
+若明确需要检索，由接收方用自己的稳定会话标识和用户原始请求执行任务专属 `contextRequest`，其次用 `continuation.contextRequest`。
 
-同一会话仍保留已交付的内容时，阶段、路径或操作变化只取新增适用项，将命令模板改为 `--context-mode incremental`。首次交付给本会话、换 Agent 或上下文丢失时使用 `--context-mode snapshot`。旧响应没有 `contextRequest` 时可用下列命令，按实际情况选择模式：
+显式检索中，同一会话仍保留已交付的内容时，阶段、路径或操作变化只取新增适用项，将命令模板改为 `--context-mode incremental`。首次交付给本会话、换 Agent 或上下文丢失时使用 `--context-mode snapshot`。旧响应没有 `contextRequest` 时可用下列命令，按实际情况选择模式：
 
 ```text
 comet task <project-root> --task "<用户原始请求>" --phase "<phase>" --session "<接收 Agent 的稳定标识>" --context-mode snapshot --json
@@ -90,7 +126,7 @@ comet task <project-root> --task "<用户原始请求>" --phase "<phase>" --sess
 
 交接时附上接收方的 `contextRequest`，保留用户原话、适用条件和来源；Verifier 只接收适用的验收偏好、项目约束和客观证据，不把 Builder 的自评当作结论。按平台实际可用的技能加载接口执行适用的 Skill 偏好；不可用、与当前指令冲突或不符合只读角色时说明原因。记忆已交付、Skill 已加载和实际遵循分别核对；Skill 不代替 Runtime 检查、用户授权或独立验收。获取为空或失败时，沿用明确指令继续，不循环重试，也不为检索结果变化回滚工作流阶段。
 
-若 `<active_policies>` 中包含 `<verification command="...">`，将这些命令加入当前 Verify 的检查，并记录实际结果。只有对应命令成功执行后，Runtime 才会将该策略设为强制执行。
+Verify 前，按[阅读指引](../../comet/reference/memory.md)核对经验文件的 `verification` 和 `knowledge.enforced` 指向的强制策略。把当前适用且已获授权的检查加入 Verify，记录实际结果，缺少权限或证据时说明缺口。显式查询返回 `<active_policies>` 时，同样核对其中的 `<verification command="...">`。只有命令成功执行过，对应策略才能设为强制执行。
 
 排查可能遇过的故障、核对项目惯例，或刚通过复验且经验值得复用时，参照[按需使用与记录记忆](../../comet/reference/memory.md)。
 
@@ -105,13 +141,13 @@ comet task <project-root> --task "<用户原始请求>" --phase "<phase>" --sess
 comet knowledge remember <project-root> --title "<简明标题>" --text "<现象、做法、验证结果>" --type <fact|decision|pattern|procedure|constraint|failure-resolution> --workflow native --change <change-id> --evidence "<来源文件，逗号分隔>" --json
 ```
 
-同一标题默认更新已有条目。只记录经验证、可复用的经验。`--evidence` 引用支持结论的项目内文件，没有文件依据的协作决策可省略。返回的 `slug` 是写入回执。采用已有经验前，用同一任务参数追加 `--expand-context "project-memory:<slug>"` 展开，再用当前证据核对适用条件。发现来源不可用或结论变化时，复核后更新原条目。任务摘要、一次性命令输出和未验证的猜测不得写入。
+同一标题默认更新已有条目。只记录经验证、可复用的经验。`--evidence` 引用支持结论的项目内文件，没有文件依据的协作决策可省略。返回的 `slug` 是写入回执。先直接打开经验文件。已显式检索时也可用同一任务参数追加 `--expand-context "project-memory:<slug>"` 展开，再用当前证据核对适用条件。发现来源不可用或结论变化时，复核后更新原条目。任务摘要、一次性命令输出和未验证的猜测不得写入。
 
-项目学习按需提交，已保存项目经验时保留真实回执。没有可复用的项目经验或当前 change 的待评审项时，直接记录任务完成。学习失败不阻断已完成的开发任务。
+没有可复用的项目经验时，跳过保存，照常记录任务完成。保存失败时说明原因，不阻断任务完成。
 
 发现送达的个人记忆有误或已过时，用 `comet memory correct` 修正或用 `comet memory forget` 移除。发现项目经验有误或已过时，用 `comet knowledge forget` 移除。
 
-验证、编译或 linter 失败时，按错误信息修复并重跑。任务完成时，调用 `comet task <project-root> --complete --workflow native --change <change-id> --json` 保存完成记录。学习状态默认使用 `not-run`；需要提交学习内容时，按[任务学习指引](../../comet/reference/memory.md)填写实际回执。命令不可用、没有返回内容或自动检索失败时，继续处理任务。没有 Hook 的平台由本 Skill 调用相同接口；`comet memory context` 只作为兼容入口。
+验证、编译或 linter 失败时，按错误信息修复并重跑。任务完成时，调用 `comet task <project-root> --complete --workflow native --change <change-id> --json` 保存完成记录。上下文命令不可用、没有返回内容或显式检索失败时，继续处理任务。各平台沿用相同读法。`comet memory context` 只作为兼容入口。
 
 ## 用户 Hook 写入
 

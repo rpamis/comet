@@ -2,6 +2,8 @@
 
 ## Create a change
 
+Check the confirmed workspace preference first. The current request, project configuration and existing bindings take precedence. Apply the preference when direct selection is allowed. When the workflow still requires confirmation, use it to recommend an allowed option and wait for the user.
+
 Choose a kebab-case name using lowercase letters, digits, and hyphens, and use the configured artifact directory. Before creation, the CLI associates branches or worktrees, reuses or recreates registered change worktrees, maintains repository-local exclusions, and checks configuration. If preparation fails, preserve created branches and directories and follow the cause and recovery advice in `preparation`.
 
 Read this section only when creating a change to choose its working directory. After creation, enter `preparation.projectRoot`. `comet init` initializes `native.language` from the selected Skill language; subsequent artifacts follow the project setting. `--language` is only for an explicit user override.
@@ -14,9 +16,9 @@ An explicit request for parallel work, simultaneous tasks, or multiple sessions 
 - Another active Native change exists.
 - The user requests parallel or isolated work without specifying how.
 
-Otherwise use Runtime's default `current`.
+Otherwise, if no workspace was specified, use the applicable confirmed preference or fall back to Runtime's default `current`.
 
-When needed, ask one single-choice question about isolation:
+When a choice is needed, use a single-select card for workspace isolation under [question tools and modes](clarification.md#question-tools-and-modes).
 
 | Option | Mode                          | Actual impact                                                                                                    |
 | ------ | ----------------------------- | ---------------------------------------------------------------------------------------------------------------- |
@@ -28,7 +30,7 @@ Show every option consistent with current state and user intent; do not remove o
 
 A recommendation does not replace a choice; create the workspace after selection. Runtime reuses a registered `worktree` still associated with the change branch, or recreates it if the branch remains but that worktree was removed.
 
-Only when a branch was renamed, repurposed by the user, or has unclear ownership, first read [workspace recovery](recovery.md#workspace), then request rebind as Runtime directs. Before asking, read [question tools and modes](clarification.md#question-tools-and-modes): prefer a structured single-choice tool; otherwise use numbered text and wait. If only one option meets current conditions, explain why and use it directly.
+When the current branch differs from the Run's binding, first read [workspace recovery](recovery.md#workspace). Switch back to continue on the original branch. If the user confirms the current branch should take over and the original executions have settled, run the returned `comet native select <change> --rebind` command to continue the same Run. If the delivery target needs correction, the user can specify `--target-branch <branch>`. Use the matching card under [question tools and modes](clarification.md#question-tools-and-modes) when a decision is needed.
 
 ## Archive completion
 

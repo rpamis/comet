@@ -10,6 +10,8 @@ disable-model-invocation: true
 
 Agent 编写入口 Skill、业务 Rule、执行端口与验证器；SDK 保留正文，追加执行协议和通用保护规则，并装配 Runtime。业务 Rule 描述业务约束，Runtime 与 Guard 控制动作、批准和写入权限。安装使用 SDK 正式分发。
 
+需要用户决定目标、方案、验证方式或安装时，按[用户提问与审批](../comet/reference/host-check.md#用户提问与审批)调用匹配的卡片，再把实际答复提交给当前 Action。
+
 ## 开始或继续
 
 1. 已知创作名称时运行 `comet creator status <name> --project <项目> --json`，再执行 `comet creator next <name> --project <项目> --json`。保留原名称与 Run；中断后先查询原 Action，不重复发起已完成工作。
@@ -32,6 +34,10 @@ Agent 编写入口 Skill、业务 Rule、执行端口与验证器；SDK 保留�
 5. 按参考中的 `documents` 结构回传正文，与流程和业务端口组成当前方案。逐阶段填写 `manifest.artifactContracts`：有必需文件时声明真实引用、内容条件和必要的业务验证器；没有强制文件时填写 `noArtifactsReason`。每个必需产物阶段提供 `artifactTests` 正常样例，业务验证器还需提供通过通用文件检查的异常样例。条件不明确时先澄清，不能用自报完成代替。具体结构见[创作动作与恢复](reference/sdk-creation.md)。缺少正文、实现、验证器、依赖或能力时补齐分析；已有方案则走 revise 后重新确认。
 
 ## 确认、验证与交付
+
+独立组合按[完整流程样例](reference/sdk-creation.md#完整流程样例)覆盖每个根流程的完成路径，按风险补充拒绝、失败或取消场景。修订后先用 `planDiff` 说明变化，再展示完整方案。差异预览不代表批准。
+
+用户要求分析评估或补充回归场景时，按[修订建议](reference/sdk-creation.md#用户决定)读取与当前应用匹配的证据。建议不触发修订或重跑。
 
 1. `next` 到达方案确认时，展示完整正文、内容摘要、实际步骤、Skill 绑定、产物、检查、失败路径与能力限制，并说明编译后可选择 Eval。
 2. 用户明确确认当前方案后，提交当前 `confirm-plan` 的用户决定。摘要只是方案标识；得到摘要不等于获得授权。拒绝则保留现场；修改方案走 `revise`，受影响的确认与验证重新执行。

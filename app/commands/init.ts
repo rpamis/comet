@@ -2,6 +2,7 @@ import path from 'path';
 import os from 'os';
 import { checkbox, select } from '@inquirer/prompts';
 import { platformSelectPrompt } from './platform-select-prompt.js';
+import { projectAmbientResume, type AmbientResumeMode } from './ambient-resume-prompt.js';
 import { workflowSelectPrompt, type WorkflowSelectChoice } from './workflow-select-prompt.js';
 import {
   PLATFORMS,
@@ -105,6 +106,7 @@ type InitOptions = {
   platform?: string;
   customPlatform?: boolean;
   codegraph?: 'init' | 'skip';
+  ambientResume?: AmbientResumeMode;
 };
 
 function workflowChoiceNames(lang: string): Array<WorkflowSelectChoice<InitWorkflowSelection>> {
@@ -564,6 +566,9 @@ export async function initCommand(
   if (options.customPlatform && !options.platform)
     throw new Error('--custom-platform requires --platform');
   const scope = await selectScope(options, options.language ?? 'en');
+  if (scope === 'global' && options.ambientResume) {
+    throw new Error('--ambient-resume requires a project installation');
+  }
   const explicitTarget = options.platform
     ? resolvePlatformTarget(options.platform, scope, { allowCustom: options.customPlatform })
     : null;
@@ -697,6 +702,9 @@ export async function initCommand(
   }
 
   const selectedPlatforms = selectedPlatformTargets.map((target) => target.platform);
+  const ambientResume =
+    scope === 'project' &&
+    (await projectAmbientResume(options, lang, initialProjectConfigDocument));
   const baseDir = getBaseDir(scope, projectPath);
 
   type PlatformPlan = ComponentPlan & {
@@ -1256,10 +1264,8 @@ export async function initCommand(
       if (includesWorkflow(workflowSelection, 'classic')) {
         await createWorkingDirs(
           projectPath,
-          language.artifactLanguage,
           workflowDecision.classicArtifactLayout,
           classicLayoutInitializationPermit,
-          selectedPlatformIds,
         );
       }
       workingDirsCreated = true;
@@ -1267,7 +1273,7 @@ export async function initCommand(
       await syncCometProjectInstructions(
         projectPath,
         language.id,
-        initialProjectConfigDocument?.ambient_resume ?? true,
+        ambientResume,
         selectedPlatformIds,
       );
 
@@ -1347,13 +1353,14 @@ export async function initCommand(
         const config: WorkflowProjectConfig = existing
           ? {
               ...existing,
+              ambient_resume: ambientResume,
               ...(existing.native ? { native: { ...existing.native } } : {}),
               ...(existing.classic ? { classic: { ...existing.classic } } : {}),
             }
           : {
               schema: 'comet.project.v1',
               default_workflow: workflowDecision.workflow,
-              ambient_resume: existingDocument?.ambient_resume ?? true,
+              ambient_resume: ambientResume,
               change_walkthrough: existingDocument?.change_walkthrough ?? true,
               ...(existingDocument?.classic ? { classic: { ...existingDocument.classic } } : {}),
             };

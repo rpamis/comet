@@ -11,6 +11,13 @@ const classicAgentCheckReportsSchema = {
     },
   },
 };
+import { withClassicSupervisor } from './classic-supervisor-application.js';
+import { assertClassicSupervisorPlanCurrent } from './classic-supervisor-plan.js';
+import {
+  assertClassicIntegrationCurrent,
+  type ClassicParentAcceptance,
+} from './classic-supervisor-evidence.js';
+import { allClassicChildrenIntegrated } from './classic-supervisor-model.js';
 import { readFileRaceSafe } from '../../platform/fs/race-safe-read.js';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
@@ -37,6 +44,13 @@ import {
   inspectProtectedProjectPath,
   readProtectedProjectFile,
 } from '../workflow-contract/protected-project-path.js';
+import {
+  findRepositoryPlan,
+  repositoryCheckoutRef,
+  repositoryPlanFile,
+  sameRepositoryCheckout,
+} from '../workflow-contract/repository-plan.js';
+import { readClassicWorkspaceChange } from './classic-paths.js';
 import { archivedClassicDocumentRef } from './classic-archive-annotation.js';
 import {
   classicArchivedRequirementsProblems,
@@ -775,6 +789,12 @@ export async function assertClassicBuildReady(
   state: ClassicState,
   run: WorkflowRun,
 ): Promise<void> {
+  await assertClassicSupervisorPlanCurrent(projectRoot, run);
+  if (!allClassicChildrenIntegrated(run))
+    throw new Error(
+      'Classic Supervisor requires all children to be integrated before parent Build completion',
+    );
+  assertClassicIntegrationCurrent(projectRoot, run);
   await assertClassicPresetRequirementsCurrent(changeDirRef, run);
   const configuration = classicConfigurationReadiness(state);
   if (
@@ -2260,7 +2280,12 @@ export function assertClassicAgentCheckReports(output: {
     );
   }
 }
-export async function readClassicAgentCheckReports(projectRoot: string, ref: string) {
+export async function readClassicAgentCheckReports(
+  projectRoot: string,
+  ref: string,
+  change?: string,
+  supervisorVerify = false,
+) {
   const value = JSON.parse(
     (
       await readFileRaceSafe(path.resolve(projectRoot, ref), Number.MAX_SAFE_INTEGER, {
@@ -2272,14 +2297,19 @@ export async function readClassicAgentCheckReports(projectRoot: string, ref: str
       name: string;
       result: string;
       note?: string;
+      repository?: string;
     }>;
     checksReason?: string;
+    supervisor?: ClassicParentAcceptance;
   };
   if (
     !value ||
     typeof value !== 'object' ||
     Array.isArray(value) ||
-    Object.keys(value).some((key) => !['checks', 'checksReason'].includes(key)) ||
+    Object.keys(value).some(
+      (key) =>
+        !['checks', 'checksReason'].includes(key) && !(supervisorVerify && key === 'supervisor'),
+    ) ||
     !Array.isArray(value.checks) ||
     (value.checksReason !== undefined && typeof value.checksReason !== 'string') ||
     value.checks.some(
@@ -2289,18 +2319,63 @@ export async function readClassicAgentCheckReports(projectRoot: string, ref: str
         typeof check.name !== 'string' ||
         typeof check.result !== 'string' ||
         (check.note !== undefined && typeof check.note !== 'string') ||
-        Object.keys(check).some((key) => !['name', 'result', 'note'].includes(key)),
+        (check.repository !== undefined &&
+          (typeof check.repository !== 'string' ||
+            !check.repository.trim() ||
+            /[\r\n]/u.test(check.repository) ||
+            check.repository.includes('\0') ||
+            !check.note?.trim())) ||
+        Object.keys(check).some((key) => !['name', 'result', 'note', 'repository'].includes(key)),
     )
   )
     throw new Error(
-      'Classic checks file must contain checks with name/result/note and optional checksReason',
+      'Classic checks require name/result. For a repository check include the planned repository path and a note with the command and evidence.',
     );
   assertClassicAgentCheckReports(value);
+  // Only new Build and Verify outcomes use the current implementation plan.
+  // Replays and archive repairs are bound to their original accepted scope.
+  if (change !== undefined) {
+    const layout = await resolveClassicLayout(projectRoot);
+    const stateFile = await resolveClassicStateFile(path.join(layout.changesDir, change));
+    const state = await readClassicWorkspaceChange(projectRoot, change, stateFile);
+    const plan = await findRepositoryPlan(projectRoot, 'classic', change, state);
+    const file = plan?.file ?? repositoryPlanFile('classic', change);
+    const repositories = plan?.repositories ?? [];
+    const targets = repositories
+      .filter((repo) => repo.role === 'implementation')
+      .map((repo) => repo.path);
+    const pending = new Set(targets);
+    for (const check of value.checks) {
+      const { repository } = check;
+      if (repository === undefined) continue;
+      const target = targets.find((ref) => sameRepositoryCheckout(projectRoot, ref, repository));
+      if (!target)
+        throw new Error(
+          `Classic check repository is not an implementation target in ${file}: ${repository}`,
+        );
+      if (check.result === 'passed') pending.delete(target);
+    }
+    if (pending.size)
+      throw new Error(
+        `Classic requires a passing check with repository and note for: ${[...pending].join(', ')}`,
+      );
+  }
+  // Project the checkout into the existing SDK v2 report without changing pinned Run definitions.
   return {
-    checks: value.checks,
+    checks: value.checks.map(({ repository, ...check }) =>
+      repository
+        ? { ...check, name: `[${repositoryCheckoutRef(projectRoot, repository)}] ${check.name}` }
+        : check,
+    ),
     ...(value.checksReason === undefined ? {} : { checksReason: value.checksReason }),
+    ...(value.supervisor === undefined ? {} : { supervisor: value.supervisor }),
   };
 }
 
-/** 保留既有工厂名称；两者都只构造当前业务图。 */
-export const defineClassicAgentWorkflowApplication = defineClassicWorkflowApplication;
+/** Only explicitly selected built-in full Runs use the Supervisor definition. */
+export function defineClassicAgentWorkflowApplication(profile: ClassicProfile, supervisor = false) {
+  const base = defineClassicWorkflowApplication(profile);
+  if (!supervisor) return base;
+  if (profile !== 'full') throw new Error('Classic Supervisor requires a full SDK Run');
+  return withClassicSupervisor(base);
+}

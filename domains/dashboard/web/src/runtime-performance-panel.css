@@ -2,7 +2,7 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: var(--dashboard-gap);
   margin-bottom: 16px;
   color: var(--color-muted);
   font-size: 14px;
@@ -28,18 +28,18 @@
 .runtime-performance-metrics {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
+  gap: var(--dashboard-gap);
   margin: 0;
 }
 .runtime-performance-metrics > div {
   min-width: 0;
-  padding: 18px 20px;
+  padding: var(--dashboard-panel-inset);
   border: 1px solid var(--color-border);
   border-radius: 12px;
   background: var(--color-bg);
 }
 .runtime-performance-metrics dd {
-  font-size: 36px;
+  font-size: var(--dashboard-metric-size);
 }
 .runtime-performance-notice {
   margin-top: 16px;
@@ -47,11 +47,11 @@
 .runtime-insight-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-  margin-top: 16px;
+  gap: var(--dashboard-gap);
+  margin-top: var(--dashboard-gap);
 }
 .runtime-insight-body {
-  padding: 20px;
+  padding: var(--dashboard-panel-inset);
   min-width: 0;
 }
 .runtime-insight-body > .usage-chart-caption {
@@ -88,7 +88,7 @@
   margin: 0 0 18px;
 }
 .runtime-insight-headline > strong {
-  font-size: 38px;
+  font-size: var(--dashboard-metric-size);
   line-height: 1.15;
   letter-spacing: -1px;
   font-variant-numeric: tabular-nums;
@@ -258,9 +258,6 @@
   }
   .runtime-performance-metrics > div {
     padding: 16px 14px;
-  }
-  .runtime-performance-metrics dd {
-    font-size: 30px;
   }
 }
 @media (max-width: 480px) {

@@ -1,6 +1,7 @@
 import { promises as fs, unlinkSync, rmdirSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { isDeepStrictEqual } from 'node:util';
 import { createHash, randomUUID } from 'node:crypto';
 import { withRecoverableFileLock } from '../../platform/fs/recoverable-file-lock.js';
 import { isPathWithin } from './standalone-context.js';
@@ -23,6 +24,7 @@ import type {
 
 import { validateApplicationEvaluationCompletion } from '../workflow-application/index.js';
 import { evalRubricScores } from './eval-score-adapter.js';
+import { readCoverageFields } from './eval-coverage.js';
 import {
   classicContextMetricsOf,
   compareWorkflowMetrics,
@@ -252,7 +254,7 @@ function normalizeCase(id: string, raw: Json, root: string, includeContent = tru
               typeof object(item).bucket === 'string' && typeof object(item).check === 'string',
           )
           .map((item: Json) => ({
-            bucket: String(item.bucket),
+            bucket: redactEvalOutput(String(item.bucket)),
             check: redactEvalOutput(String(item.check)),
             ...(text(item.reason) ? { reason: redactEvalOutput(String(item.reason)) } : {}),
           }))
@@ -670,6 +672,8 @@ async function releaseEvidenceReader(root: string, reader: EvidenceReader) {
 }
 
 export interface EvalReadOptions {
+  /** Creator can bind a saved outcome to the evaluated result without exposing the report. */
+  expectedApplicationResult?: unknown;
   includeCaseContent?: boolean;
   resumable?: boolean;
   maxReportBytes?: number;
@@ -1187,6 +1191,18 @@ export async function readEvalRun(
       version: text(app.version),
       path: text(config.target) ?? text(source.path),
       contentHash: managed?.contentHash ?? text(app.contentHash) ?? text(source.hash),
+      ...(targetType === 'application' && (managed || text(app.contentHash))
+        ? {
+            applicationEvidenceMatches:
+              !!application &&
+              application.experimentId === id &&
+              app.id === targetId &&
+              !!text(app.contentHash) &&
+              (!managed || managed.contentHash === app.contentHash) &&
+              (options.expectedApplicationResult === undefined ||
+                isDeepStrictEqual(application, options.expectedApplicationResult)),
+          }
+        : {}),
     },
     config,
     passed: cases.filter((item) => item.passed === true && item.quality !== 'excluded').length,
@@ -1209,12 +1225,7 @@ export async function readEvalRun(
     },
     coverage: application
       ? {
-          executedSteps: strings(application.executedSteps),
-          coveredSteps: strings(application.coveredSteps),
-          uncoveredSteps: strings(application.uncoveredSteps),
-          coveredChoices: strings(application.coveredChoices),
-          uncoveredChoices: strings(application.uncoveredChoices),
-          recoveredActions: strings(application.recoveredActions),
+          ...readCoverageFields(application),
           actualModels: strings(application.actualModels),
         }
       : null,

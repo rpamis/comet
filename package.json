@@ -47,6 +47,10 @@
       "types": "./dist/domains/comet-plugin/sdk.d.ts",
       "import": "./dist/domains/comet-plugin/sdk.js"
     },
+    "./plugins/agent": {
+      "types": "./dist/plugin/agent/index.d.ts",
+      "import": "./dist/plugin/agent/index.js"
+    },
     "./plugins/comet": {
       "types": "./dist/domains/comet-plugin/comet.d.ts",
       "import": "./dist/domains/comet-plugin/comet.js"
@@ -92,6 +96,8 @@
   ],
   "scripts": {
     "build": "node build.js",
+    "build:desktop": "pnpm build && pnpm package:desktop",
+    "package:desktop": "node scripts/build/build-desktop.mjs",
     "build:dashboard": "vite build --config domains/dashboard/web/vite.config.mjs",
     "build:website-dashboard-demo": "node scripts/build/build-website-dashboard-demo.mjs",
     "dev:dashboard": "node scripts/dev-dashboard.mjs",
@@ -108,7 +114,7 @@
     "update:sdk-api": "node scripts/release/check-sdk-api.mjs --update",
     "dev": "tsc --watch",
     "test": "vitest run",
-    "test:sdk": "vitest run test/domains/engine test/domains/workflow-application test/domains/workflow-generation test/domains/workflow-creation test/domains/eval/application-eval.test.ts test/domains/comet-plugin/plugin-sdk.test.ts test/domains/comet-classic/classic-sdk test/domains/comet-classic/classic-application.test.ts test/domains/comet-native/native-sdk test/domains/comet-native/native-application.test.ts test/domains/comet-native/native-cli-v4-surface.test.ts test/app/runtime-command.test.ts test/app/runtime-application.test.ts test/app/runtime-application-compact.test.ts test/app/native-runtime-dispatch.test.ts test/app/application-distribution.test.ts test/app/application-eval.test.ts test/scripts/sdk-api.test.ts test/scripts/sdk-fixtures.test.ts",
+    "test:sdk": "vitest run test/domains/comet-agent test/domains/engine test/domains/workflow-application test/domains/workflow-generation test/domains/workflow-creation test/domains/eval/application-eval.test.ts test/domains/comet-plugin/plugin-sdk.test.ts test/domains/comet-classic/classic-sdk test/domains/comet-classic/classic-application.test.ts test/domains/comet-native/native-sdk test/domains/comet-native/native-application.test.ts test/domains/comet-native/native-cli-v4-surface.test.ts test/app/runtime-command.test.ts test/app/runtime-application.test.ts test/app/runtime-application-compact.test.ts test/app/native-runtime-dispatch.test.ts test/app/application-distribution.test.ts test/app/application-eval.test.ts test/scripts/sdk-api.test.ts test/scripts/sdk-fixtures.test.ts",
     "check:badcase-registration": "node scripts/lint/badcase-registration.mjs",
     "test:core-regressions": "node scripts/lint/core-regressions.mjs",
     "test:release-regressions": "node scripts/release/verify-release.mjs --regressions-only",
@@ -156,6 +162,8 @@
     "fast-uri": "3.1.9",
     "katex": "0.18.2",
     "minimatch": "11.0.11",
+    "semver@7": "7.8.6",
+    "tar@7": "8.1.9",
     "source-map-js": "1.2.2",
     "esbuild": "0.28.2",
     "postcss": "8.5.26",
@@ -168,6 +176,8 @@
       "fast-uri": "3.1.9",
       "katex": "0.18.2",
       "minimatch": "11.0.11",
+      "semver@7": "7.8.6",
+      "tar@7": "8.1.9",
       "source-map-js": "1.2.2",
       "esbuild": "0.28.2",
       "postcss": "8.5.26",
@@ -194,7 +204,10 @@
     "@vitest/coverage-v8": "^4.1.12",
     "antd": "^6.6.2",
     "dayjs": "1.11.21",
+    "diff": "8.0.4",
     "dompurify": "^3.5.1",
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0",
     "esbuild": "0.28.2",
     "eslint": "^10.4.0",
     "highlight.js": "^11.12.0",
@@ -209,7 +222,7 @@
     "tailwindcss": "^4.3.1",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.59.3",
-    "vite": "8.2.4",
+    "vite": "8.2.6",
     "vitest": "^4.1.12"
   },
   "dependencies": {

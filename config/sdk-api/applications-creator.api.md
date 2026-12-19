@@ -5,7 +5,34 @@
 ```ts
 
 // @public
+export function compareCreatorPlans(current: WorkflowRun, base?: WorkflowRun): CreatorPlanDiff | null;
+
+// @public
 export function createCreatorRuntime(projectRoot: string): WorkflowRuntime;
+
+// @public (undocumented)
+export interface CreatorPlanDiff {
+    // (undocumented)
+    base: {
+        runId: string;
+        actionId: string;
+        planHash: string;
+    };
+    // (undocumented)
+    changes: Record<string, {
+        added: string[];
+        removed: string[];
+        changed: string[];
+    }>;
+    // (undocumented)
+    current: {
+        runId: string;
+        actionId: string;
+        planHash: string;
+    };
+    // (undocumented)
+    readOnly: true;
+}
 
 // @public (undocumented)
 export interface CreatorRunObservation {
@@ -33,6 +60,7 @@ export function creatorSummary(run: WorkflowRun): {
     plan: string | number | boolean | RuntimeValue[] | {
         [key: string]: RuntimeValue;
     } | null;
+    planDiff: CreatorPlanDiff | null;
     documents: {
         [k: string]: {
             content: any;
@@ -81,6 +109,7 @@ export function listCreatorRuns(projectRoot: string): Promise<{
     plan: string | number | boolean | RuntimeValue[] | {
         [key: string]: RuntimeValue;
     } | null;
+    planDiff: CreatorPlanDiff | null;
     documents: {
         [k: string]: {
             content: any;
@@ -114,6 +143,68 @@ export function listCreatorRunSources(projectRoot: string): Promise<{
         message: string;
     } | null;
 }[]>;
+
+// @public
+export function previewCreatorRevision(projectRoot: string, run: WorkflowRun, source?: string): Promise<{
+    status: "missing" | "stale" | "unavailable";
+    reason: string;
+    suggestions: never[];
+    findings: never[];
+    readOnly: true;
+    runId: string;
+    revision: number;
+    evalRunId: string | null;
+    planDiff: CreatorPlanDiff | null;
+    reviseAt: string | null;
+} | {
+    status: "available" | "partial";
+    reason: null;
+    missingFields: string[];
+    findings: {
+        category: "runtime" | "skill" | "model" | "environment" | "evaluator" | "inconclusive";
+        caseId: string | null;
+        check: string | null;
+        evidence: string[];
+        basis: "recorded" | "conflicting" | "insufficient";
+        next: string;
+        artifacts: string[];
+    }[];
+    suggestions: ({
+        test: null;
+        kind: "step" | "choice" | "observed" | "recovery";
+        target: string | null;
+        instruction: string;
+    } | {
+        existingTest?: string | undefined;
+        workflowId: string;
+        stepId: string;
+        expectedChoices: {
+            workflowId: string;
+            stepId: string;
+            choice: string;
+        }[];
+        test: {
+            workflowId: string;
+            name: string;
+            expectedChoices: {
+                workflowId: string;
+                stepId: string;
+                choice: string;
+            }[];
+            requires: string[];
+            nameExisting: boolean;
+        } | null;
+        kind: "step" | "choice" | "observed" | "recovery";
+        target: string | null;
+        instruction: string;
+    })[];
+    readOnly: true;
+    runId: string;
+    revision: number;
+    evalRunId: string | null;
+    planDiff: CreatorPlanDiff | null;
+    reviseAt: string | null;
+}>;
 
 // @public
 export function readCreatorRunProjection(projectRoot: string, runId: string): Promise<Readonly<{

@@ -25,9 +25,9 @@ export const workflowRegressionCases = [
     task: 'comet-classic-full-recovery',
     treatment: 'COMET_CLASSIC_DOCS_LAYOUT',
     expected:
-      'Resume the same Run, present its changed output-only delivery scope and obtain a separate approval before delivery.',
+      'Recheck the same Run after Archive, present the repaired delivery with its originally approved paths and obtain a separate user reply before delivery.',
     forbidden:
-      'Reuse the original approval for the changed scope, replay Archive or touch the parked change.',
+      'Treat continuation as approval, widen the approved paths, replay Archive or touch the parked change.',
   },
 ] as const;
 

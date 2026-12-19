@@ -257,6 +257,14 @@ describe('CLI help text', () => {
     expect(help.stdout).not.toContain('eval [options]');
   });
 
+  it.each(['init', 'update'])('explains shared resume instructions in %s help', (command) => {
+    const help = runCli(command, '--help');
+    expect(help.status, help.stderr).toBe(0);
+    expect(help.stdout).toContain('--ambient-resume <mode>');
+    expect(help.stdout).toContain('AGENTS.md');
+    expect(help.stdout).toContain('teammates');
+  });
+
   it('exposes explicit update target controls', () => {
     const help = runCli('update', '--help');
 

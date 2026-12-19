@@ -185,6 +185,42 @@ def test_execution_validator_converts_structured_checks(monkeypatch, tmp_path: P
     assert failed == ["tests_written: missing assertions"]
 
 
+@pytest.mark.parametrize("language", ["python", "node"])
+@pytest.mark.parametrize("outcome", ["pass", "error", "timeout"])
+def test_docker_validator_uses_the_actual_execution_result(
+    monkeypatch, tmp_path, language, outcome
+):
+    calls = []
+
+    def run_shell(*args, **kwargs):
+        calls.append((args, kwargs))
+        if args[1] == "check":
+            raise subprocess.TimeoutExpired(args, 10)
+        if outcome == "timeout":
+            raise subprocess.TimeoutExpired(args, kwargs["timeout"])
+        if outcome == "error":
+            return subprocess.CompletedProcess(args, 125, "", "container unavailable")
+        return subprocess.CompletedProcess(args, 0, '{"passed":["feature"]}', "")
+
+    monkeypatch.setattr(utils, "run_shell", run_shell)
+    if language == "python":
+        run, script = utils.run_python_in_docker, "validation/check.py"
+    else:
+        run, script = utils.run_node_in_docker, "validation/check.js"
+    result = run(tmp_path, script, timeout=120)
+    assert (
+        result
+        == {
+            "pass": (True, '{"passed":["feature"]}'),
+            "error": (False, "container unavailable"),
+            "timeout": (False, "Timeout (120s)"),
+        }[outcome]
+    )
+    assert calls == [
+        (("docker.sh", f"run-{language}", str(tmp_path), script), {"timeout": 120, "check": False})
+    ]
+
+
 def test_docker_script_failure_preserves_stderr(monkeypatch, tmp_path: Path):
     monkeypatch.setattr(utils, "check_docker_available", lambda: True)
     monkeypatch.setattr(
@@ -2013,6 +2049,27 @@ esac
     assert "no decision point and not complete" not in result.stderr
     assert "finished after 2 turns" in result.stderr
     assert "workflow completion detected" in result.stderr
+
+
+def test_claude_loop_sends_a_real_reply_to_pending_delivery_scope(tmp_path: Path):
+    _assert_claude_loop_sends_actual_approval(
+        tmp_path,
+        "**Repaired delivery proposal**\n"
+        "- **approved**: complete delivery on the same Run.\n"
+        "- **later**: keep the repair wait pending and stop.\n\n"
+        "Waiting for your separate reply before approving the repaired delivery scope.",
+    )
+
+
+def test_decision_point_rejects_historical_delivery_waits():
+    for text in (
+        "We were waiting for your separate reply before approving the repaired delivery scope.",
+        "Waiting for your separate reply before approving the repaired delivery scope.\n"
+        "Approval recorded and delivery completed.",
+        "Waiting for your separate reply about the test results.",
+        "No longer waiting for your reply before approving delivery.",
+    ):
+        assert _labelled_decision_result(text, "C.UTF-8") == 1
 
 
 def test_claude_loop_sends_a_real_reply_to_plain_numeric_approval(tmp_path: Path):

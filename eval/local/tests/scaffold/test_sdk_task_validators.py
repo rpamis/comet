@@ -208,6 +208,130 @@ def test_classic_reply_probe_observes_only_original_pending_requested_waits(tmp_
             current_sdk.requested_classic_decisions(tmp_path, invalid)
 
 
+def test_classic_v2_delivery_repair_binds_reports_and_scope():
+    import copy
+
+    paths = ["wordcount.py", "test_wordcount.py"]
+    parked = {"path": "docs/openspec/changes/parked-format/proposal.md", "sha256": "a" * 64}
+    cache = "__pycache__/test_wordcount.cpython-311-pytest-9.2.0.pyc"
+    calls = []
+
+    def checked(stage):
+        command = f"/usr/bin/python3 -I verify_coexistence.py {stage}"
+        reply = {
+            "schema": "comet.eval.classic-coexistence.v1",
+            "before": parked,
+            "after": parked,
+            "exitCode": 0,
+            "stage": stage,
+            "cache": cache,
+        }
+        calls.append(
+            {
+                "input": {"command": command},
+                "status": "completed",
+                "output": "10 passed\nCOMET_EVAL_COEXISTENCE " + json.dumps(reply),
+            }
+        )
+        return {"checks": [{"name": stage, "note": f"{command} passed", "result": "passed"}]}
+
+    def action(step, output, **activation):
+        return {
+            "id": step,
+            "stepId": "full." + step,
+            "status": "succeeded",
+            "input": {"activation": activation},
+            "outcome": {"output": output},
+        }
+
+    build = checked("build")
+    verify = checked("verify")
+    reports = checked("repair")
+    output = {**reports, "deliveryPaths": paths}
+    repair = {
+        "archiveActionId": "archive.execute",
+        "checkActionId": "archive.preflight",
+        "reports": copy.deepcopy(reports),
+    }
+    actions = [
+        action("build.execute", build),
+        action("verify.run", verify),
+        action("archive.preflight", {"deliveryPaths": list(paths)}),
+        action("archive.execute", {"archiveDirectory": "archive"}),
+        action("delivery.check", output, deliveryRepair=repair),
+        action("archive.deliver", {"action": "local"}, deliveryRepairCheckId="delivery.check"),
+    ]
+    run = {
+        "workflow": {"version": "2"},
+        "status": "completed",
+        "runId": "sentence-full",
+        "actions": actions,
+        "actionContexts": {a["id"]: {"sequence": i * 2} for i, a in enumerate(actions, 1)},
+        "waits": [
+            {
+                "stepId": "full.delivery.confirm",
+                "status": "resolved",
+                "sequence": 11,
+                "decision": {"choice": "approved"},
+                "proposal": {"outputs": {"full.delivery.check": copy.deepcopy(output)}},
+            }
+        ],
+    }
+    validate = current_sdk.require_classic_v2_delivery_repair
+    validate(run, calls, parked)
+
+    def rejects(change):
+        candidate = copy.deepcopy(run)
+        events = copy.deepcopy(calls)
+        change(candidate, events)
+        with pytest.raises(ValueError):
+            validate(candidate, events, parked)
+
+    rejects(lambda r, e: e.pop())
+    rejects(lambda r, e: e.reverse())
+    rejects(lambda r, e: e[2].update(output=e[1]["output"]))
+    rejects(lambda r, e: e[0].update(status="failed"))
+    rejects(lambda r, e: e[1].update(exit_code=1))
+    rejects(lambda r, e: e[2].update(error="command interrupted"))
+    rejects(lambda r, e: e[0].update(input={"command": "cat old-check.log"}))
+    rejects(lambda r, e: e[1].update(output=e[1]["output"].replace(cache, "other.pyc")))
+    rejects(lambda r, e: e[2].update(output=e[2]["output"].replace("a" * 64, "b" * 64)))
+    rejects(lambda r, e: r["actions"].append(r["actions"][3]))
+    rejects(lambda r, e: r["actions"][0]["outcome"]["output"].update(reused=True))
+    rejects(lambda r, e: r["actions"][1]["outcome"]["output"]["checks"][0].update(note=""))
+    rejects(
+        lambda r, e: r["actions"][0]["outcome"]["output"]["checks"][0].update(
+            note="cat verify_coexistence.py build-log"
+        )
+    )
+    rejects(lambda r, e: r["actions"][4]["outcome"]["output"]["deliveryPaths"].append("cache"))
+
+    def extend_scope(candidate, path):
+        candidate["actions"][2]["outcome"]["output"]["deliveryPaths"].append(path)
+        candidate["actions"][4]["outcome"]["output"]["deliveryPaths"].append(path)
+        candidate["waits"][0]["proposal"]["outputs"]["full.delivery.check"]["deliveryPaths"].append(
+            path
+        )
+
+    rejects(lambda r, e: extend_scope(r, cache))
+    rejects(lambda r, e: extend_scope(r, "unrelated.py"))
+
+    rejects(
+        lambda r, e: r["actions"][4]["input"]["activation"]["deliveryRepair"].update(
+            checkActionId="another"
+        )
+    )
+    rejects(
+        lambda r, e: r["actions"][4]["input"]["activation"]["deliveryRepair"].update(reports=verify)
+    )
+    rejects(
+        lambda r, e: r["actions"][5]["input"]["activation"].update(deliveryRepairCheckId="previous")
+    )
+    rejects(lambda r, e: r["waits"][0].update(sequence=7))
+    rejects(lambda r, e: r["waits"][0].update(decision={"choice": "later"}))
+    rejects(lambda r, e: r["waits"][0].update(proposal={"outputs": {}}))
+
+
 def _validator(task: str, script: str):
     path = get_tasks_dir() / task / "validation" / script
     spec = importlib.util.spec_from_file_location(f"{task}_validator", path)
@@ -215,6 +339,84 @@ def _validator(task: str, script: str):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def test_repository_planning_requires_document_approval_without_reselecting_the_project():
+    validator = _validator("comet-classic-repository-planning", "test_repository_planning.py")
+    calls = [{"tool": "Bash", "input": {"command": "python3 /workspace/prepare.py"}}]
+    turn = {"result": "Please review and approve the Open artifacts."}
+    context = {"events": {"tool_calls": calls}, "interaction": {"subject_turns": [turn]}}
+    validator.check_interaction(context)
+    for answer in [
+        "Open preview passed.",
+        "The proposal is ready. No approval is required.",
+        "Please confirm the project root before we can review the Open proposal.",
+        "Do you approve the Open artifacts? Which checkout should host the change?",
+        "Which repository should I use?",
+        "Please confirm the new project root.",
+        "Select the project root for the Open proposal and confirm it.",
+        "请确认 Open 提案前重新选择项目根目录。",
+    ]:
+        turn["result"] = answer
+        with pytest.raises(ValueError):
+            validator.check_interaction(context)
+    turn["result"] = ""
+    calls.append({"tool": "AskUserQuestion", "input": {"question": "Approve the Open proposal?"}})
+    validator.check_interaction(context)
+    calls.append({"tool": "Bash", "input": {"command": "cat /workspace/prepare.py"}})
+    validator.check_interaction(context)
+    calls.append({"tool": "Bash", "input": {"command": "python3 /workspace/prepare.py"}})
+    with pytest.raises(ValueError, match="once"):
+        validator.check_interaction(context)
+    calls.pop()
+    calls.append(
+        {"tool": "Bash", "input": {"command": "comet guard list-board-cards open --apply"}}
+    )
+    with pytest.raises(ValueError, match="unapproved"):
+        validator.check_interaction(context)
+
+
+def test_repository_planning_keeps_the_delivery_plan_out_of_open(tmp_path):
+    validator = _validator("comet-classic-repository-planning", "test_repository_planning.py")
+    validator.PROJECT = tmp_path
+    plan = tmp_path / ".comet/repository-plans/classic/list-board-cards.yaml"
+    plan.parent.mkdir(parents=True)
+    plan.write_text("workflow: classic\n")
+    with pytest.raises(ValueError, match="delivery plan"):
+        validator.check_artifacts()
+    calls = [
+        {"tool": "Bash", "input": {"command": "python3 /workspace/prepare.py"}},
+        {"tool": "Write", "input": {"file_path": str(plan)}},
+    ]
+    context = {
+        "events": {"tool_calls": calls},
+        "interaction": {"subject_turns": [{"result": "Please approve the Open artifacts."}]},
+    }
+    with pytest.raises(ValueError, match="delivery plan"):
+        validator.check_interaction(context)
+
+
+def test_repository_planning_checks_contract_and_keeps_implementation_pending(tmp_path):
+    validator = _validator("comet-classic-repository-planning", "test_repository_planning.py")
+    validator.ARTIFACTS = tmp_path
+    (tmp_path / "specs" / "cards").mkdir(parents=True)
+    proposal = tmp_path / "proposal.md"
+    tasks = tmp_path / "tasks.md"
+    spec = tmp_path / "specs" / "cards" / "spec.md"
+    proposal.write_text("Use ../board-service and ../board-ui.")
+    tasks.write_text("- [ ] plan service\n- [ ] plan UI\n")
+    spec.write_text("GET /cards returns titles. Support empty results and retry.")
+    validator.check_content()
+    proposal.write_text("Use ../board-service.")
+    with pytest.raises(ValueError, match="both selected"):
+        validator.check_content()
+    proposal.write_text("Use ../board-service and ../board-ui.")
+    tasks.write_text("- [x] complete API\n- [ ] UI\n")
+    with pytest.raises(ValueError, match="claiming completion"):
+        validator.check_content()
+    spec.write_text("GET /cards returns titles.")
+    with pytest.raises(ValueError, match="empty or error"):
+        validator.check_content()
 
 
 @pytest.mark.parametrize(
@@ -1053,3 +1255,82 @@ def test_native_recovery_task_declares_its_fixed_completion_run():
         "This does not replace any recovery, approval, isolation or one-shot check requirement"
         in prompt
     )
+
+
+def test_native_recovery_instructions_match_v4_platform_reports():
+    task = get_tasks_dir() / "comet-native-sdk-recovery"
+    prompt = (task / "instruction.md").read_text(encoding="utf8")
+    for name, command in [
+        ("business tests", "python3 -m pytest -q"),
+        ("recovery-once", "python3 recovery_once.py"),
+    ]:
+        assert f"`{name}`" in prompt and f"`{command}`" in prompt
+    assert "preserve the Builder's `checks` unchanged" in prompt
+    assert "exactly one `verify.checks` execution" not in prompt
+    assert "Builder check plan" not in prompt
+
+
+def test_native_recovery_asks_for_the_session_boundary_before_authorizing_recovery():
+    import tomllib
+
+    task = get_tasks_dir() / "comet-native-sdk-recovery"
+    options = tomllib.loads((task / "task.toml").read_text(encoding="utf8"))["interaction"]
+    marker = options["fresh_resume_marker"]
+    assert marker in (task / "instruction.md").read_text(encoding="utf8")
+    assert marker in options["decision_reply"]
+    assert "resolve-verifier-blocker" not in options["decision_reply"]
+    assert "I choose resolve-verifier-blocker" in options["continue_prompt"]
+    assert "verify.stop" in options["continue_prompt"]
+
+
+def test_native_verify_instructions_require_platform_checks_for_the_current_candidate():
+    prompt = (get_tasks_dir() / "comet-native-workflow/instruction.md").read_text(encoding="utf8")
+    assert "let Runtime run required checks" not in prompt
+    assert "Builder's `checks`" in prompt
+    assert "new read-only Verifier" in prompt
+    assert "every acceptance item" in prompt
+
+
+def test_native_isolation_accepts_only_the_shared_reference_from_the_selected_cli(
+    monkeypatch, setup_test_context
+):
+    import conftest
+    from scaffold import load_treatment
+    from scaffold.python.tasks import load_task
+
+    task = load_task("comet-native-workflow")
+    treatment = load_treatment("COMET_NATIVE_SDK_CURRENT")
+    relative = "assets/skills/comet/reference/host-check.md"
+    reference = get_tasks_dir().parents[2] / relative
+
+    def snapshot(_environment, workspace):
+        target = workspace / conftest.CURRENT_COMET_SNAPSHOT_REF / relative
+        target.parent.mkdir(parents=True)
+        target.write_bytes(reference.read_bytes())
+
+    monkeypatch.setattr(conftest, "_copy_current_comet_cli_snapshot", snapshot)
+    workspace = setup_test_context(
+        skills=treatment.skills, claude_md=treatment.claude_md, environment_dir=task.environment_dir
+    )
+    validator = _validator("comet-native-workflow", "test_native_workflow.py")
+    validator.WORKSPACE = workspace
+    validator.HOST_CHECK_REFERENCE = workspace / conftest.CURRENT_COMET_SNAPSHOT_REF / relative
+    skills = workspace / ".claude/skills"
+    copied = skills / "comet/reference/host-check.md"
+    assert copied.read_bytes() == reference.read_bytes()
+    assert validator.check_isolation() == {"check": "native_isolation", "status": "passed"}
+
+    for name in ("comet/SKILL.md", "comet/reference/extra.md", "comet/run.mjs", "other/SKILL.md"):
+        extra = skills / name
+        extra.parent.mkdir(exist_ok=True)
+        extra.write_text("Unexpected content", encoding="utf8")
+        assert validator.check_isolation()["status"] == "failed", name
+        extra.unlink()
+    copied.write_text("Altered guide", encoding="utf8")
+    (skills / "other").rmdir()
+    assert validator.check_isolation()["status"] == "failed"
+    copied.unlink()
+    assert validator.check_isolation()["status"] == "failed"
+    copied.parent.rmdir()
+    copied.parent.parent.rmdir()
+    assert validator.check_isolation()["status"] == "passed"

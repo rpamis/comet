@@ -15,15 +15,14 @@ Distinguish user decisions, automatic handling, and stop conditions:
 
 Only the first category requires a decision. Open/Design questions about unclear scope, solutions, or acceptance requirements must also use the format below. If facts, paths, or other missing information cannot be represented by real options, state what is missing and request it without inventing answers.
 
-Ask related questions together when they can be answered together. Do not re-ask saved choices that remain valid. Do not add preflight checks to predict whether a later tool or operation might fail and filter out options. Present all workflow-supported choices; execute the selected action, and stop with the original error if it fails. If a configuration field has only one workflow-valid value, explain why and apply it without a separate pause. Honor an explicit user request for confirmation at each phase.
+Ask related questions in the same round and group them as the tool allows. Reuse saved choices that remain valid. Do not add preflight checks to predict whether a later tool or operation might fail and filter out options. Present all workflow-supported choices; execute the selected action, and stop with the original error if it fails. If a configuration field has only one workflow-valid value, explain why and apply it without a separate pause. Honor an explicit user request for confirmation at each phase.
 
 ## Core Rules
 
 A pause or stop applies only to actions that depend on the decision or are blocked by the current problem. Other investigation, evidence preparation, and permitted work within the same authorized scope may continue. This does not allow bypassing phase Guards, implementing unconfirmed scope, or choosing for the user.
 
 - When a new user decision is needed, pause dependent actions until an explicit answer arrives.
-- When a question is needed, use `AskUserQuestion` for single-select or multi-select choices when available; otherwise present clear text options and end the current response, then wait for the actual answer before running dependent commands. The absence of a structured question tool does not grant authorization.
-- If `AskUserQuestion` cannot be used, record that structured questions are unavailable for this session. Do not repeatedly retry it at later decision points; use text options directly.
+- When a question is needed, follow [User questions and approvals](../../comet/reference/host-check.md#user-questions-and-approvals) and call the platform's matching single-select, multi-select, or approval card. If the question needs a text fallback, present clear options and end the current response. Wait for the actual answer before running dependent commands.
 - Never substitute recommendations, defaults, historical preferences, or an assumption that the user would agree for current confirmation.
 - Before an explicit choice, do not write the corresponding state fields, execute the corresponding branch operation, or automatically continue to the next phase.
 
@@ -52,15 +51,6 @@ The hotfix and tweak file-count thresholds prompt a scope review only; they are 
 With valid authorization, do not ask again, but first report the total and category breakdown of delivery files, their mapping to the confirmed scope, the ruling record, and the evidence that no substantive escalation signal was found. On task recovery, read the same ruling first and recheck it against the current scope and workflow. Delivery files include only implementation/source, tests, user documentation, configuration, and generated output; count committed changes after the baseline, staged, unstaged, and untracked files, deduplicated by path. Exclude OpenSpec artifacts in the change directory, `.comet` metadata, and unrelated dirty files. Valid authorization bypasses only the prompt for “file count exceeded and no substantive escalation signal”; it never bypasses review of new modules, public APIs, schemas, capabilities, cross-module work, or architecture risk.
 
 Ordinary start-repair instructions, Skill invocation, historical preferences, and Personal Memory cannot create authorization. If the user revokes it, the workflow changes, scope or acceptance changes, a substantive escalation signal appears, or a file falls outside the authorized categories, mark the ruling `invalidated`; missing, unreadable, ambiguous, or invalid `rulings.md` means there is no valid authorization and the existing pause flow applies. When escalating to full, also mark the ruling `invalidated`; do not reuse this authorization afterward.
-
-## `AskUserQuestion` Priority Strategy
-
-When using structured questions:
-
-- Use single-select questions for single-choice decisions and multi-select questions for multiple choices.
-- Explain what each question decides. Give every option a short label and an impact description. When justified, mark a recommendation and explain why, without choosing for the user.
-- If the tool call succeeds, wait for the answer through that question; do not also send duplicate text options.
-- If the tool is absent or fails, record that structured questions are unavailable for this session, then use text options.
 
 ## What Every Question Must Include
 
@@ -95,7 +85,7 @@ Reason: <Why this fits the request and constraints.>
 
 Keep question numbers stable in follow-ups. Label multi-select questions accordingly. Label open questions “open answer” and omit the option table. Provide a recommended answer and reason only when supported; otherwise state “Input needed” and give only the context or format needed to answer. Do not invent a recommendation. If a phase already defines a fixed option table, preserve its numbering and complete effects under the relevant question; do not renumber or remove options to emphasize a recommendation.
 
-After all questions, explain how to reply once, for example `Q1: A; Q2: A+C; Q3: additional details`. Users may also give their own answer under a question number; the example is not a default selection. Prefer the structured tool when available, putting the same information in its title, description, and option fields. It need not render a Markdown table; do not repeat the text questions after a successful call.
+For text questions, explain how to reply once. For example, `Q1: A; Q2: A+C; Q3: additional details`. Users may also give their own answer under a question number. The example is not a default selection. For cards, put the same information in the title, description, and option fields and wait for the reply.
 
 ## What Each Phase Must Confirm
 

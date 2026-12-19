@@ -187,6 +187,7 @@
     "exceptions": [],
     "pureModelModules": [
       "domains/comet-classic/classic-sdk-delivery-repair-model.ts",
+      "domains/comet-classic/classic-supervisor-model.ts",
       "domains/comet-native/native-change-model.ts",
       "domains/comet-native/native-runtime-errors.ts",
       "domains/comet-native/native-sdk-review.ts",
@@ -205,6 +206,10 @@
       {
         "from": "dashboard",
         "to": "comet-classic"
+      },
+      {
+        "from": "dashboard",
+        "to": "engine"
       },
       {
         "from": "bundle",
@@ -333,6 +338,10 @@
       {
         "from": "dashboard",
         "to": "eval"
+      },
+      {
+        "from": "dashboard",
+        "to": "comet-agent"
       },
       {
         "from": "engine",
@@ -481,6 +490,7 @@
       "domains/comet-entry/hook-router-entry.ts",
       "domains/eval/index.ts",
       "domains/agent-learning/index.ts",
+      "domains/comet-agent/index.ts",
       "domains/comet-classic/classic-command-checks.ts",
       "domains/comet-classic/classic-current-change.ts",
       "domains/comet-classic/classic-diagnostics.ts",
@@ -512,6 +522,7 @@
       "domains/comet-native/native-portable-types.ts",
       "domains/comet-native/native-runtime-ownership.ts",
       "domains/comet-native/native-sdk-acceptance-evidence.ts",
+      "domains/comet-native/native-sdk-diagnostics.ts",
       "domains/comet-native/native-sdk-continuation.ts",
       "domains/comet-native/native-sdk-supervisor-plan.ts",
       "domains/comet-native/native-sdk-state-store.ts",
@@ -533,6 +544,7 @@
       "domains/engine/resolver.ts",
       "domains/engine/runtime-action.ts",
       "domains/engine/runtime-json.ts",
+      "domains/engine/runtime-inspection.ts",
       "domains/engine/runtime.ts",
       "domains/engine/runtime-store.ts",
       "domains/engine/run-store.ts",
@@ -552,15 +564,19 @@
       "domains/skill/platform-install.ts",
       "domains/skill/preferences.ts",
       "domains/skill/project-hook-projection.ts",
+      "domains/skill/project-hook-recovery.ts",
       "domains/skill/snapshot.ts",
       "domains/skill/types.ts",
       "domains/skill/validate.ts",
       "domains/workflow-contract/workspace-runtime.ts",
+      "domains/workflow-contract/workspace-checkpoint.ts",
       "domains/workflow-contract/change-runtime-owner.ts",
       "domains/workflow-contract/classic-state-file.ts",
       "domains/workflow-contract/legacy-business-file.ts",
       "domains/workflow-contract/contained-atomic-write.ts",
       "domains/workflow-contract/current-selection.ts",
+      "domains/workflow-contract/repository-plan.ts",
+      "domains/workflow-contract/supervisor.ts",
       "domains/workflow-contract/global-config.ts",
       "domains/workflow-contract/hook-target-scope.ts",
       "domains/workflow-contract/hook-write-policy.ts",
@@ -582,6 +598,7 @@
       "domains/workflow-application/evaluation-evidence.ts",
       "domains/workflow-application/run-observation.ts",
       "domains/workflow-application/run-trace.ts",
+      "domains/workflow-creation/revision-suggestions.ts",
       "domains/workflow-creation/run-observation.ts",
       "domains/workflow-application/application.ts",
       "domains/workflow-application/skill-work.ts",
@@ -624,10 +641,11 @@
       }
     ]
   },
-  "appModules": ["cli", "commands"],
+  "appModules": ["cli", "commands", "desktop"],
   "domainModules": [
     "agent-learning",
     "bundle",
+    "comet-agent",
     "comet-classic",
     "comet-entry",
     "comet-memory",
@@ -644,7 +662,7 @@
     "workflow-creation",
     "workflow-generation"
   ],
-  "platformModules": ["fs", "http", "install", "paths", "process", "version"],
+  "platformModules": ["agent", "fs", "http", "install", "paths", "process", "version"],
   "scriptModules": ["benchmark", "build", "install", "lib", "lint", "release"],
   "allowedCodeFiles": [
     "eval/local/fixtures/edit-continuation-052/a3/classic/common.mjs",
@@ -670,5 +688,5 @@
     "bin/fast-runtime-router.js"
   ],
   "testRoots": ["test"],
-  "pluginModules": ["claude", "codex", "dsh", "zcode"]
+  "pluginModules": ["agent", "claude", "codex", "dsh", "zcode"]
 }

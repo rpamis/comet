@@ -1,4 +1,7 @@
 import { resolveClassicStateFile } from '../workflow-contract/classic-state-file.js';
+import { readWorkspaceChange } from '../workflow-contract/workspace-checkpoint.js';
+import { classicLegacyIdentity } from './classic-runtime-paths.js';
+import { CLASSIC_CHANGE_ID_PATTERN } from './classic-state.js';
 import { classicOperationObservation } from './classic-command-context.js';
 import { promises as fs } from 'fs';
 import path from 'path';
@@ -17,6 +20,25 @@ import {
 export interface ClassicChangeDirectory {
   label: string;
   directory: string;
+}
+
+export async function readClassicWorkspaceChange(
+  project: string,
+  name: string,
+  file: string,
+  options: { archived?: boolean; checkpointOnly?: boolean } = {},
+) {
+  const target = await readWorkspaceChange(project, 'classic', name, file, {
+    ...options,
+    legacyIdentity: (runId, sealed) =>
+      classicLegacyIdentity(
+        runId,
+        sealed ? path.relative(project, file).replaceAll('\\', '/') : undefined,
+      ),
+  });
+  if (target && !CLASSIC_CHANGE_ID_PATTERN.test(target.owner.instance))
+    throw new Error('Invalid Classic change_id: expected an immutable UUID');
+  return target;
 }
 
 export async function collectClassicSpecFiles(

@@ -5,11 +5,13 @@ description: '制定计划、实施并验收 Classic 任务。在用户调用 /c
 
 # Comet 阶段 3：计划与构建（Build）
 
-首次进入阶段、交接给新 Agent 或上下文恢复后，读取并执行 [任务上下文与产物语言](../comet-classic/reference/scripts.md#任务上下文与产物语言)，优先采用当前 continuation 或已领取 Action 的 `contextRequest`；同一阶段连续执行不重复获取。
+首次进入阶段、交接给新 Agent 或上下文恢复后，读取并执行 [任务上下文与产物语言](../comet-classic/reference/scripts.md#任务上下文与产物语言)，先查适用偏好和规则，只补缺失资料。显式检索才用当前 continuation 或已领取 Action 的 `contextRequest`，无需每阶段执行。
 
 收到入口返回的 layout 后，首次接收阶段或绑定变化时执行[阶段共用入口](../comet-classic/reference/scripts.md#阶段共用入口)，复用仍有效的 [layout](../comet-classic/reference/classic-layout.md)，无需先额外运行 root show；遇编辑判断时按共用入口加载编辑后续行协议。
 
 ## SDK Run 路径
+
+`data.supervisor` 存在时，在父级配置和计划中写明各 Child 的范围与验收分工。收到 `supervisor.child.*` 时，先按[Supervisor 协作](../comet-classic/reference/sdk-methods.md#supervisor-change)处理。逐个核对已集成 Child Change 的独立归档。只有全部子变更归档且出现 `full.build.execute` 后，才核对父级剩余任务、准备整体验收并提交 Build 结果。父级 `complete-build` 必须附上真实的 `--session`。
 
 先读取并执行[普通命令与检查](../comet/reference/platform-execution.md)。新旧 Run 均使用平台工具执行普通命令，在原 Run 提交实际检查报告；自动升级不恢复旧检查执行器。阶段准备、用户选择、任务完成和验收要求继续有效。
 

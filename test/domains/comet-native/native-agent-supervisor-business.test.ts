@@ -132,6 +132,13 @@ it.each(['source', 'generated'] as const)(
       }
       expect(task.task).toMatchObject({ role: 'build', child, session: child + '-builder' });
       const worktree = task.workspace.projectRoot;
+      expect(task.task.contextRequest).toMatchObject({
+        phase: 'build',
+        operation: 'edit',
+        instruction: expect.stringContaining('comet task . --sources --json'),
+        commandArgs: expect.arrayContaining([worktree, child + '-builder']),
+      });
+      expect(task.task.contextRequest.commandArgs).not.toContain(root);
       await fs.writeFile(path.join(worktree, child + '.txt'), child + ' output\n');
       await fs.mkdir(path.join(worktree, child + '-checks'));
       await fs.writeFile(
@@ -220,6 +227,11 @@ it.each(['source', 'generated'] as const)(
         session: reviewSession,
       });
       expect(task.task.acceptance).toHaveLength(1);
+      expect(task.task.contextRequest).toMatchObject({
+        phase: 'verify',
+        operation: 'verify',
+        commandArgs: expect.arrayContaining([worktree, reviewSession]),
+      });
       const repairExpected = child === (entry === 'source' ? 'api' : 'ui');
       const checks: Array<{ name: string; result: 'passed' | 'failed' }> = [];
       const output = {
@@ -335,6 +347,7 @@ it.each(['source', 'generated'] as const)(
     expect(task.task).toMatchObject({ role: 'build', scope: 'parent' });
     expect(task.task.acceptance).toHaveLength(3);
     const worktree = task.workspace.projectRoot;
+    expect(task.task.contextRequest.commandArgs).toContain(worktree);
     for (const child of ['api', 'ui'])
       expect(await fs.readFile(path.join(worktree, child + '.txt'), 'utf8')).toBe(
         child + ' output\n',
@@ -365,6 +378,7 @@ it.each(['source', 'generated'] as const)(
       resultFile,
     );
     expect(task.task).toMatchObject({ role: 'verify', readOnly: true, session: 'parent-agent' });
+    expect(task.task.contextRequest.commandArgs).toContain(worktree);
     expect(task.task.acceptance).toHaveLength(3);
     await fs.writeFile(
       resultFile,

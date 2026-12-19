@@ -1,12 +1,31 @@
 # Comet memory writes and delivery
 
+## Agent file access
+
+Before the first substantive reply, question or workspace choice, check the profile, project preferences and rules. If current sources, settings or conditions are missing, use [comet task . --sources --json](../../app/commands/comet-task.ts) to [locate sources](../../domains/comet-plugin/integration.ts). Read known, current sources directly. Fill only gaps on handoff or recovery. Disabled sources provide no reading instructions. The platform controls file permissions.
+
+The locator reads settings, project bindings and local files without searching the corpus, contacting remote providers, recording delivery or repairing files. [Personal Memory](../../domains/comet-memory/personal-memory.ts) maps conditions to current Markdown lines. For files containing forgotten entries or awaiting an update, the locator provides `personal.read` instead of a path. Specs, archives and custom Markdown patterns share the settings used for [corpus discovery](../../domains/project-knowledge/corpus.ts). Verify checks applicable commands in lesson files and policies listed by `knowledge.enforced`.
+
+```mermaid
+flowchart LR
+    Agent -->|First decision or workspace change| Sources[Sources, settings and conditions]
+    Sources -->|Current local files| Files[Profile, preferences, MEMORY.md, specs and team docs]
+    Files -->|On demand| Text[Relevant sections and lessons]
+    Sources -->|Stale files, remote or structured records| CLI[Explicit query]
+    CLI --> Provider[Configured service]
+    Text --> Decision[Decide using current evidence]
+    Provider --> Decision
+```
+
+## Saving and explicit queries
+
 Saved preferences and lessons become active for the next matching task. Workflow completion records its result in the Experience Journal and prints two reminders. Deterministic project extraction continues to use verifiable workflow and verification evidence.
 
 ```mermaid
 flowchart LR
     Confirm[Agent or user confirms reusable information] -->|Personal preference| Personal[comet memory remember]
     Confirm -->|Project lesson| Project[comet knowledge remember or Dashboard create]
-    Personal --> Profile["profile.md / projects/<project-key>.md or Remote Provider"]
+    Personal --> Profile["profile.md and the bound file under projects/ or a remote provider"]
     Project --> Files["memory/<slug>.md and MEMORY.md"]
     Repository[Repository files and verified commands] --> Extraction[Deterministic indexing and extraction]
     Extraction --> Knowledge["SQLite project records or Remote Provider"]
@@ -14,7 +33,7 @@ flowchart LR
 
 ```mermaid
 sequenceDiagram
-    participant R as Task claim or context restoration
+    participant R as Explicit task query
     participant C as Context Director
     participant S as Memory and knowledge sources
     participant H as Delivery records

@@ -6,6 +6,9 @@ import {
   searchProjectKnowledge,
   ensureProjectKnowledgeReady,
   projectKnowledgeProviderName,
+  recordProjectModel,
+  checkProjectModelSources,
+  type ProjectModelInput,
   removeProjectMemory,
   writeProjectMemory,
   type ProjectMemoryType,
@@ -127,6 +130,9 @@ export async function projectKnowledgeGetCommand(
   try {
     await readyProjectKnowledge(projectRoot, provider, diagnostics, true);
     const result = await provider.query({ kind: 'get', id: required(options.id, '--id') });
+    if (providerName(provider) === 'local' && result.kind === 'get' && result.record) {
+      diagnostics.push(...(await checkProjectModelSources(projectRoot, result.record)));
+    }
     const output = { provider: providerName(provider), result, diagnostics };
     print(output, options);
     return output;
@@ -152,6 +158,23 @@ export async function projectKnowledgeCorrectCommand(
     });
     const output = { provider: providerName(provider), result, diagnostics };
     print(output, options);
+    return output;
+  } finally {
+    closeProvider(provider);
+  }
+}
+
+export async function projectKnowledgeRecordCommand(
+  targetPath: string,
+  options: ProjectModelInput & { json?: boolean },
+) {
+  const projectRoot = path.resolve(targetPath);
+  const diagnostics: ProjectKnowledgeDiagnostic[] = [];
+  const provider = await createProvider(projectRoot, { json: options.json }, diagnostics);
+  try {
+    const result = await recordProjectModel(projectRoot, provider, options);
+    const output = { provider: providerName(provider), result, diagnostics };
+    print(output, { json: options.json });
     return output;
   } finally {
     closeProvider(provider);

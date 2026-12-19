@@ -4,6 +4,8 @@
 
 ## 阶段入口与按需恢复
 
+SDK Run 的阻塞原因不清楚时，用 `comet runtime inspect <change-name> --application <classic-full|classic-hotfix|classic-tweak> --project-root <项目> --json` 只读核对当前执行、待决问题与恢复建议。选择原 Run 对应的应用。预览不会推进流程或代替用户决定。
+
 先按 scripts.md 确认公开 CLI 和所选工作区。正常进入下一阶段时，优先按成功结果中的 `agent.continuation` 继续，并使用入口返回的状态信息；信息仍有效时不重复 next、select 或 check。只有这些信息缺失或失效时，才运行一次入口检查：
 
 ```bash
@@ -14,7 +16,7 @@ comet state check <change-name> <phase> --json
 
 需要展示或补齐配置时，SDK 与 Compat 均读取[执行配置展示](decision-point.md#执行配置展示)，保留同一 change 的有效选择，并使用当前路径的原有保存方式。SDK 已有 Wait 继续复用；不因恢复或重新 Design 重问已确认配置，也不把其他 change 的选择当作本次批准。
 
-恢复后先按 [任务上下文协议](scripts.md#任务上下文与产物语言) 执行 `contextRequest`，重新获取当前阶段适用的偏好和项目知识；协调检查点保存任务进度与证据，不替代记忆获取。换 Agent 时使用接收方会话标识；同一 Agent 恢复时沿用原标识并获取 snapshot。
+恢复后先按 [任务上下文协议](scripts.md#任务上下文与产物语言) 直接补读缺失的偏好和项目知识，`contextRequest` 仅供显式检索；协调检查点保存任务进度与证据，不替代记忆获取。换 Agent 时使用接收方会话标识；同一 Agent 恢复时沿用原标识，显式检索可用 snapshot。
 
 SDK 响应先按 auto-transition.md 处理 `continuation.mode` 和 `waitReason`：手动衔接不是运行中任务，`running`/`unknown` 则先核对原执行者。当前 Run 的 `current.actions`、Action 输入和完成模板决定下一步；不从旧阶段名猜测 Skill。下文的任务与协调记录命令对两种 Runtime 都适用，但它们不推进 SDK Run。SDK 的归档和 Git 收尾只按当前 continuation 及 Archive 入口执行，不使用 Compat delivery 命令。
 
@@ -36,7 +38,9 @@ comet state check <change-name> <phase> --recover --details --json
 
 ## Ambient Resume
 
-用户未明确调用 Classic，但仓库可能存在未归档的 change 时，按 scripts.md 将当前请求通过 stdin 传给 `comet resume-probe . --stdin --json`。返回 auto_resume 才自动恢复；返回 ask_user 时按 `reason` 选择下面的问题和选项提问（遵循 `comet-classic/reference/decision-point.md`，优先使用 AskUserQuestion；选项必须是真实可选的动作，不得问没有选项的"是否继续"）；返回 out_of_scope/none 时不进入流程。
+压缩或交接后，已有 continuation 仍能定位原工作流、change 和执行工作区时直接复用。否则，用户未明确调用 Classic 且可能需要恢复时，将平台提供的会话启动目录代入 `comet resume-probe "<agent-session-start-directory>" --stdin --json`，通过 stdin 传入用户原话。仅在确认工具仍在启动目录时可用 `comet resume-probe . --stdin --json`。缺少启动目录时不猜测其他仓库，明确请求恢复时说明缺少目录，普通任务按原规则处理。
+
+用 `projectRoot` 查配置和 change，按 `resume.projectRoot` 或当前 Runtime 的工作区执行。子仓内的 Git 和编译操作不改变项目归属。返回 auto_resume 才自动恢复。返回 ask_user 时按 `reason` 选择下面的问题，按 `comet-classic/reference/decision-point.md` 调用匹配的卡片并展示实际可选动作。返回 out_of_scope/none 时不进入流程。
 
 | reason                          | 问题与选项                                                                                                             |
 | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |

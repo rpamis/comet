@@ -3,6 +3,7 @@ import { getCurrentVersion } from '../../platform/version/version.js';
 import { COMET_TAGLINE } from './comet-banner.js';
 import { registerRuntimeCommand, reportRuntimeCliFailure } from './runtime-command.js';
 import { commandUsageForError, configureCommandUsageErrors } from './command-usage.js';
+import { registerWorkflowRecords } from '../commands/workflow-records.js';
 
 // Command handlers are imported lazily inside each `.action()` so that running
 // `comet status` does not load the dashboard/eval/creator/bundle modules (and
@@ -23,6 +24,11 @@ const collect = (value: string, previous: string[]): string[] => [...previous, v
 // 顶层描述保留给帮助和命令建议；只有 argv 提到的命令组需要构造完整子树。
 // 保留所有位置的匹配，让 `help <group>`、前置选项和 `--` 仍由 Commander 解析。
 const requestedArgs = process.argv.slice(2);
+const ambientResumeOption = () =>
+  new Option(
+    '--ambient-resume <mode>',
+    'Project only. Let agents check for unfinished work with the read-only resume probe. On writes managed instructions to AGENTS.md and, for Claude Code, CLAUDE.md. Committing them can affect teammates. Off removes only those blocks. Defaults to the saved setting or off.',
+  ).choices(['on', 'off']);
 
 program
   .name('comet')
@@ -39,6 +45,7 @@ program
   .option('--overwrite', 'Overwrite manifest-managed files')
   .option('--json', 'Output as JSON')
   .option('--platform <platform>', 'Platform target to initialize')
+  .addOption(ambientResumeOption())
   .option('--custom-platform', 'Allow a project-scoped custom Claude-compatible platform target')
   .addOption(
     new Option('--codegraph <action>', 'Project CodeGraph index action').choices(['init', 'skip']),
@@ -103,6 +110,7 @@ program
 program
   .command('task [path]')
   .description('Select context for a Comet task or record its completion')
+  .option('--sources', '列出当前项目可用的资料位置和读取方式，不执行任务检索')
   .option('--task <text>', '用于检索上下文的用户原始请求')
   .option('--path <path>', '当前任务目标路径')
   .option('--phase <phase>', '当前工作阶段，例如 build 或 verify')
@@ -154,10 +162,34 @@ const workflow = program
   .description('Resolve whether /comet should use the configured Native or Classic workflow');
 
 if (requestedArgs.includes('workflow')) {
+  registerWorkflowRecords(workflow);
+  workflow
+    .command('workspace [path]')
+    .description(
+      'Inspect the Comet project and its Git checkouts without activating or selecting a change',
+    )
+    .option(
+      '--repository <dir>',
+      'Inspect only this checkout root, relative to the project. Repeat for multiple roots.',
+      collect,
+      [],
+    )
+    .option(
+      '--delivery [workflow/change]',
+      'Review a repository plan and outstanding delivery work for the selected or named change',
+    )
+    .option('--json', 'Output as JSON')
+    .action(async (targetPath = '.', options) => {
+      const { workflowWorkspaceCommand } = await import('../commands/workflow.js');
+      await workflowWorkspaceCommand(targetPath, options);
+    });
   workflow
     .command('resolve [path]')
     .description('Resolve /comet to its permanent Native or Classic entry')
-    .option('--activate', 'Create project configuration from global defaults when missing')
+    .option(
+      '--activate',
+      'Create missing project configuration or repair existing managed project Hooks',
+    )
     .option('--task <text>', '当前任务，用于自动选择个人记忆上下文')
     .option('--path <path>', '当前任务目标路径')
     .option('--phase <phase>', '当前工作阶段，例如 build 或 verify')
@@ -382,6 +414,26 @@ if (requestedArgs.includes('knowledge')) {
     });
 
   knowledge
+    .command('record [path]')
+    .description('将已核对来源的项目结构、事实或依赖写入本地项目模型，不执行构建命令')
+    .requiredOption('--id <id>', '稳定标识，使用 model- 前缀。同一标识更新整条记录')
+    .addOption(
+      new Option('--type <type>', '记录类型')
+        .choices(['topology', 'fact', 'dependency'])
+        .makeOptionMandatory(),
+    )
+    .requiredOption('--title <title>', '模块名或事实标题')
+    .requiredOption('--text <text>', '按实际声明描述结论，注明动态声明等未确认范围')
+    .requiredOption('--evidence <sources...>', '项目相对文件路径，可带 #L2 或 #L2-L5')
+    .option('--paths <paths...>', '记录适用的项目相对路径')
+    .option('--depends-on <ids...>', '本模块依赖的已有项目模型记录 ID，dependency 必填')
+    .option('--json', 'Output as JSON')
+    .action(async (targetPath = '.', options) => {
+      const { projectKnowledgeRecordCommand } = await import('../commands/project-knowledge.js');
+      await projectKnowledgeRecordCommand(targetPath, options);
+    });
+
+  knowledge
     .command('remember [path]')
     .description('记录一条可复用的项目经验（同一标题默认更新同一条记忆）')
     .requiredOption('--title <title>', '经验标题')
@@ -529,6 +581,7 @@ program
   .option('--target-version <version>', 'Update to this exact Comet version without downgrading')
   .option('--json', 'Output as JSON')
   .option('--platform <platform>', 'Platform target to update')
+  .addOption(ambientResumeOption())
   .option('--custom-platform', 'Allow a project-scoped custom Claude-compatible platform target')
   .addOption(new Option('--language <lang>', 'Language for skills').choices(['en', 'zh']))
   .addOption(
@@ -606,7 +659,16 @@ program
     'Select a fixed Native/Classic workflow regression case; list with --collect',
   )
   .option('--compare <run>', 'Compare a saved Eval run with a baseline without executing Eval')
-  .option('--baseline <run>', 'Baseline run ID for --compare (defaults to the saved baseline)')
+  .option('--diagnose <run>', 'Explain failed checks in a saved Eval run without executing Eval')
+  .option(
+    '--coverage <run>',
+    'Inspect saved SDK coverage and suggest scenarios without executing Eval',
+  )
+  .option('--json', 'Output saved coverage, comparison or diagnosis as JSON')
+  .option(
+    '--baseline <run>',
+    'Baseline run ID for --coverage or --compare (defaults to the saved baseline for --compare)',
+  )
   .option(
     '--baseline-context-cost <file>',
     'Attach an exported Classic phase context report to the baseline case',
@@ -886,6 +948,27 @@ if (requestedArgs.includes('creator')) {
       await creatorStatusCommand(name, options);
     });
 
+  creator
+    .command('diff <name>')
+    .description('Compare prepared Creator plans without advancing or approving the Run')
+    .option('--project <dir>', 'Project root', '.')
+    .option('--base <name>', 'Compare with another Creator Run instead of the previous plan')
+    .option('--json', 'Output as JSON')
+    .action(async (name, options) => {
+      const { creatorDiffCommand } = await import('../commands/creator.js');
+      await creatorDiffCommand(name, options);
+    });
+
+  creator
+    .command('suggest <name>')
+    .description('Preview test and revision suggestions from a matching saved application Eval')
+    .option('--project <dir>', 'Project root', '.')
+    .option('--eval-run <id>', 'Use this saved Eval instead of the Creator Run’s recorded result')
+    .option('--json', 'Output as JSON')
+    .action(async (name, options) => {
+      const { creatorSuggestCommand } = await import('../commands/creator.js');
+      await creatorSuggestCommand(name, options);
+    });
   creator
     .command('next <name>')
     .description('Advance local Creator steps until blocked by a host Action or user decision')

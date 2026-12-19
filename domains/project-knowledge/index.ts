@@ -1,6 +1,7 @@
 export * from './types.js';
 export * from './records.js';
 export * from './project-memory.js';
+export * from './project-model-write.js';
 export * from './query.js';
 export * from './retrieval.js';
 export * from './corpus.js';

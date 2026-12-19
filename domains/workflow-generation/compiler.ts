@@ -192,6 +192,19 @@ const planSchema = {
         required: ['workflowId', 'input', 'module', 'exportName'],
         properties: {
           workflowId: textSchema,
+          name: textSchema,
+          expectedStatus: { enum: ['completed', 'failed', 'cancelled'] },
+          expectedChoices: {
+            type: 'array',
+            minItems: 1,
+            uniqueItems: true,
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['workflowId', 'stepId', 'choice'],
+              properties: { workflowId: textSchema, stepId: textSchema, choice: textSchema },
+            },
+          },
           input: {},
           module: textSchema,
           exportName: textSchema,

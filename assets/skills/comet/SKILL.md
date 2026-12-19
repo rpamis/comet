@@ -5,7 +5,7 @@ description: 'Comet workflow entry. Use when the user invokes /comet or asks to 
 
 # Comet Entry
 
-`/comet` selects Native or Classic from project configuration, then passes the request to that workflow's Skill.
+`/comet` selects Native or Classic from project configuration. The selected Skill checks the profile, project preferences and project rules before the first substantive reply, question or workspace choice. For missing or stale sources or conditions, use `comet task . --sources --json`. Skip `disabled` sources and check `conditions`.
 
 Once this Skill is loaded, immediately follow the steps below. The user has already chosen Comet: continue their request without reconsidering whether to use it or merely explaining why you would not proceed.
 
@@ -28,9 +28,9 @@ Once this Skill is loaded, immediately follow the steps below. The user has alre
 
    Pass the user's original request unchanged to that Skill.
 
-After workflow selection, the selected Skill locates the change's workspace and current phase, then loads task context, personal memory, and project knowledge; use `comet memory context` when needed.
+Once the workspace and phase are known, fill only remaining gaps. Use `comet memory context` for compatibility when needed.
 
-Load context as needed. First use `comet task ... --json` to obtain a Context Manifest containing only summaries, reasons for recommending each item, and stable IDs. Add `--expand-context "<id>"` when the step needs the full text, source, or verification method.
+Follow the [reading guide](reference/memory.md) to check preferences and rules first. For explicit retrieval use `comet task ... --json` to obtain a Context Manifest containing only summaries, reasons for recommending each item, and stable IDs. Add `--expand-context "<id>"` when the step needs the full text, source, or verification method.
 
 If a delivered personal memory is wrong or outdated, use `comet memory correct` or `comet memory forget`. Use `comet knowledge forget` for outdated or incorrect project lessons.
 

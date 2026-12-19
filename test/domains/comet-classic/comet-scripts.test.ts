@@ -297,6 +297,40 @@ describe('comet scripts', () => {
     expect(yaml).toContain('branch_status: pending');
   });
 
+  it('validates the Runtime workspace checkpoint and blocks state set from replacing it', async () => {
+    expect(
+      runNode(tmpDir, stateScript, ['init', 'multi', 'full', '--runtime', 'compat']).status,
+    ).toBe(0);
+    const file = path.join(tmpDir, 'openspec', 'changes', 'multi', '.comet.yaml');
+    const doc = parseDocument(await fs.readFile(file, 'utf8'));
+    const checkpoint = {
+      schema: 'comet.workspace-checkpoint.v1',
+      workflow: 'classic',
+      change: 'multi',
+      instance: doc.get('change_id'),
+      plan: {
+        revision: 1,
+        value: {
+          schema: 'comet.repository-plan.v1',
+          workflow: 'classic',
+          change: 'multi',
+          repositories: [{ path: '../api', role: 'implementation', purpose: 'API' }],
+        },
+      },
+    };
+    doc.set('workspace_checkpoint', checkpoint);
+    await fs.writeFile(file, doc.toString());
+    const valid = runNode(tmpDir, validateScript, ['multi']);
+    expect(valid.status, valid.stderr).toBe(0);
+    expect(valid.stderr).not.toContain("unknown field 'workspace_checkpoint'");
+    expect(
+      runNode(tmpDir, stateScript, ['set', 'multi', 'workspace_checkpoint', 'null']).status,
+    ).not.toBe(0);
+    doc.set('workspace_checkpoint', { ...checkpoint, change: 'another' });
+    await fs.writeFile(file, doc.toString());
+    expect(runNode(tmpDir, validateScript, ['multi']).status).not.toBe(0);
+  });
+
   it('validates the optional machine-owned check epoch in generated commands', async () => {
     expect(
       runNode(tmpDir, stateScript, ['init', 'epoch-check', 'full', '--runtime', 'compat']).status,

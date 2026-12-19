@@ -15,6 +15,8 @@ import {
 import { NATIVE_CHANGE_STATE_FILE, readNativeChangeFile } from '../comet-native/native-change.js';
 import { nativeProjectPaths, resolveContainedNativePath } from '../comet-native/native-paths.js';
 import { readNativePortableState } from '../comet-native/native-portable-state.js';
+import { inspectRuntimeExecution } from '../engine/runtime-inspection.js';
+import { inspectNativeSdkRunDiagnostics } from '../comet-native/native-sdk-diagnostics.js';
 import { projectNativeSdkAcceptanceEvidence } from '../comet-native/native-sdk-acceptance-evidence.js';
 import {
   isNativeSdkChangeCancellationComplete,
@@ -936,6 +938,15 @@ async function buildNativeDashboardIndex(
   }
   return refreshNativeDashboardIndex(root);
 }
+/** A chat session can only see the worktree it was started in. */
+export async function collectNativeChangeNames(projectRoot: string) {
+  const index = await buildNativeDashboardIndex(projectRoot, { refreshIfChanged: true });
+  if (index?.unavailable) return null;
+  const current = (entries: NativeDashboardRootCandidate[]) =>
+    entries.filter(({ source }) => source.workspace.current).map(({ entry }) => entry.name);
+  return { active: current(index?.active ?? []), archived: current(index?.archived ?? []) };
+}
+
 function listNativeDashboardEntries(
   index: NativeDashboardIndex,
   status: DashboardChangeTab,
@@ -1116,6 +1127,7 @@ async function collectNativeChange(
   candidate: NativeDashboardCandidate,
   children: NativeDashboardChildSummary[] = [],
   candidates: readonly NativeDashboardCandidate[] = [],
+  includeProgress = false,
 ): Promise<NativeDashboardChangeProjection> {
   const { paths } = candidate.source;
   const { entry } = candidate;
@@ -1155,6 +1167,16 @@ async function collectNativeChange(
           artifacts,
           localExecutionSummary: sdk.localExecution,
         }),
+        ...(includeProgress
+          ? {
+              progress: inspectRuntimeExecution(sdk.run, {
+                blocked: sdk.state.status === 'blocked',
+                diagnostics: await inspectNativeSdkRunDiagnostics(paths.projectRoot, sdk.run, {
+                  portableArchive: entry.status === 'archived',
+                }),
+              }).progress,
+            }
+          : {}),
         acceptanceEvidence: projectNativeSdkAcceptanceEvidence(
           sdk.run,
           sdk.state,
@@ -1387,7 +1409,7 @@ async function collectNativeDashboardChangeDetailUncached(
   const parent = [...index.active, ...index.archived].find(
     ({ locator }) => locator === candidate!.locator,
   );
-  return collectNativeChange(candidate, parent?.children ?? [], index.all);
+  return collectNativeChange(candidate, parent?.children ?? [], index.all, true);
 }
 /** Return directory counts only; change YAML is loaded by the paged endpoint. */
 export async function collectNativeDashboardOverview(

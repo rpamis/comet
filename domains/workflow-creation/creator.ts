@@ -5,6 +5,7 @@ import {
 import { promises as fs, existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { compareCreatorPlans } from './plan-diff.js';
 import {
   createRuntime,
   createFileRuntimeStore,
@@ -26,6 +27,7 @@ import {
   type WorkflowApplicationProposal,
   assertArtifactVerificationCases,
   assertWorkflowVerificationCases,
+  matchesWorkflowVerification,
   verifyWorkflowApplicationArtifactContracts,
 } from '../workflow-generation/index.js';
 import {
@@ -192,15 +194,15 @@ function assertPreview(root: string, run: Readonly<WorkflowRun>): Preview {
 function assertArtifactVerification(run: Readonly<WorkflowRun>): void {
   if (object(run.input).artifactContractsVersion !== 1) return;
   const evidence = object(object(value<RuntimeValue>(run, 'verify')).artifactVerification);
+  const { plan } = assertPlan(run);
   if (
     evidence.schema !== 'comet.workflow.artifact-verification.v1' ||
     evidence.packageHash !== assertPackage(run).contentHash ||
-    evidence.contractsHash !==
-      hashRuntimeValue(assertPlan(run).plan.manifest.artifactContracts ?? [])
+    evidence.contractsHash !== hashRuntimeValue(plan.manifest.artifactContracts ?? [])
   )
     reject('安装前需要当前固定包的阶段产物本地验收');
-  const workflowTests = assertPlan(run).plan.workflowTests ?? [];
-  if (workflowTests.length && evidence.workflowTestsHash !== hashRuntimeValue(workflowTests))
+  const workflowTests = plan.workflowTests ?? [];
+  if (!matchesWorkflowVerification(workflowTests, evidence))
     reject('安装前需要当前方案的完整流程验收');
 }
 
@@ -1006,6 +1008,7 @@ export function creatorSummary(run: WorkflowRun) {
     actions: run.actions.filter((a) => ['pending', 'running', 'unknown'].includes(a.status)),
     waits: run.waits.filter((w) => w.status === 'pending'),
     plan: run.outputs.prepare?.value ?? null,
+    planDiff: compareCreatorPlans(run),
     documents:
       documents && typeof documents === 'object' && !Array.isArray(documents)
         ? Object.fromEntries(

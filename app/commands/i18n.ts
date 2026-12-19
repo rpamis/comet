@@ -89,6 +89,13 @@ export type TranslationKey =
   | 'cancelled'
   | 'installMode'
   | 'installModeCopy'
+  | 'ambientResumeDescription'
+  | 'ambientResumePrompt'
+  | 'ambientResumeAllPrompt'
+  | 'ambientResumeKeep'
+  | 'ambientResumeOff'
+  | 'ambientResumeRemove'
+  | 'ambientResumeOn'
   | 'installModeSymlink'
   | 'symlinkCreated'
   | 'symlinkFailed'
@@ -233,6 +240,21 @@ const TRANSLATIONS: Record<Language, Record<TranslationKey, string>> = {
     cancelled: 'Cancelled.',
     installMode: 'Installation mode:',
     installModeCopy: 'Copy (traditional, independent copies per platform)',
+    ambientResumeDescription: [
+      'Ambient Resume helps agents find unfinished Comet tasks in a new session',
+      'and suggest when to resume a workflow. The probe only reads project state.',
+      '',
+      '⚠ Enabling it adds resume instructions to AGENTS.md in the project root.',
+      '  For Claude Code, Comet may also update CLAUDE.md.',
+      '  If you commit these files to Git, your teammates’ agents may run the probe too.',
+      '',
+    ].join('\n'),
+    ambientResumePrompt: 'Enable Ambient Resume?',
+    ambientResumeAllPrompt: 'Set Ambient Resume for all listed projects?',
+    ambientResumeKeep: 'Keep each project’s setting',
+    ambientResumeOff: 'Off — skip resume instructions and use Comet manually',
+    ambientResumeRemove: 'Off — remove existing resume instructions and use Comet manually',
+    ambientResumeOn: 'On — automatically find Comet tasks you can resume',
     installModeSymlink: 'Symlink (shared central store, saves space)',
     symlinkCreated: 'symlink created',
     symlinkFailed: 'symlink creation failed',
@@ -380,6 +402,21 @@ const TRANSLATIONS: Record<Language, Record<TranslationKey, string>> = {
     cancelled: '已取消。',
     installMode: '安装模式：',
     installModeCopy: 'Copy（传统方式，每个平台独立副本）',
+    ambientResumeDescription: [
+      '恢复探针可以帮助 Agent 在新会话中识别未完成的 Comet 任务，',
+      '并在需要时提示你继续之前的工作流。探针本身只读取状态，不会修改项目。',
+      '',
+      '⚠ 开启后，Comet 会在项目根目录的 AGENTS.md 中添加恢复规则，',
+      '  使用 Claude Code 时还可能修改 CLAUDE.md。',
+      '  如果将这些文件提交到 Git，其他团队成员的 Agent 也可能执行恢复探针。',
+      '',
+    ].join('\n'),
+    ambientResumePrompt: '是否开启恢复探针？',
+    ambientResumeAllPrompt: '如何设置以上所有项目的恢复探针？',
+    ambientResumeKeep: '保留各项目原有设置',
+    ambientResumeOff: '关闭 — 不添加恢复规则，仍可手动使用 Comet',
+    ambientResumeRemove: '关闭 — 移除已有的恢复规则，仍可手动使用 Comet',
+    ambientResumeOn: '开启 — 自动识别可恢复的 Comet 任务',
     installModeSymlink: 'Symlink（共享中央存储，节省空间）',
     symlinkCreated: 'Symlink 已创建',
     symlinkFailed: 'Symlink 创建失败',

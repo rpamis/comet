@@ -217,6 +217,18 @@ it('repairs archived Classic v2 delivery with platform reports without replaying
   expect((await inspectClassicSdkRun(root, 'example')).run).toEqual(original);
   // The platform regenerates the output; Runtime must never execute the policy command.
   await fs.writeFile(path.join(root, 'generated/check-output.bin'), 'platform regenerated');
+  // A checkout listed later cannot expand the original project's approved archive repair.
+  const planDir = path.join(root, '.comet/repository-plans/classic');
+  await fs.mkdir(planDir, { recursive: true });
+  await fs.writeFile(
+    path.join(planDir, 'example.yaml'),
+    JSON.stringify({
+      schema: 'comet.repository-plan.v1',
+      workflow: 'classic',
+      change: 'example',
+      repositories: [{ path: '../api', purpose: 'API', role: 'implementation' }],
+    }),
+  );
   const repair = await cli(
     'state',
     'repair-delivery',

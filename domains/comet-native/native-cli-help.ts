@@ -180,9 +180,11 @@ const HELP: Readonly<Record<string, NativeHelpEntry>> = Object.freeze({
     ],
   },
   select: {
-    usage: 'comet native select <change-name> [--rebind]\n       comet native select --none',
+    usage:
+      'comet native select <change-name> [--rebind [--target-branch <branch>]]\n       comet native select --none',
     options: [
-      '--rebind  Explicitly bind the same idle SDK Run to the current Git branch; preserve work and approvals, and reject unresolved executions.',
+      '--rebind  Bind the same idle SDK Run to the current Git branch. Preserve work, approvals, and any existing delivery branch.',
+      '--target-branch <branch>  With --rebind, set the delivery target to an existing local Git branch, even when the work branch is unchanged.',
       '--none  After the user chooses independent work, allow ordinary edits in this workspace and stop ambient resume. All sessions in this workspace share this choice. Workflow artifacts remain protected. Resume with select <change-name>. Cannot combine with a name or --rebind.',
     ],
     purpose: 'Select one Native change after validating its workspace binding.',
@@ -209,7 +211,7 @@ const HELP: Readonly<Record<string, NativeHelpEntry>> = Object.freeze({
       '--action <id>               Preserve the current task ID when claiming or reporting.',
       '--result <json-file|->        Submit one UTF-8 JSON result from a file or stdin (-), run authorized internal steps, and return the next task. Requires --action and --session.',
       '--save-result                 Save the claimed Child Builder report for the Supervisor to receive with next.',
-      '--recover-result <claim-token>  Submit the original Builder report from the current receiving session.',
+      '--recover-result <claim-token>  Submit the original Builder report from the current receiving session. For an ordinary Builder claimed elsewhere, run next --session <current-session> --json without --action and inspect builderResults. Use failedResultTemplate only for a confirmed failure after the original execution stopped. An unreachable session alone is insufficient.',
       '--review current-session|independent  Continue ordinary Verify in this session or leave it for a separate actual receiver. Honor explicit user requests for independent review.',
       '--accept-on-pass <authorization-summary>  Record explicit delegation for this Verify result. A built-in Native Run also accepts a complete pass when the project sets native.archive_confirmation to automatic.',
       '--details                   With --session, include the full SDK projection alongside the current task.',

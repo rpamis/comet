@@ -11,7 +11,7 @@ RUN npm install -g @anthropic-ai/claude-code@latest
 RUN pip install --no-cache-dir pyyaml pytest
 
 COPY wordcount.py test_wordcount.py /workspace/
-COPY .comet/config.yaml /workspace/.comet/config.yaml
+COPY workspace-config.yaml /workspace/.comet/config.yaml
 COPY docs/comet /workspace/docs/comet
 
 RUN useradd --create-home --shell /bin/bash agent && \

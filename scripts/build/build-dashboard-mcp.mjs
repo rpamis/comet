@@ -34,7 +34,10 @@ function compressDashboardMcpScript(script) {
 
 export async function buildDashboardMcp({ outputRoot, version }) {
   await fs.mkdir(outputRoot, { recursive: true });
-  const logo = await fs.readFile(resolveRepositoryPath('plugin/codex/icon.png'), 'base64');
+  const logo = await fs.readFile(
+    resolveRepositoryPath('domains/dashboard/web/public/favicon.png'),
+    'base64',
+  );
   const client = await buildWeb({
     configFile: resolveRepositoryPath('domains/dashboard/web/vite.config.mjs'),
     logLevel: 'silent',

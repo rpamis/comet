@@ -1,6 +1,16 @@
 import React, { useRef } from 'react';
 import { Button, Collapse, Tag, Tooltip } from 'antd';
-import { ArrowRightOutlined, BranchesOutlined, InfoCircleOutlined } from '@ant-design/icons';
+import {
+  ArrowRightOutlined,
+  BranchesOutlined,
+  InfoCircleOutlined,
+  CodeOutlined,
+  ApiOutlined,
+  UserOutlined,
+  FileSearchOutlined,
+  NodeIndexOutlined,
+  ThunderboltOutlined,
+} from '@ant-design/icons';
 import { t } from './dashboard-i18n.js';
 import { applicationPhaseState } from './application-data.js';
 import { WorkflowPhaseTrack } from './phase-progress-indicator.jsx';
@@ -10,6 +20,16 @@ import {
   ApplicationStateIcon,
   formatApplicationRecordType,
 } from './application-record-inspector.jsx';
+
+const stepIcons = {
+  ask_user: UserOutlined,
+  user_decision: UserOutlined,
+  call_tool: CodeOutlined,
+  invoke_skill: ThunderboltOutlined,
+  child_workflow: BranchesOutlined,
+  await_evidence: FileSearchOutlined,
+  handoff: ApiOutlined,
+};
 
 export function TransitionPaths({ node, byId, selectStep }) {
   const groups = new Map();
@@ -75,6 +95,7 @@ function WorkflowNode({
 }) {
   const selected = stepId === node.stepId || node.records.some((record) => record.id === recordId);
   const active = node.activeRecordIds;
+  const StepIcon = stepIcons[node.type] ?? NodeIndexOutlined;
   const single =
     active.length === 1 ? node.records.find((record) => record.id === active[0]) : null;
   const primaryId = active.length === 1 ? active[0] : null;
@@ -145,6 +166,7 @@ function WorkflowNode({
       id={`any-flow-step-${node.stepId}`}
       className={'any-flow-node ' + (selected ? 'selected' : '')}
       data-step-id={node.stepId}
+      data-status={status}
     >
       <button
         className={'any-step-row ' + (selected ? 'selected' : '')}
@@ -154,7 +176,13 @@ function WorkflowNode({
         onClick={() => selectStep(node)}
         disabled={loading === node.stepId}
       >
-        <ApplicationStateIcon status={status} />
+        {compact ? (
+          <span className="application-node-icon" aria-hidden="true">
+            <StepIcon />
+          </span>
+        ) : (
+          <ApplicationStateIcon status={status} />
+        )}
         <span className="any-step-copy">
           <b>{node.title === node.stepId ? node.title : t(node.title)}</b>
           <small>

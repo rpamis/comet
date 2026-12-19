@@ -2,7 +2,10 @@ import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
-import { readProtectedProjectFile } from '../workflow-contract/protected-project-path.js';
+import {
+  inspectProtectedProjectPath,
+  readProtectedProjectFile,
+} from '../workflow-contract/protected-project-path.js';
 import { resolveStableProjectId } from '../../platform/paths/project-identity.js';
 import type { MemoryLanguage } from '../comet-memory/types.js';
 import type { ProjectKnowledgeDiagnosticReporter } from './types.js';
@@ -18,7 +21,6 @@ const MAX_READ_BYTES = 64 * 1024;
 const MAX_EXTRACTION_MS = 1_500;
 const MAX_MODULES = 64;
 const MAX_SOURCE_FILES = 512;
-const MODULE_ROOTS = ['app', 'domains', 'platform', 'src', 'packages'] as const;
 const CODE_EXTENSIONS = new Set([
   '.ts',
   '.tsx',
@@ -179,15 +181,6 @@ function relative(root: string, file: string): string {
   return path.relative(root, file).replaceAll(path.sep, '/');
 }
 
-async function pathIsDirectory(target: string): Promise<boolean> {
-  try {
-    const stat = await fs.lstat(target);
-    return stat.isDirectory() && !stat.isSymbolicLink();
-  } catch {
-    return false;
-  }
-}
-
 async function firstExistingSource(
   root: string,
   candidates: readonly string[],
@@ -246,16 +239,27 @@ async function projectMapRecord(
   deadline: number,
   language: MemoryLanguage,
 ): Promise<ProjectKnowledgeRecordDraft | null> {
-  const manifest = await firstExistingSource(
-    root,
-    ['package.json', 'pnpm-workspace.yaml', 'README.md'],
-    deadline,
-  );
-  const config = await firstExistingSource(
-    root,
-    ['.comet/config.yaml', 'tsconfig.json', 'vite.config.ts'],
-    deadline,
-  );
+  const files = (await fs.readdir(root, { withFileTypes: true }))
+    .filter((entry) => entry.isFile() && !entry.name.startsWith('.'))
+    .map((entry) => entry.name)
+    .sort();
+  const fileNames = new Set(files);
+  const scripts = files
+    .filter(
+      (name) =>
+        /\.(?:bat|cmd|sh|ps1)$/iu.test(name) ||
+        fileNames.has(name + '.bat') ||
+        fileNames.has(name + '.cmd'),
+    )
+    .slice(0, 8);
+  const rootFiles = files
+    .filter(
+      (name) =>
+        !SKIPPED_PROJECT_FILE_EXTENSIONS.has(path.extname(name).toLowerCase()) &&
+        !scripts.includes(name),
+    )
+    .slice(0, 12);
+  const config = await firstExistingSource(root, ['.comet/config.yaml'], deadline);
   const directories = await topLevelProjectDirectories(root, deadline);
   const representatives = await Promise.all(
     directories.map(async (directory) => {
@@ -263,7 +267,7 @@ async function projectMapRecord(
       return files[0] ? relative(root, files[0]) : null;
     }),
   );
-  const sources = [manifest, config, ...representatives]
+  const sources = [...rootFiles, config, ...representatives, ...scripts]
     .filter((value): value is string => value !== null)
     .filter((value, index, values) => values.indexOf(value) === index)
     .slice(0, 32)
@@ -284,6 +288,17 @@ async function projectMapRecord(
             : `项目主要目录：${directories.join('、') || '未发现'}。`,
         sources,
       },
+      ...(scripts.length
+        ? [
+            {
+              text:
+                language === 'en'
+                  ? 'Root scripts found (not run): ' + scripts.join(', ')
+                  : '发现根目录脚本（未执行）：' + scripts.join('、'),
+              sources: scripts.map((file) => source(file)),
+            },
+          ]
+        : []),
     ],
     { applicablePaths: directories.map((directory) => `${directory}/`) },
   );
@@ -307,14 +322,14 @@ function moduleRecordId(modulePath: string, duplicateSlugs: ReadonlySet<string>)
 
 async function discoverProjectModules(
   root: string,
+  directories: readonly string[],
   deadline: number,
   reportDiagnostic?: ProjectKnowledgeDiagnosticReporter,
 ): Promise<ProjectModule[]> {
   const paths: string[] = [];
-  for (const moduleRoot of MODULE_ROOTS) {
+  for (const moduleRoot of directories) {
     checkDeadline(deadline);
     const absoluteRoot = path.join(root, moduleRoot);
-    if (!(await pathIsDirectory(absoluteRoot))) continue;
     let entries;
     try {
       entries = await fs.readdir(absoluteRoot, { withFileTypes: true });
@@ -330,13 +345,13 @@ async function discoverProjectModules(
           !SKIPPED_PROJECT_DIRECTORIES.has(entry.name),
       )
       .map((entry) => `${moduleRoot}/${entry.name}`);
-    if (children.length > 0) paths.push(...children);
-    else if (
+    if (
       entries.some(
         (entry) => entry.isFile() && CODE_EXTENSIONS.has(path.extname(entry.name).toLowerCase()),
       )
     )
       paths.push(moduleRoot);
+    else paths.push(...children);
   }
   const unique = [...new Set(paths)].sort((left, right) => left.localeCompare(right));
   if (unique.length > MAX_MODULES) {
@@ -362,6 +377,7 @@ export async function discoverExpectedProjectModelRecordIds(
   try {
     const modules = await discoverProjectModules(
       path.resolve(options.projectRoot),
+      await topLevelProjectDirectories(options.projectRoot, deadline),
       deadline,
       options.reportDiagnostic,
     );
@@ -413,7 +429,11 @@ async function moduleRecords(
   reportDiagnostic?: ProjectKnowledgeDiagnosticReporter,
   recordIds?: readonly string[],
 ): Promise<ProjectKnowledgeRecordDraft[]> {
-  const modules = await discoverProjectModules(root, deadline, reportDiagnostic);
+  const directories = await topLevelProjectDirectories(root, deadline);
+  const testRoots = directories.filter((directory) =>
+    /^(?:test|tests|__tests__)$/iu.test(directory),
+  );
+  const modules = await discoverProjectModules(root, directories, deadline, reportDiagnostic);
   const preference = new Map((preferredRecordIds ?? []).map((id, index) => [id, index]));
   const scanOrder = [...modules].sort((left, right) => {
     const leftPreference = preference.get(left.id) ?? Number.POSITIVE_INFINITY;
@@ -455,7 +475,7 @@ async function moduleRecords(
     .slice(0, MAX_SOURCE_FILES)
     .sort((left, right) => relative(root, left).localeCompare(relative(root, right)));
   const imports: ParsedImport[] = [];
-  const registrations = new Map<string, string[]>();
+
   const sourceTexts = await Promise.all(
     codeFiles.map(async (file) => {
       if (Date.now() > deadline) return { file, text: null };
@@ -474,10 +494,6 @@ async function moduleRecords(
         targetModule: resolveImportedModule(root, importer, specifier, modules),
       });
     }
-    const names = [...text.matchAll(/\b(register[A-Z][A-Za-z0-9_$]*)\s*\(/gu)].flatMap((match) =>
-      match[1] ? [match[1]] : [],
-    );
-    if (names.length > 0) registrations.set(importer, [...new Set(names)].slice(0, 6));
   }
   if (timedOut) {
     reportDiagnostic?.({
@@ -487,6 +503,7 @@ async function moduleRecords(
   }
 
   const records: ProjectKnowledgeRecordDraft[] = [];
+
   for (const module of modules) {
     if (recordIds !== undefined && !recordIds.includes(module.id)) continue;
     if (!scannedModuleIds.has(module.id)) continue;
@@ -532,18 +549,24 @@ async function moduleRecords(
     ]
       .sort((left, right) => left.localeCompare(right))
       .slice(0, 8);
-    const registrationEntries = [...registrations.entries()]
-      .filter(([file]) => file.startsWith(`${module.modulePath}/`))
-      .sort(([left], [right]) => left.localeCompare(right))
-      .slice(0, 6);
-    const testPath = `test/${module.modulePath}`;
-    const hasTestMirror = await pathIsDirectory(path.join(root, ...testPath.split('/')));
+    let testPath: string | undefined;
+    for (const directory of testRoots) {
+      if (Date.now() > deadline) break;
+      const candidate = directory + '/' + module.modulePath;
+      const mirror = await inspectProtectedProjectPath(root, candidate, {
+        label: candidate,
+        expected: 'directory',
+      }).catch(() => null);
+      if (mirror?.exists) {
+        testPath = candidate;
+        break;
+      }
+    }
     if (
       entrypoints.length === 0 &&
       dependencyModules.length === 0 &&
       callerModules.length === 0 &&
-      registrationEntries.length === 0 &&
-      !hasTestMirror
+      !testPath
     )
       continue;
 
@@ -575,16 +598,7 @@ async function moduleRecords(
         sources: inbound.slice(0, 16).map((entry) => source(entry.importer)),
       });
     }
-    if (registrationEntries.length > 0) {
-      conclusions.push({
-        text:
-          language === 'en'
-            ? `Registration points: ${registrationEntries.map(([file, names]) => `${file} (${names.join(', ')})`).join('; ')}.`
-            : `注册点：${registrationEntries.map(([file, names]) => `${file}（${names.join('、')}）`).join('；')}。`,
-        sources: registrationEntries.map(([file]) => source(file)),
-      });
-    }
-    if (hasTestMirror) {
+    if (testPath) {
       const testFiles = await realProjectFiles(
         path.join(root, ...testPath.split('/')),
         4,
@@ -592,14 +606,17 @@ async function moduleRecords(
         () => true,
         true,
       );
-      conclusions.push({
-        text:
-          language === 'en'
-            ? `Mirrored test directory: ${testPath}/.`
-            : `镜像测试目录：${testPath}/。`,
-        sources: testFiles.map((file) => source(relative(root, file))),
-      });
+      if (!testFiles.length) testPath = undefined;
+      else
+        conclusions.push({
+          text:
+            language === 'en'
+              ? `Mirrored test directory: ${testPath}/.`
+              : `镜像测试目录：${testPath}/。`,
+          sources: testFiles.map((file) => source(relative(root, file))),
+        });
     }
+    if (!conclusions.length) continue;
     const relations: ProjectKnowledgeRecordRelation[] = dependencyModules.map((dependency) => {
       const evidence = outgoing.find((entry) => entry.targetModule?.id === dependency.id)!;
       return { type: 'depends-on', targetId: dependency.id, sources: [source(evidence.importer)] };
@@ -614,7 +631,7 @@ async function moduleRecords(
         conclusions.map((entry) => entry.text).join(' '),
         conclusions,
         {
-          applicablePaths: [`${module.modulePath}/`, ...(hasTestMirror ? [`${testPath}/`] : [])],
+          applicablePaths: [`${module.modulePath}/`, ...(testPath ? [`${testPath}/`] : [])],
           relations,
         },
       ),
@@ -655,11 +672,7 @@ async function buildTestRecord(
   deadline: number,
   language: MemoryLanguage,
 ): Promise<ProjectKnowledgeRecordDraft | null> {
-  const manifestSource = await firstExistingSource(
-    root,
-    ['package.json', 'pyproject.toml', 'Makefile', 'README.md'],
-    deadline,
-  );
+  const manifestSource = await firstExistingSource(root, ['package.json'], deadline);
   const manifestText = manifestSource ? await readText(root, manifestSource, deadline) : null;
   const commands: string[] = [];
   if (manifestSource === 'package.json' && manifestText) {
@@ -667,7 +680,7 @@ async function buildTestRecord(
       const scripts =
         (JSON.parse(manifestText) as { scripts?: Record<string, unknown> }).scripts ?? {};
       const manager = await packageManager(root, manifestText);
-      for (const name of ['build', 'test', 'lint', 'typecheck', 'check:generated']) {
+      for (const name of ['build', 'test', 'lint', 'typecheck']) {
         if (typeof scripts[name] === 'string') commands.push(`${manager} run ${name}`);
       }
     } catch {
@@ -679,11 +692,11 @@ async function buildTestRecord(
   const summary =
     commands.length > 0
       ? language === 'en'
-        ? `Preferred project verification commands: ${commands.join(', ')}.`
-        : `项目验证优先使用：${commands.join('、')}。`
+        ? `Scripts declared in package.json (not run): ${commands.join(', ')}.`
+        : `package.json 声明的脚本（未执行）：${commands.join('、')}。`
       : language === 'en'
-        ? 'No build or test command is directly discoverable from the manifest.'
-        : '项目未声明可从 manifest 直接识别的构建或测试命令。';
+        ? 'No standard build or test scripts were detected in package.json.'
+        : '未从 package.json 识别出常用的构建或测试脚本。';
   return recordBase(
     'generated-build-test',
     'procedure',
@@ -694,8 +707,8 @@ async function buildTestRecord(
         text:
           commands.length > 0
             ? language === 'en'
-              ? `Run in order: ${commands.join(', ')}.`
-              : `建议按顺序运行：${commands.join('、')}。`
+              ? `Declared commands: ${commands.join(', ')}.`
+              : `已声明命令：${commands.join('、')}。`
             : language === 'en'
               ? 'Inspect project documentation and CI before choosing verification commands.'
               : '请先核对项目说明和 CI 中记录的实际验证命令。',

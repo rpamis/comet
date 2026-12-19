@@ -4,6 +4,11 @@ import { promises as fs } from 'fs';
 import { fileURLToPath } from 'url';
 import { spawn } from 'child_process';
 import { select } from '@inquirer/prompts';
+import {
+  projectAmbientResume,
+  selectAmbientResume,
+  type AmbientResumeMode,
+} from './ambient-resume-prompt.js';
 import { fileExists, readJson } from '../../platform/fs/file-system.js';
 import {
   getBaseDir,
@@ -98,6 +103,7 @@ const PACKAGE_NAME = '@rpamis/comet';
 const OFFICIAL_REGISTRY = 'https://registry.npmjs.org';
 
 interface UpdateOptions {
+  ambientResume?: AmbientResumeMode;
   json?: boolean;
   yes?: boolean;
   targetVersion?: string;
@@ -1468,16 +1474,45 @@ async function updateSingleProject(
       (rawClassic as Record<string, unknown>).artifact_layout === 'docs')
       ? ((rawClassic as Record<string, unknown>).artifact_layout as 'legacy' | 'docs')
       : null;
-  const hasProjectTarget = targets.some((target) => target.scope === 'project');
+  const projectTarget = targets.find((target) => target.scope === 'project');
   const shouldRefreshExistingProjectConfig =
-    includesProjectScope && projectConfigDocument !== null && !hasProjectTarget;
+    includesProjectScope && projectConfigDocument !== null && !projectTarget;
   const needsClassicLayout =
-    includesProjectScope && classicProject && (projectConfigDocument !== null || hasProjectTarget);
+    includesProjectScope &&
+    classicProject &&
+    (projectConfigDocument !== null || projectTarget !== undefined);
   const classicArtifactLayout = needsClassicLayout
     ? await resolveClassicArtifactLayout(projectPath, explicitClassicArtifactLayout, options, lang)
     : 'docs';
+  const projectLanguageId = resolveTargetLanguage(
+    options.language,
+    projectTarget?.language ??
+      artifactLanguageToSkillLanguage(
+        projectConfigDocument?.native?.language ?? projectConfigDocument?.classic?.language,
+      ),
+  );
+  const ambientResume = await projectAmbientResume(
+    projectTarget ? options : { ...options, yes: true },
+    projectLanguageId,
+    projectConfigDocument,
+    scopeMode,
+  );
+  let projectInstructionsUpdated = 0;
+  const syncProjectInstructions = async (): Promise<void> => {
+    const instructions = await syncCometProjectInstructions(
+      projectPath,
+      projectLanguageId,
+      ambientResume,
+      targets.filter((target) => target.scope === 'project').map((target) => target.platform.id),
+    );
+    projectInstructionsUpdated = instructions.changed;
+    if (projectInstructionsUpdated > 0) {
+      log(`  Comet project instructions -> ${projectInstructionsUpdated} file(s) updated`);
+    }
+  };
   const mergeExistingProjectConfig = async (): Promise<void> => {
     if (!shouldRefreshExistingProjectConfig) return;
+    if (options.ambientResume) await syncProjectInstructions();
     const languageId = options.language ? resolveTargetLanguage(options.language, 'en') : null;
     await mergeProjectConfig(
       projectPath,
@@ -1485,6 +1520,7 @@ async function updateSingleProject(
       classicArtifactLayout,
       true,
       classicProject,
+      ambientResume,
     );
     if (nativeProject || classicProject) await ensureCometProjectGitignore(projectPath);
     log(`  ${t(lang, 'configMerged')}`);
@@ -1504,7 +1540,7 @@ async function updateSingleProject(
       skills: { totalCopied: 0, totalFailed: 0, cleanupFailed: 0, targets: [] },
       rules: { totalCopied: 0, totalFailed: 0, targets: [] },
       hooks: { totalInstalled: 0, totalFailed: 0, targets: [] },
-      projectInstructions: { updated: 0 },
+      projectInstructions: { updated: projectInstructionsUpdated },
       openspec: { status: 'skipped' },
       superpowers: { status: 'skipped', targets: [] },
       codegraph: 'skipped',
@@ -1670,7 +1706,6 @@ async function updateSingleProject(
   let totalRulesFailed = 0;
   let totalHooksInstalled = 0;
   let totalHooksFailed = 0;
-  let projectInstructionsUpdated = 0;
   const targetResults: SingleProjectUpdateResult['skills']['targets'] = [];
   const ruleTargetResults: SingleProjectUpdateResult['rules']['targets'] = [];
   const hookTargetResults: SingleProjectUpdateResult['hooks']['targets'] = [];
@@ -2037,21 +2072,10 @@ async function updateSingleProject(
     }
   }
 
-  const projectTarget = targets.find((target) => target.scope === 'project');
-  if (projectTarget && !projectMutationBlocked) {
+  if (projectTarget && !projectMutationBlocked && !projectConfigCommitBlocked) {
     try {
       await assertClassicProjectMutationAllowed?.();
-      const projectLanguageId = resolveTargetLanguage(options.language, projectTarget.language);
-      const projectInstructionResult = await syncCometProjectInstructions(
-        projectPath,
-        projectLanguageId,
-        projectConfigDocument?.ambient_resume ?? true,
-        targets.filter((target) => target.scope === 'project').map((target) => target.platform.id),
-      );
-      projectInstructionsUpdated = projectInstructionResult.changed;
-      if (projectInstructionsUpdated > 0) {
-        log(`  Comet project instructions -> ${projectInstructionsUpdated} file(s) updated`);
-      }
+      await syncProjectInstructions();
     } catch (error) {
       openSpecStatus = 'failed';
       openSpecReason = `Classic layout update failed before project instruction mutation: ${(error as Error).message}`;
@@ -2096,6 +2120,7 @@ async function updateSingleProject(
         classicArtifactLayout,
         true,
         classicProject,
+        ambientResume,
       );
       if (nativeProject || classicProject) await ensureCometProjectGitignore(configRoot);
     }
@@ -2276,6 +2301,9 @@ async function updateAllIndexedProjects(
 
   const runOptions: UpdateOptions = {
     ...options,
+    ambientResume: runnableProjects.length
+      ? await selectAmbientResume(options, lang, 'all-projects')
+      : undefined,
     scope: undefined,
     targetScopes: ['project'],
     currentProject: true,
@@ -2491,6 +2519,9 @@ export async function updateCommand(
     }
   }
 
+  if (options.scope === 'global' && options.ambientResume) {
+    throw new Error('--ambient-resume requires a project installation');
+  }
   const scopeMode = await resolveProjectScopeMode('update', options, registryProjects.length);
   options = resolveSelfUpdateOptions(options);
   if (scopeMode === 'all-projects') {

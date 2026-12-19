@@ -44,7 +44,7 @@ function parseEntryRuntimeArgs(args: readonly string[]): ParsedEntryRuntimeArgs 
   return { help, json, targetPath: path.resolve(targetPath ?? '.') };
 }
 
-/** Configured activation is read-only; all other cases retain the public facade. */
+/** Keep healthy configured projects on the lightweight path. */
 export async function tryRunConfiguredCometEntryRuntime(
   args: readonly string[],
   io: EntryRuntimeIo = {
@@ -58,7 +58,10 @@ export async function tryRunConfiguredCometEntryRuntime(
   try {
     parsed = parseEntryRuntimeArgs(args.filter((arg) => arg !== '--activate'));
     if (parsed.help) return false;
-    resolution = await resolveCometWorkflowResolution(parsed.targetPath);
+    resolution = await resolveCometWorkflowResolution(parsed.targetPath, async (projectRoot) => {
+      const { repairProjectHooksOnActivation } = await import('../skill/project-hook-recovery.js');
+      await repairProjectHooksOnActivation(projectRoot, (message) => io.stderr(message + '\n'));
+    });
   } catch {
     return false;
   }

@@ -237,8 +237,49 @@ it('links Supervisor checks to the authorized synthetic child criterion only', a
     ),
   ).toMatchObject({
     items: [{ id: 'child:core', checks: [{ stage: 'build' }, { stage: 'verify' }] }],
+    review: {
+      linkedAcceptanceIds: ['child:core'],
+      needsAttentionIds: [],
+      missingEvidenceIds: [],
+      unlinkedChecks: 0,
+    },
   });
   await expect(fixture(report('child:tail'), true)).rejects.toThrow(/unknown ID: child:tail/u);
+});
+
+it('binds reused checks and observed timing to the current child candidate', async () => {
+  const check = { name: 'Inspect child file', result: 'passed', acceptanceIds: ['child:core'] };
+  const f = await fixture({ checks: [check] }, true);
+  const result = (index: number, checksMs: number) => ({
+    candidateCommit: f.commit,
+    verdict: 'pass',
+    evidence: {
+      summary: 'SIMULATED child review.',
+      acceptance: [{ id: 'child:core', result: 'passed', reason: 'Observed child behavior.' }],
+      checks: [{ ...check, usage: 'reused', buildCheckIndex: index }],
+      timing: { checksMs, verificationMs: 20 },
+    },
+  });
+  await expect(f.runtime.recordOutcome(request(f, result(4, 5), 'wrong-index'))).rejects.toThrow(
+    /buildCheckIndex/u,
+  );
+  await expect(
+    f.runtime.recordOutcome(request(f, result(0, 40), 'impossible-time')),
+  ).rejects.toThrow(/timing/u);
+  const verified = await f.runtime.recordOutcome(request(f, result(0, 5)));
+  expect(
+    projectNativeSdkAcceptanceEvidence(
+      verified,
+      parseNativePortableState(verified.state),
+      f.root,
+      'core',
+    ),
+  ).toMatchObject({
+    activity: {
+      counts: { reused: 1 },
+      timing: { checksMs: 5, verificationMs: 20, waitingMs: null },
+    },
+  });
 });
 
 it('shows only the current child candidate evidence in the independently claimed task', async () => {
@@ -273,6 +314,12 @@ it('shows only the current child candidate evidence in the independently claimed
       candidateCommit: f.commit,
       child: 'core',
       projectRoot: f.worktree,
+      review: {
+        linkedAcceptanceIds: ['A2'],
+        needsAttentionIds: ['A2'],
+        missingEvidenceIds: ['A2'],
+        unlinkedChecks: 0,
+      },
       items: [
         {
           id: 'A1',

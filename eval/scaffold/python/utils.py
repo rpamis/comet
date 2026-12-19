@@ -387,8 +387,7 @@ def build_docker_image(test_dir, force=False, verbose=False, agent=None):
 
 
 def _docker_run_script(mode, test_dir, script_name, timeout=120, args=None):
-    if not check_docker_available():
-        return False, "Docker not available"
+    # The suite already checked Docker. Use the validator's own deadline and diagnostics.
     try:
         cmd = [mode, str(test_dir), script_name] + (args or [])
         result = run_shell("docker.sh", *cmd, timeout=timeout, check=False)

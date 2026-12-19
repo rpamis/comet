@@ -1,4 +1,6 @@
 export { createCreatorRuntime, creatorSummary, listCreatorRuns } from './creator.js';
+export { compareCreatorPlans, type CreatorPlanDiff } from './plan-diff.js';
+export { previewCreatorRevision } from './revision-suggestions.js';
 export {
   listCreatorRunRecords,
   readCreatorRunRecord,

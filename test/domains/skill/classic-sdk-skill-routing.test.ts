@@ -12,6 +12,58 @@ async function englishSkill(name: string): Promise<string> {
 
 describe('Classic Chinese Skill SDK routing', () => {
   it.each(['skills-zh', 'skills'])(
+    'keeps OpenSpec planning local and reviews implementation repositories separately in %s',
+    async (root) => {
+      const read = (ref: string) => readFile(path.resolve('assets', root, ref), 'utf8');
+      const open = await read('comet-open/SKILL.md');
+      expect(open).toContain('data.workspace.changeDir');
+      expect(open).toContain('actionContext.allowedEditRoots');
+      expect(open).toContain('.comet/repository-plans/');
+      expect(open).toContain(
+        root === 'skills-zh' ? 'Open 阶段不创建或更新' : 'During Open, do not create or update',
+      );
+      expect(open).toContain(
+        root === 'skills-zh' ? '也可以继续撰写需求' : 'Continue planning even when',
+      );
+      const methods = await read('comet-classic/reference/sdk-methods.md');
+      expect(methods).toContain(
+        root === 'skills-zh' ? '不能扩大 apply 权限' : 'cannot expand the scope of apply',
+      );
+      for (const phase of ['Design', 'Build', 'Verify', 'Archive']) {
+        const section = methods.split('## ' + phase)[1]?.split('\n## ')[0];
+        expect(section, phase).toContain(
+          'scripts.md#' +
+            (root === 'skills-zh'
+              ? '只读进度与多仓交付'
+              : 'read-only-progress-and-repository-delivery'),
+        );
+      }
+      const reports = await read('comet-classic/reference/scripts.md');
+      expect(reports).toContain(
+        root === 'skills-zh' ? 'full 在 Design 方案获批后' : 'For full, wait for Design approval',
+      );
+      expect(reports).toContain('"repository":"../orders"');
+      expect(reports).toContain(
+        root === 'skills-zh' ? '项目相对路径或绝对路径' : 'project-relative or absolute path',
+      );
+      expect(reports).toContain(
+        root === 'skills-zh' ? '不能代替报告' : 'Submit the report separately',
+      );
+      for (const reference of [reports, await read('comet-native/reference/commands.md')])
+        for (const key of [
+          'observed.head',
+          'baseCommit',
+          '[src/orders/, tests/refund.ts]',
+          root === 'skills-zh' ? '每个检出只写一次' : 'List each checkout once',
+          'observed.committed',
+          'uninspected',
+          'remaining',
+        ])
+          expect(reference).toContain(key);
+    },
+  );
+
+  it.each(['skills-zh', 'skills'])(
     'locates Design summary checkpoints before approval and during recovery in %s',
     async (root) => {
       for (const file of ['comet-design/SKILL.md', 'comet-classic/reference/sdk-methods.md']) {

@@ -118,7 +118,7 @@ describe('Native command facade', () => {
       const { runNativeFacade } = await import('../../app/commands/native.js');
 
       expect(await runNativeFacade([...shapeConfirmationArgs, ...extra])).toBe(0);
-      expect(collectCometPluginContext).toHaveBeenCalledOnce();
+      expect(collectCometPluginContext).not.toHaveBeenCalled();
       expect(recordCometWorkflowResult).toHaveBeenCalledWith(
         expect.objectContaining({ eventType }),
       );
@@ -147,7 +147,7 @@ describe('Native command facade', () => {
       const { runNativeFacade } = await import('../../app/commands/native.js');
 
       expect(await runNativeFacade(argv)).toBe(0);
-      expect(collectCometPluginContext).toHaveBeenCalledOnce();
+      expect(collectCometPluginContext).not.toHaveBeenCalled();
       expect(recordCometWorkflowResult).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({ changeId: 'change-name', eventType: 'episode.completed' }),
       );

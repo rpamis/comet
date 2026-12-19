@@ -1,0 +1,392 @@
+import http from 'node:http';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import { runGitCommand } from '../../../platform/process/git.js';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { startDashboardServer } from '../../../domains/dashboard/server.js';
+import { createRuntime } from '../../../domains/engine/runtime.js';
+import { inspectNativeSdkRun } from '../../../domains/comet-native/native-runtime-ownership.js';
+import { prepareDashboardAgentNativeWait } from '../../helpers/dashboard-agent-native-wait-fixture.js';
+import { loadWorkflowApplication } from '../../../domains/workflow-application/index.js';
+import {
+  defaultProjectConfig,
+  writeProjectConfig,
+} from '../../../domains/comet-native/native-config.js';
+import { completeFixtureAction } from '../../helpers/dashboard-application-fixture.js';
+import type { AgentTransport } from '../../../domains/comet-agent/index.js';
+
+describe('Dashboard Agent interactions', () => {
+  let root: string;
+  let project: string;
+  let server: Awaited<ReturnType<typeof startDashboardServer>>;
+  let base: string;
+  let agent: string;
+  let sends: string[];
+  let contexts: (string | undefined)[];
+  let platformReplies: string[];
+
+  async function request(url: string, input?: unknown) {
+    return new Promise<{ status: number; body: any }>((resolve, reject) => {
+      const req = http.request(
+        base + url,
+        input === undefined
+          ? {}
+          : {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+            },
+        async (res) => {
+          let data = '';
+          for await (const chunk of res) data += chunk;
+          resolve({ status: res.statusCode!, body: JSON.parse(data) });
+        },
+      );
+      req.on('error', reject);
+      req.end(input === undefined ? undefined : JSON.stringify(input));
+    });
+  }
+
+  beforeEach(async () => {
+    root = await mkdtemp(path.join(os.tmpdir(), 'comet-agent-interactions-'));
+    project = path.join(root, 'project');
+    await mkdir(project);
+    vi.stubEnv('COMET_DATA_DIR', path.join(root, 'data'));
+    vi.spyOn(os, 'homedir').mockReturnValue(path.join(root, 'home'));
+    await writeProjectConfig(project, defaultProjectConfig('docs'));
+    sends = [];
+    contexts = [];
+    platformReplies = [];
+  });
+
+  afterEach(async () => {
+    await server?.close();
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  async function start(usingFixture = true) {
+    const transport: AgentTransport = {
+      executionScopes: ['read-only'],
+      async send(context, message, emit) {
+        contexts.push(context.projectContext);
+        sends.push(message);
+        emit({
+          type: 'references',
+          platformSessionId: 'original-thread',
+          platformTurnId: 'original-turn',
+        });
+        await new Promise<void>((resolve) =>
+          context.signal.addEventListener('abort', () => resolve(), { once: true }),
+        );
+      },
+      async reply(_context, id) {
+        platformReplies.push(id);
+      },
+    };
+    server = await startDashboardServer({
+      projectPath: project,
+      port: 0,
+      webRoot: project,
+      agent: {
+        dataDir: path.join(root, 'agent'),
+        connections: usingFixture
+          ? {
+              list: () => [
+                {
+                  id: 'fixture',
+                  platformId: 'codex',
+                  adapterId: 'fixture',
+                  label: 'Fixture',
+                  executionScopes: ['read-only'],
+                },
+              ],
+              resolveTransport: () => transport,
+            }
+          : undefined,
+      },
+    });
+    base = 'http://127.0.0.1:' + server.port;
+    const { body } = await request('/api/dashboard/projects');
+    agent = '/api/dashboard/projects/' + encodeURIComponent(body.currentProjectId) + '/agent';
+  }
+
+  async function chat(submissionId?: string, text = 'ordinary chat') {
+    await request('/api/dashboard/agent', { enabled: true });
+    const { body } = await request(agent);
+    const input = {
+      workspaceId: body.workspaces[0].id,
+      connectionId: 'fixture',
+      executionScope: 'read-only',
+      text,
+      submissionId,
+    };
+    const sent = await request(agent + '/send', input);
+    expect(sent.status).toBe(202);
+    return { input, ...sent.body };
+  }
+
+  async function workflow() {
+    const packageRoot = path.join(root, 'fixed-app');
+    await mkdir(packageRoot);
+    const file = path.join(packageRoot, 'application.json');
+    const definition = {
+      id: 'review-draft',
+      version: '1',
+      entry: 'draft',
+      steps: {
+        draft: { type: 'handoff', ref: 'draft' },
+        observe: { type: 'handoff', ref: 'observe' },
+        approve: { type: 'ask_user', proposalFrom: 'draft', choices: ['approved', 'rejected'] },
+      },
+      transitions: [
+        { from: 'draft', to: 'approve' },
+        { from: 'draft', to: 'observe' },
+      ],
+    };
+    await Promise.all([
+      writeFile(
+        file,
+        JSON.stringify({
+          schema: 'comet.workflow.application.v1',
+          id: 'review-app',
+          version: '1.0.0',
+          base: 'standalone',
+          runtimeVersion: '0.5.0',
+          entrySkill: 'SKILL.md',
+          module: 'application.mjs',
+          skills: [],
+          bindings: [],
+        }),
+      ),
+      writeFile(path.join(packageRoot, 'SKILL.md'), '# Review draft\n'),
+      writeFile(
+        path.join(packageRoot, 'application.mjs'),
+        'export function createApplication() { return ' +
+          JSON.stringify({ workflows: [definition] }) +
+          '; }',
+      ),
+    ]);
+    const { implementation, store } = await loadWorkflowApplication({ file, projectRoot: project });
+    const runtime = createRuntime({ ...implementation, store });
+    return { runtime, definition };
+  }
+
+  it('lists the real platform catalog from the Dashboard server without enabling Agent', async () => {
+    await start(false);
+    const { body: settings } = await request('/api/dashboard/agent');
+    expect(settings.enabled).toBe(false);
+    const { status, body } = await request(agent + '/platforms');
+    expect(status).toBe(200);
+    expect(body.platforms).toHaveLength(39);
+    expect(
+      body.platforms.find((item: { platformId: string }) => item.platformId === 'codex'),
+    ).toMatchObject({ adapterId: 'codex-app-server' });
+  });
+
+  it('requires explicit CLI permission confirmation before a new platform session', async () => {
+    await start();
+    await request('/api/dashboard/agent', { enabled: true });
+    const { body } = await request(agent);
+    const input = {
+      connectionId: 'fixture',
+      workspaceId: body.workspaces[0].id,
+      text: 'hello',
+      executionScope: 'platform',
+    };
+    expect((await request(agent + '/send', input)).body.error).toContain('Confirm CLI permissions');
+    expect(
+      (await request(agent + '/send', { ...input, confirmPlatformPermissions: true })).status,
+    ).toBe(400);
+    expect(sends).toEqual([]);
+  });
+
+  it('switches only free local branches and preserves conflicting changes and active turns', async () => {
+    const git = (...args: string[]) => runGitCommand(project, args);
+    git('init', '-b', 'main');
+    const file = path.join(project, 'tracked.txt');
+    const commit = () =>
+      git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-am', 'fixture');
+    await writeFile(file, 'base');
+    git('add', 'tracked.txt');
+    commit();
+    git('branch', 'feature/chat');
+    git('worktree', 'add', '-b', 'occupied', path.join(root, 'other'));
+    await writeFile(file, 'updated');
+    commit();
+    await start();
+    const list = agent + '/branches';
+    const change = (branch: string, from = 'main') => request(list + '/switch', { branch, from });
+    expect((await change('feature/chat')).status).toBe(409);
+    await request('/api/dashboard/agent', { enabled: true });
+    expect((await request(list)).body.branches).toContainEqual({
+      name: 'occupied',
+      current: false,
+      occupied: true,
+    });
+    for (const invalid of ['occupied', '--detach', 'HEAD~1', 'unknown'])
+      expect((await change(invalid)).status).toBe(409);
+    expect((await change('feature/chat', 'old')).status).toBe(409);
+    await writeFile(file, 'draft');
+    expect((await change('feature/chat')).status).toBe(409);
+    expect(await readFile(file, 'utf8')).toBe('draft');
+    expect(git('branch', '--show-current')).toBe('main');
+    await writeFile(file, 'updated');
+    expect((await change('feature/chat')).status).toBe(200);
+    expect(await readFile(file, 'utf8')).toBe('base');
+    await chat();
+    expect((await change('main', 'feature/chat')).body.code).toBe('active-turn');
+    const owner = server;
+    try {
+      await start();
+      expect(server.activeTurnCount()).toBe(0);
+      expect((await change('main', 'feature/chat')).body.code).toBe('active-turn');
+    } finally {
+      await owner.close();
+    }
+    expect(git('branch', '--show-current')).toBe('feature/chat');
+    expect((await change('main', 'feature/chat')).status).toBe(200);
+  });
+
+  it('keeps model discovery scoped to enabled connections and rejects unsupported overrides', async () => {
+    await start();
+    expect((await request(agent + '/models', { connectionId: 'fixture' })).status).toBe(409);
+    await request('/api/dashboard/agent', { enabled: true });
+    const { body } = await request(agent);
+    const target = { connectionId: 'fixture', workspaceId: body.workspaces[0].id };
+    expect(await request(agent + '/models', target)).toEqual({ status: 200, body: { models: [] } });
+    expect((await request(agent + '/models', { ...target, workspaceId: 'other' })).status).toBe(
+      409,
+    );
+    expect(
+      (
+        await request(agent + '/send', {
+          ...target,
+          executionScope: 'read-only',
+          text: 'hello',
+          model: 'unknown',
+        })
+      ).status,
+    ).toBe(409);
+    expect(sends).toEqual([]);
+  });
+
+  it('returns a previous send receipt after restart without relaunching the platform', async () => {
+    await start();
+    const { input, sessionId, turnId } = await chat('original-send');
+    await server.close();
+    await start();
+    const repeated = await request(agent + '/send', input);
+    expect(repeated).toEqual({ status: 202, body: { sessionId, turnId } });
+    expect(sends).toEqual(['ordinary chat']);
+    const { body } = await request(agent);
+    expect(body.sessions[0].turn.status).toBe('unknown');
+    expect((await request(agent + '/send', { ...input, text: 'changed' })).status).toBe(409);
+  });
+
+  it('requires confirmation and protects active conversations from history actions', async () => {
+    await start();
+    const { sessionId } = await chat();
+    const url = agent + '/sessions/' + sessionId;
+    expect((await request(url + '/delete', {})).status).toBe(400);
+    expect((await request(url + '/delete', { confirm: true })).status).toBe(409);
+    expect((await request(url + '/archive', {})).status).toBe(409);
+    expect((await request(url + '/delete')).status).toBe(404);
+    expect((await request(agent)).body.sessions[0].id).toBe(sessionId);
+    expect(sends).toEqual(['ordinary chat']);
+  });
+
+  it('supplies the session workspace change index without a shell or a workflow decision', async () => {
+    const { runId, run } = await prepareDashboardAgentNativeWait(project);
+    for (const name of ['update-theme', 'archive/old-theme']) {
+      const dir = path.join(project, 'docs', 'openspec', 'changes', name);
+      await mkdir(dir, { recursive: true });
+      await writeFile(path.join(dir, '.comet.yaml'), 'phase: verify\n');
+    }
+    await start();
+    const question = '我当前项目有哪些comet change';
+    const { sessionId } = await chat(undefined, question);
+    const target = agent + '/sessions/' + sessionId;
+    const result = await request(target + '/changes');
+    expect(result.status).toBe(200);
+    expect(result.body.native.active).toContain(runId);
+    expect(result.body.classic).toEqual({ active: ['update-theme'], archived: ['old-theme'] });
+    await vi.waitFor(() => expect(contexts[0]).toContain('update-theme'));
+    expect(sends).toEqual([question]);
+    expect(contexts[0]).toContain(runId);
+    expect(contexts[0]).not.toContain(project);
+    expect(contexts[0]).not.toContain('Approve a test workflow');
+    expect((await request(target + '/workflow')).status).toBe(404);
+    expect((await inspectNativeSdkRun(project, runId, { readOnly: true })).run).toEqual(run);
+    await chat();
+    expect(contexts[1]).toBeUndefined();
+  });
+
+  it('rejects workflow discovery and linking for Native, Classic and application runs in chat', async () => {
+    const { runtime, definition } = await workflow();
+    const draft = await runtime.start({ runId: 'second-draft', workflow: definition, input: {} });
+    const { runId, run } = await prepareDashboardAgentNativeWait(project);
+    await start();
+    const { sessionId } = await chat();
+    const target = agent + '/sessions/' + sessionId;
+    expect((await request(target + '/workflows')).status).toBe(404);
+    expect((await request(target + '/workflow')).status).toBe(404);
+    for (const link of [
+      { workflow: 'native', runId },
+      { workflow: 'classic', runId: 'update-theme' },
+      { workflow: 'application', applicationId: 'review-app', runId: draft.runId },
+    ]) {
+      expect((await request(target + '/workflow', link)).status).toBe(404);
+    }
+    expect((await request(agent)).body.sessions[0]).not.toHaveProperty('workflowLink');
+    expect((await inspectNativeSdkRun(project, runId, { readOnly: true })).run).toEqual(run);
+    expect(await runtime.inspect(draft.runId)).toEqual(draft);
+    expect(sends).toEqual(['ordinary chat']);
+  });
+
+  it('rejects switching, unlinking and decisions without changing the current change or pending proposals', async () => {
+    const { runtime, definition } = await workflow();
+    const draft = await completeFixtureAction(
+      runtime,
+      await runtime.start({ runId: 'review-original', workflow: definition, input: {} }),
+      'draft',
+      { summary: 'Approve this exact draft' },
+    );
+    const { runId, run, wait } = await prepareDashboardAgentNativeWait(project);
+    const current = path.join(project, '.comet', 'current-change.json');
+    const marker = await readFile(current, 'utf8');
+    await start();
+    const { sessionId } = await chat();
+    const target = agent + '/sessions/' + sessionId;
+    const native = { workflow: 'native', runId };
+    const app = { workflow: 'application', applicationId: 'review-app', runId: draft.runId };
+    expect((await request(target + '/workflow', { ...app, previous: native })).status).toBe(404);
+    expect((await request(target + '/workflow', { workflow: null, previous: app })).status).toBe(
+      404,
+    );
+    for (const [link, proposal, revision] of [
+      [native, wait, run.revision],
+      [app, draft.waits[0]!, draft.revision],
+    ] as const) {
+      expect(proposal.status).toBe('pending');
+      const decision = {
+        ...link,
+        waitId: proposal.id,
+        proposalHash: proposal.proposalHash,
+        revision,
+        choice: 'approved',
+      };
+      expect((await request(target + '/decision', decision)).status).toBe(404);
+    }
+    await server.close();
+    await start();
+    expect((await request(target + '/workflow')).status).toBe(404);
+    expect((await request(agent)).body.sessions[0].id).toBe(sessionId);
+    expect((await inspectNativeSdkRun(project, runId, { readOnly: true })).run).toEqual(run);
+    expect(await runtime.inspect(draft.runId)).toEqual(draft);
+    expect(await readFile(current, 'utf8')).toEqual(marker);
+    expect(sends).toEqual(['ordinary chat']);
+    expect(platformReplies).toEqual([]);
+  });
+});

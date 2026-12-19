@@ -26,15 +26,15 @@ The Agent tracks these relationships while working; do not introduce Runtime fil
 
 ### Question tools and modes
 
-Wait for an explicit selection when a user decision is needed. If only one option meets current conditions, explain why and use it directly. With two or more clear, executable options and an available `AskUserQuestion` or equivalent tool, prefer a structured question; single-choice options must be mutually exclusive. Use text for open questions or unavailable tools. Respect platform tool limits. After a successful call, wait without duplicating the text options. If the tool is unavailable or fails, continue using text for this session.
+When a user decision is needed, follow [User questions and approvals](../../comet/reference/host-check.md#user-questions-and-approvals) and call the platform's matching card. If only one implementation option meets current conditions, explain why and use it directly. Obtain an explicit answer when the workflow requires approval.
 
 - Sequential mode submits one single-choice or multiple-choice question at a time. Among ready questions, prioritize decisions that affect more later choices or user outcomes.
-- Batch mode submits the complete current question set in one request: prerequisites are resolved and answers are independent. If the tool cannot accommodate the set, use text for the entire batch; do not split it to fit tool limits.
+- Batch mode first identifies the full set of questions with resolved prerequisites and independent answers. Group cards within the tool's capacity and collect the remaining answers as part of the same round.
 - Use short option labels, explain actual impacts, and put the recommendation first with its reason. A recommendation is not confirmation. Text questions must state single or multiple choice, number the options, describe impacts, and ask the user to select before waiting.
 
 #### Batch text format
 
-For Batch text questions, retain `Q1`, `Q2`, and subsequent IDs. Give each question its own bold heading, explanation, options, and recommendation. Mark questions with 💬 and recommendations with 💡, and separate questions with horizontal rules. Repeat this block for the complete current set in one message:
+Collect questions that need a text fallback in one message. Retain `Q1`, `Q2`, and subsequent IDs. Give each question its own bold heading, explanation, options, and recommendation. Mark questions with 💬 and recommendations with 💡, and separate questions with horizontal rules.
 
 ```markdown
 💬 **Q1｜<Question title> (single choice)**
@@ -55,7 +55,7 @@ Reason: <Why this fits the current requirements and constraints.>
 
 Reuse the stable `Qn` IDs saved in the brief. An unanswered `Q3` remains `Q3`; do not renumber later rounds. Label multiple-choice questions accordingly. Label open questions “Open answer” and omit the option table. Give a recommended answer and reason only when supported; otherwise say “Your input is needed” and provide just the background or format needed to answer. Do not invent a recommendation. Put the recommendation first only where option order is flexible. Preserve existing IDs and complete impacts in fixed Supervisor or workspace tables, placing them in the relevant question block with a separate recommendation.
 
-After all questions, explain how to reply, for example `Q1: A; Q2: A+C; Q3: additional information`. The user may also supply their own answer by question ID; examples are not defaults. Prefer the structured tool when it accommodates the entire current set. Put the same information in its title, description, and option fields; it need not render Markdown tables. Do not repeat text question blocks after a successful call.
+After the text questions, explain how to reply. For example, `Q1: A; Q2: A+C; Q3: additional information`. The user can also supply their own answer by question ID. These examples are not defaults. Use the card's title, description, and option fields to convey the equivalent information.
 
 #### Sequential mode
 
@@ -69,7 +69,7 @@ After all questions, explain how to reply, for example `Q1: A; Q2: A+C; Q3: addi
 
 1. Identify every question ready for this round: prerequisite facts and decisions are resolved, and answers are independent. Keep each independent decision as a separate question.
 2. Before asking, save all questions in the brief's `# Open questions` with stable IDs such as `- [blocking] Q1: <question>` and `- [blocking] Q2: <question>`. Never reuse an existing ID for another question in later rounds.
-3. Ask the complete current set at once, giving each question its own recommendation, reason, and impacts, then wait. Do not split the round because of tool limits.
+3. Submit the questions with each item's recommendation, reason, and impacts. Keep compatible questions in cards. When the set exceeds a call's capacity, use the same round and stable question IDs for subsequent cards. Group questions that have no matching tool in one text message and wait for the round's answers.
 4. Update the relevant brief sections and complete target Specs item by item, removing resolved questions. Preserve original IDs and `[blocking]` for partial, ambiguous, or unanswered questions.
 5. Update answered and unanswered questions and their dependencies, then determine the next complete set.
 
@@ -82,7 +82,7 @@ Before final confirmation of a large request, assess [Supervisor decomposition a
 Completion requires every outcome-affecting decision to be confirmed, relevant facts and implicit assumptions to be checked, no `[blocking]` in the brief, a complete directory structure under `# Scope` (see [formal artifacts](artifacts.md#formal-artifacts)), and specific, verifiable, nonduplicative acceptance items. Then:
 
 1. For an ordinary SDK task, fill the complete acceptance criteria and actual summary in the current `comet.native.task-result.v1` response's `resultTemplate`, then submit with `next.commandArgs`. For an older protocol, use the current Run's continuation to prepare confirmation. In either path, do not create another confirmation blocker.
-2. When Runtime requests confirmation, present the complete current Shape: outcome, scope, key decisions, acceptance criteria, and non-goals. Relay `next.askUser` or `userCommunication` and wait for explicit confirmation. For changed requirements, first explain the changes and their effects under [reconfirmation after requirement changes](#reconfirmation-after-requirement-changes).
+2. When Runtime requests confirmation, present the complete current Shape with the outcome, scope, key decisions, acceptance criteria, and non-goals. Use `next.askUser` or `userCommunication` to call the platform's matching approval card and wait for explicit confirmation. For changed requirements, first explain the changes and their effects under [reconfirmation after requirement changes](#reconfirmation-after-requirement-changes).
 3. If the user adds to or rejects the proposal, update the formal artifacts and prepare a fresh confirmation from the current response. After explicit confirmation, execute the command returned for this proposal with its state version and expected action.
 
 The initial request does not replace final confirmation. Ordinary implementation choices belong in formal requirements only when they affect user-visible behavior.

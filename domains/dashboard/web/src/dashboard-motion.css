@@ -26,10 +26,9 @@
   ),
 .dashboard-eval-page .ant-table-tbody > tr > td {
   transition:
-    background-color 160ms ease,
-    border-color 160ms ease,
-    box-shadow 200ms var(--dashboard-motion-ease),
-    transform 160ms var(--dashboard-motion-ease);
+    background-color 140ms ease,
+    border-color 140ms ease,
+    box-shadow 160ms var(--dashboard-motion-ease);
 }
 
 .dashboard-tool-page-memory .dashboard-memory-filter-rail nav button:focus-visible {
@@ -38,13 +37,6 @@
 }
 .dashboard-tool-page-knowledge .dashboard-knowledge-tabs button::after {
   transition: background-color 160ms ease;
-}
-
-.any-workspace .any-app-row:hover {
-  transform: translateY(-1px);
-}
-.any-workspace .any-app-row:active {
-  transform: translateY(0);
 }
 
 .any-workspace
@@ -84,7 +76,6 @@
     transition-duration: 0s !important;
     animation-duration: 0s !important;
   }
-  .any-workspace .any-app-row:hover,
   .any-workspace
     :is(.any-active-list, .any-history, .any-artifact-list)
     > button:hover

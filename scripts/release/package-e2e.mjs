@@ -37,6 +37,8 @@ const requiredPackageFiles = [
   'dist/domains/comet-plugin/sdk.d.ts',
   'dist/domains/comet-plugin/comet.js',
   'dist/domains/comet-plugin/comet.d.ts',
+  'dist/plugin/agent/index.js',
+  'dist/plugin/agent/index.d.ts',
   'dist/platform/install/platforms.js',
   'eval/schemas/comet.eval/v1alpha1.schema.json',
   'scripts/install/postinstall.js',
@@ -174,6 +176,17 @@ async function main() {
       env: environment,
     });
     await assertFile(cli, 'Installed Comet CLI');
+    run(
+      process.execPath,
+      [path.join(repositoryRoot, 'scripts/release/native-checkpoint-e2e.mjs'), packageRoot],
+      {
+        cwd: temporaryRoot,
+        env: environment,
+      },
+    );
+    console.log(
+      'Installed Native CLI: Shape claims, workspace isolation and interrupted imports verified.',
+    );
 
     const packedReadme = await fs.readFile(path.join(packageRoot, 'README.md'), 'utf8');
     if (/!\[[^\]]*\]\(img\/[a-z0-9-]+\.mp4\)/u.test(packedReadme)) {
@@ -350,6 +363,13 @@ async function main() {
     )
       throw new Error('Uninstall lost an existing distributed application Run');
     const pluginsImport = `${packageName}/plugins`;
+    const agentConsumer = path.join(consumerDir, 'agent-package-consumer.mjs');
+    await fs.copyFile(
+      path.join(repositoryRoot, 'test/helpers/agent-package-consumer.mjs'),
+      agentConsumer,
+    );
+    run(process.execPath, [agentConsumer, temporaryRoot], { cwd: consumerDir, env: environment });
+    console.log('Installed Agent plugin: default enablement, scoped sessions and resume verified.');
     const cometPluginsImport = `${packageName}/plugins/comet`;
     for (const [name, flags, reason] of [
       ['runtime-sdk-example', '--approve', 'approval-required'],
@@ -617,6 +637,11 @@ async function main() {
       pluginsTypeScript,
       `import { PluginRuntime, MemoryPluginStateStore, AGENT_EXPERIENCE_SCHEMA, type AgentContextCandidate, type AgentExperienceEvent, type PluginDescriptor, type PluginStorageStore } from ${JSON.stringify(pluginsImport)};
        import { createDefaultCometPluginBridge, type CometPluginBridgeOptions } from ${JSON.stringify(cometPluginsImport)};
+       import { createAgentPlugin, type AgentTransport, type AgentSessionService } from "@rpamis/comet/plugins/agent";
+       const transport: AgentTransport = { executionScopes: ["read-only"], async send(_context, _text, emit) { emit({ type: "terminal", status: "completed" }); } };
+       declare const agentDataDir: string;
+       const agent: AgentSessionService = createAgentPlugin({ dataDir: agentDataDir, authorize: () => true, resolveTransport: () => transport });
+       void agent;
        const descriptor: PluginDescriptor = {
          id: 'typed-plugin', kind: 'third-party', version: '1', scopes: ['project'], compatible: () => true,
          create: (context) => ({

@@ -375,7 +375,7 @@ export interface RecordRuntimeEvidence extends RunCommand {
 }
 
 // @public (undocumented)
-export function repairFileRuntimeStoreLock(options: Pick<FileRuntimeStoreOptions, 'rootDir'>, runId: string, token: string, confirmedOwnerStopped?: boolean): Promise<"changed" | "removed" | "missing" | "blocked">;
+export function repairFileRuntimeStoreLock(options: Pick<FileRuntimeStoreOptions, 'rootDir'>, runId: string, token: string, confirmedOwnerStopped?: boolean): Promise<"removed" | "changed" | "missing" | "blocked">;
 
 // @public (undocumented)
 export interface ResolveRuntimeWait extends RunCommand {

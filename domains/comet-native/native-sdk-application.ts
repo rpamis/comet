@@ -57,6 +57,7 @@ import {
   appendNativePortableHistory,
   parseNativePortableState,
   parseNativeReportedChecks,
+  parseNativeVerificationTiming,
 } from './native-portable-state.js';
 import { toNativePortableText } from './native-portable-text.js';
 import type {
@@ -647,7 +648,12 @@ function verifierResultState(
       identity,
       payload: output.response,
     }),
-    reportedChecks: parseNativeReportedChecks(output.checks ?? [], state.acceptance),
+    reportedChecks: parseNativeReportedChecks(
+      output.checks ?? [],
+      state.acceptance,
+      candidate.checks,
+    ),
+    timing: parseNativeVerificationTiming(output.timing),
     maxVerifyFailures: maxVerifyFailures as number,
   });
   if (

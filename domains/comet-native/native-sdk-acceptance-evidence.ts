@@ -4,7 +4,10 @@ import {
   nativeSupervisorContractRef,
   type NativeChildrenContract,
 } from './native-children-contract.js';
-import { parseNativeReportedChecks } from './native-portable-state.js';
+import {
+  parseNativeReportedChecks,
+  parseNativeVerificationTiming,
+} from './native-portable-state.js';
 import type { NativeBuilderCheckSummary, NativePortableState } from './native-portable-types.js';
 import { redactNativeCredentialText } from './native-redaction.js';
 import { nativeSdkSupervisorParentCandidateCommit } from './native-sdk-supervisor-parent.js';
@@ -53,18 +56,43 @@ export function nativeSdkReportedCheckView(check: NativeBuilderCheckSummary) {
     note: check.note?.text ?? null,
     ...(check.acceptance_ids ? { acceptanceIds: check.acceptance_ids } : {}),
     ...(check.reason ? { reason: check.reason.text } : {}),
+    ...(check.scope ? { scope: check.scope } : {}),
+    ...(check.usage ? { usage: check.usage } : {}),
+    ...(check.build_check_index === undefined ? {} : { buildCheckIndex: check.build_check_index }),
   };
 }
 
-function projectItems(
-  criteria: readonly Criterion[],
-  candidate?: {
-    builderReview?: readonly NativeBuilderAcceptanceReview[];
-    buildChecks: readonly NativeBuilderCheckSummary[];
-    verifyChecks?: readonly NativeBuilderCheckSummary[];
-    verdicts?: readonly Verdict[];
-  },
-) {
+interface CandidateEvidence {
+  timing?: NonNullable<NativePortableState['verification']>['timing'];
+  builderReview?: readonly NativeBuilderAcceptanceReview[];
+  buildChecks: readonly NativeBuilderCheckSummary[];
+  verifyChecks?: readonly NativeBuilderCheckSummary[];
+  verdicts?: readonly Verdict[];
+}
+
+// Count submitted reports once, even if several criteria link to the same observation.
+function verificationActivity(candidate: CandidateEvidence) {
+  if (!candidate.verifyChecks && !candidate.timing) return {};
+  const counts = { new: 0, reused: 0, rerun: 0, invalidated: 0, unknown: 0 };
+  const checks = (candidate.verifyChecks ?? []).map(nativeSdkReportedCheckView);
+  for (const check of checks) counts[check.usage ?? 'unknown']++;
+  return {
+    activity: {
+      counts,
+      outsideScope: checks.filter(
+        (check) => check.scope === 'out-of-scope' && check.result !== 'passed',
+      ).length,
+      checks,
+      timing: {
+        checksMs: candidate.timing?.checksMs ?? null,
+        waitingMs: candidate.timing?.waitingMs ?? null,
+        verificationMs: candidate.timing?.verificationMs ?? null,
+      },
+    },
+  };
+}
+
+function projectItems(criteria: readonly Criterion[], candidate?: CandidateEvidence) {
   const reviews = new Map(candidate?.builderReview?.map((row) => [row.id, row]));
   const verdicts = new Map(candidate?.verdicts?.map((row) => [row.id, row]));
   const checks = new Map<
@@ -111,6 +139,62 @@ function projectItems(
   });
 }
 
+/** Index the observations, never infer that a passing check covers the whole criterion. */
+function currentEvidence(criteria: readonly Criterion[], candidate?: CandidateEvidence) {
+  const items = projectItems(criteria, candidate);
+  if (!candidate) return { items };
+  const review = {
+    linkedAcceptanceIds: items.filter((item) => item.checks.length > 0).map((item) => item.id),
+    needsAttentionIds: items
+      .filter(
+        (item) =>
+          item.checks.some((check) => check.result !== 'passed') ||
+          item.result === 'failed' ||
+          item.result === 'blocked' ||
+          item.builderStatus === 'known-fail' ||
+          item.builderStatus === 'not-implemented',
+      )
+      .map((item) => item.id),
+    missingEvidenceIds: items
+      .filter((item) => item.gap === 'no-linked-evidence')
+      .map((item) => item.id),
+    unlinkedChecks: [candidate.buildChecks, candidate.verifyChecks ?? []].reduce(
+      (n, checks) => n + checks.filter((check) => !check.acceptance_ids?.length).length,
+      0,
+    ),
+  };
+  return { items, review, ...verificationActivity(candidate) };
+}
+
+export function currentChildCandidate(
+  run: Readonly<WorkflowRun>,
+  state: NativePortableState,
+  child: string,
+) {
+  const actions = currentNativeSdkSupervisorActions(run)
+    .filter((action) => {
+      const activation = childActivation(action);
+      return (
+        action.status !== 'cancelled' &&
+        activation?.child === child &&
+        nativeSupervisorContractRef(activation, run) === state.children_contract_ref
+      );
+    })
+    .reverse();
+  const latestBuilder = actions.find((action) => action.stepId === 'supervisor.child.builder');
+  const builder = latestBuilder?.status === 'succeeded' ? latestBuilder : undefined;
+  const output = builder?.outcome?.output as
+    | {
+        candidateCommit?: string;
+        acceptanceReview?: NativeBuilderAcceptanceReview[];
+        checks?: unknown;
+      }
+    | undefined;
+  const worktree = latestBuilder && childActivation(latestBuilder)?.worktree;
+  const candidateCommit = output?.candidateCommit ?? null;
+  return { actions, builder, output, worktree, candidateCommit };
+}
+
 /** Read the candidate associated with the current Run and worktree. This is advisory evidence. */
 export function projectNativeSdkAcceptanceEvidence(
   run: Readonly<WorkflowRun>,
@@ -125,27 +209,11 @@ export function projectNativeSdkAcceptanceEvidence(
       contract && plan && plan.covers.length === 0
         ? supervisorAcceptanceScope(contract, child)
         : state.acceptance.filter(({ id }) => plan?.covers.includes(id));
-    const actions = currentNativeSdkSupervisorActions(run)
-      .filter((action) => {
-        const activation = childActivation(action);
-        return (
-          action.status !== 'cancelled' &&
-          activation?.child === child &&
-          nativeSupervisorContractRef(activation, run) === state.children_contract_ref
-        );
-      })
-      .reverse();
-    const latestBuilder = actions.find((action) => action.stepId === 'supervisor.child.builder');
-    const builder = latestBuilder?.status === 'succeeded' ? latestBuilder : undefined;
-    const output = builder?.outcome?.output as
-      | {
-          candidateCommit?: string;
-          acceptanceReview?: NativeBuilderAcceptanceReview[];
-          checks?: unknown;
-        }
-      | undefined;
-    const worktree = latestBuilder && childActivation(latestBuilder)?.worktree;
-    const candidateCommit = output?.candidateCommit ?? null;
+    const { actions, builder, output, worktree, candidateCommit } = currentChildCandidate(
+      run,
+      state,
+      child,
+    );
     const verifier =
       builder && candidateCommit
         ? actions.slice(0, actions.indexOf(builder)).find((action) => {
@@ -162,23 +230,27 @@ export function projectNativeSdkAcceptanceEvidence(
       verifier?.status === 'succeeded'
         ? (verifier.outcome?.output as {
             candidateCommit?: string;
-            evidence?: { acceptance: Verdict[]; checks?: unknown };
+            evidence?: { acceptance: Verdict[]; checks?: unknown; timing?: unknown };
           })
         : undefined;
     const result = verified?.candidateCommit === candidateCommit ? verified?.evidence : undefined;
+    const buildChecks = parseNativeReportedChecks(output?.checks ?? []);
     return {
       runId: run.runId,
       candidateId: candidateCommit ? builder!.id : null,
       candidateCommit,
       projectRoot: worktree ?? projectRoot,
       child,
-      items: projectItems(
+      ...currentEvidence(
         criteria,
         candidateCommit
           ? {
               builderReview: output?.acceptanceReview,
-              buildChecks: parseNativeReportedChecks(output?.checks ?? []),
-              verifyChecks: parseNativeReportedChecks(result?.checks ?? []),
+              buildChecks,
+              verifyChecks: result
+                ? parseNativeReportedChecks(result.checks ?? [], undefined, buildChecks)
+                : undefined,
+              timing: parseNativeVerificationTiming(result?.timing),
               verdicts: result?.acceptance,
             }
           : undefined,
@@ -193,12 +265,13 @@ export function projectNativeSdkAcceptanceEvidence(
       : null;
   const current = state.phase === 'verify' || state.phase === 'archive' ? handoff : null;
   const previous = state.phase === 'build' && verification?.verdict === 'fail' ? handoff : null;
-  const candidateItems =
+  const evidence =
     handoff && (current || previous)
-      ? projectItems(state.acceptance, {
+      ? {
           builderReview: handoff.acceptance_review,
           buildChecks: handoff.checks,
           verifyChecks: verification?.reported_checks,
+          timing: verification?.timing,
           verdicts: verification
             ? state.acceptance.map(({ id, result, reason }) => ({
                 id,
@@ -206,7 +279,7 @@ export function projectNativeSdkAcceptanceEvidence(
                 reason: reason?.text ?? null,
               }))
             : undefined,
-        })
+        }
       : undefined;
   const supervisor = state.children_contract_ref
     ? (run.outputs['supervisor.prepare']?.value as { integrationWorktree?: string } | undefined)
@@ -224,9 +297,15 @@ export function projectNativeSdkAcceptanceEvidence(
     candidateCommit: parentBuilder ? nativeSdkSupervisorParentCandidateCommit(parentBuilder) : null,
     projectRoot: supervisor?.integrationWorktree ?? projectRoot,
     child: null,
-    items: current && candidateItems ? candidateItems : projectItems(state.acceptance),
-    ...(previous && candidateItems
-      ? { previousCandidate: { candidateId: previous.candidate_id, items: candidateItems } }
+    ...currentEvidence(state.acceptance, current ? evidence : undefined),
+    ...(previous && evidence
+      ? {
+          previousCandidate: {
+            candidateId: previous.candidate_id,
+            items: projectItems(state.acceptance, evidence),
+            ...verificationActivity(evidence),
+          },
+        }
       : {}),
   };
 }

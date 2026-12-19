@@ -1,6 +1,7 @@
 import React from 'react';
 import { Collapse, Descriptions, Tag } from 'antd';
 import { t } from './dashboard-i18n.js';
+import { ApplicationValue } from './application-value.jsx';
 import { applicationOutputSummary } from './application-data.js';
 
 export function ApplicationStepDefinition({ step, record }) {
@@ -40,7 +41,7 @@ export function ApplicationStepDefinition({ step, record }) {
               ) : !field.available ? (
                 t('尚无该字段')
               ) : typeof field.value === 'object' ? (
-                <pre>{JSON.stringify(field.value, null, 2)}</pre>
+                <ApplicationValue value={field.value} />
               ) : (
                 String(field.value)
               ),
@@ -86,17 +87,17 @@ export function ApplicationStepDefinition({ step, record }) {
   );
 }
 
-export function ApplicationDefinitionInspector({ step }) {
+export function ApplicationDefinitionInspector({ step, children }) {
   return (
     <div className="any-inspector-inner">
-      <div className="any-panel-heading">
-        <b>{t('步骤定义')}</b>
-      </div>
       <div className="any-detail-content">
-        <h3>{step.title}</h3>
-        <Tag>{step.recordCount > 0 ? t('读取执行记录') : t('尚未开始')}</Tag>
+        <div className="any-step-title">
+          <h3>{step.title}</h3>
+          <Tag>{step.recordCount > 0 ? t('读取执行记录') : t('尚未开始')}</Tag>
+        </div>
         <p>{t('此处展示固定版本的步骤要求；实际结果会在执行记录中显示。')}</p>
         <ApplicationStepDefinition step={step} />
+        {children}
         <Collapse
           ghost
           size="small"

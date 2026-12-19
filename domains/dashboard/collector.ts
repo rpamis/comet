@@ -1,7 +1,12 @@
+import { inspectRuntimeExecution } from '../engine/runtime-inspection.js';
 import { resolveClassicStateFile } from '../workflow-contract/classic-state-file.js';
 import { inspectClassicProjectTarget } from '../comet-classic/classic-protected-path.js';
 import {
   classicSdkNextAction,
+  classicSupervisorSummary,
+  readClassicChildOrigin,
+  readClassicSupervisorCheckpoint,
+  inspectClassicSdkRunDiagnostics,
   hasClassicManagedRunMarker,
   inspectClassicSdkRun,
 } from '../comet-classic/classic-sdk-status.js';
@@ -49,6 +54,7 @@ import type {
   ArtifactPreview,
   ArtifactsSummary,
   ChangeDashboardItem,
+  ClassicDashboardChild,
   ChangePhase,
   DashboardRisk,
   DashboardChangeListItem,
@@ -167,6 +173,7 @@ export class DashboardChangeQueryError extends Error {
 }
 
 interface ClassicChangeCandidate {
+  children?: ClassicDashboardChild[];
   refreshPaths: string[];
   refreshFingerprint: string | null;
   refreshStable: boolean;
@@ -246,6 +253,7 @@ export async function collectDashboardWorkflowAttention(
       items: [
         ...(native?.items ?? []),
         ...classicRows.filter((row): row is WorkflowAttentionItem => row !== null),
+        ...(classic?.active ?? []).flatMap(classicChildAttention),
       ],
       unavailable: [
         ...(!classic || classic.errors.length ? ['classic' as const] : []),
@@ -253,6 +261,43 @@ export async function collectDashboardWorkflowAttention(
       ],
     };
   });
+}
+
+function classicChildAttention(change: ClassicChangeCandidate): WorkflowAttentionItem[] {
+  if (change.phase !== 'build' || !change.children) return [];
+  const integrated = new Set(
+    change.children.filter((c) => c.status === 'integrated').map((c) => c.name),
+  );
+  const result: WorkflowAttentionItem[] = [];
+  for (const child of change.children) {
+    const dependencies = child.dependsOn.filter((name) => !integrated.has(name));
+    let attention: WorkflowAttentionState | undefined;
+    if (child.actionStatus === 'unknown')
+      attention = { status: 'unknown-outcome', reason: 'unknown' };
+    else if (child.status === 'blocked' || child.status === 'needs-reverify')
+      attention = { status: 'verification-blocker', reason: 'verification' };
+    else if (child.status === 'verified') attention = { status: 'waiting', reason: 'integration' };
+    else if (child.actionStatus === 'pending') attention = { status: 'ready', reason: 'execution' };
+    else if (
+      (child.status === 'pending' || child.status === 'queued') &&
+      change.children.some((c) => c.actionStatus)
+    )
+      attention = dependencies.length
+        ? { status: 'waiting', reason: 'dependency', related: dependencies }
+        : { status: 'waiting', reason: 'dispatch-slot' };
+    if (attention)
+      result.push({
+        workflow: 'classic',
+        locator: child.locator,
+        name: child.name,
+        workspace: change.workspace,
+        runId: change.name,
+        supervisorParent: change.displayName,
+        hasEvidence: child.status === 'verified' || child.status === 'needs-reverify',
+        ...attention,
+      });
+  }
+  return result;
 }
 
 async function classicWorkflowAttention(
@@ -278,7 +323,7 @@ async function classicWorkflowAttention(
       if (state.archived) return null;
       attention = workflowAttentionFromRun(
         run.status,
-        run.actions,
+        run.actions.filter((a) => !a.stepId.startsWith('supervisor.child.')),
         run.waits,
         state.verifyResult === 'fail',
         run.evidenceWaits,
@@ -330,19 +375,24 @@ async function classicDashboardNextAction(change: BuildChangeInput): Promise<Nex
     const sdk = await readClassicDashboardRun(change);
     if (!sdk) return unavailable;
     const { run } = sdk;
-    if (!run || run.status === 'failed') return unavailable;
+    if (!run) return unavailable;
+    const diagnostics = await inspectClassicSdkRunDiagnostics(change.projectRoot, run);
+    const progress = inspectRuntimeExecution(run, { diagnostics }).progress;
+    if (run.status === 'failed' || progress.kind === 'blocked') return { ...unavailable, progress };
     if (run.status === 'completed' || run.status === 'cancelled')
-      return { command: null, reason: '当前 Run 已结束。', description: '' };
+      return { command: null, reason: '当前 Run 已结束。', description: '', progress };
     const next = classicSdkNextAction(run);
-    switch (next?.kind) {
+    switch (progress.kind === 'reconcile' ? 'reconcile' : next?.kind) {
       case 'decision':
         return {
+          progress,
           command: null,
           reason: '等待用户确认当前提案。',
           description: '核对当前提案和授权范围，按原工作流记录用户决定。',
         };
       case 'reconcile':
         return {
+          progress,
           command: null,
           reason: '需要核对原执行结果。',
           description: '保留原任务，等待或核对已领取动作的实际结果。',
@@ -350,12 +400,16 @@ async function classicDashboardNextAction(change: BuildChangeInput): Promise<Nex
       case 'action':
       case 'evidence':
         return {
-          command: sdk.builtIn ? `comet state next ${change.name} --json` : null,
+          progress,
+          command:
+            sdk.builtIn && progress.kind !== 'in-progress'
+              ? `comet state next ${change.name} --json`
+              : null,
           reason: '原工作流有待处理步骤。',
           description: '在所示工作区沿用当前 Run 的继续指引。',
         };
       default:
-        return unavailable;
+        return { ...unavailable, progress };
     }
   } catch {
     return unavailable;
@@ -474,6 +528,8 @@ async function collectDashboardChangeDetailUncached(
     id = parsedLocator.identity.slice('classic:'.length);
   }
   if (!source) return null;
+  const child = parsedLocator ? /^supervisor-child:([a-z][a-z0-9-]*):(.+)$/u.exec(id) : null;
+  if (child) id = child[2];
   const location = parseClassicChangeId(id);
   if (!location) return null;
   const dir = path.join(source.projectRoot, ...location.relativePath.split('/'));
@@ -482,7 +538,8 @@ async function collectDashboardChangeDetailUncached(
   ) {
     return null;
   }
-  return buildChangeItem({
+  const parent = await buildChangeItem({
+    detailChild: child?.[1],
     name: location.name,
     dir,
     status: location.status,
@@ -491,6 +548,118 @@ async function collectDashboardChangeDetailUncached(
     workspace: dashboardWorkspaceIdentity(source),
     locator: encodeDashboardChangeLocator(source.id, `classic:${id}`),
   });
+  if (!child) return parent;
+  const selected = parent.children?.find((c) => c.name === child[1] && c.locator === locatorOrId);
+  if (!selected) return null;
+  return buildClassicChildDetail(source.projectRoot, parent, selected);
+}
+
+async function buildClassicChildDetail(
+  root: string,
+  parent: ChangeDashboardItem,
+  selected: ClassicDashboardChild,
+): Promise<ChangeDashboardItem | null> {
+  const passed = ['integrated', 'archived', 'verified'].includes(selected.status);
+  const archived = selected.changeStatus === 'archived';
+  const expected =
+    path.posix.dirname(parent.relativePath) +
+    (parent.status === 'active' && archived ? '/archive' : '') +
+    '/' +
+    (selected.archiveName ?? selected.name);
+  if (
+    selected.relativePath !== expected ||
+    (selected.archiveName &&
+      (!/^\d{4}-\d{2}-\d{2}-/u.test(selected.archiveName) ||
+        selected.archiveName.slice(11) !== selected.name))
+  )
+    return null;
+  const dir = path.join(root, selected.relativePath);
+  const origin = selected.preparedBy
+    ? await readClassicChildOrigin(root, selected.relativePath)
+    : null;
+  const owned =
+    origin &&
+    origin.parent === parent.displayName &&
+    origin.child === selected.name &&
+    origin.action === selected.preparedBy;
+  const risks: DashboardRisk[] = [];
+  const files: Array<[string, string, string]> = [];
+  if (owned) {
+    files.push(
+      ['proposal', '提案', path.join(dir, 'proposal.md')],
+      ['design', '设计文档', path.join(dir, 'design.md')],
+      ['tasks', '任务清单', path.join(dir, 'tasks.md')],
+    );
+    const delta = await findDeltaSpec(root, dir);
+    if (delta) files.push(['deltaSpec', 'Delta Spec', delta]);
+    files.push(['supervisor', 'Supervisor', path.join(dir, 'supervisor.md')]);
+    if (archived) files.push(['verifyReport', '验证报告', path.join(dir, 'verification.md')]);
+  } else if (selected.preparedBy) {
+    risks.push({
+      level: 'warning',
+      code: 'MISSING_SUPERVISOR_CHILD',
+      message: '需要核对原工作流状态。',
+      suggestion: selected.relativePath,
+    });
+  }
+  const previews = await readArtifactPreviews(root, files);
+  const has = (key: string) => previews.some((p) => p.key === key && p.exists);
+  const tasks = owned ? await readTasks(root, path.join(dir, 'tasks.md')) : null;
+  return {
+    workspace: parent.workspace,
+    workflow: parent.workflow,
+    status: selected.changeStatus,
+    path: dir,
+    relativePath: selected.relativePath,
+    id: selected.relativePath,
+    updatedAt: owned ? await readMtime(root, dir) : parent.updatedAt,
+    ...(archived && selected.archiveName
+      ? { archive: buildArchiveInfo({ name: selected.archiveName, dir }) }
+      : {}),
+    locator: selected.locator,
+    name: selected.name,
+    displayName: selected.name,
+    children: undefined,
+    supervisorParent: parent.displayName,
+    supervisorChild: selected,
+    phase: archived ? 'archive' : (selected.phase ?? parent.phase),
+    tasks: tasks ?? {
+      completed: passed ? selected.covers.length : 0,
+      total: selected.covers.length,
+      incomplete: passed ? [] : selected.covers,
+      sections: [],
+    },
+    verify: {
+      result: passed ? 'pass' : selected.status === 'needs-reverify' ? 'fail' : 'pending',
+      reportExists: has('verifyReport'),
+    },
+    risks,
+    artifactPreviews: previews,
+    artifacts: {
+      proposal: has('proposal'),
+      design: has('design'),
+      tasks: has('tasks'),
+      plan: false,
+      verifyReport: has('verifyReport'),
+      cometYaml: false,
+      grouped: previews.map(({ key, label, path, exists }) => ({
+        key,
+        label,
+        path,
+        exists,
+        source: ['supervisor', 'verifyReport'].includes(key) ? 'comet' : 'openspec',
+      })),
+    },
+    ...(!archived && parent.status === 'active'
+      ? {
+          next: {
+            command: `comet state next ${parent.name} --json`,
+            reason: '在所示工作区沿用当前 Run 的继续指引。',
+            description: selected.message ?? selected.summary,
+          },
+        }
+      : {}),
+  };
 }
 
 const classicCandidateCollections = new Map<string, Promise<ClassicCandidateCollection>>();
@@ -755,9 +924,74 @@ async function tryBuildChangeCandidate(
   }
 }
 
+async function classicChildren(
+  input: {
+    projectRoot: string;
+    dir: string;
+    name: string;
+    status: 'active' | 'archived';
+    changesRelative: string;
+  },
+  workspaceId: string,
+  id: string,
+  risks: DashboardRisk[],
+  source?: string,
+  detailChild?: string,
+) {
+  // The managed projection always carries the original supervisor input, even if its plan file was removed.
+  if (!source?.includes('supervisor')) return;
+  try {
+    const archived = input.status === 'archived';
+    const parent = archived ? ARCHIVE_NAME_PATTERN.exec(input.name)?.[2] : input.name;
+    if (!parent) return;
+    const sdk = archived ? null : await readClassicDashboardRun(input);
+    const summary = sdk
+      ? sdk.builtIn && sdk.run
+        ? classicSupervisorSummary(sdk.run, detailChild)
+        : null
+      : readClassicSupervisorCheckpoint(
+          source,
+          parent,
+          input.changesRelative + '/' + parent,
+          archived,
+          detailChild,
+        );
+    if (!summary) return;
+    if (
+      !(await safeProjectFileExists(
+        input.projectRoot,
+        path.join(input.dir, 'children.yaml'),
+        'Classic Supervisor plan',
+      ))
+    )
+      risks.push({
+        level: 'warning',
+        code: 'MISSING_SUPERVISOR_PLAN',
+        message: '需要核对原工作流状态。',
+        suggestion: 'children.yaml',
+      });
+    return summary.children.map((child) => ({
+      ...child,
+      changeStatus: child.archiveName ? 'archived' : input.status,
+      locator: encodeDashboardChangeLocator(
+        workspaceId,
+        'classic:supervisor-child:' + child.name + ':' + id,
+      ),
+    }));
+  } catch {
+    risks.push({
+      level: 'warning',
+      code: 'SUPERVISOR_UNAVAILABLE',
+      message: '需要核对原工作流状态。',
+      suggestion: '在原工作区检查当前 Run 和最近一次动作结果。',
+    });
+    return;
+  }
+}
+
 async function buildChangeCandidate(
   input: CollectCandidatesInput & { name: string; dir: string },
-): Promise<ClassicChangeCandidate> {
+): Promise<ClassicChangeCandidate | null> {
   const yamlPath = await resolveClassicStateFile(input.dir);
   const tasksPath = path.join(input.dir, 'tasks.md');
   const basePaths = [input.dir, yamlPath, tasksPath];
@@ -765,7 +999,13 @@ async function buildChangeCandidate(
   const proposalPath = path.join(input.dir, 'proposal.md');
   const designPath = path.join(input.dir, 'design.md');
   const localPlanPath = path.join(input.dir, 'plan.md');
-  const { yaml } = await readProjectCometState(input.projectRoot, yamlPath);
+  const { yaml, managedSource, missing } = await readProjectCometState(input.projectRoot, yamlPath);
+  // A scoped Child has no independent Classic state. A standalone Run with its own state always wins.
+  if (
+    missing &&
+    (await readClassicChildOrigin(input.projectRoot, projectRelative(input.projectRoot, input.dir)))
+  )
+    return null;
   const yamlPlanPath = stripNullish(yaml.plan);
   const explicitPlanPath = yamlPlanPath
     ? await resolveArtifactPointer(input.projectRoot, yamlPlanPath, 'Classic plan artifact')
@@ -787,6 +1027,7 @@ async function buildChangeCandidate(
   }
   const refreshPaths = [
     ...basePaths,
+    ...(managedSource?.includes('supervisor') ? [path.join(input.dir, 'children.yaml')] : []),
     input.projectRoot,
     path.join(input.projectRoot, '.comet'),
     path.join(input.projectRoot, '.comet', 'config.yaml'),
@@ -840,6 +1081,7 @@ async function buildChangeCandidate(
     input.status === 'archived'
       ? `${input.changesRelative}/${ARCHIVE_SEGMENT}/${input.name}`
       : `${input.changesRelative}/${input.name}`;
+  const children = await classicChildren(input, input.source.id, id, risks, managedSource);
   const boundBranch = stripNullish(yaml.bound_branch);
   const bindingState = boundBranch
     ? boundBranch === input.source.branch
@@ -847,6 +1089,7 @@ async function buildChangeCandidate(
       : 'drifted'
     : 'unbound';
   return {
+    ...(children ? { children } : {}),
     refreshPaths,
     refreshFingerprint,
     refreshStable:
@@ -920,6 +1163,13 @@ function filterAndSortCandidates(
           candidate.phase,
           candidate.workspace.label,
           candidate.workspace.branch,
+          ...(candidate.children ?? []).flatMap((c) => [
+            c.name,
+            c.summary,
+            c.branch,
+            c.message,
+            ...c.covers,
+          ]),
         ]
           .filter(Boolean)
           .join(' ')
@@ -933,6 +1183,7 @@ function filterAndSortCandidates(
 function toDashboardChangeListItem(candidate: ClassicChangeCandidate): DashboardChangeListItem {
   return {
     id: candidate.id,
+    ...(candidate.children ? { children: candidate.children } : {}),
     locator: candidate.locator,
     name: candidate.name,
     displayName: candidate.displayName,
@@ -1144,6 +1395,7 @@ async function tryBuildChangeItem(
 }
 
 interface BuildChangeInput {
+  detailChild?: string;
   name: string;
   dir: string;
   status: 'active' | 'archived';
@@ -1171,7 +1423,10 @@ async function buildChangeItem(input: BuildChangeInput): Promise<ChangeDashboard
   const proposalPath = path.join(input.dir, 'proposal.md');
   const localPlanPath = path.join(input.dir, 'plan.md');
 
-  const { yaml, managedRun } = await readProjectCometState(input.projectRoot, yamlPath);
+  const { yaml, managedRun, managedSource } = await readProjectCometState(
+    input.projectRoot,
+    yamlPath,
+  );
 
   const projectRoot = input.projectRoot;
 
@@ -1336,6 +1591,28 @@ async function buildChangeItem(input: BuildChangeInput): Promise<ChangeDashboard
     workspace: input.workspace,
   };
 
+  const children = await classicChildren(
+    input,
+    input.workspace.id,
+    item.id,
+    risks,
+    managedSource,
+    input.detailChild,
+  );
+  if (children) {
+    item.children = children;
+    const [plan] = await readArtifactPreviews(projectRoot, [
+      ['children', 'Supervisor', path.join(input.dir, 'children.yaml')],
+    ]);
+    item.artifactPreviews.push(plan);
+    item.artifacts.grouped.push({
+      key: plan.key,
+      label: plan.label,
+      source: 'comet',
+      path: plan.path,
+      exists: plan.exists,
+    });
+  }
   if (input.status === 'active') {
     item.next = managedRun
       ? await classicDashboardNextAction(input)
@@ -1435,7 +1712,7 @@ async function safeProjectDirectoryExists(
 async function readProjectCometState(
   projectRoot: string,
   yamlPath: string,
-): Promise<{ yaml: CometYaml; managedRun: boolean }> {
+): Promise<{ yaml: CometYaml; managedRun: boolean; managedSource?: string; missing?: true }> {
   try {
     const result = await readProtectedProjectFile(
       projectRoot,
@@ -1444,10 +1721,16 @@ async function readProjectCometState(
       { label: 'Classic state artifact' },
     );
     const source = result.bytes.toString('utf8');
-    return { yaml: parseCometYaml(source), managedRun: hasClassicManagedRunMarker(source) };
+    const managedRun = hasClassicManagedRunMarker(source);
+    return {
+      yaml: parseCometYaml(source),
+      managedRun,
+      ...(managedRun ? { managedSource: source } : {}),
+    };
   } catch (error) {
     const code = (error as NodeJS.ErrnoException | undefined)?.code;
-    if (code === 'ENOENT' || code === 'ENOTDIR') return { yaml: {}, managedRun: false };
+    if (code === 'ENOENT' || code === 'ENOTDIR')
+      return { yaml: {}, managedRun: false, missing: true };
     throw error;
   }
 }

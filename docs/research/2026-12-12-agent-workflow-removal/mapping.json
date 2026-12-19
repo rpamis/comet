@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "id": "dashboard-agent-switch-workflow",
+      "kind": "feature-removed",
+      "authorization": "report:2026-12-12-remove-agent-workflow-link",
+      "record": "docs/research/2026-12-12-agent-workflow-removal/README.zh.md",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/agent-interactions.test.ts",
+          "namePattern": "^Dashboard Agent interactions rejects switching, unlinking and decisions without changing the current change or pending proposals$",
+          "requiredNames": [
+            "Dashboard Agent interactions rejects switching, unlinking and decisions without changing the current change or pending proposals"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-agent-workflow-picker",
+      "kind": "feature-removed",
+      "authorization": "report:2026-12-12-remove-agent-workflow-link",
+      "record": "docs/research/2026-12-12-agent-workflow-removal/README.zh.md",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/agent-interactions.test.ts",
+          "namePattern": "^Dashboard Agent interactions rejects workflow discovery and linking for Native, Classic and application runs in chat$",
+          "requiredNames": [
+            "Dashboard Agent interactions rejects workflow discovery and linking for Native, Classic and application runs in chat"
+          ]
+        }
+      ]
+    }
+  ]
+}

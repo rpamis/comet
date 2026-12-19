@@ -21,6 +21,16 @@ function zcodeProjectCli(project: string, home: string, dataDir: string, ...args
   return JSON.parse(result.stdout);
 }
 
+function legacyProjectArgs(root: string) {
+  return [
+    path.join(root, '.zcode/skills/comet/scripts/comet-hook-router.mjs'),
+    '--platform',
+    'zcode',
+    '--project-root',
+    root,
+  ];
+}
+
 const projectInit = [
   'init',
   '--platform',
@@ -307,11 +317,14 @@ it('installs, repairs, updates and uninstalls a ZCode project Router through the
             type: 'process',
             command: 'node',
             args: [
-              path.join(project, '.zcode/skills/comet/scripts/comet-hook-router.mjs'),
+              '-e',
+              expect.stringContaining('spawnSync'),
+              '--',
+              './.zcode/skills/comet/scripts/comet-hook-router.mjs',
               '--platform',
               'zcode',
               '--project-root',
-              project,
+              '.',
             ],
             timeoutMs: 60_000,
             enabled: false,
@@ -319,7 +332,9 @@ it('installs, repairs, updates and uninstalls a ZCode project Router through the
         ],
       },
     ]);
-    await expect(fs.access(groups[0].hooks[0].args[0])).resolves.toBeUndefined();
+    await expect(
+      fs.access(path.resolve(project, groups[0].hooks[0].args[3])),
+    ).resolves.toBeUndefined();
     expect(config.hooks.events.PostToolUse).toEqual(userSettings.hooks.events.PostToolUse);
     expect(doctor()).toMatchObject({
       status: 'warn',
@@ -441,7 +456,16 @@ it('migrates the ZCode user Router when the project is HOME', async () => {
     expect(project.hooks.events.PreToolUse[0].hooks).toEqual([
       expect.objectContaining({
         enabled: false,
-        args: expect.arrayContaining(['--project-root', home]),
+        args: [
+          '-e',
+          expect.stringContaining('spawnSync'),
+          '--',
+          './.zcode/skills/comet/scripts/comet-hook-router.mjs',
+          '--platform',
+          'zcode',
+          '--project-root',
+          '.',
+        ],
       }),
     ]);
     expect(JSON.parse(await fs.readFile(configPath, 'utf8'))).toEqual(userSettings);
@@ -757,6 +781,9 @@ it('repairs and uninstalls a ZCode Router after moving its project through the p
     const group = moved.hooks.events.PreToolUse[0];
     const originalRouter = group.hooks[0];
     originalRouter.enabled = true;
+    const portableArgs = originalRouter.args;
+    originalRouter.args = legacyProjectArgs(original);
+    moved.cometRouterProjectRoot = original;
     const sharedProject = path.join(root, 'shared project');
     const sharedRouter = path.join(
       sharedProject,
@@ -786,18 +813,9 @@ it('repairs and uninstalls a ZCode Router after moving its project through the p
       },
     ];
     group.hooks.push(...userHooks);
-    const installed = {
-      ...originalRouter,
-      args: [
-        path.join(project, '.zcode/skills/comet/scripts/comet-hook-router.mjs'),
-        '--platform',
-        'zcode',
-        '--project-root',
-        project,
-      ],
-    };
+    const installed = { ...originalRouter, args: portableArgs };
     const expected = structuredClone(moved);
-    expected.cometRouterProjectRoot = project;
+    delete expected.cometRouterProjectRoot;
     expected.hooks.events.PreToolUse[0].hooks[0] = installed;
     for (const action of [projectUpdate, ['doctor', '--scope', 'project', '--repair']]) {
       await fs.writeFile(configPath, JSON.stringify(moved));
@@ -884,6 +902,9 @@ it('keeps the enabled covering current-root ZCode Router when removing an old-ro
     const config = JSON.parse(await fs.readFile(configPath, 'utf8'));
     const [defaultGroup] = config.hooks.events.PreToolUse;
     const [router] = defaultGroup.hooks;
+    const portableArgs = router.args;
+    config.cometRouterProjectRoot = original;
+    router.args = legacyProjectArgs(original);
     const currentRouter = {
       ...router,
       args: [
@@ -900,8 +921,10 @@ it('keeps the enabled covering current-root ZCode Router when removing an old-ro
     config.hooks.enabled = true;
     const disabledGroup = { ...defaultGroup, hooks: [currentRouter] };
     const expected = structuredClone(config);
-    expected.cometRouterProjectRoot = project;
-    expected.hooks.events.PreToolUse = [activeGroup];
+    delete expected.cometRouterProjectRoot;
+    expected.hooks.events.PreToolUse = [
+      { ...activeGroup, hooks: [{ ...currentRouter, enabled: true, args: portableArgs }] },
+    ];
     for (const groups of [
       [oldGroup, disabledGroup, activeGroup],
       [disabledGroup, { ...activeGroup, hooks: [...activeGroup.hooks, ...oldGroup.hooks] }],
@@ -952,16 +975,19 @@ it('rebinds a ZCode project Router when another install occupies the old root', 
     const group = stale.hooks.events.PreToolUse[0];
     const previous = group.hooks[0];
     previous.enabled = true;
+    const portableArgs = previous.args;
+    previous.args = legacyProjectArgs(original);
+    stale.cometRouterProjectRoot = original;
     const userHook = { ...previous, args: [...previous.args, '--team-option'] };
     group.hooks.push(userHook);
     const staleConfig = JSON.stringify(stale);
     const installed = {
       ...previous,
-      args: [path.join(project, routerPath), '--platform', 'zcode', '--project-root', project],
+      args: portableArgs,
     };
     const keptGroup = { matcher: group.matcher, hooks: [userHook] };
     const expected = structuredClone(stale);
-    expected.cometRouterProjectRoot = project;
+    delete expected.cometRouterProjectRoot;
     expected.hooks.events.PreToolUse[0].hooks[0] = installed;
     for (const action of [projectUpdate, ['doctor', '--scope', 'project', '--repair']]) {
       await fs.writeFile(configPath, staleConfig);
@@ -997,6 +1023,7 @@ it('preserves a live foreign ZCode project Router through public update, repair,
     const otherBytes = await fs.readFile(otherConfigPath, 'utf8');
     const otherGroup = JSON.parse(otherBytes).hooks.events.PreToolUse[0];
     otherGroup.hooks[0].enabled = true;
+    otherGroup.hooks[0].args = legacyProjectArgs(other);
     const config = JSON.parse(await fs.readFile(configPath, 'utf8'));
     config.hooks.events.PreToolUse.unshift(otherGroup);
     const before = JSON.stringify(config);

@@ -1,5 +1,45 @@
 const DASHBOARD_WORKFLOWS = new Set(['native', 'classic']);
 
+// The knowledge list uses memory summaries only. The memory panel reads the body by slug.
+export function projectKnowledgeRows(records, memory) {
+  if (!Array.isArray(memory?.entries)) return records;
+  return records.concat(
+    memory.entries.map((entry) => ({
+      id: 'project-memory:' + entry.slug,
+      memorySlug: entry.slug,
+      title: entry.title,
+      type: entry.type,
+      summary: entry.description,
+      state: 'active',
+      updatedAt: entry.updated,
+      sourcePaths: [entry.slug + '.md', ...(entry.evidence ?? [])],
+      applicablePaths: entry.paths ?? [],
+    })),
+  );
+}
+
+export function projectKnowledgeStateMatches(record, filter) {
+  if (filter === 'all') return true;
+  if (filter === 'active') return record.state !== 'superseded';
+  return record.state === filter;
+}
+
+export function projectKnowledgeCounts(records, filter, memory) {
+  const byType = new Map();
+  let total = 0;
+  for (const record of records) {
+    if (!projectKnowledgeStateMatches(record, filter)) continue;
+    total++;
+    byType.set(record.type, (byType.get(record.type) ?? 0) + 1);
+  }
+  const memoryTotal = Number.isInteger(memory?.total)
+    ? memory.total
+    : Array.isArray(memory?.entries)
+      ? memory.entries.length
+      : null;
+  return { total, byType, memoryTotal };
+}
+
 export function mergePartialPluginPage(previous, next) {
   if (!previous?.data || previous.pluginId !== next?.pluginId || !next?.data?.partial) return next;
   const data = { ...next.data };
