@@ -287,15 +287,14 @@ describe('release candidate and final announcement', () => {
     await fs.unlink(path.join(options.root, '.tmp/release/stage.json'));
     const names = ['@rpamis/comet', '@rpamis/comet-codex-plugin', 'comet-dsh-plugin'];
     const packages = names.map((name, index) => ({ name, tarball: `/built/${index}.tgz` }));
-    const published = new Set<string>();
     const steps: string[] = [];
     const result = await publishRelease(
       { ...options, action: 'publish' },
       {
         request: async (url: string, body?: unknown, method?: string) => {
           if (url.startsWith('https://registry.npmjs.org/')) {
-            const name = decodeURIComponent(new URL(url).pathname.split('/')[1]);
-            return published.has(name) ? { name, version: options.version, gitHead: head } : null;
+            expect(steps).toEqual([]);
+            return null;
           }
           if (url.endsWith('/releases') && body) steps.push('draft');
           if (method === 'PATCH') steps.push('announce');
@@ -316,16 +315,13 @@ describe('release candidate and final announcement', () => {
                 '--registry',
                 'https://registry.npmjs.org/',
                 '--ignore-scripts',
+                '--no-dry-run',
+                '--json',
               ]);
-              published.add(item.name);
               steps.push('publish ' + item.name);
-              return '';
+              return JSON.stringify({ [item.name]: { name: item.name, version: options.version } });
             }
-            expect(args[0]).toBe('pack');
-            const name = args[1].slice(0, args[1].lastIndexOf('@'));
-            expect(published.has(name)).toBe(true);
-            steps.push('verify ' + name);
-            return JSON.stringify([{ name, version: options.version }]);
+            throw new Error('Unexpected npm command: ' + args[0]);
           },
         }),
         uploadDesktopInstaller: async (_id: number, file: { name: string; size: number }) => {
@@ -334,17 +330,95 @@ describe('release candidate and final announcement', () => {
         },
       },
     );
+    expect(result.head).toBe(head);
     expect(result.packages.map((p: { status: string }) => p.status)).toEqual([
-      'verified',
-      'verified',
-      'verified',
+      'submitted',
+      'submitted',
+      'submitted',
     ]);
     expect(steps).toEqual([
-      ...names.flatMap((name) => ['publish ' + name, 'verify ' + name]),
+      ...names.map((name) => 'publish ' + name),
       'draft',
       ...desktopInstallerNames(options.version),
       'announce',
     ]);
+  });
+
+  it('resumes on newer master by skipping the public main package and publishing only missing plugins', async () => {
+    const { options, request, git, head: packageHead } = await fixture();
+    git([
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.invalid',
+      'commit',
+      '--allow-empty',
+      '-m',
+      'fix release automation',
+    ]);
+    const head = git(['rev-parse', 'HEAD']);
+    const names = ['@rpamis/comet', '@rpamis/comet-codex-plugin', 'comet-dsh-plugin'];
+    const packages = names.map((name) => ({ name, tarball: name + '.tgz' }));
+    const runNpm = vi.fn(async (args: string[]) =>
+      JSON.stringify({
+        name: args[1].slice(0, -4),
+        version: options.version,
+      }),
+    );
+    const result = await publishRelease(
+      { ...options, action: 'publish', env: { ...options.env, GITHUB_SHA: head } },
+      {
+        request: async (url: string, body?: unknown) => {
+          if (!url.startsWith('https://registry.npmjs.org/')) return request(url, body);
+          const name = decodeURIComponent(new URL(url).pathname.split('/')[1]);
+          return name === names[0]
+            ? { name, version: options.version, gitHead: packageHead }
+            : null;
+        },
+        prepare: async () => ({ packages, runNpm }),
+        uploadDesktopInstaller: async (_id: number, file: object) => ({
+          ...file,
+          state: 'uploaded',
+        }),
+      },
+    );
+    expect(result.packages.map((item: { status: string }) => item.status)).toEqual([
+      'published',
+      'submitted',
+      'submitted',
+    ]);
+    expect(runNpm.mock.calls.map(([args]) => args.slice(0, 2))).toEqual([
+      ['publish', packages[1].tarball],
+      ['publish', packages[2].tarball],
+    ]);
+    expect(request).toHaveBeenCalledWith(
+      'https://api.github.com/repos/rpamis/comet/releases/12',
+      expect.objectContaining({ target_commitish: head, draft: false }),
+    );
+  });
+
+  it('rejects a public package from outside the selected master history before any upload', async () => {
+    const { root, git, head, options } = await fixture();
+    git([
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.invalid',
+      'commit',
+      '--allow-empty',
+      '-m',
+      'unmerged change',
+    ]);
+    const gitHead = git(['rev-parse', 'HEAD']);
+    const runNpm = vi.fn();
+    await expect(
+      publishPackages(
+        [{ name: '@rpamis/comet' }],
+        { root, version: options.version, action: 'publish', head },
+        { request: async () => ({ version: options.version, gitHead }), runNpm },
+      ),
+    ).rejects.toThrow('already belongs');
+    expect(runNpm).not.toHaveBeenCalled();
   });
 
   it('stops a direct release outside a manual master run or without the full desktop matrix', async () => {
@@ -895,9 +969,15 @@ describe('npm release sequence', () => {
     const request = vi.fn(async () =>
       published ? { version: '0.5.4', gitHead: 'current-commit' } : null,
     );
-    const runNpm = vi.fn(async (args: string[]) =>
-      JSON.stringify([{ name: args[1].slice(0, args[1].lastIndexOf('@')), version: '0.5.4' }]),
-    );
+    const runNpm = vi.fn(async (args: string[]) => {
+      if (args[0] === 'publish') {
+        const item = packages.find(({ tarball }) => tarball === args[1])!;
+        return JSON.stringify({ name: item.name, version: options.version });
+      }
+      return JSON.stringify([
+        { name: args[1].slice(0, args[1].lastIndexOf('@')), version: '0.5.4' },
+      ]);
+    });
     return { request, runNpm };
   }
   it('previews all packages without publishing or downloading', async () => {
@@ -906,7 +986,7 @@ describe('npm release sequence', () => {
     expect(result.map((item) => item.status)).toEqual(['pending', 'pending', 'pending']);
     expect(io.runNpm).not.toHaveBeenCalled();
   });
-  it('resumes a direct release by verifying the existing main package before publishing a missing plugin', async () => {
+  it('skips both existing packages when only the Codex plugin is missing', async () => {
     const io = registry();
     io.request
       .mockResolvedValueOnce({ version: options.version, gitHead: options.head })
@@ -914,11 +994,14 @@ describe('npm release sequence', () => {
       .mockResolvedValueOnce(null);
     await publishPackages(packages, { ...options, action: 'publish' }, io);
     expect(io.runNpm.mock.calls.map(([args]) => args.slice(0, 2))).toEqual([
-      ['pack', names[0] + '@0.5.4'],
       ['publish', packages[1].tarball],
-      ['pack', names[1] + '@0.5.4'],
-      ['pack', names[2] + '@0.5.4'],
     ]);
+  });
+  it('skips all npm commands when all three versions are public', async () => {
+    const io = registry();
+    const result = await publishPackages(packages, { ...options, action: 'publish' }, io);
+    expect(result.map((item) => item.status)).toEqual(['published', 'published', 'published']);
+    expect(io.runNpm).not.toHaveBeenCalled();
   });
   it('preflights every package before a direct publish and rejects foreign or newer versions', async () => {
     for (const [offset, metadata, error] of [
@@ -934,16 +1017,33 @@ describe('npm release sequence', () => {
       expect(io.runNpm).not.toHaveBeenCalled();
     }
   });
-  it('retries public visibility checks without repeating the npm upload', async () => {
-    const io = registry();
-    io.request.mockResolvedValueOnce(null).mockResolvedValueOnce(null).mockResolvedValueOnce(null);
-    await publishPackages(packages.slice(0, 1), { ...options, action: 'publish' }, io);
-    expect(io.request).toHaveBeenCalledTimes(4);
-    expect(io.runNpm.mock.calls.map(([args]) => args[0])).toEqual(['publish', 'pack']);
-  });
-  it('stops a direct release if the registry reports a different source after publishing', async () => {
+  it('continues after npm accepts each upload without polling or downloading new versions', async () => {
     const io = registry(false);
-    for (let i = 0; i < 6; i++) io.request.mockResolvedValueOnce(null);
+    const result = await publishPackages(packages, { ...options, action: 'publish' }, io);
+    expect(io.request).toHaveBeenCalledTimes(6);
+    expect(io.runNpm.mock.calls.map(([args]) => args.slice(0, 2))).toEqual(
+      packages.map((item) => ['publish', item.tarball]),
+    );
+    expect(result.map((item) => item.status)).toEqual(['submitted', 'submitted', 'submitted']);
+  }, 45_000);
+  it('rejects a mismatched npm publish result before uploading plugins', async () => {
+    for (const receipt of [
+      { name: names[1], version: options.version },
+      { name: names[0], version: '0.5.3' },
+      { name: names[0], version: options.version, stageId: 'staged' },
+      {},
+    ]) {
+      const io = registry(false);
+      io.runNpm.mockResolvedValueOnce(JSON.stringify(receipt));
+      await expect(
+        publishPackages(packages, { ...options, action: 'publish' }, io),
+      ).rejects.toThrow('npm publish did not confirm @rpamis/comet@0.5.4');
+      expect(io.runNpm.mock.calls.map(([args]) => args[0])).toEqual(['publish']);
+    }
+  });
+  it('stops a resumed direct release if the registry reports a different source after publishing', async () => {
+    const io = registry(false);
+    await publishPackages(packages.slice(0, 1), { ...options, action: 'publish' }, io);
     io.request.mockResolvedValueOnce({ version: options.version, gitHead: 'unexpected' });
     await expect(publishPackages(packages, { ...options, action: 'publish' }, io)).rejects.toThrow(
       'already belongs',

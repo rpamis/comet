@@ -2,6 +2,52 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "release-npm-publish-visibility-delay",
+      "behavior": "npm 确认直接发布成功后继续处理后续包和 GitHub Release，不等待公共仓库同步。",
+      "sources": ["report:release-50438903202"],
+      "coverageLevel": "unit",
+      "reproduction": "在 dcf856558 模拟 npm publish 成功但版本查询持续返回 404，约 30 秒后主包核验失败，两个插件和公告均未发布。",
+      "rootCause": "直接发布要求新版本立刻可查且可下载，公共仓库可见时间可能晚于发布命令成功时间。",
+      "expected": "每个新包仅上传一次，核对成功结果中的包名和版本后标记 submitted，三个包处理成功后发布桌面附件和公告。",
+      "forbidden": "因新版本暂不可见而中断、重复上传、误报已下载验证，或在结果不匹配、发布被拒、重跑来源不符时继续。",
+      "tests": [
+        {
+          "file": "test/scripts/publish-release.test.ts",
+          "namePattern": "^(release candidate and final announcement publishes and checks all three npm packages before announcing the desktop release in one run|npm release sequence (continues after npm accepts each upload without polling or downloading new versions|rejects a mismatched npm publish result before uploading plugins|stops a resumed direct release if the registry reports a different source after publishing|does not proceed to plugins when the main publish is denied))$",
+          "requiredNames": [
+            "release candidate and final announcement publishes and checks all three npm packages before announcing the desktop release in one run",
+            "npm release sequence continues after npm accepts each upload without polling or downloading new versions",
+            "npm release sequence rejects a mismatched npm publish result before uploading plugins",
+            "npm release sequence stops a resumed direct release if the registry reports a different source after publishing",
+            "npm release sequence does not proceed to plugins when the main publish is denied"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "release-resume-public-npm-packages",
+      "behavior": "从后续 master 提交续发时，跳过已公开的同版本 npm 包，仅补发缺失的包并继续发布 GitHub Release。",
+      "sources": ["report:release-50438903202"],
+      "coverageLevel": "unit",
+      "reproduction": "在临时仓库模拟主包已从前一提交发布，更新 master 后再次运行 publish。旧逻辑拒绝祖先提交，同提交重跑还会下载已有包。",
+      "rootCause": "直接发布只允许 gitHead 等于本次提交，且与 finalize 共用下载核验步骤。",
+      "expected": "同提交或祖先提交已发布的包不重复上传或下载，主包已公开时补发插件，三个包齐全时继续处理公告。",
+      "forbidden": "重复发布、下载已公开包、接受无关提交或回退 latest。",
+      "tests": [
+        {
+          "file": "test/scripts/publish-release.test.ts",
+          "namePattern": "^(release candidate and final announcement (resumes on newer master by skipping the public main package and publishing only missing plugins|rejects a public package from outside the selected master history before any upload)|npm release sequence (skips both existing packages when only the Codex plugin is missing|skips all npm commands when all three versions are public|preflights every package before a direct publish and rejects foreign or newer versions))$",
+          "requiredNames": [
+            "release candidate and final announcement resumes on newer master by skipping the public main package and publishing only missing plugins",
+            "release candidate and final announcement rejects a public package from outside the selected master history before any upload",
+            "npm release sequence skips both existing packages when only the Codex plugin is missing",
+            "npm release sequence skips all npm commands when all three versions are public",
+            "npm release sequence preflights every package before a direct publish and rejects foreign or newer versions"
+          ]
+        }
+      ]
+    },
+    {
       "id": "desktop-060-linux-expanded-input",
       "behavior": "Linux 最大化和全屏时整个窗口仍然接收鼠标输入。",
       "sources": ["report:2026-12-18-desktop-caption-platforms"],

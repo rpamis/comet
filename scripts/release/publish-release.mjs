@@ -3,7 +3,6 @@ import { execFileSync } from 'node:child_process';
 import { createReadStream, promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 
 const repository = 'rpamis/comet';
@@ -391,7 +390,7 @@ export async function publishRelease(options, services = {}) {
     const { packages, runNpm } = await prepare(directory, { ...candidate, root: options.root });
     const results = await publishPackages(
       packages,
-      { ...candidate, directory, action, receipt },
+      { ...candidate, root: options.root, directory, action, receipt },
       {
         request,
         runNpm,
@@ -469,7 +468,7 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
 }
 
 export async function publishPackages(packages, options, services) {
-  const { version, head, directory, action = 'preview', receipt } = options;
+  const { version, head, root, directory, action = 'preview', receipt } = options;
   const { request, runNpm, save = async () => {} } = services;
   const items = [];
   const inspect = async (item) => {
@@ -478,6 +477,15 @@ export async function publishPackages(packages, options, services) {
       throw new Error(`${item.name} returned version ${metadata.version}; expected ${version}.`);
     }
     if (metadata && action !== 'finalize' && metadata.gitHead !== head) {
+      // A release fix can land on master after an earlier package was published.
+      if (
+        (action === 'publish' || action === 'preview') &&
+        root &&
+        /^[a-f0-9]{40}$/.test(metadata.gitHead ?? '') &&
+        runCommand('git', ['merge-base', metadata.gitHead, head], root) === metadata.gitHead
+      ) {
+        return metadata;
+      }
       throw new Error(
         `${item.name}@${version} already belongs to ${metadata.gitHead ?? 'an unknown commit'}; expected ${head}.`,
       );
@@ -488,6 +496,9 @@ export async function publishPackages(packages, options, services) {
   for (const item of packages) {
     const existing = await inspect(item);
     items.push({ ...item, status: existing ? 'published' : 'pending' });
+    if (existing && action === 'publish') {
+      console.log(`Skipping ${item.name}@${version}, already published from ${existing.gitHead}.`);
+    }
     if (action === 'finalize') continue;
     const latest = await request(`${registry}${encodeURIComponent(item.name)}/latest`);
     const latestParts = /^(\d+)\.(\d+)\.(\d+)(?:-|$)/
@@ -564,28 +575,41 @@ export async function publishPackages(packages, options, services) {
     );
   }
   for (const item of items) {
-    if (action === 'publish' && item.status === 'pending') {
+    if (action === 'publish') {
+      if (item.status === 'published') continue;
       console.log(`Publishing ${item.name}@${version} to npm`);
-      await runNpm([
-        'publish',
-        item.tarball,
-        '--access',
-        'public',
-        '--tag',
-        'latest',
-        '--registry',
-        registry,
-        '--ignore-scripts',
-      ]);
-      // A new version can take a moment to reach the public registry. Retry reads only.
-      let metadata = await inspect(item);
-      for (const wait of [1000, 2000, 4000, 8000, 15000]) {
-        if (metadata) break;
-        await delay(wait);
-        metadata = await inspect(item);
+      const output = JSON.parse(
+        await runNpm([
+          'publish',
+          item.tarball,
+          '--access',
+          'public',
+          '--tag',
+          'latest',
+          '--registry',
+          registry,
+          '--ignore-scripts',
+          '--no-dry-run',
+          '--json',
+        ]),
+      );
+      const result = output?.[item.name] ?? output;
+      if (
+        result?.name !== item.name ||
+        result.version !== version ||
+        result.stageId ||
+        result.error
+      ) {
+        throw new Error(
+          `npm publish did not confirm ${item.name}@${version}. Check npm before retrying.`,
+        );
       }
-      if (!metadata)
-        throw new Error(`${item.name}@${version} is not visible on npm after publishing.`);
+      // Public registry reads can lag behind a successful publish.
+      item.status = 'submitted';
+      console.log(
+        `npm publish succeeded for ${item.name}@${version}. Public availability not checked.`,
+      );
+      continue;
     }
     const [download] = JSON.parse(
       await runNpm([
