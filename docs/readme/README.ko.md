@@ -38,6 +38,17 @@
 <a href="https://trendshift.io/repositories/38989?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-38989" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/38989" alt="rpamis%2Fcomet | Trendshift" width="250" height="55"/></a>
 </p>
 
+<p align="center">
+  <a href="https://github.com/rpamis/comet/releases/latest"><img alt="Comet Dashboard 데스크톱 다운로드" src="https://img.shields.io/badge/Comet_Dashboard-Download_Desktop-F43F5E?style=flat-square&logo=github&logoColor=white" /></a>
+  <a href="https://github.com/rpamis/comet/releases/latest"><img alt="Windows EXE" src="https://img.shields.io/badge/Windows-EXE-06B6D4?style=flat-square" /></a>
+  <a href="https://github.com/rpamis/comet/releases/latest"><img alt="macOS DMG" src="https://img.shields.io/badge/macOS-DMG-10B981?style=flat-square" /></a>
+  <a href="https://github.com/rpamis/comet/releases/latest"><img alt="Linux DEB RPM AppImage" src="https://img.shields.io/badge/Linux-DEB_%7C_RPM_%7C_AppImage-F59E0B?style=flat-square" /></a>
+</p>
+
+<p align="center">
+  <sub>Windows, macOS, Linux(x64 &amp; ARM64) 지원 · 또는 npm을 통해 <code>comet dashboard</code>로 로컬 콘솔 실행</sub>
+</p>
+
 > [Bilibili 영상](https://www.bilibili.com/video/BV1y4Gi6CEo1/?spm_id_from=333.1387.homepage.video_card.click&vd_source=d22726fe6b108647dbebf1c5d8817377)
 > [더우인](https://www.douyin.com/search/comet?aid=cd8fcc82-498b-4d59-8860-617deb719412&modal_id=7646429015808936293&type=general)
 
@@ -71,24 +82,20 @@ Comet Eval의 **Rubric** 점수와 **Pass@k**, **Pass^k** 지표로 Skill을 평
 확인된 선호 사항은 개인 메모리에, 다음 작업에서 재사용할 경험은 프로젝트 메모리에 저장합니다.
 
 > [!IMPORTANT]
-> **Comet 0.5.0: SDK로 Skill 워크플로를 만들고 실행하고 평가하세요.**
+> **Comet 0.6.0: 독립 실행형 Comet Desktop 앱, Dashboard 내장 에이전트 채팅 및 Git 리뷰, Classic Supervisor, 멀티 리포지토리 워크스페이스, 오프라인 Eval 진단.**
 >
-> - **Comet SDK** — 공개 JavaScript/TypeScript 인터페이스로 도구, Skill, 사용자 확인, 병렬 작업, 하위 흐름을 조합하고 실행 진행 상황을 저장합니다. [SDK 시작 가이드](../architecture/sdk-getting-started.zh.md)를 참고하세요.
-> - **Comet Any** — 목표와 필요한 Skill을 설명하고 전체 계획을 확인하면 Native 확장, Classic 조합 또는 독립 워크플로 앱을 만들 수 있습니다. [제작 및 배포 가이드](../operations/SKILL-CREATION-ZH.md)를 참고하세요.
-> - **전체 앱 평가** — 워크플로와 고정된 의존성을 함께 평가하고, 동일한 사례로 수정 전후 결과를 비교하며 실제 실행 범위를 확인합니다. [앱 Eval](https://docs.comet.rpamis.com/zh/eval/applications)을 참고하세요.
-> - **앱 배포** — 미리보기 후 로컬 내보내기, 프로젝트 또는 사용자 단위 설치와 업그레이드를 확정합니다. 실행 중인 작업은 처음에 고정한 앱 버전을 유지합니다. [앱 배포](https://docs.comet.rpamis.com/zh/sdk/distribution)를 참고하세요.
-> - **Dashboard** — 제작 과정, 앱 실행, 산출물, 실행 경로를 살펴보고 Eval을 시작하고 관리합니다. 준비된 앱의 설치나 내보내기를 미리 볼 수 있습니다. [Dashboard 가이드](https://docs.comet.rpamis.com/zh/dashboard/overview)를 참고하세요.
+> - **독립 실행형 Comet Desktop 앱**: Windows(EXE), macOS(DMG), Linux(DEB, RPM, AppImage)용 x64 및 ARM64 설치 프로그램을 통해 Dashboard를 독립 데스크톱 앱으로 실행할 수 있습니다. 시스템 트레이나 메뉴 막대로 닫아 두었다가 중단한 지점에서 바로 다시 열 수 있으며, 첫 실행 시 기존 `comet` CLI가 없을 때만 사용자 계정에 내장 CLI를 자동 설치합니다.
+> - **내장 에이전트 채팅 및 연결**: **Settings → Agent**에서 채팅을 활성화(기본값 꺼짐)하면 Codex, Claude Code, 호환 ACP 에이전트, Pi, Oh My Pi, ZCode와 함께 작업하고 플랫폼별 설치 및 로그인 상태를 확인할 수 있습니다. 브랜치 전환, 모델 및 추론 강도 선택, 질문 응답 및 도구 호출 승인, 명령과 오류를 살펴보기 위한 응답 펼치기, CLI 없이 체험하는 데모 모드를 지원합니다. 원래의 프로젝트, worktree, 연결을 유지한 채 대화를 재개하고 로컬 기록을 안전하게 보관하거나 삭제할 수 있으며, 첫 메시지 권한 확인과 실행 중인 Run에 대한 창 간 보호 기능을 제공합니다.
+> - **Dashboard Git 리뷰 및 통합 인사이트**: 체크아웃을 변경하지 않고도 Native와 Classic 모두에서 최근 커밋, 스테이지된 편집, 스테이지되지 않은 편집을 인라인 diff, 나란히 보기 diff 또는 전체 파일 미리보기로 검토할 수 있습니다. 두 워크플로는 통합된 탐색 레이아웃과 필드 라벨이 붙은 제안서 보기를 공유하며, 선택한 Change 옆에 검증 활동, Creator 계획 diff, Eval 결과를 함께 표시합니다.
+> - **Classic Supervisor**: 대규모 OpenSpec Change를 이름이 지정된 하위 Change로 분할해 Dashboard 트리에서 추적할 수 있습니다. 단일 세션에서 실행하거나 여러 세션에 분산할 수 있으며, 상위 Change가 통합 명세를 게시하기 전에 각 하위 Change가 독립적으로 검증되고 보관됩니다.
+> - **멀티 리포지토리 워크스페이스 및 인도 검사**: `comet workflow workspace`를 실행해 현재 Change를 소유한 Comet 프로젝트와 각 리포지토리의 루트, 브랜치, 설정 상태를 확인하고, `--repository <dir>`로 인접 리포지토리, 중첩 체크아웃, 연결된 worktree를 포함할 수 있습니다. 인도 전에 `comet workflow workspace --delivery`를 실행하면 각 구현 리포지토리를 시작 커밋과 비교해 누락된 파일, 예기치 않은 편집, 검토가 필요한 리포지토리를 표시합니다. Native와 Classic 모두 기기 간 재개를 위해 리포지토리 계획을 영구 저장합니다.
+> - **더 낮은 컨텍스트 오버헤드와 명확한 복구**: 대화형 `comet init`과 `comet update`에서는 Ambient Resume이 선택 사항이며 기본적으로 꺼져 있어 공유 `AGENTS.md`나 `CLAUDE.md` 파일에 복구 프롬프트가 추가되지 않습니다. 개인 메모리와 프로젝트 지식은 필요할 때만 조회됩니다(로컬 공급자용 `comet knowledge record` 및 통합 검색 포함). 중단 후에는 `comet status`로 진행 상황, 대기 중인 결정, 다음 단계를 확인하고 `comet runtime inspect <run-id>`로 Run과 근거를 읽기 전용으로 검사할 수 있습니다. Native, Classic, Comet Any는 가능할 때 플랫폼 기본 선택·승인 카드를 우선 사용합니다.
+> - **Creator 제안 및 오프라인 Eval 분석**: `comet creator diff <name>`으로 계획을 비교하고 `comet creator suggest <name>`으로 Eval 근거 기반의 테스트 및 수정 제안을 검토할 수 있습니다. 새 평가를 시작하지 않고도 `comet eval --diagnose <run>`으로 실패 원인을 추적하고 `--coverage <run>`과 `--baseline <run>`으로 미테스트 경로를 살피거나 Run을 비교할 수 있습니다.
+> - **Native 검증 및 쓰기 보호**: 검증 요약은 재사용된 검사 및 재실행 내역과 함께 주의가 필요하거나 근거가 부족한 인수 항목을 강조하며, 간결한 인계를 위해 `--json --compact`를 제공합니다. 브랜치를 전환하면 원래 브랜치로 돌아오거나 다시 바인딩할 때까지 Hooks가 구현 및 요구사항 파일 편집을 차단하며, Verifier 세션은 기본 정책에서 읽기 전용으로 유지됩니다.
 >
-> **Comet 0.4.0** — 0.3.9에 비해 Native 워크플로, 다중 에이전트 협업, 메모리 및 지식 관리, Skill 제작·배포·평가를 위한 전체 도구 모음이 추가되었습니다.
+> **Comet 0.5.0:** 공개 JS/TS API로 도구, Skill, 승인, 병렬 작업, 하위 흐름을 영구 워크플로 앱으로 조합하는 **Comet SDK**([시작 가이드](../architecture/sdk-getting-started.md))와 **Comet Any**([제작 및 배포 가이드](../operations/SKILL-CREATION.md))를 도입하고, [앱 Eval](https://docs.comet.rpamis.com/en/eval/applications), [앱 배포](https://docs.comet.rpamis.com/en/sdk/distribution), [Dashboard](https://docs.comet.rpamis.com/en/dashboard/overview) 관측 기능을 결합했습니다. 이어진 0.5.x 릴리스에서는 Codex, Claude Code, DSH, ZCode용 데스크톱 플러그인과 12개 UI 언어를 추가했습니다.
 >
-> - **고성능 모델용 Native 워크플로** — 요구사항이 확정되면 에이전트가 계획, 구현, 테스트, 검토 방법을 직접 선택합니다. Comet은 상태 검사, 인수, 재개 가능한 보관을 담당합니다. Native와 OpenSpec + Superpowers의 5단계 방식을 유지하는 Classic은 독립적으로 실행되며 설정, 상태, Dashboard, Eval 진입점을 공유합니다.
-> - **복잡한 요구사항의 병렬 구현** — Supervisor Change는 목표를 의존성이 있는 하위 Change로 나눕니다. 여러 Codex 세션 또는 Claude Code Agent Teams가 독립된 worktree에서 구현하고 검증한 뒤, 의존 순서로 통합해 상위 Change의 최종 인수를 마칩니다.
-> - **관리 가능한 개인 메모리와 프로젝트 지식** — 협업 선호와 재사용할 경험을 작업 간에 보존하고, 현재 작업과 관련된 맥락을 점진적으로 제공합니다. 항목을 조회·수정·삭제하거나 사용을 일시 중지할 수 있습니다. 저장한 항목은 다음에 조건이 맞는 작업부터 사용할 수 있습니다.
-> - **Skill 제작·배포·평가** — `/comet-any`로 SDK Run이 관리하는 워크플로 앱을 만들고, 계획을 확정한 뒤 로컬에서 설치하거나 내보냅니다. `comet eval`로 해당 범위의 평가 근거를 기록합니다.
-> - **통합 3열 Dashboard** — 브라우저에서 Native와 Classic의 진행 상황, Git worktree, 인수 결과와 보관 기록을 확인하고 개인 메모리, 프로젝트 지식, 플러그인 설정을 관리합니다.
-> - **크로스 플랫폼 실행과 중단 후 재개** — 순수 Node.js 런타임이 Bash나 WSL 없이 Windows, macOS, Linux에서 작동합니다. 작업 상태가 프로젝트에 저장되어 세션 변경이나 중단 후에도 이어갈 수 있습니다. CLI가 다음 단계와 사용자가 결정해야 할 사항을 알려 줍니다.
->
-> Native와 Classic 0.4.0을 같은 조건에서 비교한 실험은 16개 작업을 모드별로 총 48회씩 실행했습니다. 두 모드가 모두 통과한 41쌍에서 Native는 **총 토큰을 76.8%**, **에이전트 턴을 57.4%**, **소요 시간을 47.4%** 줄였습니다. 전체 표본에서 Native의 **pass^3은 87.5%(12.5%p 상승)**였고, 두 모드 모두 **pass@3은 100%**였습니다. 실험 조건과 한계는 [평가 보고서](https://docs.comet.rpamis.com/zh/eval/comet-native-vs-040-experiment), 전체 변경 사항은 [변경 이력](https://docs.comet.rpamis.com/zh/changelog)을 참고하세요.
+> **Comet 0.4.0** — 고성능 모델용 Native 워크플로, Supervisor Change 다중 에이전트 병렬 인도, 관리 가능한 개인 메모리와 프로젝트 지식, 순수 Node.js 크로스 플랫폼 런타임, 통합 3열 Dashboard를 도입했습니다. 동일 조건의 Native 대 0.4.0 Classic 비교 실험(16개 작업, 조건별 48회 실행)에서 두 모드 모두 통과한 41쌍 기준 Native는 총 토큰 76.8%, 에이전트 턴 57.4%, 소요 시간 47.4%를 줄였으며, 전체 표본에서 pass^3 87.5%(+12.5%p)를 기록했습니다. 자세한 내용은 [평가 보고서](https://docs.comet.rpamis.com/en/eval/comet-native-vs-040-experiment)를, 전체 변경 사항은 [변경 이력](https://docs.comet.rpamis.com/en/changelog)을 참고하세요.
 
 ## Comet을 사용하는 이유
 
@@ -125,19 +132,24 @@ https://github.com/user-attachments/assets/41428669-a49a-46e3-a0ae-0775e4f4bb6f
 - **`/comet-any`로 워크플로 앱 제작**
 - **`comet eval`로 원하는 Skill 평가**
 
-## Comet 0.4.0의 과거 기준선 비교
+## 벤치마크: Comet Native 대 네이티브 Goal
 
-다음 그래프는 16개 워크플로 작업을 Comet 미사용, Comet 0.3.9, Comet 0.4.0의 세 조건에서 각각 5개 표본으로 비교한 결과입니다.
+WorkBuddy-Bench Code v1.0 및 SkillsBench v1.1의 쉬움·보통·어려움 층화 평가에서 **Comet Native (0.5.3)**와 별도 지원이 없는 Claude Code 네이티브 **`/goal`**을 비교했습니다. 두 모드 모두 동일한 모델(DeepSeek-V4.1-Flash-1017, `deepseek-flash[1M]`), 동일한 에이전트(Claude Code 2.1.318), 공식 벤치마크 채점 스크립트를 사용했으며 추가 도메인 Skill은 주입하지 않았습니다.
 
-Pass@5, Pass^5와 Rubric 점수 차이를 중점적으로 살펴봤습니다. Comet Skill이 없는 기준선은 업무 동작만 검증합니다.
+| 데이터셋 / 모드                    | 평균 점수 | 전체 만점률 | 고난도 작업 만점률 | pass@3 (1회 이상 만점) | pass^3 (3회 모두 만점) |
+| ---------------------------------- | --------: | ----------: | -----------------: | ---------------------: | ---------------------: |
+| **SkillsBench / Comet Native**     | **0.667** |   **66.7%** |         **100.0%** |                 100.0% |              **33.3%** |
+| SkillsBench / 네이티브 Goal        |     0.444 |       44.4% |              66.7% |                 100.0% |                   0.0% |
+| **WorkBuddy-Bench / Comet Native** | **0.778** |       66.7% |             100.0% |                  66.7% |                  66.7% |
+| WorkBuddy-Bench / 네이티브 Goal    |     0.750 |       66.7% |             100.0% |                  66.7% |                  66.7% |
 
 <p align="center">
-  <img src="https://github.com/rpamis/comet/blob/master/img/comet-eval-pass5.png" alt="Comet pass@5 및 pass^5 기준선 비교" width="920">
+  <img src="https://github.com/rpamis/comet/blob/master/img/comet-native-vs-goal-benchmark-en.png" alt="WorkBuddy-Bench 및 SkillsBench에서의 Comet Native 대 네이티브 Goal 벤치마크 비교" width="920">
 </p>
 
-<p align="center">
-  <img src="https://github.com/rpamis/comet/blob/master/img/comet-eval-rubric-core.png" alt="Comet 핵심 Rubric과 LLM 평가자 점수의 기준선 비교" width="920">
-</p>
+- **복잡한 워크플로에서 더 일관된 인도**: SkillsBench에서 Comet Native는 전체 만점률에서 Goal을 **+22.3%p**(66.7% 대 44.4%), 평균 점수에서 **+0.223**(0.667 대 0.444) 앞섰습니다. 두 모드 모두 `pass@3` 100%를 기록했으나 Goal은 `pass^3`가 0.0%(3회 연속 모두 통과한 작업 없음)였던 반면, Native는 **33.3%**에 도달했습니다.
+- **고난도 시나리오에서 100% 원본 작업 만점률**: 두 벤치마크의 고난도 시나리오 전반에서 Native는 **100%** 만점률을 달성했습니다(WorkBuddy-Bench에서는 Goal과 동률, SkillsBench 종일 차량 경로 문제에서는 Goal의 66.7% 대비 100%, 정상 완료를 동반한 만점률은 66.7% 대 33.3%).
+- **평가 범위**: 원본 작업 점수는 0에서 1 사이이며 1.0만 만점으로 집계합니다. 결과는 전체 공식 리더보드 전수 평가가 아니라 난이도별 층화 표본과 최선 배치 제시에 기반합니다. 실험 구성, 실행별 출처 및 비교 경계는 [전체 실험 보고서](https://docs.comet.rpamis.com/en/eval/comet-native-053-vs-goal-experiment)를 참고하세요.
 
 ## 업계의 선도적 사례
 
@@ -159,16 +171,45 @@ Comet의 여러 기능은 중국과 해외 주요 기업의 실무 사례와 공
 
 개발자는 [Comet의 현행 아키텍처](../architecture/README.md)에서 5개 모듈의 담당 영역, 실행 흐름, 소스 코드 진입점을 확인할 수 있습니다.
 
-## 설치
+## Comet Dashboard
+
+### 방법 1: Comet Dashboard 데스크톱 다운로드 (Windows / macOS / Linux)
+
+<p>
+  <a href="https://github.com/rpamis/comet/releases/latest"><img alt="Comet Dashboard 데스크톱 다운로드" src="https://img.shields.io/badge/Comet_Dashboard-Download_Desktop-F43F5E?style=flat-square&logo=github&logoColor=white" /></a>
+  <a href="https://github.com/rpamis/comet/releases/latest"><img alt="Windows EXE" src="https://img.shields.io/badge/Windows-EXE-06B6D4?style=flat-square" /></a>
+  <a href="https://github.com/rpamis/comet/releases/latest"><img alt="macOS DMG" src="https://img.shields.io/badge/macOS-DMG-10B981?style=flat-square" /></a>
+  <a href="https://github.com/rpamis/comet/releases/latest"><img alt="Linux DEB RPM AppImage" src="https://img.shields.io/badge/Linux-DEB_%7C_RPM_%7C_AppImage-F59E0B?style=flat-square" /></a>
+</p>
+
+독립 실행형 Comet Dashboard 데스크톱 앱은 워크플로 모니터링, Git diff 리뷰, 내장 에이전트 채팅을 위해 **Windows, macOS, Linux**(x64 및 ARM64 설치 프로그램 포함)를 기본 지원합니다. 첫 실행 시 기존 `comet` 명령이 없으면 사용자 계정에 내장 CLI를 자동으로 설치합니다.
+
+| 플랫폼      | 설치 프로그램 형식   | 아키텍처                            | 다운로드                                                           |
+| ----------- | -------------------- | ----------------------------------- | ------------------------------------------------------------------ |
+| **Windows** | EXE 설치 프로그램    | x64 / ARM64                         | [GitHub Releases](https://github.com/rpamis/comet/releases/latest) |
+| **macOS**   | DMG 디스크 이미지    | Apple Silicon (ARM64) / Intel (x64) | [GitHub Releases](https://github.com/rpamis/comet/releases/latest) |
+| **Linux**   | DEB / RPM / AppImage | x64 / ARM64                         | [GitHub Releases](https://github.com/rpamis/comet/releases/latest) |
+
+### 방법 2: npm으로 설치하고 Comet Dashboard 실행
 
 사전 요구 사항:
 
-- Node.js 22.16 이상(22.x 계열) 또는 24 이상
+- Node.js 22.16 이상(22.x) 또는 24 이상
 - npm/npx
 - Git
 
 ```bash
+# Comet CLI 전역 설치
 npm install -g @rpamis/comet
+
+# 프로젝트에서 로컬 Comet Dashboard 실행(기본적으로 http://127.0.0.1:4321 열림)
+comet dashboard
+```
+
+또는 전역 설치 없이 `npx`로 로컬 Dashboard를 실행할 수 있습니다.
+
+```bash
+npx @rpamis/comet dashboard
 ```
 
 ## 빠른 시작

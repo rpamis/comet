@@ -38,6 +38,17 @@
 <a href="https://trendshift.io/repositories/38989?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-38989" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/38989" alt="rpamis%2Fcomet | Trendshift" width="250" height="55"/></a>
 </p>
 
+<p align="center">
+  <a href="https://github.com/rpamis/comet/releases/latest"><img alt="Unduh Comet Dashboard Desktop" src="https://img.shields.io/badge/Comet_Dashboard-Download_Desktop-F43F5E?style=flat-square&logo=github&logoColor=white" /></a>
+  <a href="https://github.com/rpamis/comet/releases/latest"><img alt="Windows EXE" src="https://img.shields.io/badge/Windows-EXE-06B6D4?style=flat-square" /></a>
+  <a href="https://github.com/rpamis/comet/releases/latest"><img alt="macOS DMG" src="https://img.shields.io/badge/macOS-DMG-10B981?style=flat-square" /></a>
+  <a href="https://github.com/rpamis/comet/releases/latest"><img alt="Linux DEB RPM AppImage" src="https://img.shields.io/badge/Linux-DEB_%7C_RPM_%7C_AppImage-F59E0B?style=flat-square" /></a>
+</p>
+
+<p align="center">
+  <sub>Mendukung Windows, macOS, dan Linux (x64 &amp; ARM64) · Atau jalankan konsol lokal melalui npm dengan <code>comet dashboard</code></sub>
+</p>
+
 > [Video di Bilibili](https://www.bilibili.com/video/BV1y4Gi6CEo1/?spm_id_from=333.1387.homepage.video_card.click&vd_source=d22726fe6b108647dbebf1c5d8817377)
 > [Douyin](https://www.douyin.com/search/comet?aid=cd8fcc82-498b-4d59-8860-617deb719412&modal_id=7646429015808936293&type=general)
 
@@ -71,24 +82,20 @@ Kembangkan Skill berdasarkan penilaian **Rubric** serta metrik **Pass@k** dan **
 Gunakan memori pribadi untuk menyimpan preferensi yang telah dikonfirmasi dan memori proyek untuk menyimpan pengalaman yang dapat digunakan kembali pada tugas berikutnya.
 
 > [!IMPORTANT]
-> **Comet 0.5.0: buat, jalankan, dan evaluasi alur kerja Skill dengan SDK.**
+> **Comet 0.6.0: aplikasi desktop mandiri Comet Desktop, obrolan Agen dan peninjauan Git bawaan di Dashboard, Classic Supervisor, ruang kerja multi-repositori, dan diagnostik Eval luring.**
 >
-> - **Comet SDK** — Gabungkan alat, Skill, konfirmasi pengguna, tugas paralel, dan subalur melalui antarmuka JavaScript/TypeScript publik, lalu simpan kemajuan eksekusinya. Lihat [panduan memulai SDK](../architecture/sdk-getting-started.zh.md).
-> - **Comet Any** — Jelaskan tujuan dan Skill yang diperlukan. Konfirmasikan seluruh rencana untuk membuat ekstensi Native, komposisi Classic, atau aplikasi alur kerja mandiri. Lihat [panduan pembuatan dan penyerahan](../operations/SKILL-CREATION-ZH.md).
-> - **Evaluasi aplikasi lengkap** — Evaluasi meliputi alur beserta dependensi yang versinya telah ditetapkan. Bandingkan revisi dengan kumpulan kasus yang sama dan periksa cakupan eksekusi aktual. Lihat [Eval aplikasi](https://docs.comet.rpamis.com/zh/eval/applications).
-> - **Distribusi aplikasi** — Setelah meninjau pratinjau, konfirmasikan ekspor lokal, instalasi, atau peningkatan versi pada tingkat proyek atau pengguna. Eksekusi yang sedang berlangsung tetap memakai versi aplikasi yang ditetapkan sejak awal. Lihat [distribusi aplikasi](https://docs.comet.rpamis.com/zh/sdk/distribution).
-> - **Dashboard** — Tinjau proses pembuatan, eksekusi aplikasi, artefak, dan jejak eksekusi. Mulai dan kelola Eval serta lihat pratinjau instalasi atau ekspor aplikasi yang sudah siap. Lihat [panduan Dashboard](https://docs.comet.rpamis.com/zh/dashboard/overview).
+> - **Aplikasi desktop mandiri Comet Desktop**: Jalankan Dashboard sebagai aplikasi desktop mandiri dengan pemasang x64 dan ARM64 untuk Windows (EXE), macOS (DMG), dan Linux (DEB, RPM, AppImage). Tutup ke baki sistem atau bilah menu dan buka kembali tepat di tempat terakhir Anda berhenti; saat pertama kali dijalankan, aplikasi memasang CLI `comet` bawaan untuk akun pengguna Anda hanya jika belum ada CLI yang terpasang.
+> - **Obrolan & koneksi Agen bawaan**: Aktifkan Obrolan di **Settings → Agent** (nonaktif secara bawaan) untuk bekerja dengan Codex, Claude Code, agen ACP yang kompatibel, Pi, Oh My Pi, dan ZCode, serta memeriksa status instalasi dan masuk per platform. Ganti branch, pilih model dan tingkat penalaran, jawab pertanyaan dan setujui pemanggilan alat, bentangkan balasan untuk memeriksa perintah dan galat, atau coba mode demo tanpa CLI. Lanjutkan percakapan dengan proyek, worktree, dan koneksi aslinya, arsipkan atau hapus riwayat lokal dengan aman, lengkap dengan konfirmasi izin pesan pertama dan perlindungan lintas jendela untuk Run yang aktif.
+> - **Peninjauan Git & wawasan terpadu di Dashboard**: Periksa commit terbaru, suntingan yang sudah di-stage, dan suntingan yang belum di-stage di Native maupun Classic melalui diff sebaris, diff berdampingan, atau pratinjau berkas penuh tanpa mengubah checkout Anda. Kedua alur berbagi tata letak navigasi terpadu dan tampilan proposal berlabel kolom, sekaligus menampilkan aktivitas verifikasi, diff rencana Creator, dan temuan Eval di samping Change yang dipilih.
+> - **Classic Supervisor**: Pecah Change OpenSpec yang besar menjadi Change turunan bernama dan pantau di pohon Dashboard. Jalankan dalam satu sesi atau distribusikan Change turunan ke beberapa sesi; setiap Change turunan diverifikasi dan diarsipkan secara mandiri sebelum Change induk menerbitkan spesifikasi gabungan.
+> - **Ruang kerja multi-repositori & pemeriksaan penyerahan**: Jalankan `comet workflow workspace` untuk memeriksa proyek Comet mana yang memiliki Change saat ini beserta akar, branch, dan status konfigurasi tiap repositori, dengan `--repository <dir>` untuk menyertakan repositori sejajar, checkout bersarang, atau worktree tertaut. Sebelum penyerahan, jalankan `comet workflow workspace --delivery` untuk membandingkan setiap repositori implementasi terhadap commit awalnya dan menandai berkas yang hilang, suntingan tak terduga, atau repositori yang perlu ditinjau. Native dan Classic sama-sama menyimpan rencana repositori agar dapat dilanjutkan lintas perangkat.
+> - **Beban konteks lebih rendah & pemulihan lebih jelas**: `comet init` dan `comet update` interaktif menjadikan Ambient Resume bersifat opt-in dan nonaktif secara bawaan agar prompt pemulihan tidak ditambahkan ke berkas `AGENTS.md` atau `CLAUDE.md` bersama. Memori pribadi dan pengetahuan proyek dirujuk sesuai kebutuhan (dengan `comet knowledge record` dan pencarian terpadu untuk penyedia lokal). Jalankan `comet status` setelah terhenti untuk melihat kemajuan, keputusan tertunda, dan langkah berikutnya, serta `comet runtime inspect <run-id>` untuk pemeriksaan Run dan bukti secara baca-saja. Native, Classic, dan Comet Any memprioritaskan kartu pilihan dan persetujuan bawaan platform bila tersedia.
+> - **Saran Creator & analisis Eval luring**: Bandingkan rencana dengan `comet creator diff <name>` dan tinjau saran pengujian serta revisi berbasis Eval dengan `comet creator suggest <name>`. Telusuri kegagalan dengan `comet eval --diagnose <run>` dan periksa jalur yang belum diuji atau bandingkan Run dengan `--coverage <run>` dan `--baseline <run>`—semuanya tanpa memulai evaluasi baru.
+> - **Verifikasi Native & perlindungan penulisan**: Ringkasan verifikasi menyoroti butir penerimaan yang perlu perhatian atau belum memiliki bukti di samping pemeriksaan yang digunakan ulang dan dijalankan ulang, dengan `--json --compact` untuk serah terima yang ringkas. Setelah berpindah branch, Hooks memblokir penyuntingan berkas implementasi dan kebutuhan sampai Anda kembali atau mengikat ulang, dan sesi Verifier tetap baca-saja di bawah kebijakan bawaan.
 >
-> **Comet 0.4.0** — Dibandingkan dengan 0.3.9, versi ini menghadirkan alur Native, kolaborasi antaragen, pengelolaan memori dan pengetahuan, serta perangkat lengkap untuk membuat, mendistribusikan, dan mengevaluasi Skill.
+> **Comet 0.5.0:** Memperkenalkan **Comet SDK** ([panduan memulai](../architecture/sdk-getting-started.md)) dan **Comet Any** ([panduan pembuatan dan penyerahan](../operations/SKILL-CREATION.md)) untuk merangkai alat, Skill, persetujuan, tugas paralel, dan subalur menjadi aplikasi alur kerja persisten melalui API JS/TS publik, dipadukan dengan [Eval aplikasi](https://docs.comet.rpamis.com/en/eval/applications), [distribusi aplikasi](https://docs.comet.rpamis.com/en/sdk/distribution), dan keterpantauan [Dashboard](https://docs.comet.rpamis.com/en/dashboard/overview); rilis 0.5.x berikutnya menambahkan plugin desktop untuk Codex, Claude Code, DSH, dan ZCode serta 12 bahasa antarmuka.
 >
-> - **Alur Native untuk model berkemampuan tinggi** — Setelah kebutuhan dikonfirmasi, agen memilih sendiri cara merencanakan, mengimplementasikan, menguji, dan meninjau pekerjaan. Comet memeriksa status, menangani penerimaan, dan memungkinkan pengarsipan dilanjutkan. Native dan Classic berjalan secara independen. Classic mempertahankan lima tahap OpenSpec dan Superpowers. Keduanya berbagi akses ke konfigurasi, status, Dashboard, dan Eval.
-> - **Pengerjaan kebutuhan kompleks secara paralel** — Supervisor Change membagi tujuan menjadi Change turunan beserta dependensinya. Beberapa sesi Codex atau Claude Code Agent Teams mengimplementasikan dan memverifikasinya di worktree terpisah. Hasilnya diintegrasikan sesuai urutan dependensi sebelum penerimaan akhir Change induk.
-> - **Memori pribadi dan pengetahuan proyek yang dapat dikelola** — Preferensi kolaborasi dan pengalaman yang dapat digunakan kembali tersimpan lintas tugas. Konteks yang relevan diberikan secara bertahap. Anda dapat meninjau, mengoreksi, atau melupakan entri, maupun menjeda penggunaannya. Entri yang disimpan tersedia pada tugas berikutnya yang sesuai.
-> - **Pembuatan, penyerahan, dan evaluasi Skill** — Buat aplikasi alur kerja yang dikelola SDK Run dengan `/comet-any`. Setelah rencana dikonfirmasi, pasang atau ekspor aplikasi secara lokal. Gunakan `comet eval` untuk mencatat bukti evaluasi sesuai cakupannya.
-> - **Dashboard terpadu dengan tiga kolom** — Lihat kemajuan Native dan Classic, worktree Git, hasil penerimaan, dan catatan pengarsipan dari peramban. Kelola memori pribadi, pengetahuan proyek, dan pengaturan plugin.
-> - **Eksekusi lintas platform dan pemulihan** — Runtime yang sepenuhnya menggunakan Node.js berjalan di Windows, macOS, dan Linux tanpa Bash atau WSL. Status tugas disimpan dalam proyek agar pekerjaan dapat dilanjutkan setelah berganti sesi atau terhenti. CLI menunjukkan langkah berikutnya dan keputusan yang perlu diambil pengguna.
->
-> Dalam eksperimen yang membandingkan Native dengan Classic 0.4.0 pada kondisi setara, 16 tugas dijalankan sebanyak 48 kali per mode secara keseluruhan. Pada 41 pasangan yang berhasil di kedua mode, Native mengurangi **total token sebesar 76,8%**, **jumlah giliran agen sebesar 57,4%**, dan **waktu pengerjaan sebesar 47,4%**. Pada seluruh sampel, Native mencapai **pass^3 sebesar 87,5% (naik 12,5 poin persentase)** dan kedua mode mencapai **pass@3 sebesar 100%**. Lihat kondisi dan batasan pada [laporan evaluasi](https://docs.comet.rpamis.com/zh/eval/comet-native-vs-040-experiment) serta daftar perubahan lengkap pada [catatan perubahan](https://docs.comet.rpamis.com/zh/changelog).
+> **Comet 0.4.0** — Memperkenalkan alur Native untuk model berkemampuan tinggi, penyerahan paralel multi-agen Supervisor Change, memori pribadi dan pengetahuan proyek yang dapat dikelola, runtime lintas platform Node.js murni, dan Dashboard tiga panel terpadu. Dalam eksperimen perbandingan sejajar Native vs. Classic 0.4.0 (16 tugas, 48 eksekusi per perlakuan), 41 sampel berpasangan yang lulus menunjukkan 76,8% lebih sedikit total token, 57,4% lebih sedikit putaran Agen, dan 47,4% lebih sedikit waktu untuk Native, dengan pass^3 sebesar 87,5% (+12,5 poin persentase) pada seluruh sampel; lihat [laporan evaluasi](https://docs.comet.rpamis.com/en/eval/comet-native-vs-040-experiment). Lihat [catatan perubahan](https://docs.comet.rpamis.com/en/changelog) untuk semua perubahan.
 
 ## Mengapa menggunakan Comet?
 
@@ -125,19 +132,24 @@ Untuk mewujudkan ide, membuat Skill, dan mengevaluasinya, Anda hanya perlu mengi
 - **Gunakan `/comet-any` untuk membuat aplikasi alur kerja.**
 - **Gunakan `comet eval` untuk mengevaluasi Skill apa pun.**
 
-## Perbandingan historis dengan baseline Comet 0.4.0
+## Tolok Ukur: Comet Native vs. Goal Bawaan
 
-Grafik berikut membandingkan 16 tugas alur kerja dengan lima sampel untuk setiap kondisi: tanpa Comet, dengan Comet 0.3.9, dan dengan Comet 0.4.0.
+Pada evaluasi bertingkat tingkat mudah, sedang, dan sulit di WorkBuddy-Bench Code v1.0 dan SkillsBench v1.1, **Comet Native (0.5.3)** dibandingkan dengan **`/goal`** bawaan Claude Code tanpa bantuan tambahan. Kedua mode dijalankan dengan model yang sama (DeepSeek-V4.1-Flash-1017, `deepseek-flash[1M]`), Agen yang sama (Claude Code 2.1.318), dan skrip penilaian tolok ukur resmi tanpa menyuntikkan Skill domain tambahan.
 
-Perbandingan berfokus pada Pass@5, Pass^5, dan skor Rubric. Baseline tanpa Skill Comet hanya memverifikasi perilaku bisnis.
+| Set data / Mode                    | Skor rata-rata | Tingkat skor sempurna keseluruhan | Tingkat skor sempurna tugas sulit | pass@3 (minimal 1 sempurna) | pass^3 (semua 3 sempurna) |
+| ---------------------------------- | -------------: | --------------------------------: | --------------------------------: | --------------------------: | ------------------------: |
+| **SkillsBench / Comet Native**     |      **0,667** |                         **66,7%** |                        **100,0%** |                      100,0% |                 **33,3%** |
+| SkillsBench / Goal Bawaan          |          0,444 |                             44,4% |                             66,7% |                      100,0% |                      0,0% |
+| **WorkBuddy-Bench / Comet Native** |      **0,778** |                             66,7% |                            100,0% |                       66,7% |                     66,7% |
+| WorkBuddy-Bench / Goal Bawaan      |          0,750 |                             66,7% |                            100,0% |                       66,7% |                     66,7% |
 
 <p align="center">
-  <img src="https://github.com/rpamis/comet/blob/master/img/comet-eval-pass5.png" alt="Perbandingan baseline Comet untuk pass@5 dan pass^5" width="920">
+  <img src="https://github.com/rpamis/comet/blob/master/img/comet-native-vs-goal-benchmark-en.png" alt="Perbandingan tolok ukur Comet Native vs. Goal bawaan pada WorkBuddy-Bench dan SkillsBench" width="920">
 </p>
 
-<p align="center">
-  <img src="https://github.com/rpamis/comet/blob/master/img/comet-eval-rubric-core.png" alt="Perbandingan baseline kriteria Rubric utama Comet dan penilaian oleh LLM" width="920">
-</p>
+- **Penyerahan lebih konsisten pada alur kerja kompleks**: Pada SkillsBench, Comet Native mengungguli Goal sebesar **+22,3 poin persentase** pada tingkat skor sempurna keseluruhan (66,7% vs. 44,4%) dan **+0,223** pada skor rata-rata (0,667 vs. 0,444). Meskipun keduanya mencapai 100% `pass@3`, Goal memperoleh 0,0% `pass^3` (tidak ada tugas yang lulus tiga kali berturut-turut), sedangkan Native mencapai **33,3%**.
+- **Tingkat skor sempurna tugas asli 100% pada skenario sulit**: Di skenario sulit pada kedua tolok ukur, Native mencapai tingkat skor sempurna **100%** (imbang dengan Goal di WorkBuddy-Bench dan mengungguli Goal 100% vs. 66,7% pada perutean kendaraan sepanjang hari di SkillsBench, di mana skor sempurna dengan penyelesaian normal adalah 66,7% vs. 33,3%).
+- **Cakupan evaluasi**: Skor tugas asli berkisar dari 0 hingga 1, dengan hanya 1,0 yang dihitung sebagai skor sempurna. Hasil mencerminkan pengambilan sampel tingkat kesulitan bertingkat dengan penyajian batch terbaik, bukan penyapuan papan peringkat resmi secara menyeluruh. Lihat [laporan eksperimen lengkap](https://docs.comet.rpamis.com/en/eval/comet-native-053-vs-goal-experiment) untuk pengaturan, rekam jejak tiap eksekusi, dan batasan perbandingan.
 
 ## Praktik mutakhir di industri
 
@@ -159,16 +171,45 @@ Banyak kemampuan Comet memiliki padanan dalam praktik perusahaan besar di Tiongk
 
 Pengembang dapat melihat domain, alur eksekusi, dan titik masuk kode sumber dari lima modul pada [arsitektur Comet saat ini](../architecture/README.md).
 
-## Instalasi
+## Comet Dashboard
+
+### Opsi 1: Unduh Comet Dashboard Desktop (Windows / macOS / Linux)
+
+<p>
+  <a href="https://github.com/rpamis/comet/releases/latest"><img alt="Unduh Comet Dashboard Desktop" src="https://img.shields.io/badge/Comet_Dashboard-Download_Desktop-F43F5E?style=flat-square&logo=github&logoColor=white" /></a>
+  <a href="https://github.com/rpamis/comet/releases/latest"><img alt="Windows EXE" src="https://img.shields.io/badge/Windows-EXE-06B6D4?style=flat-square" /></a>
+  <a href="https://github.com/rpamis/comet/releases/latest"><img alt="macOS DMG" src="https://img.shields.io/badge/macOS-DMG-10B981?style=flat-square" /></a>
+  <a href="https://github.com/rpamis/comet/releases/latest"><img alt="Linux DEB RPM AppImage" src="https://img.shields.io/badge/Linux-DEB_%7C_RPM_%7C_AppImage-F59E0B?style=flat-square" /></a>
+</p>
+
+Aplikasi desktop mandiri Comet Dashboard secara bawaan mendukung **Windows, macOS, dan Linux** (dengan pemasang x64 dan ARM64) untuk pemantauan alur kerja, peninjauan Git diff, dan obrolan Agen bawaan. Saat pertama kali dijalankan, jika tidak ditemukan perintah `comet` yang sudah terpasang, aplikasi secara otomatis memasang CLI bawaan untuk akun pengguna Anda:
+
+| Platform    | Format pemasang      | Arsitektur                          | Unduh                                                              |
+| ----------- | -------------------- | ----------------------------------- | ------------------------------------------------------------------ |
+| **Windows** | Pemasang EXE         | x64 / ARM64                         | [GitHub Releases](https://github.com/rpamis/comet/releases/latest) |
+| **macOS**   | Citra disk DMG       | Apple Silicon (ARM64) / Intel (x64) | [GitHub Releases](https://github.com/rpamis/comet/releases/latest) |
+| **Linux**   | DEB / RPM / AppImage | x64 / ARM64                         | [GitHub Releases](https://github.com/rpamis/comet/releases/latest) |
+
+### Opsi 2: Pasang melalui npm dan jalankan Comet Dashboard
 
 Prasyarat:
 
-- Node.js 22.16+ (seri 22.x) atau 24+
+- Node.js 22.16+ (22.x), atau 24+
 - npm/npx
 - Git
 
 ```bash
+# Pasang Comet CLI secara global
 npm install -g @rpamis/comet
+
+# Jalankan Comet Dashboard lokal di proyek Anda (secara bawaan membuka http://127.0.0.1:4321)
+comet dashboard
+```
+
+Atau jalankan Dashboard lokal tanpa pemasangan global menggunakan `npx`:
+
+```bash
+npx @rpamis/comet dashboard
 ```
 
 ## Mulai cepat
