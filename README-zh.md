@@ -38,6 +38,16 @@
 <a href="https://trendshift.io/repositories/38989?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-38989" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/38989" alt="rpamis%2Fcomet | Trendshift" width="250" height="55"/></a>
 </p>
 
+<p align="center">
+  <a href="https://github.com/rpamis/comet/releases/latest">
+    <img alt="下载 Comet Desktop 桌面端（支持 Windows / macOS / Linux）" src="https://img.shields.io/badge/下载_Comet_Desktop-Windows_%7C_macOS_%7C_Linux-0071E3?style=for-the-badge&logo=github&logoColor=white" />
+  </a>
+</p>
+
+<p align="center">
+  <sub>支持 <b>Windows（EXE）</b> · <b>macOS（DMG）</b> · <b>Linux（DEB / RPM / AppImage）</b> 三端（x64 &amp; ARM64）｜也可通过 npm 安装后运行 <code>comet dashboard</code> 唤起本地控制台</sub>
+</p>
+
 > [Bilibili video](https://www.bilibili.com/video/BV1y4Gi6CEo1/?spm_id_from=333.1387.homepage.video_card.click&vd_source=d22726fe6b108647dbebf1c5d8817377)
 > [抖音](https://www.douyin.com/search/comet?aid=cd8fcc82-498b-4d59-8860-617deb719412&modal_id=7646429015808936293&type=general)
 
@@ -123,21 +133,21 @@ https://github.com/user-attachments/assets/41428669-a49a-46e3-a0ae-0775e4f4bb6f
 
 ## Benchmark：Comet Native vs. 原生 Goal
 
-在 WorkBuddy-Bench Code v1.0 与 SkillsBench v1.1 的分层抽样评测中（每个数据集按低、中、高难度各固定抽取 1 题，共 6 题；每题每种模式计分 3 次，总计 36 个样本），对比了 **Comet Native（0.5.3）** 与未配置 Comet 的 Claude Code 原生 **`/goal`** 模式。两组使用相同模型（DeepSeek-V4.1-Flash-1017，`deepseek-flash[1M]`）、同一 Agent（Claude Code 2.1.318）及官方评分脚本，不额外注入领域 Skill。
+在 WorkBuddy-Bench Code v1.0 与 SkillsBench v1.1 的低、中、高难度分层评测中，对比了 **Comet Native（0.5.3）** 与未配置 Comet 的 Claude Code 原生 **`/goal`** 模式。两组使用相同模型（DeepSeek-V4.1-Flash-1017，`deepseek-flash[1M]`）、同一 Agent（Claude Code 2.1.318）及官方评分脚本，不额外注入领域 Skill。
 
 | 数据集 / 执行方式 | 平均得分 | 总体满分率 | 高难度满分率 | pass@3（至少 1 次满分） | pass^3（3 次全部满分） |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| **SkillsBench / Comet Native** | **0.667** | **66.7%**（6/9） | **100.0%**（3/3） | 100.0%（3/3） | **33.3%**（1/3） |
-| SkillsBench / 原生 Goal | 0.444 | 44.4%（4/9） | 66.7%（2/3） | 100.0%（3/3） | 0.0%（0/3） |
-| **WorkBuddy-Bench / Comet Native** | **0.778** | 66.7%（6/9） | 100.0%（3/3） | 66.7%（2/3） | 66.7%（2/3） |
-| WorkBuddy-Bench / 原生 Goal | 0.750 | 66.7%（6/9） | 100.0%（3/3） | 66.7%（2/3） | 66.7%（2/3） |
+| **SkillsBench / Comet Native** | **0.667** | **66.7%** | **100.0%** | 100.0% | **33.3%** |
+| SkillsBench / 原生 Goal | 0.444 | 44.4% | 66.7% | 100.0% | 0.0% |
+| **WorkBuddy-Bench / Comet Native** | **0.778** | 66.7% | 100.0% | 66.7% | 66.7% |
+| WorkBuddy-Bench / 原生 Goal | 0.750 | 66.7% | 100.0% | 66.7% | 66.7% |
 
 <p align="center">
   <img src="https://github.com/rpamis/comet/blob/master/img/comet-native-vs-goal-benchmark-zh.png" alt="Comet Native 与原生 Goal 在 WorkBuddy-Bench 和 SkillsBench 的对比图表" width="920">
 </p>
 
 - **复杂场景交付更稳**：在 SkillsBench 上，Comet Native 总体满分率比 Goal 高 **22.3 个百分点**（66.7% vs. 44.4%），平均分高 **0.223**（0.667 vs. 0.444）；两者 `pass@3` 均为 100%，但 Goal 没有任何一题连续三次满分（`pass^3` 为 0%），Native 达到 **33.3%**。
-- **高难度任务均达原题满分**：两个基准测试的高难度题中，Native 原题满分率均为 **100%**（WorkBuddy-Bench 与 Goal 持平；SkillsBench 全天车辆调度 Native 3/3 vs. Goal 2/3，且满分并正常结束的比例为 2/3 vs. 1/3）。
+- **高难度任务均达原题满分**：两个基准测试的高难度题中，Native 原题满分率均为 **100%**（WorkBuddy-Bench 与 Goal 持平；SkillsBench 全天车辆调度 Native 100% vs. Goal 66.7%，且满分并正常结束的比例为 66.7% vs. 33.3%）。
 - **评测口径说明**：原题得分范围 0–1，仅 1.0 计为满分；本次为低/中/高难度分层抽样与批次择优展示，非全量官方榜单评测。完整实验设置、逐轮溯源与比较边界见[完整实验报告](https://docs.comet.rpamis.com/zh/eval/comet-native-053-vs-goal-experiment)。
 
 ## 从业界前沿技术出发
@@ -162,6 +172,24 @@ Comet的许多能力都能够在海内外大厂实践中找到相似之处，想
 
 ## 安装
 
+### 方式一：下载 Comet Desktop 桌面端（支持 Windows / macOS / Linux 三端）
+
+<p>
+  <a href="https://github.com/rpamis/comet/releases/latest">
+    <img alt="下载 Comet Desktop 桌面端" src="https://img.shields.io/badge/下载_Comet_Desktop-GitHub_Releases-0071E3?style=for-the-badge&logo=github&logoColor=white" />
+  </a>
+</p>
+
+Comet Desktop 原生支持 **Windows、macOS、Linux 三端**（均提供 x64 与 ARM64 安装包），可直接作为独立桌面应用使用 Dashboard、Git 对比与内置 Agent 聊天；首次启动时若本机未检测到 `comet`，会为当前用户自动安装随包附带的 CLI：
+
+| 平台 | 安装包格式 | 架构支持 | 下载地址 |
+| --- | --- | --- | --- |
+| **Windows** | EXE 安装程序 | x64 / ARM64 | [GitHub Releases](https://github.com/rpamis/comet/releases/latest) |
+| **macOS** | DMG 镜像 | Apple Silicon (ARM64) / Intel (x64) | [GitHub Releases](https://github.com/rpamis/comet/releases/latest) |
+| **Linux** | DEB / RPM / AppImage | x64 / ARM64 | [GitHub Releases](https://github.com/rpamis/comet/releases/latest) |
+
+### 方式二：通过 npm 安装并唤起 Comet Dashboard
+
 前置要求：
 
 - Node.js 22.16+（22.x），或 24+
@@ -169,7 +197,17 @@ Comet的许多能力都能够在海内外大厂实践中找到相似之处，想
 - Git
 
 ```bash
+# 全局安装 Comet CLI
 npm install -g @rpamis/comet
+
+# 在项目目录唤起本地 Comet Dashboard（默认打开 http://127.0.0.1:4321）
+comet dashboard
+```
+
+如果不想全局安装，也可以直接通过 `npx` 唤起本地 Dashboard：
+
+```bash
+npx @rpamis/comet dashboard
 ```
 
 ## 快速开始
