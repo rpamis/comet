@@ -39,13 +39,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/rpamis/comet/releases/latest">
-    <img alt="下载 Comet Desktop 桌面端（支持 Windows / macOS / Linux）" src="https://img.shields.io/badge/下载_Comet_Desktop-Windows_%7C_macOS_%7C_Linux-0071E3?style=for-the-badge&logo=github&logoColor=white" />
-  </a>
+  <a href="https://github.com/rpamis/comet/releases/latest"><img alt="下载 Comet Dashboard 桌面端" src="https://img.shields.io/badge/Comet_Dashboard-下载桌面端-0071E3?style=flat-square&logo=github&logoColor=white" /></a>
+  <a href="https://github.com/rpamis/comet/releases/latest"><img alt="Windows EXE" src="https://img.shields.io/badge/Windows-EXE-334155?style=flat-square" /></a>
+  <a href="https://github.com/rpamis/comet/releases/latest"><img alt="macOS DMG" src="https://img.shields.io/badge/macOS-DMG-334155?style=flat-square" /></a>
+  <a href="https://github.com/rpamis/comet/releases/latest"><img alt="Linux DEB RPM AppImage" src="https://img.shields.io/badge/Linux-DEB_%7C_RPM_%7C_AppImage-334155?style=flat-square" /></a>
 </p>
 
 <p align="center">
-  <sub>支持 <b>Windows（EXE）</b> · <b>macOS（DMG）</b> · <b>Linux（DEB / RPM / AppImage）</b> 三端（x64 &amp; ARM64）｜也可通过 npm 安装后运行 <code>comet dashboard</code> 唤起本地控制台</sub>
+  <sub>支持 Windows / macOS / Linux 三端（x64 &amp; ARM64） · 也可通过 npm 运行 <code>comet dashboard</code> 唤起本地控制台</sub>
 </p>
 
 > [Bilibili video](https://www.bilibili.com/video/BV1y4Gi6CEo1/?spm_id_from=333.1387.homepage.video_card.click&vd_source=d22726fe6b108647dbebf1c5d8817377)
@@ -172,15 +173,16 @@ Comet的许多能力都能够在海内外大厂实践中找到相似之处，想
 
 ## 安装
 
-### 方式一：下载 Comet Desktop 桌面端（支持 Windows / macOS / Linux 三端）
+### 方式一：下载 Comet Dashboard 桌面端（Windows / macOS / Linux）
 
 <p>
-  <a href="https://github.com/rpamis/comet/releases/latest">
-    <img alt="下载 Comet Desktop 桌面端" src="https://img.shields.io/badge/下载_Comet_Desktop-GitHub_Releases-0071E3?style=for-the-badge&logo=github&logoColor=white" />
-  </a>
+  <a href="https://github.com/rpamis/comet/releases/latest"><img alt="下载 Comet Dashboard 桌面端" src="https://img.shields.io/badge/Comet_Dashboard-下载桌面端-0071E3?style=flat-square&logo=github&logoColor=white" /></a>
+  <a href="https://github.com/rpamis/comet/releases/latest"><img alt="Windows EXE" src="https://img.shields.io/badge/Windows-EXE-334155?style=flat-square" /></a>
+  <a href="https://github.com/rpamis/comet/releases/latest"><img alt="macOS DMG" src="https://img.shields.io/badge/macOS-DMG-334155?style=flat-square" /></a>
+  <a href="https://github.com/rpamis/comet/releases/latest"><img alt="Linux DEB RPM AppImage" src="https://img.shields.io/badge/Linux-DEB_%7C_RPM_%7C_AppImage-334155?style=flat-square" /></a>
 </p>
 
-Comet Desktop 原生支持 **Windows、macOS、Linux 三端**（均提供 x64 与 ARM64 安装包），可直接作为独立桌面应用使用 Dashboard、Git 对比与内置 Agent 聊天；首次启动时若本机未检测到 `comet`，会为当前用户自动安装随包附带的 CLI：
+Comet Dashboard 独立桌面端原生支持 **Windows、macOS、Linux 三端**（均提供 x64 与 ARM64 安装包），可直接作为桌面应用使用工作流看板、Git 对比与内置 Agent 聊天；首次启动时若本机未检测到 `comet`，会为当前用户自动安装随包附带的 CLI：
 
 | 平台 | 安装包格式 | 架构支持 | 下载地址 |
 | --- | --- | --- | --- |
