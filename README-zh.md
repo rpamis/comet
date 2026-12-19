@@ -171,7 +171,7 @@ Comet的许多能力都能够在海内外大厂实践中找到相似之处，想
 
 开发者可从 [Comet 现行架构](docs/architecture/README.md) 查看五个模块的领域、运行流程和源码入口。
 
-## 安装
+## Comet Dashboard
 
 ### 方式一：下载 Comet Dashboard 桌面端（Windows / macOS / Linux）
 
