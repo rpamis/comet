@@ -71,24 +71,20 @@
 用个人记忆保存已确认的偏好，用项目记忆保存下次任务可复用的经验。
 
 > [!IMPORTANT]
-> **Comet 0.5.0：用 SDK 创建、运行和评估 Skill 工作流。**
+> **Comet 0.6.0：Comet Desktop 独立桌面应用、Dashboard 内置 Agent 聊天与 Git 对比、Classic Supervisor，以及多仓库工作区与离线 Eval 诊断。**
 >
-> - **Comet SDK**：通过公开的 JavaScript / TypeScript 接口，组合工具、Skill、用户确认、并行任务与子流程，并保存执行进度。见 [SDK 快速接入](docs/architecture/sdk-getting-started.zh.md)。
-> - **Comet Any**：描述目标和需要的 Skill，确认完整方案后，创建 Native 扩展、Classic 组合或独立工作流应用。见 [创建与交付指南](docs/operations/SKILL-CREATION-ZH.md)。
-> - **完整应用评估**：评估对象覆盖流程与固定依赖，复用同一组用例比较修订结果，并查看实际执行覆盖。见 [应用 Eval](https://docs.comet.rpamis.com/zh/eval/applications)。
-> - **应用分发**：预览后确认本地导出、项目级或用户级安装与升级；活动运行保留原先固定的应用版本。见 [应用分发](https://docs.comet.rpamis.com/zh/sdk/distribution)。
-> - **Dashboard**：查看创作过程、应用运行、产物与执行链路，启动和管理 Eval，并预览就绪应用的安装或导出。见 [Dashboard 指南](https://docs.comet.rpamis.com/zh/dashboard/overview)。
-> 
-> **Comet 0.4.0**: — 相比 0.3.9，本次更新带来 Native 工作流、多 Agent 协作、记忆与知识管理，以及完整的 Skill 创建、分发与评估工具链。
+> - **Comet Desktop 独立桌面应用**：将 Dashboard 作为独立桌面应用运行，提供 Windows（EXE）、macOS（DMG）及 Linux（DEB、RPM、AppImage）的 x64 / ARM64 安装包；支持关闭到系统托盘或菜单栏并从上次位置恢复，首次启动仅在本机未检测到 `comet` 时为当前用户自动安装内置 CLI。
+> - **Dashboard 内置 Agent 聊天与平台连接**：在 **设置 → Agent** 中手动开启（默认关闭），支持 Codex、Claude Code、兼容 ACP 的 Agent、Pi、Oh My Pi 与 ZCode，并在设置页查看安装与登录状态。可在 Dashboard 内切换分支、选择模型与推理强度、答复问题与审批工具调用、展开回复查看命令与报错，也支持无 CLI 演示模式；会话支持按原项目、工作树与连接恢复、归档或仅删除本地历史，运行中的对话提供首次权限确认与跨窗口保护。
+> - **Dashboard Git 代码对比与统一视角**：Native 与 Classic 均支持查看最近提交、已暂存与未暂存修改，切换行内或双栏对比或打开完整文件，全程只读不改工作区；两边采用一致的导航与字段化提案视图，选中变更旁可同步查看验证动态、Creator 方案变化与 Eval 结果。
+> - **Classic Supervisor**：可将大型 OpenSpec 变更拆分为命名子变更并在 Dashboard 树形视图跟踪，支持单会话推进或分发到多个会话执行；每个子变更独立验证并归档后，由父变更合并发布完整 Spec。
+> - **多仓库工作区与交付核对**：运行 `comet workflow workspace` 查看当前变更归属的 Comet 项目、各仓库根目录与分支，可通过 `--repository <dir>` 纳入同级仓库、嵌套仓库或关联工作树；交付前运行 `comet workflow workspace --delivery` 对照起始提交核对缺失文件、计划外修改与待复核仓库。Native 与 Classic 随变更保存仓库计划，支持跨设备恢复。
+> - **更低的上下文干扰与更清晰的恢复**：交互式 `comet init` / `comet update` 将 Ambient Resume 改为可选且默认关闭，避免向团队共享的 `AGENTS.md` / `CLAUDE.md` 写入恢复说明；个人记忆与项目知识改为按需查阅（本地提供方支持 `comet knowledge record` 与统一搜索）；中断后用 `comet status` 直接查看近期进展、待定决策与下一步，`comet runtime inspect <run-id>` 可只读检查 Run 与证据；Native、Classic 与 Comet Any 优先使用平台原生选择与审批卡片。
+> - **Creator 改进建议与 Eval 离线分析**：用 `comet creator diff <name>` 对比方案变化，用 `comet creator suggest <name>` 基于历史 Eval 获取测试与修订建议；用 `comet eval --diagnose <run>` 定位失败证据，用 `--coverage <run>` 与 `--baseline <run>` 查找未测路径和对比历史运行，以上命令均不启动新评估。
+> - **Native 验证增强与写入保护**：Native 验证摘要突出待关注或缺失证据的验收项、检查复用与重跑记录，支持 `--json --compact` 精简交接；切换分支后 Hook 拦截对实现与需求文件的编辑，默认策略下 Verifier 保持只读。
 >
-> - **面向强模型的 Native 工作流**：确认需求后，由 Agent 自主选择计划、实现、测试与审查方法，Comet 负责状态检查、验收与可恢复归档。Native 与保留 OpenSpec + Superpowers 五阶段方法的 Classic 独立运行，共用配置、状态、Dashboard 和 Eval 入口。
-> - **复杂需求的并行交付**：Supervisor Change 将目标拆成带依赖的子 Change，支持 Codex 多会话或 Claude Code Agent Teams 在独立 worktree 中实现和验证，再按依赖顺序集成，完成父 Change 的最终验收。
-> - **可管理的个人记忆与项目知识**：跨任务保留协作偏好与可复用经验，按当前任务渐进式提供相关上下文。你可以查看、纠正、遗忘或暂停使用；保存的条目在下次匹配的任务中即可使用。
-> - **Skill 创建、交付与评估**：通过 `/comet-any` 创建由 SDK Run 管理的工作流应用，确认方案后本地安装与导出；用 `comet eval` 记录对应范围的评估证据。
-> - **统一的三栏 Dashboard**：在浏览器中查看 Native 与 Classic 进度、Git worktree、验收结果和归档记录，并管理个人记忆、项目知识与插件设置。
-> - **跨平台运行与中断恢复**：纯 Node.js Runtime 支持 Windows、macOS 和 Linux，不再依赖 Bash/WSL；任务状态保存在项目中，换会话或中断后可以继续，CLI 明确提示下一步和需要用户决定的事项。
+> **Comet 0.5.0：** 推出 **Comet SDK**（[快速接入](docs/architecture/sdk-getting-started.zh.md)）与 **Comet Any**（[创建与交付指南](docs/operations/SKILL-CREATION-ZH.md)），用公开 JS/TS 接口把工具、Skill、用户确认、并行任务和子流程编排成可持久化工作流应用，配套[应用 Eval](https://docs.comet.rpamis.com/zh/eval/applications)、[应用分发](https://docs.comet.rpamis.com/zh/sdk/distribution)与 [Dashboard](https://docs.comet.rpamis.com/zh/dashboard/overview) 观测；0.5.x 后续补齐 Codex、Claude Code、DSH、ZCode 桌面插件与 12 种语言界面。
 >
-> 已有 Native 与 0.4.0 Classic 对齐实验（16 个任务，每种模式各运行 48 次）中，双方均通过的 41 组配对样本显示：Native **总 Token 减少 76.8%**、**Agent 轮次减少 57.4%**、**耗时减少 47.4%**。完整样本中，Native **pass^3 为 87.5%（提高 12.5 个百分点）**，两种模式的 **pass@3 均为 100%**。实验条件与限制见[评估报告](https://docs.comet.rpamis.com/zh/eval/comet-native-vs-040-experiment)，完整变化见 [Changelog](https://docs.comet.rpamis.com/zh/changelog)。
+> **Comet 0.4.0**：引入面向强模型的 Native 工作流、Supervisor Change 多 Agent 并行交付、可管理的个人记忆与项目知识、纯 Node.js 跨平台 Runtime 与统一三栏 Dashboard。在 Native 与 0.4.0 Classic 对齐实验中（16 题、各 48 次），双方均通过的 41 组配对样本显示 Native 总 Token 减少 76.8%、Agent 轮次减少 57.4%、耗时减少 47.4%，全样本 pass^3 达 87.5%（+12.5 个百分点），详见[评估报告](https://docs.comet.rpamis.com/zh/eval/comet-native-vs-040-experiment)。完整变化见 [Changelog](https://docs.comet.rpamis.com/zh/changelog)。
 
 ## 为什么需要 Comet
 
@@ -125,19 +121,24 @@ https://github.com/user-attachments/assets/41428669-a49a-46e3-a0ae-0775e4f4bb6f
 - **用 `/comet-any` 创建工作流应用**
 - **用comet eval评估任意Skill**
 
-## 历史Comet 0.4.0 基线对比
+## Benchmark：Comet Native vs. 原生 Goal
 
-以下图表来自 16 个 Comet workflow 任务，每个 treatment 5 次样本，对比无 Comet、Comet 0.3.9 与 Comet 0.4.0。
+在 WorkBuddy-Bench Code v1.0 与 SkillsBench v1.1 的分层抽样评测中（每个数据集按低、中、高难度各固定抽取 1 题，共 6 题；每题每种模式计分 3 次，总计 36 个样本），对比了 **Comet Native（0.5.3）** 与未配置 Comet 的 Claude Code 原生 **`/goal`** 模式。两组使用相同模型（DeepSeek-V4.1-Flash-1017，`deepseek-flash[1M]`）、同一 Agent（Claude Code 2.1.318）及官方评分脚本，不额外注入领域 Skill。
 
-核心观察了Pass@5、Pass^5以及Rubric评分的差异，无 Comet Skill的基线只验证业务行为
+| 数据集 / 执行方式 | 平均得分 | 总体满分率 | 高难度满分率 | pass@3（至少 1 次满分） | pass^3（3 次全部满分） |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| **SkillsBench / Comet Native** | **0.667** | **66.7%**（6/9） | **100.0%**（3/3） | 100.0%（3/3） | **33.3%**（1/3） |
+| SkillsBench / 原生 Goal | 0.444 | 44.4%（4/9） | 66.7%（2/3） | 100.0%（3/3） | 0.0%（0/3） |
+| **WorkBuddy-Bench / Comet Native** | **0.778** | 66.7%（6/9） | 100.0%（3/3） | 66.7%（2/3） | 66.7%（2/3） |
+| WorkBuddy-Bench / 原生 Goal | 0.750 | 66.7%（6/9） | 100.0%（3/3） | 66.7%（2/3） | 66.7%（2/3） |
 
 <p align="center">
-  <img src="https://github.com/rpamis/comet/blob/master/img/comet-eval-pass5.png" alt="Comet pass@5 与 pass^5 基线对比" width="920">
+  <img src="https://github.com/rpamis/comet/blob/master/img/comet-native-vs-goal-benchmark-zh.png" alt="Comet Native 与原生 Goal 在 WorkBuddy-Bench 和 SkillsBench 的对比图表" width="920">
 </p>
 
-<p align="center">
-  <img src="https://github.com/rpamis/comet/blob/master/img/comet-eval-rubric-core.png" alt="Comet 核心 rubric 与 LLM-as-judge 基线对比" width="920">
-</p>
+- **复杂场景交付更稳**：在 SkillsBench 上，Comet Native 总体满分率比 Goal 高 **22.3 个百分点**（66.7% vs. 44.4%），平均分高 **0.223**（0.667 vs. 0.444）；两者 `pass@3` 均为 100%，但 Goal 没有任何一题连续三次满分（`pass^3` 为 0%），Native 达到 **33.3%**。
+- **高难度任务均达原题满分**：两个基准测试的高难度题中，Native 原题满分率均为 **100%**（WorkBuddy-Bench 与 Goal 持平；SkillsBench 全天车辆调度 Native 3/3 vs. Goal 2/3，且满分并正常结束的比例为 2/3 vs. 1/3）。
+- **评测口径说明**：原题得分范围 0–1，仅 1.0 计为满分；本次为低/中/高难度分层抽样与批次择优展示，非全量官方榜单评测。完整实验设置、逐轮溯源与比较边界见[完整实验报告](https://docs.comet.rpamis.com/zh/eval/comet-native-053-vs-goal-experiment)。
 
 ## 从业界前沿技术出发
 
