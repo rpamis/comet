@@ -83,5 +83,6 @@ export function parseTasksMarkdown(content: string): TasksSummary {
     }
   }
 
-  return { completed, total, incomplete, sections };
+  return { completed, total, incomplete, sections: sections.filter((section) => section.total > 0) };
+
 }
