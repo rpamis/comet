@@ -53,7 +53,7 @@ describe('parseTasksMarkdown', () => {
     ]);
   });
 
-  it('marks sections with no checkboxes as pending', () => {
+  it('skips sections with no checkboxes', () => {
     const md = ['## Scope Review', 'Some narrative.', '', '## Inventory', '- [ ] Listing'].join(
       '\n',
     );
@@ -61,7 +61,6 @@ describe('parseTasksMarkdown', () => {
     const result = parseTasksMarkdown(md);
 
     expect(result.sections).toEqual([
-      { title: 'Scope Review', completed: 0, total: 0, status: 'pending' },
       { title: 'Inventory', completed: 0, total: 1, status: 'pending' },
     ]);
   });
@@ -87,13 +86,12 @@ describe('parseTasksMarkdown', () => {
     });
   });
 
-  it('keeps every heading as a section, including empty parents', () => {
+  it('skips empty parent headings', () => {
     const md = ['# Top', '## Sub A', '- [ ] task one', '## Sub B', '- [x] task two'].join('\n');
 
     const result = parseTasksMarkdown(md);
 
     expect(result.sections).toEqual([
-      { title: 'Top', completed: 0, total: 0, status: 'pending' },
       { title: 'Sub A', completed: 0, total: 1, status: 'pending' },
       { title: 'Sub B', completed: 1, total: 1, status: 'done' },
     ]);
