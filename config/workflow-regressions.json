@@ -2585,7 +2585,11 @@
         }
       ],
       "additionalAcceptance": [
-        { "layer": "真实平台恢复卡片和模型遵循", "status": "pending", "evidence": [] }
+        {
+          "layer": "真实平台恢复卡片和模型遵循",
+          "status": "pending",
+          "evidence": []
+        }
       ]
     },
     {
@@ -2607,7 +2611,11 @@
         }
       ],
       "additionalAcceptance": [
-        { "layer": "英文 Skill 真实平台卡片和模型遵循", "status": "pending", "evidence": [] }
+        {
+          "layer": "英文 Skill 真实平台卡片和模型遵循",
+          "status": "pending",
+          "evidence": []
+        }
       ]
     },
     {
@@ -2629,7 +2637,11 @@
         }
       ],
       "additionalAcceptance": [
-        { "layer": "真实平台卡片和模型遵循", "status": "pending", "evidence": [] }
+        {
+          "layer": "真实平台卡片和模型遵循",
+          "status": "pending",
+          "evidence": []
+        }
       ]
     },
     {
@@ -2651,7 +2663,11 @@
         }
       ],
       "additionalAcceptance": [
-        { "layer": "真实平台混合批次卡片和模型遵循", "status": "pending", "evidence": [] }
+        {
+          "layer": "真实平台混合批次卡片和模型遵循",
+          "status": "pending",
+          "evidence": []
+        }
       ]
     },
     {
@@ -62159,6 +62175,23 @@
           "evidence": [
             "Chromium via packaged plugin (test/scripts/claude-plugin-build.test.ts > runs a confirmed Dashboard update through the Comet CLI on PATH from the relocated plugin): MCP server process kept running throughout; Dashboard reported hasUpdate true with installed version 98.0.0 behind npm latest 99.0.0; after confirming the update, the CLI upgraded and the job completed with exit code 0; 'Check for updates' reflects the new target version and the update prompt clears."
           ]
+        }
+      ]
+    },
+    {
+      "id": "classic-dashboard-empty-task-group",
+      "behavior": "Classic Dashboard does not count empty task headings as 0/0 groups.",
+      "sources": ["issue:655"],
+      "coverageLevel": "unit",
+      "reproduction": "Three completed child groups under an empty parent showed 3/4 with an empty Tasks 0/0 row.",
+      "rootCause": "Parser returned headings with no checkboxes as sections.",
+      "expected": "Progress is 100%, group count 3/3, empty 0/0 row gone.",
+      "forbidden": "Empty headings appear as task groups or increase group count.",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/task-parser.test.ts",
+          "namePattern": "^(skips sections with no checkboxes|skips empty parent headings)$",
+          "requiredNames": ["skips sections with no checkboxes", "skips empty parent headings"]
         }
       ]
     }
