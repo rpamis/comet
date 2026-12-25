@@ -589,6 +589,7 @@
       "domains/workflow-contract/project-config-reader.ts",
       "domains/workflow-contract/project-config-writer.ts",
       "domains/workflow-contract/project-config.ts",
+      "domains/workflow-contract/git-hosting-config.ts",
       "domains/workflow-contract/project-gitignore.ts",
       "domains/workflow-contract/protected-project-path.ts",
       "domains/workflow-contract/types.ts",

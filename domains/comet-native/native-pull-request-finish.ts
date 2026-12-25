@@ -1,3 +1,13 @@
+import {
+  hostingRepository,
+  hostingRequestNumber,
+  readHostingRequest,
+  findHostingRequests,
+  createHostingRequest,
+  gitCodeTokenAvailable,
+  type HostingRepository,
+} from '../../platform/process/git-hosting.js';
+import { gitProviderSetting } from '../workflow-contract/git-hosting-config.js';
 import { runExternalCommand } from '../../platform/process/external-command.js';
 import type { WorkflowNativePullRequestFinishConfig } from '../workflow-contract/types.js';
 
@@ -13,7 +23,7 @@ export interface NativePullRequestRecord {
 }
 
 export interface NativePullRequestFinishOutcome {
-  provider: 'github-fill' | 'repository-command';
+  provider: 'github-fill' | 'gitlab' | 'gitcode' | 'repository-command';
   disposition: 'created' | 'reused';
   pullRequest: NativePullRequestRecord;
   remoteVerified: true;
@@ -106,6 +116,8 @@ function gitObjectId(value: unknown, label: string): string {
 
 function ghPullRequestRecord(value: unknown, label: string): NativePullRequestRecord {
   const record = jsonRecord(value, label);
+  if (record.isCrossRepository !== false)
+    throw new Error('Cross-repository pull request is not authorized');
   const state = nonEmptyString(record.state, `${label}.state`);
   if (state !== 'OPEN') throw new Error(`${label}.state must be OPEN`);
   return {
@@ -165,14 +177,98 @@ function parseRepositoryCommandOutput(source: string): RepositoryCommandProvider
   };
 }
 
+export function nativeHosting(options: {
+  projectRoot: string;
+  remote?: string;
+  hostingIdentity?: string;
+}): HostingRepository {
+  const remote = options.remote ?? 'origin';
+  const value = runExternalCommand('git', ['remote', 'get-url', remote], {
+    cwd: options.projectRoot,
+    timeoutMs: GH_TIMEOUT_MS,
+  }).trim();
+  const push = runExternalCommand('git', ['remote', 'get-url', '--push', remote], {
+    cwd: options.projectRoot,
+    timeoutMs: GH_TIMEOUT_MS,
+  }).trim();
+  if (push !== value) throw new Error('Git delivery remote fetch and push destinations differ');
+  const repository = hostingRepository(value, gitProviderSetting(options.projectRoot));
+  if (!repository) throw new Error('Unsupported or unknown Git hosting provider');
+  if (options.hostingIdentity && options.hostingIdentity !== nativeHostingIdentity(repository))
+    throw new Error('Approved Native Git hosting remote identity changed');
+  return repository;
+}
+
+function nativeHostingIdentity(repo: HostingRepository): string {
+  return `${repo.provider}:${repo.host}/${repo.path}`;
+}
+export function assertNativePullRequestRemote(
+  projectRoot: string,
+  remote: string,
+  hostingIdentity?: string,
+): void {
+  if (!hostingIdentity)
+    throw new Error(
+      'Native pull request requires a recorded Git hosting identity and renewed authorization',
+    );
+  nativeHosting({ projectRoot, remote, hostingIdentity });
+}
+export function assertNativePullRequestHostingAvailable(
+  projectRoot: string,
+  remote: string,
+): string {
+  const repo = nativeHosting({ projectRoot, remote });
+  const command = repo.provider === 'github' ? 'gh' : repo.provider === 'gitlab' ? 'glab' : 'curl';
+  try {
+    runExternalCommand(command, ['--version'], { timeoutMs: 10_000 });
+  } catch (error) {
+    throw new Error(`${command} is required for the selected Native workspace finish`, {
+      cause: error,
+    });
+  }
+  if (repo.provider === 'gitcode' && !gitCodeTokenAvailable()) {
+    throw new Error('GitCode requires a valid GITCODE_TOKEN before workspace finish');
+  }
+  return nativeHostingIdentity(repo);
+}
+
+function nativeRequest(
+  record: NonNullable<ReturnType<typeof readHostingRequest>>,
+): NativePullRequestRecord {
+  if (record.state !== 'OPEN') throw new Error('Native pull request must be OPEN');
+  return {
+    number: record.number,
+    url: record.url,
+    baseBranch: record.baseRefName,
+    headBranch: record.headRefName,
+    headSha: record.headRefOid,
+    state: 'OPEN',
+  };
+}
+
 export function observeNativePullRequest(options: {
   projectRoot: string;
+  remote?: string;
   baseBranch: string;
   headBranch: string;
 }): NativePullRequestRecord | null {
+  const repo = nativeHosting(options);
+  if (repo.provider !== 'github') {
+    const matches = findHostingRequests(
+      options.projectRoot,
+      repo,
+      options.headBranch,
+      options.baseBranch,
+    ).filter((r) => r.state === 'OPEN');
+    if (matches.length > 1)
+      throw new Error('Multiple open pull requests match authorized branches');
+    return matches.length === 0 ? null : nativeRequest(matches[0]);
+  }
   const output = runGh(options.projectRoot, [
     'pr',
     'list',
+    '--repo',
+    repo.host + '/' + repo.path,
     '--state',
     'open',
     '--base',
@@ -182,7 +278,7 @@ export function observeNativePullRequest(options: {
     '--limit',
     '2',
     '--json',
-    'number,url,baseRefName,headRefName,headRefOid,state',
+    'number,url,baseRefName,headRefName,headRefOid,state,isCrossRepository',
   ]);
   const parsed = parseJson(output, 'gh pr list output');
   if (!Array.isArray(parsed)) throw new Error('gh pr list output must be a JSON array');
@@ -196,23 +292,44 @@ export function observeNativePullRequest(options: {
 
 function verifyNativePullRequest(options: {
   projectRoot: string;
+  remote?: string;
   pullRequest: ProviderPullRequestRecord | NativePullRequestRecord;
   baseBranch: string;
   headBranch: string;
   headSha: string;
 }): NativePullRequestRecord {
-  const output = runGh(options.projectRoot, [
-    'pr',
-    'view',
-    String(options.pullRequest.number),
-    '--json',
-    'number,url,baseRefName,headRefName,headRefOid,state',
-  ]);
-  const remote = ghPullRequestRecord(parseJson(output, 'gh pr view output'), 'gh pr view output');
+  const repo = nativeHosting(options);
+  const expectedNumber = hostingRequestNumber(options.pullRequest.url, repo);
+  if (expectedNumber !== options.pullRequest.number)
+    throw new Error('Pull request does not belong to authorized repository');
+  const output =
+    repo.provider === 'github'
+      ? runGh(options.projectRoot, [
+          'pr',
+          'view',
+          '--repo',
+          repo.host + '/' + repo.path,
+          String(options.pullRequest.number),
+          '--json',
+          'number,url,baseRefName,headRefName,headRefOid,state,isCrossRepository',
+        ])
+      : null;
+  const remote =
+    output !== null
+      ? ghPullRequestRecord(parseJson(output, 'gh pr view output'), 'gh pr view output')
+      : nativeRequest(
+          readHostingRequest(options.projectRoot, repo, expectedNumber!) ??
+            (() => {
+              throw new Error('Request repository mismatch');
+            })(),
+        );
   const expectedSha = gitObjectId(options.headSha, 'Native Archive head SHA');
-  if (remote.number !== options.pullRequest.number || remote.url !== options.pullRequest.url) {
+  if (
+    remote.number !== options.pullRequest.number ||
+    hostingRequestNumber(remote.url, repo) !== expectedNumber
+  ) {
     throw new NativePullRequestFinishError(
-      'Pull request provider result does not match the pull request observed from GitHub',
+      'Pull request provider result does not match the remotely observed pull request',
       remote,
     );
   }
@@ -239,6 +356,7 @@ function verifyNativePullRequest(options: {
 
 function bestEffortObserve(options: {
   projectRoot: string;
+  remote?: string;
   baseBranch: string;
   headBranch: string;
 }): NativePullRequestRecord | null {
@@ -280,6 +398,7 @@ function providerInput(options: {
 
 function createWithGithubFill(options: {
   projectRoot: string;
+  remote?: string;
   baseBranch: string;
   headBranch: string;
   headSha: string;
@@ -292,6 +411,8 @@ function createWithGithubFill(options: {
       const output = runGh(options.projectRoot, [
         'pr',
         'create',
+        '--repo',
+        nativeHosting(options).host + '/' + nativeHosting(options).path,
         '--base',
         options.baseBranch,
         '--head',
@@ -412,10 +533,102 @@ export function finishNativePullRequest(options: {
   headBranch: string;
   headSha: string;
   config: WorkflowNativePullRequestFinishConfig | null;
+  hostingIdentity?: string;
+  recoveryOnly?: boolean;
+  priorPullRequestUrl?: string | null;
 }): NativePullRequestFinishOutcome {
   const existingPullRequest = observeNativePullRequest(options);
+  if (options.recoveryOnly) {
+    const repo = nativeHosting(options);
+    if (
+      !existingPullRequest ||
+      (options.priorPullRequestUrl &&
+        hostingRequestNumber(options.priorPullRequestUrl, repo) !== existingPullRequest.number)
+    )
+      throw new NativePullRequestFinishError(
+        'Previous Native pull request creation is uncertain; renewed explicit authorization is required before another write',
+        null,
+      );
+    return {
+      provider: options.config
+        ? 'repository-command'
+        : repo.provider === 'github'
+          ? 'github-fill'
+          : repo.provider,
+      disposition: 'reused',
+      pullRequest: verifyNativePullRequest({ ...options, pullRequest: existingPullRequest }),
+      remoteVerified: true,
+    };
+  }
   if (!options.config) {
+    const repo = nativeHosting(options);
+    if (repo.provider !== 'github') {
+      let pullRequest = existingPullRequest;
+      try {
+        if (!pullRequest) {
+          pullRequest = nativeRequest(
+            createHostingRequest(
+              options.projectRoot,
+              repo,
+              options.headBranch,
+              options.baseBranch,
+              options.changeName,
+            ),
+          );
+        }
+        return {
+          provider: repo.provider,
+          disposition: existingPullRequest ? 'reused' : 'created',
+          pullRequest: verifyNativePullRequest({ ...options, pullRequest }),
+          remoteVerified: true,
+        };
+      } catch (error) {
+        if (error instanceof NativePullRequestFinishError) throw error;
+        // Preserve the failure even if a later read observes a request. Never replay a POST.
+        throw new NativePullRequestFinishError(
+          `${repo.provider} pull request creation or verification uncertain: ${(error as Error).message}`,
+          pullRequest ?? bestEffortObserve(options),
+          { cause: error },
+        );
+      }
+    }
     return createWithGithubFill({ ...options, existingPullRequest });
   }
   return createWithRepositoryCommand({ ...options, existingPullRequest, config: options.config });
+}
+
+/** Recovery from a recorded push is read-only. Never push again to recover an uncertain PR. */
+export function assertNativePriorPush(options: {
+  projectRoot: string;
+  remote: string;
+  hostingIdentity: string;
+  headBranch: string;
+  headSha: string;
+}): void {
+  assertNativePullRequestRemote(options.projectRoot, options.remote, options.hostingIdentity);
+  const ref = `refs/heads/${options.headBranch}`;
+  const output = runExternalCommand(
+    'git',
+    [
+      '-c',
+      'protocol.allow=never',
+      '-c',
+      'protocol.https.allow=always',
+      '-c',
+      'protocol.ssh.allow=always',
+      'ls-remote',
+      '--refs',
+      options.remote,
+      ref,
+    ],
+    {
+      cwd: options.projectRoot,
+      timeoutMs: 30_000,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+    },
+  ).trim();
+  if (output !== `${options.headSha}\t${ref}`)
+    throw new Error(
+      'Recorded Native push no longer matches the exact remote head; renewed explicit authorization is required',
+    );
 }

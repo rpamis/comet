@@ -2585,7 +2585,11 @@
         }
       ],
       "additionalAcceptance": [
-        { "layer": "真实平台恢复卡片和模型遵循", "status": "pending", "evidence": [] }
+        {
+          "layer": "真实平台恢复卡片和模型遵循",
+          "status": "pending",
+          "evidence": []
+        }
       ]
     },
     {
@@ -2607,7 +2611,11 @@
         }
       ],
       "additionalAcceptance": [
-        { "layer": "英文 Skill 真实平台卡片和模型遵循", "status": "pending", "evidence": [] }
+        {
+          "layer": "英文 Skill 真实平台卡片和模型遵循",
+          "status": "pending",
+          "evidence": []
+        }
       ]
     },
     {
@@ -2629,7 +2637,11 @@
         }
       ],
       "additionalAcceptance": [
-        { "layer": "真实平台卡片和模型遵循", "status": "pending", "evidence": [] }
+        {
+          "layer": "真实平台卡片和模型遵循",
+          "status": "pending",
+          "evidence": []
+        }
       ]
     },
     {
@@ -2651,7 +2663,11 @@
         }
       ],
       "additionalAcceptance": [
-        { "layer": "真实平台混合批次卡片和模型遵循", "status": "pending", "evidence": [] }
+        {
+          "layer": "真实平台混合批次卡片和模型遵循",
+          "status": "pending",
+          "evidence": []
+        }
       ]
     },
     {
@@ -62212,6 +62228,83 @@
           "layer": "真实 Agent 对 Native automatic、required、accept-on-pass 和直接归档命令的先生成讲解再归档遵循；禁用或仅摘要时无额外生成",
           "status": "pending",
           "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "git-hosting-cross-provider-delivery",
+      "behavior": "Classic 和 Native 在 GitLab/GitCode 远程仓库上核验同一仓库、源/目标分支与真实提交对应的合并请求。",
+      "sources": ["https://github.com/rpamis/comet/issues/654"],
+      "coverageLevel": "unit",
+      "reproduction": "将 Git 远程仓库改为 GitLab 或 GitCode，使用相同的 PR/MR 交付流程。模拟远端返回同一仓库的合并请求及其他仓库的合并请求。",
+      "rootCause": "过去的远程交付核验与 GitHub URL、gh CLI 和 GitHub 请求数据绑定。",
+      "expected": "以 Git 远程仓库为准，识别配置的托管平台，严格核验合并请求的仓库、分支及提交，并保留显式的交付操作授权。",
+      "forbidden": "把其他仓库或无法核验的合并请求作为成功交付，泄露认证信息，或在远端返回不明确时自动重试写操作。",
+      "tests": [
+        {
+          "file": "test/platform/process/git-hosting.test.ts",
+          "namePattern": "^(identifies explicit Git hosting repositories without guessing unknown hosts|finds the GitCode request by repository number across pages and rejects foreign sources|verifies GitLab project and request identity without passing credentials to an unknown host|creates a GitCode request with exactly one POST and keeps the token out of command arguments)$",
+          "requiredNames": [
+            "identifies explicit Git hosting repositories without guessing unknown hosts",
+            "finds the GitCode request by repository number across pages and rejects foreign sources",
+            "verifies GitLab project and request identity without passing credentials to an unknown host",
+            "creates a GitCode request with exactly one POST and keeps the token out of command arguments"
+          ]
+        },
+        {
+          "file": "test/domains/comet-native/native-pull-request-finish.test.ts",
+          "namePattern": "^(verifies a GitLab merge request from the repository command without invoking gh|creates an authorized GitLab merge request once and verifies its repository identity|rejects a GitHub response with missing source repository identity|recovers a recorded Native push only through exact remote head and existing request reads)$",
+          "requiredNames": [
+            "verifies a GitLab merge request from the repository command without invoking gh",
+            "creates an authorized GitLab merge request once and verifies its repository identity",
+            "rejects a GitHub response with missing source repository identity",
+            "recovers a recorded Native push only through exact remote head and existing request reads"
+          ]
+        },
+        {
+          "file": "test/domains/comet-native/native-workspace-finish-branches.test.ts",
+          "namePattern": "^(preflights both Native finish bindings using the selected GitLab remote without gh|does not push when the approved Native hosting remote changes|keeps a pushed Native journal pending without replaying the push or request creation)$",
+          "requiredNames": [
+            "preflights both Native finish bindings using the selected GitLab remote without gh",
+            "does not push when the approved Native hosting remote changes",
+            "keeps a pushed Native journal pending without replaying the push or request creation"
+          ]
+        },
+        {
+          "file": "test/domains/comet-classic/classic-progress.test.ts",
+          "namePattern": "^Classic structured progress verifies a Classic Compat GitCode request and rejects wrong base, source and unavailable transport$",
+          "requiredNames": [
+            "Classic structured progress verifies a Classic Compat GitCode request and rejects wrong base, source and unavailable transport"
+          ]
+        },
+        {
+          "file": "test/domains/comet-classic/classic-sdk-application.test.ts",
+          "namePattern": "^Classic workflow application through the public Runtime SDK completes Classic SDK GitLab delivery using the authorized project and head$",
+          "requiredNames": [
+            "Classic workflow application through the public Runtime SDK completes Classic SDK GitLab delivery using the authorized project and head"
+          ]
+        },
+        {
+          "file": "test/domains/workflow-contract/workflow-contract.test.ts",
+          "namePattern": "^workflow contract normalization roundtrips an explicit Git hosting provider and preserves extension fields$",
+          "requiredNames": [
+            "workflow contract normalization roundtrips an explicit Git hosting provider and preserves extension fields"
+          ]
+        },
+        {
+          "file": "test/domains/skill/sdk-flow-handoffs.test.ts",
+          "namePattern": "^skills(?:-zh)? SDK flow handoffs presents the hosting provider before delivery and carries the approved merge base$",
+          "requiredNames": [
+            "skills-zh SDK flow handoffs presents the hosting provider before delivery and carries the approved merge base",
+            "skills SDK flow handoffs presents the hosting provider before delivery and carries the approved merge base"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "GitLab/GitCode real authenticated provider delivery",
+          "status": "pending",
+          "evidence": ["单元测试使用确定性模拟响应；尚未执行真实凭据下的远程写操作。"]
         }
       ]
     }

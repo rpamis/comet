@@ -187,3 +187,7 @@ Classic SDK 在 [Build](../../domains/comet-classic/classic-sdk-build.ts) 和 [V
 - **推荐：新旧格式按 change 分流，旧 change 默认不自动迁移。** 这降低进行中任务的升级风险，但在过渡期保留两套运行实现。
 - **推荐：SDK Run 是新 change 的唯一逻辑权威。** 兼容状态文件只作视图；这需要改造两套流程的写入路径，范围明显大于目前的 Action 接入。
 - **不推荐：把 Native/Classic 阶段硬编码进 SDK。** 两套流程应分别提供转移与验证实现；SDK 只负责通用提交、调度与恢复不变量。
+
+### Git 托管平台交付
+
+项目可选配置 `git.provider: auto|github|gitlab|gitcode`（默认 auto）。auto 从已选中的 Git remote 识别 github.com、gitlab.com、gitcode.com；自建 GitLab 应显式设置 gitlab。未知地址不尝试 GitHub。GitHub 使用原有 gh，GitLab 使用已登录对应主机的 glab，GitCode 使用 curl 和进程环境变量 GITCODE_TOKEN（不要写入项目配置或日志）。Classic Compat 新的非 GitHub PR 授权须提供独立的 baseBranch（目标分支），保留 targetBranch 作为源分支；旧记录保留但缺少 baseBranch 时不将非 GitHub 请求标为已验证。Native 默认通过所选托管平台创建请求，已有唯一匹配请求可直接观察核对；已配置的 repository-command 优先。创建结果不明确时保留失败记录及观察到的请求，不自动重复提交。远端核对使用项目内编号、源/目标仓库、分支、提交和状态；访问异常或多条匹配不作为请求缺失。GitLab 跨组路径支持 URL 编码。

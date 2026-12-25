@@ -937,6 +937,19 @@ function normalizeAmbientResume(value: unknown): boolean {
   return resolved;
 }
 
+export function normalizeGitProvider(value: unknown): NonNullable<WorkflowProjectConfig['git']> {
+  const git = value === undefined ? {} : projectConfigRecord(value, 'git');
+  const provider = git.provider ?? 'auto';
+  if (
+    provider !== 'auto' &&
+    provider !== 'github' &&
+    provider !== 'gitlab' &&
+    provider !== 'gitcode'
+  )
+    throw new Error('Invalid git.provider');
+  return { provider };
+}
+
 function normalizeWorkflowProjectConfig(
   root: Record<string, unknown>,
   hook: WorkflowHookProjectConfig | undefined,
@@ -982,6 +995,7 @@ function normalizeWorkflowProjectConfig(
     workflows,
     ambient_resume: ambientResume,
     change_walkthrough: normalizeChangeWalkthrough(root.change_walkthrough),
+    ...(root.git !== undefined ? { git: normalizeGitProvider(root.git) } : {}),
     ...(root.task_context === undefined
       ? {}
       : { task_context: { timeout_ms: taskContextTimeout(root.task_context) } }),
@@ -1032,6 +1046,7 @@ export function parseWorkflowProjectConfigDocument(
   const value = parsed as Record<string, unknown>;
   const ambientResume = normalizeAmbientResume(value.ambient_resume);
   const changeWalkthrough = normalizeChangeWalkthrough(value.change_walkthrough);
+  if (value.git !== undefined) normalizeGitProvider(value.git);
   const hook =
     value.hook === undefined ? undefined : normalizeWorkflowHookProjectConfig(value.hook);
   const memory = normalizeWorkflowMemoryProjectConfig(value.memory);
@@ -1099,6 +1114,7 @@ export function workflowProjectConfigManagedValue(
     workflows: config.workflows ?? [config.default_workflow],
     ambient_resume: config.ambient_resume,
     change_walkthrough: config.change_walkthrough ?? true,
+    ...(config.git ? { git: config.git } : {}),
     ...(config.task_context ? { task_context: config.task_context } : {}),
     memory: config.memory ?? { ...DEFAULT_WORKFLOW_MEMORY_PROJECT_CONFIG },
     knowledge: {
@@ -1211,6 +1227,7 @@ export function mergeWorkflowProjectConfigDocument(
     workflows: validated.workflows,
     ambient_resume: validated.ambient_resume,
     change_walkthrough: validated.change_walkthrough ?? true,
+    ...(validated.git ? { git: { ...optionalRecord(existing.git), ...validated.git } } : {}),
   };
   if (validated.task_context)
     output.task_context = { ...optionalRecord(existing.task_context), ...validated.task_context };

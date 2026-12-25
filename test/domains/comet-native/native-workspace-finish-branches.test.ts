@@ -1,4 +1,5 @@
 import os from 'node:os';
+import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -18,6 +19,8 @@ const workspace = vi.hoisted(() => ({
   inspectNativeWorkspaceBinding: vi.fn(),
 }));
 const external = vi.hoisted(() => ({ runExternalCommand: vi.fn() }));
+const archived = vi.hoisted(() => ({ readNativeStatusRecord: vi.fn() }));
+vi.mock('../../../domains/comet-native/native-archived-status.js', () => archived);
 
 vi.mock('../../../platform/process/git.js', () => git);
 vi.mock('../../../platform/paths/git-worktree.js', () => worktree);
@@ -28,6 +31,9 @@ import {
   finishArchivedNativeWorkspace,
   NativeWorkspaceFinishError,
   prepareNativePortableWorkspaceFinish,
+  prepareNativeWorkspaceFinishMessages,
+  writeNativeWorkspaceFinishJournal,
+  readNativeWorkspaceFinishJournal,
   prepareNativeWorkspaceFinish,
 } from '../../../domains/comet-native/native-workspace-finish.js';
 import type { NativePortableState } from '../../../domains/comet-native/native-portable-types.js';
@@ -82,6 +88,9 @@ function plan(overrides: Record<string, unknown> = {}) {
     remote: null,
     isolation: 'branch' as const,
     pullRequestFinish: null,
+    ...(overrides.finish === 'pull-request'
+      ? { hostingIdentity: 'github:github.com/example/pr' }
+      : {}),
     ...overrides,
   };
 }
@@ -108,7 +117,11 @@ beforeEach(() => {
     code: null,
     message: null,
   });
-  external.runExternalCommand.mockReturnValue('gh version 2');
+  external.runExternalCommand.mockImplementation((command, args) =>
+    command === 'git' && args[0] === 'remote'
+      ? 'https://github.com/example/pr.git'
+      : 'gh version 2',
+  );
 });
 
 describe('Native workspace finish preparation', () => {
@@ -340,20 +353,24 @@ describe('Native archived workspace finish', () => {
   it('publishes, opens a pull request, and cleans a detached change worktree', async () => {
     let listCalls = 0;
     external.runExternalCommand.mockImplementation((command: string, args: readonly string[]) => {
+      if (command === 'git' && args[0] === 'remote') return 'https://github.com/example/pr.git';
       if (command !== 'gh') return '';
       if (args[0] !== 'pr') return 'gh version 2';
       const record = {
         number: 1,
-        url: 'https://github.com/example/pr/1',
+        url: 'https://github.com/example/pr/pull/1',
         baseRefName: 'main',
         headRefName: 'comet/change',
         headRefOid: 'a'.repeat(40),
+        isCrossRepository: false,
         state: 'OPEN',
       };
       if (args[1] === 'list') {
         expect(args).toEqual([
           'pr',
           'list',
+          '--repo',
+          'github.com/example/pr',
           '--state',
           'open',
           '--base',
@@ -363,7 +380,7 @@ describe('Native archived workspace finish', () => {
           '--limit',
           '2',
           '--json',
-          'number,url,baseRefName,headRefName,headRefOid,state',
+          'number,url,baseRefName,headRefName,headRefOid,state,isCrossRepository',
         ]);
         listCalls += 1;
         return JSON.stringify(listCalls === 1 ? [] : [record]);
@@ -372,6 +389,8 @@ describe('Native archived workspace finish', () => {
         expect(args).toEqual([
           'pr',
           'create',
+          '--repo',
+          'github.com/example/pr',
           '--base',
           'main',
           '--head',
@@ -384,9 +403,11 @@ describe('Native archived workspace finish', () => {
         expect(args).toEqual([
           'pr',
           'view',
+          '--repo',
+          'github.com/example/pr',
           '1',
           '--json',
-          'number,url,baseRefName,headRefName,headRefOid,state',
+          'number,url,baseRefName,headRefName,headRefOid,state,isCrossRepository',
         ]);
         return JSON.stringify(record);
       }
@@ -403,7 +424,7 @@ describe('Native archived workspace finish', () => {
     expect(result).toMatchObject({
       status: 'completed',
       pushed: true,
-      pullRequestUrl: 'https://github.com/example/pr/1',
+      pullRequestUrl: 'https://github.com/example/pr/pull/1',
       pullRequest: { provider: 'github-fill', disposition: 'created', remoteVerified: true },
       cleanup: { performed: true },
     });
@@ -417,13 +438,15 @@ describe('Native archived workspace finish', () => {
   it('preserves the pull request and worktree when repository verification blocks finish', async () => {
     const record = {
       number: 7,
-      url: 'https://github.com/example/pr/7',
+      url: 'https://github.com/example/pr/pull/7',
       baseRefName: 'main',
       headRefName: 'comet/change',
       headRefOid: 'a'.repeat(40),
+      isCrossRepository: false,
       state: 'OPEN',
     };
     external.runExternalCommand.mockImplementation((command: string, args: readonly string[]) => {
+      if (command === 'git' && args[0] === 'remote') return 'https://github.com/example/pr.git';
       if (command === 'gh' && args[1] === 'list') return JSON.stringify([record]);
       if (command === 'pwsh') {
         return JSON.stringify({
@@ -479,14 +502,16 @@ describe('Native archived workspace finish', () => {
   it('keeps the provider PR URL and recovery command when final GitHub verification is unavailable', async () => {
     const record = {
       number: 8,
-      url: 'https://github.com/example/pr/8',
+      url: 'https://github.com/example/pr/pull/8',
       baseRefName: 'main',
       headRefName: 'comet/change',
       headRefOid: 'a'.repeat(40),
+      isCrossRepository: false,
       state: 'OPEN',
     };
     let listCalls = 0;
     external.runExternalCommand.mockImplementation((command: string, args: readonly string[]) => {
+      if (command === 'git' && args[0] === 'remote') return 'https://github.com/example/pr.git';
       if (command === 'gh' && args[1] === 'list') {
         listCalls += 1;
         if (listCalls === 1) return '[]';
@@ -650,4 +675,177 @@ describe('Native archived workspace finish', () => {
       projectRoot,
     ]);
   });
+});
+
+it('preflights both Native finish bindings using the selected GitLab remote without gh', async () => {
+  external.runExternalCommand.mockImplementation((command, args) => {
+    if (command === 'git' && args[0] === 'remote')
+      return 'https://gitlab.com/group/sub/project.git';
+    if (command === 'glab' && args[0] === '--version') return 'glab version';
+    throw new Error('unexpected command');
+  });
+  await expect(
+    prepareNativeWorkspaceFinish({
+      paths,
+      state,
+      workspace: { ...identity(), finish: 'pull-request' },
+    }),
+  ).resolves.toMatchObject({ remote: 'origin' });
+  const portable = {
+    name: 'example',
+    workspace: {
+      isolation: 'branch',
+      change_branch: 'comet/change',
+      target_branch: 'main',
+      finish: 'pull-request',
+    },
+  } as NativePortableState;
+  await expect(
+    prepareNativePortableWorkspaceFinish({ paths, state: portable }),
+  ).resolves.toMatchObject({ remote: 'origin' });
+  expect(
+    external.runExternalCommand.mock.calls.filter(([command]) => command === 'gh'),
+  ).toHaveLength(0);
+  external.runExternalCommand.mockImplementation((command, args) => {
+    if (command === 'git' && args[0] === 'remote')
+      return 'https://unknown.example/project/repo.git';
+    throw new Error('unexpected command');
+  });
+  await expect(prepareNativePortableWorkspaceFinish({ paths, state: portable })).rejects.toThrow(
+    'unknown Git hosting provider',
+  );
+});
+
+it('does not push when the approved Native hosting remote changes', async () => {
+  const prepared = await prepareNativeWorkspaceFinish({
+    paths,
+    state,
+    workspace: { ...identity(), finish: 'pull-request' },
+  });
+  expect(prepared?.hostingIdentity).toBe('github:github.com/example/pr');
+  external.runExternalCommand.mockImplementation((command, args) =>
+    command === 'git' && args[0] === 'remote'
+      ? 'https://gitlab.com/group/project.git'
+      : 'glab version',
+  );
+  await expect(
+    finishArchivedNativeWorkspace({
+      paths,
+      state,
+      name: state.name,
+      archiveDir: path.join(projectRoot, 'comet', 'archive', state.name),
+      transactionId: 'tx-drift',
+      plan: prepared!,
+    }),
+  ).rejects.toMatchObject({
+    result: { pushed: false, message: expect.stringContaining('identity changed') },
+  });
+  expect(git.runGitCommand.mock.calls.some(([, args]) => args[0] === 'push')).toBe(false);
+  const changed = await prepareNativeWorkspaceFinish({
+    paths,
+    state,
+    workspace: { ...identity(), finish: 'pull-request' },
+  });
+  await expect(
+    prepareNativeWorkspaceFinishMessages({
+      name: state.name,
+      plan: changed!,
+      journal: { plan: prepared! } as never,
+    }),
+  ).rejects.toThrow('absent or changed');
+  await expect(
+    prepareNativeWorkspaceFinishMessages({
+      name: state.name,
+      plan: prepared!,
+      journal: { plan: { ...prepared, hostingIdentity: undefined } } as never,
+    }),
+  ).rejects.toThrow('absent or changed');
+});
+
+it('keeps a pushed Native journal pending without replaying the push or request creation', async () => {
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'native-pr-recovery-'));
+  try {
+    const recoveryPaths = Object.fromEntries(
+      Object.entries(paths).map(([key, value]) =>
+        typeof value === 'string' && value.startsWith(projectRoot)
+          ? [key, temp + value.slice(projectRoot.length)]
+          : [key, value],
+      ),
+    ) as unknown as NativeProjectPaths;
+    const archiveDir = path.join(recoveryPaths.archiveDir, 'example');
+    await fs.mkdir(archiveDir, { recursive: true });
+    await fs.mkdir(recoveryPaths.transactionsDir, { recursive: true });
+    const sha = 'a'.repeat(40);
+    archived.readNativeStatusRecord.mockResolvedValue({
+      state: { ...state, archived: true, status: 'done' },
+    });
+    const prepared = plan({
+      finish: 'pull-request',
+      remote: 'origin',
+      changeRoot: temp,
+      primaryRoot: temp,
+      targetRoot: temp,
+      commitMessage: 'archive',
+      mergeMessage: null,
+    });
+    const result = {
+      action: 'pull-request' as const,
+      status: 'blocked' as const,
+      commit: sha,
+      remote: 'origin',
+      pushed: true,
+      pullRequestUrl: null,
+      pullRequest: null,
+      merged: false,
+      targetRoot: temp,
+      cleanup: { performed: false, reason: null },
+      blockedPaths: [],
+      message: 'uncertain POST',
+      diagnosticArgs: null,
+      recoveryArgs: null,
+    };
+    await writeNativeWorkspaceFinishJournal(recoveryPaths, {
+      schema: 'comet.native.workspace-finish.v1',
+      name: state.name,
+      transactionId: 'tx-recovery',
+      archiveDir,
+      status: 'blocked',
+      result,
+      plan: prepared,
+      updatedAt: new Date().toISOString(),
+    });
+    external.runExternalCommand.mockImplementation((command, args) => {
+      if (command === 'git' && args[0] === 'remote') return 'https://github.com/example/pr.git';
+      if (command === 'git' && args.includes('ls-remote')) return `${sha}\trefs/heads/comet/change`;
+      if (command === 'gh' && args[1] === 'list') return '[]';
+      throw new Error('unexpected write');
+    });
+    const run = () =>
+      finishArchivedNativeWorkspace({
+        paths: recoveryPaths,
+        state,
+        name: state.name,
+        archiveDir,
+        transactionId: 'tx-recovery',
+        plan: prepared,
+      });
+    await expect(run()).rejects.toMatchObject({
+      result: {
+        pushed: true,
+        status: 'blocked',
+        message: expect.stringContaining('renewed explicit authorization'),
+      },
+    });
+    expect(
+      (await readNativeWorkspaceFinishJournal(recoveryPaths, state.name))?.result,
+    ).toMatchObject({ pushed: true, commit: sha });
+    expect(git.runGitCommand.mock.calls.some(([, args]) => args[0] === 'push')).toBe(false);
+    expect(
+      external.runExternalCommand.mock.calls.some(
+        ([, args]) => args.includes('create') || args.includes('push'),
+      ),
+    ).toBe(false);
+  } finally {
+    await fs.rm(temp, { recursive: true, force: true });
+  }
 });

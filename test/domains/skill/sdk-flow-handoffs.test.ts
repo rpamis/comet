@@ -64,6 +64,18 @@ describe.each(['skills-zh', 'skills'])('%s SDK flow handoffs', (root) => {
       'propose-build <change-name> --file <configuration-json> --confirmed',
     );
   });
+  it('presents the hosting provider before delivery and carries the approved merge base', async () => {
+    const sdk = await read('comet-archive/SKILL.md');
+    const compat = await read('comet-archive/reference/compat.md');
+    const native = await read('comet-native/reference/workspace.md');
+    for (const source of [sdk, compat, native]) expect(source).toContain('git.provider');
+    expect(compat).toContain('baseBranch');
+    expect(compat).toContain('GitHub');
+    expect(compat).toContain('GitLab');
+    expect(compat).toContain('GitCode');
+    expect(compat).not.toContain('through the configured GitHub integration');
+    expect(compat).not.toContain('通过已配置的 GitHub 集成创建 PR');
+  });
   it('ships the complete edit-review protocol and distinguishes SDK Archive from Git delivery', async () => {
     const review = await read('comet/reference/edit-review.md');
     const required =

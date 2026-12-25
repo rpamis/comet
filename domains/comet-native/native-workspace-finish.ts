@@ -29,6 +29,9 @@ import { inspectNativeWorkspaceBinding } from './native-workspace.js';
 import type { WorkflowNativePullRequestFinishConfig } from '../workflow-contract/types.js';
 import {
   finishNativePullRequest,
+  assertNativePullRequestHostingAvailable,
+  assertNativePullRequestRemote,
+  assertNativePriorPush,
   NativePullRequestFinishError,
   type NativePullRequestFinishOutcome,
 } from './native-pull-request-finish.js';
@@ -43,6 +46,7 @@ export interface NativeWorkspaceFinishPlan {
   targetBranch: string;
   targetRoot: string | null;
   remote: string | null;
+  hostingIdentity?: string;
   isolation: 'current' | 'branch' | 'worktree';
   pullRequestFinish: WorkflowNativePullRequestFinishConfig | null;
 }
@@ -161,6 +165,11 @@ function parseNativeWorkspaceFinishJournal(value: unknown): NativeWorkspaceFinis
       (plan.targetRoot !== null &&
         (typeof plan.targetRoot !== 'string' || !path.isAbsolute(plan.targetRoot))) ||
       (plan.remote !== null && typeof plan.remote !== 'string') ||
+      (plan.hostingIdentity !== undefined &&
+        (typeof plan.hostingIdentity !== 'string' ||
+          !/^(?:github|gitlab|gitcode):[a-z0-9.-]+\/[a-zA-Z0-9_./-]+$/u.test(
+            plan.hostingIdentity,
+          ))) ||
       typeof plan.commitMessage !== 'string' ||
       (plan.mergeMessage !== null && typeof plan.mergeMessage !== 'string')
     ) {
@@ -342,6 +351,15 @@ export async function prepareNativeWorkspaceFinishMessages(options: {
 }): Promise<NativeWorkspaceFinishPlan> {
   const { plan, journal } = options;
   const recorded = journal?.plan;
+  if (
+    journal &&
+    plan.finish === 'pull-request' &&
+    (!recorded?.hostingIdentity || plan.hostingIdentity !== recorded.hostingIdentity)
+  ) {
+    throw new Error(
+      'Recorded Native Git hosting identity is absent or changed; renewed explicit authorization is required',
+    );
+  }
   if (recorded) {
     for (const key of ['finish', 'isolation', 'changeBranch', 'targetBranch', 'remote'] as const) {
       if (plan[key] !== recorded[key])
@@ -890,16 +908,6 @@ function findTargetRoot(primaryRoot: string, targetBranch: string): string | nul
   return null;
 }
 
-function assertCommandAvailable(command: string, args: readonly string[]): void {
-  try {
-    runExternalCommand(command, args, { timeoutMs: 10_000 });
-  } catch (error) {
-    throw new Error(`${command} is required for the selected Native workspace finish`, {
-      cause: error,
-    });
-  }
-}
-
 function assertPullRequestProviderAvailable(
   projectRoot: string,
   config: WorkflowNativePullRequestFinishConfig | undefined,
@@ -972,8 +980,9 @@ export async function prepareNativeWorkspaceFinish(options: {
     workspace.finish === 'push' || workspace.finish === 'pull-request'
       ? gitBranchRemote(paths.projectRoot, workspace.changeBranch)
       : null;
+  let hostingIdentity: string | undefined;
   if (workspace.finish === 'pull-request') {
-    assertCommandAvailable('gh', ['--version']);
+    hostingIdentity = assertNativePullRequestHostingAvailable(paths.projectRoot, remote!);
     assertPullRequestProviderAvailable(paths.projectRoot, options.pullRequestFinish);
   }
   return {
@@ -984,6 +993,7 @@ export async function prepareNativeWorkspaceFinish(options: {
     targetBranch: workspace.targetBranch,
     targetRoot,
     remote,
+    ...(hostingIdentity ? { hostingIdentity } : {}),
     isolation: workspace.isolation,
     pullRequestFinish: options.pullRequestFinish ?? null,
   };
@@ -1072,8 +1082,9 @@ export async function prepareNativePortableWorkspaceFinish(options: {
     workspace.finish === 'push' || workspace.finish === 'pull-request'
       ? gitBranchRemote(paths.projectRoot, workspace.change_branch)
       : null;
+  let hostingIdentity: string | undefined;
   if (workspace.finish === 'pull-request') {
-    assertCommandAvailable('gh', ['--version']);
+    hostingIdentity = assertNativePullRequestHostingAvailable(paths.projectRoot, remote!);
     assertPullRequestProviderAvailable(paths.projectRoot, options.pullRequestFinish);
   }
   return {
@@ -1084,6 +1095,7 @@ export async function prepareNativePortableWorkspaceFinish(options: {
     targetBranch: workspace.target_branch,
     targetRoot,
     remote,
+    ...(hostingIdentity ? { hostingIdentity } : {}),
     isolation: workspace.isolation,
     pullRequestFinish: options.pullRequestFinish ?? null,
   };
@@ -1154,12 +1166,33 @@ export async function finishArchivedNativeWorkspace(options: {
   let mergeRoot: string | null = null;
   let mergeAttempted = false;
   let journal = await readNativeWorkspaceFinishJournal(options.paths, options.name);
+  const priorPush =
+    options.plan.finish === 'pull-request' && journal?.result?.pushed === true
+      ? journal.result
+      : null;
+  if (priorPush) {
+    result.pushed = true;
+    result.commit = priorPush.commit;
+    result.pullRequestUrl = priorPush.pullRequestUrl;
+    result.pullRequest = priorPush.pullRequest;
+  }
   const save = async () => {
     if (!journal) return;
     journal = { ...journal, result: { ...result }, updatedAt: new Date().toISOString() };
     await writeNativeWorkspaceFinishJournal(options.paths, journal);
   };
   try {
+    if (options.plan.finish === 'pull-request') {
+      if (journal && journal.plan?.hostingIdentity !== options.plan.hostingIdentity)
+        throw new Error(
+          'Recorded Native Git hosting identity changed; renewed explicit authorization is required',
+        );
+      assertNativePullRequestRemote(
+        options.plan.changeRoot,
+        options.plan.remote!,
+        options.plan.hostingIdentity,
+      );
+    }
     const allowedPaths = [
       portableRelative(options.paths.projectRoot, nativeChangeDir(options.paths, options.name)),
       portableRelative(options.paths.projectRoot, options.archiveDir),
@@ -1177,6 +1210,10 @@ export async function finishArchivedNativeWorkspace(options: {
     const preservesUnrelatedChanges =
       options.plan.isolation === 'current' || options.plan.finish === 'keep';
     const head = runGitCommand(options.plan.changeRoot, ['rev-parse', 'HEAD']);
+    if (priorPush && (!priorPush.commit || priorPush.commit !== head))
+      throw new Error(
+        'Recorded Native push commit changed; renewed explicit authorization is required',
+      );
     if (journal?.commit) {
       if (journal.commit.sha || head !== journal.commit.parent) {
         if (!matchesFinishCommit(options.plan.changeRoot, journal.commit, head)) {
@@ -1308,15 +1345,41 @@ export async function finishArchivedNativeWorkspace(options: {
 
     if (options.plan.finish === 'keep') return result;
     if (options.plan.finish === 'push' || options.plan.finish === 'pull-request') {
-      runGitCommand(options.plan.changeRoot, [
-        'push',
-        '--set-upstream',
-        options.plan.remote!,
-        options.plan.changeBranch,
-      ]);
-      result.pushed = true;
-      await save();
       if (options.plan.finish === 'pull-request') {
+        assertNativePullRequestRemote(
+          options.plan.changeRoot,
+          options.plan.remote!,
+          options.plan.hostingIdentity,
+        );
+      }
+      if (priorPush) {
+        if (priorPush.commit !== result.commit)
+          throw new Error(
+            'Recorded Native push commit changed; renewed explicit authorization is required',
+          );
+        assertNativePriorPush({
+          projectRoot: options.plan.changeRoot,
+          remote: options.plan.remote!,
+          hostingIdentity: options.plan.hostingIdentity!,
+          headBranch: options.plan.changeBranch,
+          headSha: result.commit!,
+        });
+      } else {
+        runGitCommand(options.plan.changeRoot, [
+          'push',
+          '--set-upstream',
+          options.plan.remote!,
+          options.plan.changeBranch,
+        ]);
+        result.pushed = true;
+        await save();
+      }
+      if (options.plan.finish === 'pull-request') {
+        assertNativePullRequestRemote(
+          options.plan.changeRoot,
+          options.plan.remote!,
+          options.plan.hostingIdentity,
+        );
         result.pullRequest = finishNativePullRequest({
           projectRoot: options.plan.changeRoot,
           changeName: options.name,
@@ -1326,6 +1389,9 @@ export async function finishArchivedNativeWorkspace(options: {
           headBranch: options.plan.changeBranch,
           headSha: result.commit!,
           config: options.plan.pullRequestFinish,
+          hostingIdentity: options.plan.hostingIdentity,
+          recoveryOnly: !!priorPush,
+          priorPullRequestUrl: priorPush?.pullRequestUrl,
         });
         result.pullRequestUrl = result.pullRequest.pullRequest.url;
         await save();

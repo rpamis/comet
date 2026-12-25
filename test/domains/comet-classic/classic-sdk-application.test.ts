@@ -1374,6 +1374,7 @@ describe('Classic workflow application through the public Runtime SDK', () => {
       url: prUrl,
       headRefName: 'sdk-build',
       headRefOid: commit,
+      isCrossRepository: false,
       baseRefName: 'main',
       state: 'OPEN',
     });
@@ -1382,6 +1383,52 @@ describe('Classic workflow application through the public Runtime SDK', () => {
       pending,
       { action: 'pr', targetBranch: 'sdk-build', remote: 'origin', commit, prUrl },
       'archive-delivery-pr-outcome',
+      { projectRoot },
+    );
+    expect(delivered.status).toBe('completed');
+    expect(delivered.state).toMatchObject({ archived: true, branchStatus: 'handled' });
+  });
+
+  it('completes Classic SDK GitLab delivery using the authorized project and head', async () => {
+    const { runtime, run, projectRoot } = await reachFullArchiveExecuteAction(
+      'archive-delivery-gitlab-complete',
+      {
+        deliveryAction: 'pr',
+        remotePath: 'https://gitlab.com/group/sub/project.git',
+        prBaseBranch: 'main',
+      },
+    );
+    const { pending, commit } = await commitValidLocalArchive(runtime, run, projectRoot);
+    const prUrl = 'https://gitlab.com/group/sub/project/-/merge_requests/42';
+    vi.mocked(childProcess.execFileSync).mockImplementation(((
+      command: string,
+      args: string[],
+      options: unknown,
+    ) => {
+      if (command === 'git' && args.includes('ls-remote')) return `${commit}\trefs/heads/sdk-build`;
+      if (command === 'gh') throw new Error('GitHub CLI must not be used');
+      if (command === 'glab')
+        return JSON.stringify(
+          args.at(-1)?.endsWith('/42')
+            ? {
+                iid: 42,
+                web_url: prUrl,
+                state: 'opened',
+                source_project_id: 3,
+                target_project_id: 3,
+                source_branch: 'sdk-build',
+                target_branch: 'main',
+                sha: commit,
+              }
+            : { id: 3, path_with_namespace: 'group/sub/project' },
+        );
+      return actualChildProcess.execFileSync(command, args, options as never);
+    }) as typeof childProcess.execFileSync);
+    const delivered = await completeLatestAction(
+      runtime,
+      pending,
+      { action: 'pr', targetBranch: 'sdk-build', remote: 'origin', commit, prUrl },
+      'archive-delivery-gitlab-outcome',
       { projectRoot },
     );
     expect(delivered.status).toBe('completed');
@@ -1403,6 +1450,7 @@ describe('Classic workflow application through the public Runtime SDK', () => {
       url: prUrl,
       headRefName: 'sdk-build',
       headRefOid: commit,
+      isCrossRepository: false,
       baseRefName: 'develop',
       state: 'OPEN',
     });

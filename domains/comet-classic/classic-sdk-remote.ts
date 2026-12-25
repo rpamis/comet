@@ -1,3 +1,9 @@
+import {
+  hostingRepository,
+  hostingRequestNumber,
+  readHostingRequest,
+} from '../../platform/process/git-hosting.js';
+import { gitProviderSetting } from '../workflow-contract/git-hosting-config.js';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 
@@ -130,7 +136,21 @@ export function classicSdkPullRequestMatches(input: {
   commit: string;
   baseBranch: string;
 }): boolean {
-  const repository = repositoryFromRemote(remoteUrl(input.projectRoot, input.remote, false));
+  const remote = remoteUrl(input.projectRoot, input.remote, false);
+  const host = hostingRepository(remote, gitProviderSetting(input.projectRoot));
+  if (!host) return false;
+  if (host.provider !== 'github') {
+    const number = hostingRequestNumber(input.prUrl, host);
+    const record = number && readHostingRequest(input.projectRoot, host, number);
+    return Boolean(
+      record &&
+      record.headRefName === input.targetBranch &&
+      record.headRefOid === input.commit &&
+      record.baseRefName === input.baseBranch &&
+      ['OPEN', 'MERGED'].includes(record.state),
+    );
+  }
+  const repository = repositoryFromRemote(remote);
   const canonicalUrl = repository && verifiedPrUrl(input.prUrl, repository);
   if (!repository || !canonicalUrl) return false;
   const result = execFileSync(
@@ -142,7 +162,7 @@ export function classicSdkPullRequestMatches(input: {
       '--repo',
       repository,
       '--json',
-      'url,headRefName,headRefOid,baseRefName,state',
+      'url,headRefName,headRefOid,baseRefName,state,isCrossRepository',
     ],
     {
       cwd: input.projectRoot,
@@ -156,6 +176,7 @@ export function classicSdkPullRequestMatches(input: {
   return (
     typeof pr.url === 'string' &&
     verifiedPrUrl(pr.url, repository) === canonicalUrl &&
+    pr.isCrossRepository === false &&
     pr.headRefName === input.targetBranch &&
     pr.headRefOid === input.commit &&
     pr.baseRefName === input.baseBranch &&

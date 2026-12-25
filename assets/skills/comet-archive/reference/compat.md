@@ -37,7 +37,7 @@ Before asking, show a short summary:
 - Verification report path and conclusion.
 - Current branch/workspace and which work owns each uncommitted change.
 - The irreversible archive actions: merge delta changes into main spec, annotate the Design Doc/plan, and move the change to the archive directory.
-- How the archive commit will be handled: keep it local, push the bound branch, or push and create a PR.
+- How the archive commit will be handled: keep it local, push the bound branch, or push and create a PR/MR. For remote delivery, show the selected remote host and repository, source branch, target base, and hosting provider resolved from project `git.provider` (default auto). Clarify unknown providers or destinations; do not assume GitHub or silently downgrade to push.
 
 For a Git coordination root, present a single-choice question containing every option below. Use this table in text fallback mode. With structured questions, use “Method” as the short label and “Effect” as its description; do not shorten options until their meaning is unclear.
 
@@ -49,7 +49,7 @@ For a Git coordination root, present a single-choice question containing every o
 | D      | Adjust or verify again                 | Do not archive. Run `comet state transition <change-name> archive-reopen` to return to `phase: verify`, then invoke `/comet-verify`. If repairs are needed, return to `/comet-build` under the verification-failure rules. |
 | E      | Do not archive yet                     | Do not run archive-confirm or archive, commit, or push. Keep the unarchived change, `phase: archive`, and `branch_status: pending` for a later `/comet-archive` invocation.                                                |
 
-If the coordination root is outside Git and product code lives in independent child repositories, ask the user to choose document-only archive or D/E instead. Explain that this merges the main spec, moves and saves the archive documents, and records file digests under `.comet/classic-deliveries/` in the coordination root. Verify each child repository's commits and pushes separately; they are not evidence of a coordination-document archive commit. After confirmation, write `{ "action": "archive-only" }` without `targetBranch`, `remote`, `commit`, or `prUrl`. This option applies only to a non-Git coordination root; Git projects keep A/B/C.
+If the coordination root is outside Git and product code lives in independent child repositories, ask the user to choose document-only archive or D/E instead. Explain that this merges the main spec, moves and saves the archive documents, and records file digests under `.comet/classic-deliveries/` in the coordination root. Verify each child repository's commits and pushes separately; they are not evidence of a coordination-document archive commit. After confirmation, write `{ "action": "archive-only" }` without `targetBranch`, `baseBranch`, `remote`, `commit`, or `prUrl`. This option applies only to a non-Git coordination root; Git projects keep A/B/C.
 
 Only after the user chooses A, B, C, or explicitly confirms document-only archive, save the choice as JSON through Runtime, then confirm archive:
 
@@ -58,9 +58,9 @@ comet state delivery <change-name> --file <json-path>
 comet state transition <change-name> archive-confirm
 ```
 
-Git delivery JSON contains action (A=local, B=push, C=pr), targetBranch, and optional remote, commit, and prUrl. Document-only JSON contains only `action: archive-only`. Initially record only confirmed actions and targets. Do not fabricate unknown commit/prUrl values; add them after the operations actually complete.
+Git delivery JSON contains action (A=local, B=push, C=pr), targetBranch, and optional remote, baseBranch, commit, and prUrl. Document-only JSON contains only `action: archive-only`. Initially record only confirmed actions and targets. Do not fabricate unknown commit/prUrl values; add them after the operations actually complete.
 
-targetBranch is the bound branch receiving the archive commit, not the PR base branch. Use an explicit existing PR-base configuration; clarify ambiguity first. With multiple remotes, establish the destination rather than guessing. For example, after the user confirms push:
+targetBranch is the bound branch receiving the archive commit, not the PR base branch. Use an explicit existing PR-base configuration; for non-GitHub PR/MR delivery, record the confirmed `baseBranch` in the initial authorization. Clarify ambiguity first. With multiple remotes, establish the destination rather than guessing. For example, after the user confirms push:
 
 ```json
 {
@@ -70,7 +70,7 @@ targetBranch is the bound branch receiving the archive commit, not the PR base b
 }
 ```
 
-Save JSON using file tools and pass it to delivery --file. Store the input file outside the change directory (for example `delivery-input.json` at the repository root) and delete it after use; never place it inside the change directory, and especially never at `<change-dir>/.comet/delivery.json` — that is the Runtime's delivery record. Runtime recognizes case variants and filesystem aliases of the same path and reports the input collision directly. The input contains only action, targetBranch, and optional remote, commit, and prUrl; schemaVersion and other Runtime record fields must not appear in the input. Once the archive commit is confirmed, add `"commit": "<actual-archive-commit-sha>"` to the same complete record. For action pr, add the actual prUrl after PR creation. The commit is stored by Runtime in a Git-ignored delivery receipt, and the tracked `delivery.json` inside the change directory never carries a commit. After the archive commit, the change directory must stay byte-identical to that commit: do not add, modify, or delete files inside it, or the integrity check fails. Local needs only action:local and the confirmed targetBranch; remote is not required.
+Save JSON using file tools and pass it to delivery --file. Store the input file outside the change directory (for example `delivery-input.json` at the repository root) and delete it after use; never place it inside the change directory, and especially never at `<change-dir>/.comet/delivery.json` — that is the Runtime's delivery record. Runtime recognizes case variants and filesystem aliases of the same path and reports the input collision directly. The input contains only action, targetBranch, and optional remote, baseBranch, commit, and prUrl; schemaVersion and other Runtime record fields must not appear in the input. Once the archive commit is confirmed, add `"commit": "<actual-archive-commit-sha>"` to the same complete record. For action pr, add the actual prUrl after PR creation. The commit is stored by Runtime in a Git-ignored delivery receipt, and the tracked `delivery.json` inside the change directory never carries a commit. After the archive commit, the change directory must stay byte-identical to that commit: do not add, modify, or delete files inside it, or the integrity check fails. Local needs only action:local and the confirmed targetBranch; remote is not required.
 
 Plain `comet state delivery <change-name>` reads saved records only, and the entry summary does not access the network. Explicitly run the following when resuming remote delivery, resolving an uncertain call result, or preparing to announce completion:
 
@@ -154,7 +154,7 @@ After commit succeeds, record its actual commit through `state delivery --file`,
 
 - A, archive locally: perform no remote operation; keep the archive commit on the bound branch.
 - B, archive and push now: push the bound branch once.
-- C, archive, push, and create a PR: push the bound branch once, then create a PR through the configured GitHub integration. The explicit Step 1 choice authorizes PR creation; do not replace it with another branch-handling method.
+- C, archive, push, and create a PR: push the bound branch once, then use the authorized hosting provider (GitHub, GitLab or GitCode) to find and reuse a unique matching PR/MR; create only when its absence is established. The explicit Step 1 choice authorizes PR creation; do not replace it with another branch-handling method.
 
 After a push or PR call, use delivery --verify to check the actual remote branch and PR. After successful PR creation, record the actual prUrl through delivery --file while preserving action, target, and commit. On timeout or an uncertain response, inspect the actual result before retrying. Keep delivery and current selection on failure, and resume only missing authorized actions. Do not rewrite, delete, or switch branches.
 

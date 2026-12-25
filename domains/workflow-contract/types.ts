@@ -92,6 +92,7 @@ export interface WorkflowProjectConfig {
   workflows?: CometProjectWorkflow[];
   ambient_resume: boolean;
   change_walkthrough?: boolean;
+  git?: { provider: 'auto' | 'github' | 'gitlab' | 'gitcode' };
   hook?: WorkflowHookProjectConfig;
   memory?: WorkflowMemoryProjectConfig;
   knowledge?: WorkflowKnowledgeProjectConfig;
