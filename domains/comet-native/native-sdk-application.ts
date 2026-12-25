@@ -855,6 +855,16 @@ const verifierValidator: RuntimeValidator = {
       }
       const config = await readProjectConfig(context.projectRoot);
       if (
+        input.maxVerifyFailures === undefined &&
+        config?.native.artifact_root === input.artifactRootRef &&
+        config.native.max_verify_failures !== DEFAULT_WORKFLOW_NATIVE_MAX_VERIFY_FAILURES
+      ) {
+        return {
+          accepted: false,
+          reason: `Native Run recorded no native.max_verify_failures and uses the default ${DEFAULT_WORKFLOW_NATIVE_MAX_VERIFY_FAILURES}; set native.max_verify_failures to ${DEFAULT_WORKFLOW_NATIVE_MAX_VERIFY_FAILURES} in .comet/config.yaml until this change passes Verify, or create a new change to use ${config.native.max_verify_failures}`,
+        };
+      }
+      if (
         !config ||
         config.native.artifact_root !== input.artifactRootRef ||
         (input.maxVerifyFailures ?? DEFAULT_WORKFLOW_NATIVE_MAX_VERIFY_FAILURES) !==
