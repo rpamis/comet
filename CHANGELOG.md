@@ -2,6 +2,12 @@
 
 All notable changes to @rpamis/comet will be documented in this file.
 
+## What's Changed [0.6.1] - 2026-12-25
+
+### Fixed
+
+- **Doctor**: `comet doctor` now recognizes the Router and Guard scripts and Codex Hook matcher installed by `comet application distribute`, so a healthy installation no longer prompts you to repair or update it ([#658](https://github.com/rpamis/comet/issues/658)).
+
 ## What's Changed [0.6.0] - 2026-12-19
 
 ### Added

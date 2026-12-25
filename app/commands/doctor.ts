@@ -12,6 +12,10 @@ import { fileExists, readDir } from '../../platform/fs/file-system.js';
 import { sameFileObject, type FileObjectIdentity } from '../../platform/fs/file-identity.js';
 import { RaceSafeReadError, readFileRaceSafe } from '../../platform/fs/race-safe-read.js';
 import {
+  APPLICATION_ROUTER_MARKER_BYTES,
+  matchesApplicationRouter,
+} from '../../platform/install/application-host.js';
+import {
   getOpenSpecVersion,
   isCommandAvailable,
   isOpenSpecVersionCompatible,
@@ -865,12 +869,14 @@ async function checkHookRouterRuntime(
       const installedPath = await fs.realpath(destination);
       const { bytes: installed } = await readFileRaceSafe(
         installedPath,
-        Math.max(1, expected.length),
+        expected.length + APPLICATION_ROUTER_MARKER_BYTES,
         {
           label: file,
         },
       );
-      if (!expected.equals(installed)) problems.push(`outdated (${file})`);
+      if (!expected.equals(installed) && !matchesApplicationRouter(installed, expected)) {
+        problems.push(`outdated (${file})`);
+      }
     } catch (error) {
       if (error instanceof RaceSafeReadError && error.reason === 'too-large') {
         problems.push(`outdated (${file})`);
