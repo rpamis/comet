@@ -2,6 +2,44 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "doctor-sdk-router-runtime",
+      "behavior": "Doctor 识别 SDK 分发后的受管 Router 和 Guard 脚本。",
+      "sources": ["https://github.com/rpamis/comet/issues/658"],
+      "coverageLevel": "public-cli",
+      "reproduction": "向 Codex 和 CodeBuddy 项目分发 SDK 应用后执行 doctor，两个平台均将 Router 和 Guard 报为过期。",
+      "rootCause": "读取上限和字节比较仅考虑包内原件，未计入安装器添加的管理标记行。",
+      "expected": "两个平台的脚本检查均通过，修改 Guard 正文后报告该文件过期。",
+      "forbidden": "仅因官方标记告警，或仅凭标记放过已改动的正文。",
+      "tests": [
+        {
+          "file": "test/app/application-distribution.test.ts",
+          "namePattern": "^checks Codex and CodeBuddy hooks after SDK distribution through Doctor$",
+          "requiredNames": [
+            "checks Codex and CodeBuddy hooks after SDK distribution through Doctor"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "doctor-sdk-codex-matcher",
+      "behavior": "Doctor 识别 SDK 分发后的 Codex Router 匹配规则。",
+      "sources": ["https://github.com/rpamis/comet/issues/658"],
+      "coverageLevel": "public-cli",
+      "reproduction": "项目级分发后执行 doctor，Codex 仅有一个 Router 却报告受管 Hook 缺失。",
+      "rootCause": "检查器仅接受默认匹配规则，未识别 SDK 使用的包含 apply_patch 的 Codex 规则。",
+      "expected": "Codex 和 CodeBuddy 检查均通过，删除 Router 或并存两种匹配规则时告警。",
+      "forbidden": "将合法 Codex 规则报为缺失，或放过缺失、重复的 Router。",
+      "tests": [
+        {
+          "file": "test/app/application-distribution.test.ts",
+          "namePattern": "^checks Codex and CodeBuddy hooks after SDK distribution through Doctor$",
+          "requiredNames": [
+            "checks Codex and CodeBuddy hooks after SDK distribution through Doctor"
+          ]
+        }
+      ]
+    },
+    {
       "id": "release-npm-publish-visibility-delay",
       "behavior": "npm 确认直接发布成功后继续处理后续包和 GitHub Release，不等待公共仓库同步。",
       "sources": ["report:release-50438903202"],
