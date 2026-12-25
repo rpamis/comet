@@ -60,10 +60,16 @@ it('checks Codex and CodeBuddy hooks after SDK distribution through Doctor', asy
       '--yes',
     );
   }
-  // Let the SDK create its own Codex matcher and CodeBuddy rule.
+  // Require distribution to install its own scripts, Codex matcher and CodeBuddy rule.
   const config = path.join(project, '.codex/hooks.json');
   await fs.rm(config);
   await fs.rm(path.join(project, '.codebuddy/rules/comet-workflow-guard.md'));
+  const scripts = ['.agents', '.codebuddy'].flatMap((dir) =>
+    ['comet-hook-router.mjs', 'comet-hook-router-guard.mjs'].map((file) =>
+      path.join(project, dir, 'skills/comet/scripts', file),
+    ),
+  );
+  for (const script of scripts) await fs.rm(script);
   const distribute = [
     'application',
     'distribute',
@@ -79,6 +85,10 @@ it('checks Codex and CodeBuddy hooks after SDK distribution through Doctor', asy
   ];
   const preview = await invoke(...distribute, '--preview');
   await invoke(...distribute, '--confirmation-hash', preview.confirmationHash);
+  for (const script of scripts) {
+    const content = await fs.readFile(script, 'utf8');
+    expect(content.split('\n', 2)[1]).toBe('// Managed by Comet: SDK application host integration');
+  }
   const inspect = async () => {
     const { results } = await invoke('doctor', project, '--scope', 'project');
     return Object.fromEntries(results.map((item: { check: string }) => [item.check, item]));
@@ -89,9 +99,16 @@ it('checks Codex and CodeBuddy hooks after SDK distribution through Doctor', asy
     expect.soft(installed[`hooks: ${platform} (project)`].status).toBe('pass');
   }
 
-  const guard = path.join(project, '.codebuddy/skills/comet/scripts/comet-hook-router-guard.mjs');
-  const content = await fs.readFile(guard, 'utf8');
-  await fs.writeFile(guard, content.slice(0, -1) + '!');
+  for (const file of [
+    '.agents/skills/comet/scripts/comet-hook-router.mjs',
+    '.codebuddy/skills/comet/scripts/comet-hook-router-guard.mjs',
+  ]) {
+    const script = path.join(project, file);
+    const bytes = await fs.readFile(script);
+    const bodyStart = bytes.indexOf('\n', bytes.indexOf('\n') + 1) + 1;
+    bytes[bodyStart] ^= 1;
+    await fs.writeFile(script, bytes);
+  }
   const settings = JSON.parse(await fs.readFile(config, 'utf8'));
   const [router] = settings.hooks.PreToolUse;
   settings.hooks.PreToolUse = [];
@@ -100,6 +117,10 @@ it('checks Codex and CodeBuddy hooks after SDK distribution through Doctor', asy
   expect(damaged['hook runtime: CodeBuddy (project)']).toMatchObject({
     status: 'warn',
     message: expect.stringContaining('outdated (comet-hook-router-guard.mjs)'),
+  });
+  expect(damaged['hook runtime: Codex (project)']).toMatchObject({
+    status: 'warn',
+    message: expect.stringContaining('outdated (comet-hook-router.mjs)'),
   });
   expect(damaged['hooks: Codex (project)'].status).toBe('warn');
 
