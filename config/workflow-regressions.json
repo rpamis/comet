@@ -62265,8 +62265,8 @@
       "sources": ["https://github.com/rpamis/comet/issues/663"],
       "coverageLevel": "public-cli",
       "reproduction": "用 comet init --ambient-resume on 为 Claude Code 写入 AGENTS.md 和 CLAUDE.md 后，master 9462b3d2 的每次 comet update 都会保留或重新写入 CLAUDE.md 中的恢复规则块。按 Claude Code 文档，默认设置下只要存在 CLAUDE.md（即使为空）就不会读取 AGENTS.md。",
-      "expected": "comet update --claude-instructions agents_md 删除只包含受管块的 CLAUDE.md，AGENTS.md 保留一个恢复规则块；含团队规则的 CLAUDE.md 只移除受管块，其余内容逐字保留；之后的 update 不再写入 CLAUDE.md；以 agents_md 关闭恢复探针时同样删除只剩空白的 CLAUDE.md，别名文件保持不变。",
-      "forbidden": "删除或改写 CLAUDE.md 中的用户内容；切换后留下只剩空白的 CLAUDE.md；在 CLAUDE.md 与 AGENTS.md 互为别名时删除共享文件。",
+      "expected": "comet update --claude-instructions agents_md 删除只包含受管块的 CLAUDE.md，AGENTS.md 保留一个恢复规则块；含团队规则的 CLAUDE.md 只移除受管块，其余内容逐字保留；之后的 update 不再写入 CLAUDE.md；以 agents_md 关闭恢复探针时同样删除只剩空白的 CLAUDE.md，别名文件保持不变；硬链接到 AGENTS.md 的 CLAUDE.md 保留共享的恢复规则块；没有项目级安装目标时，显式 --claude-instructions agents_md 也会立即清理 CLAUDE.md 中的受管块；删除只剩受管块的 CLAUDE.md 失败时文件保持原样，重试即可完成删除。",
+      "forbidden": "删除或改写 CLAUDE.md 中的用户内容；切换后留下只剩空白的 CLAUDE.md；在 CLAUDE.md 与 AGENTS.md 互为别名或硬链接时删除共享文件或共享恢复规则块；只保存 agents_md 设置而不同步指令文件；删除失败后留下空 CLAUDE.md。",
       "rootCause": "恢复规则同步只区分开启和关闭，开启时总是为 Claude Code 维护 CLAUDE.md，无法只从 CLAUDE.md 撤下 Comet 受管块。",
       "tests": [
         {
@@ -62323,6 +62323,34 @@
           "namePattern": "^Comet project instructions keeps an aliased CLAUDE\\.md when disabling Ambient Resume for AGENTS\\.md only$",
           "requiredNames": [
             "Comet project instructions keeps an aliased CLAUDE.md when disabling Ambient Resume for AGENTS.md only"
+          ]
+        },
+        {
+          "file": "test/domains/skill/project-instructions.test.ts",
+          "namePattern": "^Comet project instructions keeps the block in a CLAUDE\\.md hardlinked to AGENTS\\.md for AGENTS\\.md only$",
+          "requiredNames": [
+            "Comet project instructions keeps the block in a CLAUDE.md hardlinked to AGENTS.md for AGENTS.md only"
+          ]
+        },
+        {
+          "file": "test/domains/skill/project-instructions.test.ts",
+          "namePattern": "^Comet project instructions removes a stale CLAUDE\\.md block for AGENTS\\.md only without a Claude target$",
+          "requiredNames": [
+            "Comet project instructions removes a stale CLAUDE.md block for AGENTS.md only without a Claude target"
+          ]
+        },
+        {
+          "file": "test/domains/skill/project-instructions.test.ts",
+          "namePattern": "^Comet project instructions leaves a block-only CLAUDE\\.md retryable when deleting it fails$",
+          "requiredNames": [
+            "Comet project instructions leaves a block-only CLAUDE.md retryable when deleting it fails"
+          ]
+        },
+        {
+          "file": "test/app/ambient-resume-cli.test.ts",
+          "namePattern": "^Ambient Resume CLI applies an explicit AGENTS\\.md only choice to a config without installed targets$",
+          "requiredNames": [
+            "Ambient Resume CLI applies an explicit AGENTS.md only choice to a config without installed targets"
           ]
         }
       ]

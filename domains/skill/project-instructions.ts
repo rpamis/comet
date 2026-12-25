@@ -3,9 +3,11 @@ import path from 'path';
 import { promises as fs } from 'fs';
 import { resolveProtectedProjectInstructionPath } from '../workflow-contract/protected-project-path.js';
 import type { WorkflowClaudeInstructions } from '../workflow-contract/types.js';
+import { fileExists } from '../../platform/fs/file-system.js';
 import {
   mergeManagedMarkdownBlock,
   removeManagedMarkdownBlock,
+  removeManagedMarkdownBlockText,
   type ManagedMarkdownBlockResult,
 } from './managed-markdown.js';
 
@@ -130,13 +132,35 @@ export function renderCometAmbientResumeContent(languageId: SkillLanguageId): st
   ].join('\n');
 }
 
+async function isSameInstructionFile(left: string, right: string): Promise<boolean> {
+  if (normalizeInstructionTarget(left) === normalizeInstructionTarget(right)) return true;
+  try {
+    const [a, b] = await Promise.all([
+      fs.stat(left, { bigint: true }),
+      fs.stat(right, { bigint: true }),
+    ]);
+    return a.dev === b.dev && a.ino === b.ino;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    throw error;
+  }
+}
+
 async function removeClaudeResumeBlock(target: string): Promise<ManagedMarkdownBlockResult> {
-  const result = await removeManagedMarkdownBlock(target, COMET_AMBIENT_RESUME_TAG);
+  if (!(await fileExists(target))) return { action: 'missing', changed: false };
+  const next = removeManagedMarkdownBlockText(
+    await fs.readFile(target, 'utf8'),
+    COMET_AMBIENT_RESUME_TAG,
+  );
+  if (next === null) return { action: 'missing', changed: false };
   // By default Claude Code skips AGENTS.md whenever a CLAUDE.md exists, even an empty one.
-  if (result.action === 'removed' && !(await fs.readFile(target, 'utf8')).trim()) {
+  // Deleting without writing the empty text first keeps a failed delete retryable.
+  if (next.trim()) {
+    await fs.writeFile(target, next, 'utf8');
+  } else {
     await fs.rm(target);
   }
-  return result;
+  return { action: 'removed', changed: true };
 }
 
 export async function installCometProjectInstructions(
@@ -149,13 +173,16 @@ export async function installCometProjectInstructions(
   const files = [];
 
   const agents = await resolveProtectedProjectInstructionPath(projectPath, 'AGENTS.md');
-  const claude = platformIds.includes('claude')
-    ? await resolveProtectedProjectInstructionPath(projectPath, 'CLAUDE.md')
-    : undefined;
+  // agents_md never writes CLAUDE.md, so clearing a stale Comet block is safe without a Claude target.
+  const claude =
+    platformIds.includes('claude') || claudeInstructions === 'agents_md'
+      ? await resolveProtectedProjectInstructionPath(projectPath, 'CLAUDE.md')
+      : undefined;
+  const separateClaude = claude
+    ? !(await isSameInstructionFile(agents.target, claude.target))
+    : false;
   const claudeImportsAgents =
-    claude &&
-    normalizeInstructionTarget(agents.target) !== normalizeInstructionTarget(claude.target) &&
-    claude.exists
+    claude && separateClaude && claude.exists
       ? hasDirectAgentsImport(await fs.readFile(claude.target, 'utf8'))
       : false;
 
@@ -166,7 +193,7 @@ export async function installCometProjectInstructions(
   files.push({ file: 'AGENTS.md', result: agentsResult });
 
   if (claude) {
-    if (normalizeInstructionTarget(agents.target) !== normalizeInstructionTarget(claude.target)) {
+    if (separateClaude) {
       const result =
         claudeInstructions === 'agents_md'
           ? await removeClaudeResumeBlock(claude.target)
@@ -220,8 +247,7 @@ export async function removeCometProjectInstructions(
         ? agents
         : await resolveProtectedProjectInstructionPath(projectPath, file);
     const separateClaude =
-      file === 'CLAUDE.md' &&
-      normalizeInstructionTarget(instruction.target) !== normalizeInstructionTarget(agents.target);
+      file === 'CLAUDE.md' && !(await isSameInstructionFile(instruction.target, agents.target));
     const result =
       separateClaude && claudeInstructions === 'agents_md'
         ? await removeClaudeResumeBlock(instruction.target)

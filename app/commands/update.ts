@@ -1526,7 +1526,7 @@ async function updateSingleProject(
   };
   const mergeExistingProjectConfig = async (): Promise<void> => {
     if (!shouldRefreshExistingProjectConfig) return;
-    if (options.ambientResume) await syncProjectInstructions();
+    if (options.ambientResume || options.claudeInstructions) await syncProjectInstructions();
     const languageId = options.language ? resolveTargetLanguage(options.language, 'en') : null;
     await mergeProjectConfig(
       projectPath,

@@ -154,22 +154,28 @@ export async function mergeManagedMarkdownBlock(
   return { action: 'updated', changed: true };
 }
 
+/** Returns the text without the managed block, or null when the block is absent. */
+export function removeManagedMarkdownBlockText(existing: string, tagName: string): string | null {
+  validateTagName(tagName);
+  const lineEnding = toLineEnding(existing);
+  const lines = normalizeLineEndings(existing).split('\n');
+  const blockLocation = assertSingleCompleteBlock(lines, tagName);
+  if (blockLocation === null) return null;
+  const next = mergeWhitespaceForManagedRemoval(
+    lines.slice(0, blockLocation.startLine),
+    lines.slice(blockLocation.endLine + 1),
+  ).join('\n');
+  return restoreLineEndings(next, lineEnding);
+}
+
 export async function removeManagedMarkdownBlock(
   filePath: string,
   tagName: string,
 ): Promise<ManagedMarkdownBlockResult> {
   validateTagName(tagName);
   if (!(await fileExists(filePath))) return { action: 'missing', changed: false };
-  const existing = await fs.readFile(filePath, 'utf8');
-  const lineEnding = toLineEnding(existing);
-  const normalizedExisting = normalizeLineEndings(existing);
-  const lines = normalizedExisting.split('\n');
-  const blockLocation = assertSingleCompleteBlock(lines, tagName);
-  if (blockLocation === null) return { action: 'missing', changed: false };
-  const next = mergeWhitespaceForManagedRemoval(
-    lines.slice(0, blockLocation.startLine),
-    lines.slice(blockLocation.endLine + 1),
-  ).join('\n');
-  await fs.writeFile(filePath, restoreLineEndings(next, lineEnding), 'utf8');
+  const next = removeManagedMarkdownBlockText(await fs.readFile(filePath, 'utf8'), tagName);
+  if (next === null) return { action: 'missing', changed: false };
+  await fs.writeFile(filePath, next, 'utf8');
   return { action: 'removed', changed: true };
 }

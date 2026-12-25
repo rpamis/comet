@@ -152,6 +152,23 @@ describe('Ambient Resume CLI', () => {
     expect(await claudeInstructions()).toBe('agents_md');
   }, 60_000);
 
+  it('applies an explicit AGENTS.md only choice to a config without installed targets', async () => {
+    await fs.mkdir(path.join(root, '.comet'));
+    await fs.writeFile(
+      path.join(root, '.comet/config.yaml'),
+      'ambient_resume: true\nnative:\n  language: en\n',
+    );
+    await fs.writeFile(
+      path.join(root, 'CLAUDE.md'),
+      `${teamRules}\r\n<comet-ambient-resume>\r\nold\r\n</comet-ambient-resume>\r\n`,
+    );
+
+    expect(update('--claude-instructions', 'agents_md').projectInstructions.updated).toBe(2);
+    expect(await read('CLAUDE.md')).toBe(teamRules);
+    expect(await resumeBlocks('AGENTS.md')).toBe(1);
+    expect(await claudeInstructions()).toBe('agents_md');
+  }, 60_000);
+
   it('does not leave an empty CLAUDE.md when turning resume off for AGENTS.md only', async () => {
     init('--ambient-resume', 'on');
     expect(await resumeBlocks('CLAUDE.md')).toBe(1);
