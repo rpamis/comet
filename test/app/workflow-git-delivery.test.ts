@@ -241,6 +241,46 @@ describe('SDK Git delivery public command', () => {
     },
   );
 
+  it('keeps a matching locked GitCode request pending and never creates another', async () => {
+    await config('auto');
+    git('remote', 'set-url', 'origin', 'https://gitcode.com/group/project.git');
+    const locked = {
+      number: 17,
+      html_url: 'https://gitcode.com/group/project/-/merge_requests/17',
+      state: 'locked',
+      head: { ref: source, sha: headSha, repo: { full_name: 'group/project' } },
+      base: { ref: base, repo: { full_name: 'group/project' } },
+    };
+    vi.stubEnv('GITCODE_TOKEN', 'fixture-token');
+    try {
+      external.runExternalCommand.mockImplementation(
+        (command: string, args: readonly string[], options: { cwd?: string }) => {
+          if (command === 'git')
+            return execFileSync('git', args, { cwd: options.cwd, encoding: 'utf8' }).trim();
+          expect(command).toBe('curl');
+          expect(args).not.toContain('POST');
+          if (args.at(-1)?.includes('?')) return JSON.stringify([locked]);
+          return JSON.stringify(locked);
+        },
+      );
+      const { approvalTarget } = await invoke('inspect');
+      await expect(invoke('find', ['--expected-target', approvalTarget])).rejects.toThrow(
+        /locked/i,
+      );
+      await expect(
+        invoke('verify', ['--expected-target', approvalTarget, '--url', locked.html_url]),
+      ).rejects.toThrow(/locked/i);
+      await expect(
+        invoke('create', ['--expected-target', approvalTarget, '--confirmed', '--change', 'demo']),
+      ).rejects.toThrow(/locked/i);
+      expect(external.runExternalCommand.mock.calls.some(([, args]) => args.includes('POST'))).toBe(
+        false,
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('resolves the owning project provider and blocks changed targets without remote calls', async () => {
     const inspected = await invoke('inspect');
     expect(inspected).toMatchObject({

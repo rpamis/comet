@@ -62346,6 +62346,20 @@
           "requiredNames": [
             "Native SDK Workflow Application handles parent repair, delivery, and cleanup after Supervisor DAG restart (post-archive-delivery)"
           ]
+        },
+        {
+          "file": "test/platform/process/git-hosting.test.ts",
+          "namePattern": "^does not let an unrelated locked GitCode request hide the matching request$",
+          "requiredNames": [
+            "does not let an unrelated locked GitCode request hide the matching request"
+          ]
+        },
+        {
+          "file": "test/app/workflow-git-delivery.test.ts",
+          "namePattern": "^SDK Git delivery public command keeps a matching locked GitCode request pending and never creates another$",
+          "requiredNames": [
+            "SDK Git delivery public command keeps a matching locked GitCode request pending and never creates another"
+          ]
         }
       ],
       "additionalAcceptance": [

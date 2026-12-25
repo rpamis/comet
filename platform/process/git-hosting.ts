@@ -187,6 +187,7 @@ function normalize(
   value: unknown,
   repo: HostingRepository,
   projectId?: unknown,
+  selection?: { head: string; base?: string },
 ): HostingRequest | null {
   const r = record(value);
   const gitlab = repo.provider === 'gitlab';
@@ -216,6 +217,15 @@ function normalize(
   }
   if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(headRefOid))
     throw new Error('Invalid hosting head SHA');
+  // A request outside the selected branches is not a recovery candidate.
+  // In particular, GitCode lists locked requests under state=all.
+  if (
+    selection &&
+    (headRefName !== selection.head || (selection.base && baseRefName !== selection.base))
+  )
+    return null;
+  if (r.state === 'locked')
+    throw new Error('Hosting request is locked; delivery verification remains pending');
   const state =
     r.state === 'open' || r.state === 'opened'
       ? 'OPEN'
@@ -351,9 +361,8 @@ export function findHostingRequests(
     if (!Array.isArray(rows) || rows.length > 100) throw new Error('Invalid hosting listing');
     for (const row of rows) {
       // A foreign or deleted source does not prove a request belongs to this repository.
-      const request = normalize(row, repo, id);
-      if (!request || request.headRefName !== head || (base && request.baseRefName !== base))
-        continue;
+      const request = normalize(row, repo, id, { head, base });
+      if (!request) continue;
       if (seen.has(request.number)) throw new Error('Incomplete hosting discovery');
       seen.add(request.number);
       matches.push(request);

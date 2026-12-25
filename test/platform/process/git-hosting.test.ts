@@ -58,6 +58,29 @@ it('finds the GitCode request by repository number across pages and rejects fore
   }
 });
 
+it('does not let an unrelated locked GitCode request hide the matching request', () => {
+  const repo = hostingRepository('https://gitcode.com/example/project.git')!;
+  const row = (number: number, state: string, head: string) => ({
+    number,
+    html_url: 'https://gitcode.com/example/project/pull/' + number,
+    state,
+    head: { ref: head, sha, repo: { full_name: 'example/project' } },
+    base: { ref: 'main', repo: { full_name: 'example/project' } },
+  });
+  vi.stubEnv('GITCODE_TOKEN', 'test-only');
+  try {
+    const run = vi.fn(() =>
+      JSON.stringify([row(17, 'locked', 'unrelated'), row(18, 'open', 'change')]),
+    );
+    expect(findHostingRequests('/tmp', repo, 'change', 'main', run)).toMatchObject([
+      { number: 18, headRefOid: sha, state: 'OPEN' },
+    ]);
+    expect(run).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
 it('verifies GitLab project and request identity without passing credentials to an unknown host', () => {
   const repo = hostingRepository('git@git.example.com:group/sub/repo.git', 'gitlab')!;
   const row = {
