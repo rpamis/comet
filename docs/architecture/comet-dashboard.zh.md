@@ -83,6 +83,10 @@ Dashboard 的个人记忆默认列出当前有效的条目，本地服务在分�
 
 项目设置中的任务上下文超时以秒显示，保存后下次显式运行 `comet task` 即生效。配置读写复用当前项目的修订号与配置接口。
 
+「设置 → Comet 配置 → 工作流与恢复 → Git 托管平台」配置当前项目的 `git.provider`。默认自动识别选定的 Git remote，显式选择支持自建 GitHub/GitLab；Classic 与 Native 共用此配置。Dashboard 不收集或保存登录凭据，也不自动触发远端交付。
+
+0.6.1 验证：Dashboard 保存并重新读取项目配置，实际共享托管解析器读取选择；旧客户端省略字段时保留选择，无效枚举被拒绝。变更说明开关同样传至 Native、Classic 的 HTML 生成入口。Playwright 使用 Chromium 在中文桌面（1280px）和英文手机（390px）测试四项下拉选项、GitLab/GitCode 保存刷新、变更说明开关双向保存、布局无横向溢出；浏览器使用模拟 HTTP 响应，真实 YAML 持久化及生成行为由独立单测覆盖。真实托管平台认证及 Agent 遵循不在本次测试范围内。
+
 ## Git 代码预览
 
 Classic 和 Native 共用 [Git 侧栏](../../domains/dashboard/web/src/git-review.jsx) 和 [代码对比视图](../../domains/dashboard/web/src/git-code-pane.jsx)。项目快照只携带状态与提交摘要。[服务端](../../domains/dashboard/server.ts) 在 `GET /api/dashboard/projects/:id/git-preview` 中解析已登记的项目，再由 [Git 查询](../../domains/dashboard/git.ts) 核对文件归属。

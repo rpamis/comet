@@ -5812,6 +5812,7 @@ function toCometConfigDraft(data) {
     defaultWorkflow: data.defaultWorkflow,
     workflows: [...data.workflows],
     ambientResume: data.ambientResume,
+    gitProvider: data.gitProvider ?? 'auto',
     changeWalkthrough: data.changeWalkthrough ?? true,
     taskContextTimeoutSeconds: data.taskContextTimeoutSeconds ?? 30,
     hookAllowPaths: data.hookAllowPaths.join('\n'),
@@ -5895,6 +5896,7 @@ function CometConfigSettings({ data, readOnly = false, onSave }) {
         defaultWorkflow: draft.defaultWorkflow,
         workflows: draft.workflows,
         ambientResume: draft.ambientResume,
+        gitProvider: draft.gitProvider,
         changeWalkthrough: draft.changeWalkthrough,
         taskContextTimeoutSeconds: draft.taskContextTimeoutSeconds,
         hookAllowPaths: draft.hookAllowPaths
@@ -5976,6 +5978,30 @@ function CometConfigSettings({ data, readOnly = false, onSave }) {
         </div>
         <div className="dashboard-memory-setting">
           <div className="dashboard-memory-setting-copy">
+            <strong>{t('Git 托管平台')}</strong>
+            <span>
+              {t(
+                '根据 Git 远程仓库自动识别，自建 GitHub 或 GitLab 请显式选择。认证使用本机 gh、glab 或 GITCODE_TOKEN。',
+              )}
+            </span>
+          </div>
+          <Select
+            className="dashboard-config-control"
+            aria-label={t('Git 托管平台')}
+            value={draft.gitProvider}
+            virtual={false}
+            disabled={readOnly || saving}
+            options={[
+              { value: 'auto', label: t('自动识别') },
+              { value: 'github', label: 'GitHub' },
+              { value: 'gitlab', label: 'GitLab' },
+              { value: 'gitcode', label: 'GitCode' },
+            ]}
+            onChange={(gitProvider) => setDraft((current) => ({ ...current, gitProvider }))}
+          />
+        </div>
+        <div className="dashboard-memory-setting">
+          <div className="dashboard-memory-setting-copy">
             <strong>{t('任务上下文超时（秒）')}</strong>
             <span>{t('运行 comet task 时等待记忆与项目知识的总时间，10 至 60 秒。')}</span>
           </div>
@@ -6008,13 +6034,14 @@ function CometConfigSettings({ data, readOnly = false, onSave }) {
             <strong>{t('变更说明')}</strong>
             <span>
               {t(
-                '为 Native 和 Classic 生成可直接打开的 HTML 变更说明；开启后会增加讲解内容的 token 消耗',
+                '开启后，Native 和 Classic 可在确认时选择 HTML 变更说明（增加 token 消耗）；关闭后仅提供摘要',
               )}
             </span>
           </div>
           <Switch
             checked={draft.changeWalkthrough}
             size="small"
+            disabled={readOnly}
             aria-label={t('切换变更说明')}
             onChange={(changeWalkthrough) =>
               setDraft((current) => ({ ...current, changeWalkthrough }))

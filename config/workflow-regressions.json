@@ -55719,6 +55719,13 @@
           "requiredNames": [
             "Dashboard project config settings loads the default walkthrough and persists both switch values without discarding user comments"
           ]
+        },
+        {
+          "file": "test/domains/dashboard/project-config-settings.test.ts",
+          "namePattern": "^(Dashboard project config settings applies the Dashboard walkthrough switch to Native and Classic HTML generation)$",
+          "requiredNames": [
+            "Dashboard project config settings applies the Dashboard walkthrough switch to Native and Classic HTML generation"
+          ]
         }
       ],
       "additionalAcceptance": [
@@ -62305,6 +62312,38 @@
           "layer": "GitLab/GitCode real authenticated provider delivery",
           "status": "pending",
           "evidence": ["单元测试使用确定性模拟响应；尚未执行真实凭据下的远程写操作。"]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-git-hosting-setting",
+      "sources": [
+        "https://github.com/rpamis/comet/issues/654",
+        "report:2026-12-25-dashboard-git-hosting-setting"
+      ],
+      "behavior": "Dashboard exposes and persists the current project Git hosting provider for Native and Classic remote delivery.",
+      "coverageLevel": "runtime",
+      "reproduction": "On 061 a9d76bc, open Settings → Comet configuration; the Git hosting provider is not exposed despite support for git.provider in the project config.",
+      "rootCause": "The Dashboard project settings projection, update parser and form omit the optional git.provider field.",
+      "expected": "Show auto by default, allow GitHub/GitLab/GitCode and auto, preserve the selection on reload, and use the saved setting in the shared Git hosting resolver.",
+      "forbidden": "Silently reset a selection when an older client omits the field, accept an unsupported provider, overwrite a stale revision, collect credentials, or execute Git delivery when saving settings.",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/project-config-settings.test.ts",
+          "namePattern": "^(Dashboard project config settings round-trips Dashboard Git hosting settings into the shared remote delivery configuration|Dashboard project config settings rejects unsupported Dashboard Git hosting settings without writing the project config)$",
+          "requiredNames": [
+            "Dashboard project config settings round-trips Dashboard Git hosting settings into the shared remote delivery configuration",
+            "Dashboard project config settings rejects unsupported Dashboard Git hosting settings without writing the project config"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "Dashboard browser interaction",
+          "status": "verified",
+          "evidence": [
+            "docs/architecture/comet-dashboard.zh.md#查询与刷新: Playwright dashboard-settings-browser.spec.ts verified Chinese desktop and English 390px selection, save payload, reload, both walkthrough switch values and no horizontal overflow; local YAML persistence and shared resolver are tested separately."
+          ]
         }
       ]
     }

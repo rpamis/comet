@@ -8,6 +8,9 @@ import {
   DashboardProjectConfigError,
   updateDashboardProjectConfigSettings,
 } from '../../../domains/dashboard/project-config-settings.js';
+import { gitProviderSetting } from '../../../domains/workflow-contract/git-hosting-config.js';
+import { hostingRepository } from '../../../platform/process/git-hosting.js';
+import { writeChangeWalkthrough } from '../../../domains/workflow-contract/change-walkthrough.js';
 import {
   defaultWorkflowProjectConfig,
   mergeWorkflowProjectConfigDocument,
@@ -70,6 +73,66 @@ describe('Dashboard project config settings', () => {
     expect((await collectDashboardProjectConfigSettings(projectRoot)).revision).toBe(
       saved.revision,
     );
+  });
+
+  it('round-trips Dashboard Git hosting settings into the shared remote delivery configuration', async () => {
+    const file = path.join(projectRoot, '.comet/config.yaml');
+    let loaded = await collectDashboardProjectConfigSettings(projectRoot);
+    expect(loaded.gitProvider).toBe('auto');
+    expect(gitProviderSetting(projectRoot)).toBe('auto');
+    expect(
+      hostingRepository('https://git.example.org/group/project', gitProviderSetting(projectRoot)),
+    ).toBeNull();
+    for (const provider of ['github', 'gitlab', 'gitcode', 'auto'] as const) {
+      loaded = await updateDashboardProjectConfigSettings(projectRoot, {
+        expectedRevision: loaded.revision,
+        config: { ...loaded, gitProvider: provider },
+      });
+      expect(loaded.gitProvider).toBe(provider);
+      expect(gitProviderSetting(projectRoot)).toBe(provider);
+      expect(
+        parseWorkflowProjectConfigDocument(await fs.readFile(file, 'utf8')).config?.git,
+      ).toEqual({ provider });
+      if (provider === 'gitlab') {
+        expect(
+          hostingRepository(
+            'https://git.example.org/group/subgroup/project',
+            gitProviderSetting(projectRoot),
+          ),
+        ).toEqual({ provider: 'gitlab', host: 'git.example.org', path: 'group/subgroup/project' });
+        expect(
+          hostingRepository('https://github.com/group/project', gitProviderSetting(projectRoot)),
+        ).toBeNull();
+        const { gitProvider: _omitted, ...oldClient } = loaded;
+        loaded = await updateDashboardProjectConfigSettings(projectRoot, {
+          expectedRevision: loaded.revision,
+          config: oldClient,
+        });
+        expect(loaded.gitProvider).toBe('gitlab');
+        expect(gitProviderSetting(projectRoot)).toBe('gitlab');
+      }
+    }
+    expect(
+      hostingRepository('https://gitcode.com/group/project', gitProviderSetting(projectRoot)),
+    ).toMatchObject({ provider: 'gitcode' });
+    expect(
+      parseWorkflowProjectConfigDocument(await fs.readFile(file, 'utf8')).value.extension,
+    ).toEqual({ keep: true });
+  });
+
+  it('rejects unsupported Dashboard Git hosting settings without writing the project config', async () => {
+    const file = path.join(projectRoot, '.comet/config.yaml');
+    const loaded = await collectDashboardProjectConfigSettings(projectRoot);
+    const before = await fs.readFile(file, 'utf8');
+    for (const invalid of ['unknown', '', null, false, { provider: 'gitlab' }]) {
+      await expect(
+        updateDashboardProjectConfigSettings(projectRoot, {
+          expectedRevision: loaded.revision,
+          config: { ...loaded, gitProvider: invalid },
+        }),
+      ).rejects.toMatchObject({ statusCode: 400 });
+      expect(await fs.readFile(file, 'utf8')).toBe(before);
+    }
   });
 
   it('round-trips Supervisor parallel children and retains the limit from an older settings client', async () => {
@@ -211,6 +274,60 @@ describe('Dashboard project config settings', () => {
         config: { ...loaded, changeWalkthrough: 'false' },
       }),
     ).rejects.toMatchObject({ statusCode: 400 });
+  });
+
+  it('applies the Dashboard walkthrough switch to Native and Classic HTML generation', async () => {
+    const root = path.join(projectRoot, 'docs');
+    const directories = {
+      native: path.join(root, 'comet/changes/demo'),
+      classic: path.join(root, 'openspec/changes/demo'),
+    };
+    for (const directory of Object.values(directories)) {
+      await fs.mkdir(directory, { recursive: true });
+    }
+    const input = path.join(projectRoot, 'walkthrough.json');
+    await fs.writeFile(
+      input,
+      JSON.stringify({
+        summary: 'Dashboard walkthrough switch',
+        scope: 'Demo change',
+        changes: [
+          {
+            title: 'Toggle HTML walkthrough',
+            before: 'Summary',
+            after: 'HTML walkthrough',
+            reason: 'Project setting permits the requested HTML output',
+            files: [],
+          },
+        ],
+        verification: [],
+      }),
+    );
+    let loaded = await collectDashboardProjectConfigSettings(projectRoot);
+    expect(loaded.changeWalkthrough).toBe(true);
+    loaded = await updateDashboardProjectConfigSettings(projectRoot, {
+      expectedRevision: loaded.revision,
+      config: { ...loaded, changeWalkthrough: false },
+    });
+    for (const workflow of ['native', 'classic'] as const) {
+      expect(await writeChangeWalkthrough(projectRoot, workflow, 'demo', input)).toEqual({
+        enabled: false,
+      });
+      expect(await fs.readdir(directories[workflow])).toEqual([]);
+    }
+    loaded = await updateDashboardProjectConfigSettings(projectRoot, {
+      expectedRevision: loaded.revision,
+      config: { ...loaded, changeWalkthrough: true },
+    });
+    expect(loaded.changeWalkthrough).toBe(true);
+    for (const workflow of ['native', 'classic'] as const) {
+      const page = path.join(directories[workflow], 'walkthrough.html');
+      expect(await writeChangeWalkthrough(projectRoot, workflow, 'demo', input)).toEqual({
+        enabled: true,
+        path: page,
+      });
+      expect(await fs.readFile(page, 'utf8')).toContain('Dashboard walkthrough switch');
+    }
   });
 
   it('loads and saves additional local knowledge include patterns', async () => {
