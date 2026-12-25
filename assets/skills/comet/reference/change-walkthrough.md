@@ -81,6 +81,8 @@ Each short graph has 2–6 nodes, 1–8 edges and at most two nodes per level. N
 
 Run `comet walkthrough <native|classic> <change-name> --project-root <project-root> --file <temporary-json>`. Success returns an absolute `path`; the fixed template writes `walkthrough.html` into the current change directory. Retain a short chat summary and provide `[View change walkthrough](<absolute-path>)` before the existing acceptance or delivery decision. The page opens directly in a browser. On failure, report that the walkthrough was not generated and why; correct the content and retry if useful. Continue the original workflow without adding a phase or approval.
 
+For Native, both `automatic` and `required` need the chosen `walkthrough.html` generated, updated, and shown while the active change exists and before Archive executes: before a result submission that can auto-archive, `--accept-on-pass`, `--accept-result`, or any Archive-triggering command such as `native archive`. Acceptance commands can archive and remove the active directory within the same call. When waiting for user confirmation, show the page first. Report generation failure and continue with the actual verdict without adding approval; do not backfill after Archive.
+
 Remove disposable input after use so it does not enter implementation diffs; never delete user files. Do not declare the display page as a formal brief artifact, check input, candidate or additional binding.
 
 ## Generate or update the same page during Verify

@@ -70,6 +70,8 @@
 
 运行 `comet walkthrough <native|classic> <change-name> --project-root <project-root> --file <temporary-json>`。成功返回绝对 `path`，固定模板写入当前 change 目录的 `walkthrough.html`。聊天保留简短摘要并提供 `[查看变更说明](<绝对路径>)`，在既有接受或交付决定前展示。页面可直接在浏览器打开。失败时说明“变更说明未生成”及原因，修正后可重试；原有工作流继续，不新增阶段或审批。
 
+对于 Native，`automatic` 与 `required` 都要在当前 change 存在且归档尚未执行时生成、更新并展示已选的 `walkthrough.html`：在提交可能自动归档的验收结果、执行 `--accept-on-pass`、`--accept-result` 或 `native archive` 等归档触发命令前完成。接受结果的命令可能在本次调用直接归档并移除当前目录；等待用户确认时先展示页面。生成失败如实报告后按真实验收结论继续，不增加审批；归档后不补生成。
+
 临时输入完成后可清除，避免混入实现差异；不能删除用户文件。不要把讲解页加入 brief 正式产物、检查输入、候选或额外绑定。
 
 ## Verify 生成或更新同一页面

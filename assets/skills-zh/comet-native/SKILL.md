@@ -41,7 +41,7 @@ Native 在项目中保存需求和验收结论。先确认 change 的运行格�
 
 1. Builder 完成实现后，使用当前 `resultTemplate` 和 `next.commandArgs` [一次回报实现与检查](reference/commands.md#任务结果回报)。保留命令中的 `--action` 和真实 `--session`。Agent 使用平台工具运行必要检查，等待真实结果，并在 checks 的 name/result/note 中记录命令、目录、结果和日志引用。Verifier 的 output.checks 填写本次采信的实际结果。失败、未运行和未知结果不能算通过，不提交 verificationChecks、request-checks 或自制收据。旧检查调度不再执行，使用当前返回的业务模板。当前会话继续验收时使用 `--review current-session`，另请审查者时使用 `--review independent`，由接收者以自己的真实会话领取。
 2. Verify 覆盖全部验收项，复用有效检查，只补缺失证据。用户明确要求独立审查时必须选择独立会话。提交结论后执行 Runtime 返回的下一步。
-3. 完整验收通过后，按[归档策略](reference/commands.md#任务结果回报)处理。如果内置 SDK Run 按项目策略自动归档，直接执行返回的下一步；如果 Runtime 仍要求用户接受，先展示结论并等待确认。仅在用户事前明确委托本轮通过后接受并归档时使用 `--accept-on-pass <用户授权摘要>`。Git 交付仍使用已有的对应授权。
+3. 完整验收通过后，按[归档策略](reference/commands.md#任务结果回报)处理。如果内置 SDK Run 按项目策略自动归档，直接执行返回的下一步；如果 Runtime 仍要求用户接受，先展示结论并等待确认。仅在用户事前明确委托本轮通过后接受并归档时使用 `--accept-on-pass <用户授权摘要>`。触发归档前先按 Verify 段落处理已选的 HTML 讲解。Git 交付仍使用已有的对应授权。
 
 新建内置任务直接使用高层任务协议。Supervisor 分配或恢复子任务前，读取[Supervisor 派发方式](reference/commands.md#supervisor-派发方式)，即使已有高层任务响应也要核对用户选定的会话类型。并行 Child Builder 完成后执行任务包带 `--save-result` 的命令，看到保存确认后再通知主 Agent。主 Agent 用 `native next` 串行接收。旧任务包和其他子任务沿用主 Agent 代交，保留原 Action、真实子会话、领取身份和结果模板。Supervisor 回报后，Runtime 连续处理 Git 集成和子归档；接收下一个子任务需使用其真实执行会话。父级验收保留全部要求，复用适用的子结果并补足集成缺口。当前响应为旧 `comet.native.sdk-status.v1`、`comet.native.dispatch-result.v1`、`comet.native.run-view.v1`，且高层入口不适用，或属于固定应用时，读取[SDK Run 命令与恢复](reference/commands.md#sdk-run)。完整协议需要时用 `--details`，不额外查询 status 来识别已有响应。
 
@@ -121,15 +121,15 @@ Compat 按 [Verify 协议](reference/commands.md#verify-协议) 立即启动新�
 
 Verifier 独立判断全部验收项，同时核对 brief 中登记的产物位置、必需章节和格式，不能用另一文件中的同类内容代替；缺项或错位时报告实际差异，不能给当前候选通过结论。由验收者判断已有真实检查是否仍适用，只补必要证据；新旧 Run 均通过平台工具执行检查；文件和日志正文按需读取。等待工具超时后，继续等待同一个 Verifier。只有平台确认执行失败、超时、任务丢失或结束后无结果时才登记错误。Runtime 接受完整结果后按最新状态继续。
 
-用户明确接受当前结果后执行 `--accept-result`。用户事前明确委托通过后接受并归档时，按上文使用带授权摘要的 `--accept-on-pass`；fail、blocked 和执行失败均不能触发接受。Compat 的接受与交付方式仍按当前备选命令处理。
+提交可能触发自动归档的验收结果前，如果用户选择生成 HTML 讲解且项目允许，主 Agent 按[生成页面](../comet/reference/change-walkthrough.md#生成页面)用本 change 的最终验收结论先完成或更新讲解，并展示已有页面链接。无论归档策略为 `automatic` 还是 `required`，都要在执行 `--accept-result`、`--accept-on-pass` 或其他触发归档的命令前核对这一顺序；等待用户接受时先展示讲解，再取得原有确认。有独立 Verifier 时，先在会话间交回验收结论，由主 Agent 生成页面，持有 Action 的执行者用原身份提交结果。生成遇到问题时如实报告，验收仍按实际结论提交。归档后提供实际归档链接，不补生成。
 
-提交可能触发自动归档的验收结果前，如果用户选择生成 HTML 讲解且项目允许，主 Agent 按[生成页面](../comet/reference/change-walkthrough.md#生成页面)用本 change 的最终验收结论生成讲解，归档后提供实际归档链接。有独立 Verifier 时，先在会话间交回验收结论。主 Agent 完成页面后，持有 Action 的执行者用原身份提交结果。生成遇到问题时如实报告，验收仍按实际结论提交。
+用户明确接受当前结果后执行 `--accept-result`。用户事前明确委托通过后接受并归档时，按上文使用带授权摘要的 `--accept-on-pass`；fail、blocked 和执行失败均不能触发接受。Compat 的接受与交付方式仍按当前备选命令处理。
 
 完成标准：Runtime 接受每项验收结论并给出下一步；返回 Build 就继续修复，返回等待或阻塞就处理对应条件，不把阶段结束当任务完成。
 
 ## Archive
 
-SDK 接受结果后由 Runtime 连续完成归档。返回 Archive 命令时执行该命令，有阻塞时先按响应恢复。Supervisor 归档完成后，按 `gitDelivery` 报告分支、工作区和已完成的操作。用户已指定交付方式时直接执行并核对；尚未指定时，按[用户提问与审批](../comet/reference/host-check.md#用户提问与审批)用单选卡展示可用选项及效果。用户选择保留或稍后决定即可结束。交付和恢复细节见[Archive 收尾](reference/workspace.md#archive-收尾)。
+SDK 接受结果后由 Runtime 连续完成归档。返回 Archive 命令时，如果尚未执行归档且当前 change 仍存在，先核对用户已选且项目允许的讲解是否按 Verify 中的顺序完成；缺失时先尝试生成并展示，失败如实报告后按原命令归档。已归档不补生成，不重复归档。遇到阻塞时先按响应恢复。Supervisor 归档完成后，按 `gitDelivery` 报告分支、工作区和已完成的操作。用户已指定交付方式时直接执行并核对；尚未指定时，按[用户提问与审批](../comet/reference/host-check.md#用户提问与审批)用单选卡展示可用选项及效果。用户选择保留或稍后决定即可结束。交付和恢复细节见[Archive 收尾](reference/workspace.md#archive-收尾)。
 
 只提交本 change 的实现和正式产物，保留无关修改。Compat 检查 `workspaceFinishResult`，阻塞时按 `recoveryArgs` 保留现场并恢复；SDK 以 Run 与实际 Git 结果分别核对归档和交付。已有授权足以处理的提交说明和本地阻塞由 Agent 修复后继续，不要求用户再次说“重试”；需要新增授权或外部信息时才询问。
 

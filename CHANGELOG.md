@@ -7,6 +7,7 @@ All notable changes to @rpamis/comet will be documented in this file.
 ### Fixed
 
 - **macOS Desktop packaging**: Use ad-hoc signing when no Developer ID is configured and verify the app signature and bundled runtime before accepting the DMG. These builds are not Apple-notarized ([#653](https://github.com/rpamis/comet/issues/653)).
+- **Native walkthrough**: Prepare the chosen HTML walkthrough before accepting a passing result or triggering Archive, whether archival is automatic or requires confirmation ([#656](https://github.com/rpamis/comet/issues/656)).
 
 ## What's Changed [0.6.0] - 2026-12-19
 

@@ -62188,6 +62188,32 @@
           "evidence": []
         }
       ]
+    },
+    {
+      "id": "native-walkthrough-before-archive-acceptance",
+      "behavior": "Native Agent prepares and shows the final chosen HTML walkthrough before any automatic or required Archive trigger, preserving the original verifier identity and not backfilling an archived change",
+      "sources": ["https://github.com/rpamis/comet/issues/656"],
+      "coverageLevel": "unit",
+      "reproduction": "In 0.6.0 with native.archive_confirmation: required and HTML selected, the Agent accepted a passed result before generating the page. native next --accept-result completed Archive and removed the active change directory in the same call; the subsequent walkthrough command failed. Current bilingual instructions checked only automatic Archive explicitly.",
+      "expected": "When HTML is chosen and permitted, prepare and show the final page before submitting an auto-archiving result or executing --accept-on-pass, --accept-result or direct native archive; the original Action holder submits the actual result. No additional approval is needed.",
+      "forbidden": "Generate after the change is archived, repeat Archive, replace independent verifier identity, add an Archive phase or approval, or report failed generation as success.",
+      "rootCause": "Agent-facing Skill guidance placed the explicit pre-generation prerequisite only before automatic Archive and omitted acceptance commands that can execute Archive synchronously under required policy.",
+      "tests": [
+        {
+          "file": "test/domains/skill/change-walkthrough-contract.test.ts",
+          "namePattern": "^optional walkthrough Skill contract prepares the chosen Native walkthrough before every Archive trigger$",
+          "requiredNames": [
+            "optional walkthrough Skill contract prepares the chosen Native walkthrough before every Archive trigger"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "真实 Agent 对 Native automatic、required、accept-on-pass 和直接归档命令的先生成讲解再归档遵循；禁用或仅摘要时无额外生成",
+          "status": "pending",
+          "evidence": []
+        }
+      ]
     }
   ],
   "historicalTestMigrations": [
