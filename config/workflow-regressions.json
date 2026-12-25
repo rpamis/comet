@@ -62161,6 +62161,33 @@
           ]
         }
       ]
+    },
+    {
+      "id": "desktop-macos-adhoc-signature",
+      "behavior": "macOS Desktop packaging explicitly signs the app when no Developer ID is configured and rejects a DMG without verified app signing",
+      "sources": ["https://github.com/rpamis/comet/issues/653"],
+      "coverageLevel": "unit",
+      "reproduction": "Published 0.6.0 Apple Silicon DMG reported damaged on macOS 27.3; release logs on both architectures explicitly skipped application code signing because no valid Developer ID was available. The build nevertheless emitted DMGs. Native launch failure has not been independently reproduced.",
+      "expected": "With no configured Developer ID, macOS builds request ad-hoc signing, retain Hardened Runtime, and verify signatures and bundled runtime before accepting installers. Configured Developer ID is preserved.",
+      "forbidden": "Accept a macOS DMG when signing was skipped or signature verification failed; silently treat an ad-hoc signature as Apple notarization; change platform security policy.",
+      "rootCause": "The mac packaging config left identity implicit; electron-builder v26.18.0 skips macOS signing when no matching identity exists, and the build only checked installer file size.",
+      "tests": [
+        {
+          "file": "test/scripts/desktop-runtime.test.ts",
+          "namePattern": "^(selects ad-hoc macOS signing when no Developer ID is configured|rejects macOS installers when app signing or signature verification is missing)$",
+          "requiredNames": [
+            "selects ad-hoc macOS signing when no Developer ID is configured",
+            "rejects macOS installers when app signing or signature verification is missing"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "macOS ARM64 and Intel downloaded DMG signature and actual Gatekeeper launch; ad-hoc is not notarization",
+          "status": "pending",
+          "evidence": []
+        }
+      ]
     }
   ],
   "historicalTestMigrations": [

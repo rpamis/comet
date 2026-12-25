@@ -204,6 +204,8 @@ Comet Dashboard standalone desktop app natively supports **Windows, macOS, and L
 | **macOS** | DMG disk image | Apple Silicon (ARM64) / Intel (x64) | [GitHub Releases](https://github.com/rpamis/comet/releases/latest) |
 | **Linux** | DEB / RPM / AppImage | x64 / ARM64 | [GitHub Releases](https://github.com/rpamis/comet/releases/latest) |
 
+> **macOS first launch**: DMGs built without a Developer ID use ad-hoc signing and are not notarized by Apple. macOS may block the first launch. Download only from official Releases; if the developer cannot be verified, see [Apple’s guidance on safely opening apps](https://support.apple.com/en-us/102445). If macOS reports the app is damaged, do not bypass system protections. Use the CLI/browser option below and report the issue.
+
 ### Option 2: Install via npm and launch Comet Dashboard
 
 Requirements:
