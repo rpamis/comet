@@ -16,7 +16,7 @@ afterEach(async () => {
   for (const root of roots.splice(0)) await fs.rm(root, { recursive: true, force: true });
 });
 
-it('previews, distributes, cold-starts, upgrades and uninstalls an application through the public CLI', async () => {
+async function distributionFixture() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'comet-application-distribution-'));
   roots.push(root);
   const source = await createDiskApplication(root);
@@ -31,10 +31,113 @@ it('previews, distributes, cold-starts, upgrades and uninstalls an application t
     const { stdout } = await execute(process.execPath, [cli, ...args, '--json'], {
       cwd: repositoryRoot,
       timeout: 30000,
-      env: { ...process.env, HOME: path.join(root, 'home'), USERPROFILE: path.join(root, 'home') },
+      env: {
+        ...process.env,
+        HOME: path.join(root, 'home'),
+        USERPROFILE: path.join(root, 'home'),
+        COMET_DATA_DIR: path.join(root, 'data'),
+      },
     });
     return JSON.parse(stdout);
   };
+  return { root, project, source, invoke };
+}
+
+it('checks Codex and CodeBuddy hooks after SDK distribution through Doctor', async () => {
+  const { project, source, invoke } = await distributionFixture();
+  for (const platform of ['codex', 'codebuddy']) {
+    await invoke(
+      'init',
+      project,
+      '--platform',
+      platform,
+      '--workflow',
+      'native',
+      '--scope',
+      'project',
+      '--codegraph',
+      'skip',
+      '--yes',
+    );
+  }
+  // Require distribution to install its own scripts, Codex matcher and CodeBuddy rule.
+  const config = path.join(project, '.codex/hooks.json');
+  await fs.rm(config);
+  await fs.rm(path.join(project, '.codebuddy/rules/comet-workflow-guard.md'));
+  const scripts = ['.agents', '.codebuddy'].flatMap((dir) =>
+    ['comet-hook-router.mjs', 'comet-hook-router-guard.mjs'].map((file) =>
+      path.join(project, dir, 'skills/comet/scripts', file),
+    ),
+  );
+  for (const script of scripts) await fs.rm(script);
+  const distribute = [
+    'application',
+    'distribute',
+    source.file,
+    '--project',
+    project,
+    '--scope',
+    'project',
+    '--platform',
+    'codex',
+    '--platform',
+    'codebuddy',
+  ];
+  const preview = await invoke(...distribute, '--preview');
+  await invoke(...distribute, '--confirmation-hash', preview.confirmationHash);
+  for (const script of scripts) {
+    const content = await fs.readFile(script, 'utf8');
+    expect(content.split('\n', 2)[1]).toBe('// Managed by Comet: SDK application host integration');
+  }
+  const inspect = async () => {
+    const { results } = await invoke('doctor', project, '--scope', 'project');
+    return Object.fromEntries(results.map((item: { check: string }) => [item.check, item]));
+  };
+  const installed = await inspect();
+  for (const platform of ['Codex', 'CodeBuddy']) {
+    expect.soft(installed[`hook runtime: ${platform} (project)`].status).toBe('pass');
+    expect.soft(installed[`hooks: ${platform} (project)`].status).toBe('pass');
+  }
+
+  for (const file of [
+    '.agents/skills/comet/scripts/comet-hook-router.mjs',
+    '.codebuddy/skills/comet/scripts/comet-hook-router-guard.mjs',
+  ]) {
+    const script = path.join(project, file);
+    const bytes = await fs.readFile(script);
+    const bodyStart = bytes.indexOf('\n', bytes.indexOf('\n') + 1) + 1;
+    bytes[bodyStart] ^= 1;
+    await fs.writeFile(script, bytes);
+  }
+  const settings = JSON.parse(await fs.readFile(config, 'utf8'));
+  const [router] = settings.hooks.PreToolUse;
+  settings.hooks.PreToolUse = [];
+  await fs.writeFile(config, JSON.stringify(settings));
+  const damaged = await inspect();
+  expect(damaged['hook runtime: CodeBuddy (project)']).toMatchObject({
+    status: 'warn',
+    message: expect.stringContaining('outdated (comet-hook-router-guard.mjs)'),
+  });
+  expect(damaged['hook runtime: Codex (project)']).toMatchObject({
+    status: 'warn',
+    message: expect.stringContaining('outdated (comet-hook-router.mjs)'),
+  });
+  expect(damaged['hooks: Codex (project)'].status).toBe('warn');
+
+  settings.hooks.PreToolUse = [router, { ...router, matcher: 'Write|Edit' }];
+  await fs.writeFile(config, JSON.stringify(settings));
+  expect((await inspect())['hooks: Codex (project)']).toMatchObject({
+    status: 'warn',
+    message: expect.stringContaining('duplicate managed Router'),
+  });
+
+  settings.hooks.PreToolUse = [{ ...router, matcher: 'apply_patch' }];
+  await fs.writeFile(config, JSON.stringify(settings));
+  expect((await inspect())['hooks: Codex (project)'].status).toBe('warn');
+});
+
+it('previews, distributes, cold-starts, upgrades and uninstalls an application through the public CLI', async () => {
+  const { root, project, source, invoke } = await distributionFixture();
   const distribute = [
     'application',
     'distribute',

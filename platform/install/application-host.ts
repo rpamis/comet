@@ -65,6 +65,9 @@ export interface ApplicationHostIntegrationResult {
 
 const RULE_MARKER = '<!-- Managed by Comet: SDK application host integration -->';
 const ROUTER_MARKER = '// Managed by Comet: SDK application host integration';
+const routerMarkerLine = Buffer.from(`${ROUTER_MARKER}\n`);
+export const APPLICATION_ROUTER_MARKER_BYTES = routerMarkerLine.length;
+export const CODEX_APPLICATION_HOOK_MATCHER = '^(apply_patch|Write|Edit)$';
 const BLOCK_START = '<!-- comet-sdk-workflow-guard:start -->';
 const BLOCK_END = '<!-- comet-sdk-workflow-guard:end -->';
 type PlannedFile = ApplicationHostIntegrationFile & { content: string };
@@ -260,6 +263,17 @@ function markedRouter(content: string): string {
   return `${ROUTER_MARKER}\n${content}`;
 }
 
+export function matchesApplicationRouter(installed: Buffer, bundled: Buffer): boolean {
+  if (installed.length !== bundled.length + routerMarkerLine.length) return false;
+  const offset = bundled.toString('ascii', 0, 2) === '#!' ? bundled.indexOf('\n') + 1 : 0;
+  const body = offset + routerMarkerLine.length;
+  return (
+    installed.subarray(0, offset).equals(bundled.subarray(0, offset)) &&
+    installed.subarray(offset, body).equals(routerMarkerLine) &&
+    installed.subarray(body).equals(bundled.subarray(offset))
+  );
+}
+
 function isManagedRouter(content: string): boolean {
   return (
     content.startsWith(ROUTER_MARKER) ||
@@ -431,7 +445,7 @@ async function planIntegration(
     const event = platform.hookFormat === 'gemini' ? 'BeforeTool' : 'PreToolUse';
     const matcher =
       platformId === 'codex'
-        ? '^(apply_patch|Write|Edit)$'
+        ? CODEX_APPLICATION_HOOK_MATCHER
         : (platform.hookMatcher ??
           (event === 'BeforeTool' ? 'write_file|edit_file' : 'Write|Edit'));
     const invocationArgs = [routerPath, '--platform', platformId];
