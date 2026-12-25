@@ -2,6 +2,12 @@
 
 All notable changes to @rpamis/comet will be documented in this file.
 
+## What's Changed [0.6.1] - 2026-12-25
+
+### Fixed
+
+- **Native Verify with a custom failure budget**: Changes created with a non-default `native.max_verify_failures` no longer have every Verify result rejected as "Native project configuration changed after Run creation". New changes record the configured value, so Verify accepts results and stops after that many failed rounds. Changes created on 0.6.0 with a custom value keep the default budget of 5, and Verify now says so: set `native.max_verify_failures` back to 5 until the change passes Verify, or start a new change ([#659](https://github.com/rpamis/comet/issues/659)).
+
 ## What's Changed [0.6.0] - 2026-12-19
 
 ### Added

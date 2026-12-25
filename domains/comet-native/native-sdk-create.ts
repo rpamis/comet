@@ -95,6 +95,7 @@ async function startNativeSdkRun(options: {
     validateRecovery: application.validateRecovery,
     executors: application.executors,
   });
+  const config = await readProjectConfig(options.paths.projectRoot);
   return runtime.start({
     runId: options.name,
     workflow: { id: application.workflow.id, version: application.workflow.version },
@@ -102,6 +103,7 @@ async function startNativeSdkRun(options: {
       name: options.name,
       ...(options.task === undefined ? {} : { task: options.task }),
       artifactRootRef: options.paths.artifactRootRef,
+      ...(config ? { maxVerifyFailures: config.native.max_verify_failures } : {}),
     },
     initialState: options.initialState,
   });
