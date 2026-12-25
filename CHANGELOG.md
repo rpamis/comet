@@ -2,6 +2,12 @@
 
 All notable changes to @rpamis/comet will be documented in this file.
 
+## What's Changed [0.6.1] - 2026-12-25
+
+### Fixed
+
+- **Classic Dashboard**: Empty task headings no longer count as 0/0 groups in task progress ([#655](https://github.com/rpamis/comet/issues/655)).
+
 ## What's Changed [0.6.0] - 2026-12-19
 
 ### Added
@@ -31,7 +37,6 @@ All notable changes to @rpamis/comet will be documented in this file.
 
 ### Fixed
 
-•⁠ ⁠*Classic Dashboard*: Empty task headings no longer count as 0/0 groups in task progress ([#655](https://github.com/rpamis/comet/issues/655)).
 
 - **Native Dashboard**: Projects without Native configured now show an empty workspace instead of loading indefinitely. If the overview cannot read Native data, you can retry.
 - **Knowledge counts and search**: Each view now includes matching Markdown project memories alongside structured records. Search and filter both together, then open the original memory from a result ([#648](https://github.com/rpamis/comet/issues/648)).
