@@ -12,6 +12,10 @@ describe('Ambient Resume CLI', () => {
   const teamRules = '# Team rules\r\nKeep this.\r\n';
   const read = (name: string) => fs.readFile(path.join(root, name), 'utf8');
   const enabled = async () => parse(await read('.comet/config.yaml')).ambient_resume;
+  const claudeInstructions = async () =>
+    parse(await read('.comet/config.yaml')).claude_instructions;
+  const resumeBlocks = async (name: string) =>
+    (await read(name)).match(/<comet-ambient-resume>/g)?.length ?? 0;
   const run = (...args: string[]) => {
     const result = spawnSync(process.execPath, [path.resolve('bin/comet.js'), ...args, '--json'], {
       cwd: root,
@@ -114,5 +118,37 @@ describe('Ambient Resume CLI', () => {
     expect(installed).toContain('resume.projectRoot');
     expect(update().projectInstructions.updated).toBe(0);
     expect(await read('AGENTS.md')).toBe(installed);
+  }, 60_000);
+
+  it('keeps Claude Code instructions in AGENTS.md only and remembers the choice', async () => {
+    init('--ambient-resume', 'on', '--claude-instructions', 'agents_md');
+    await expect(read('CLAUDE.md')).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await resumeBlocks('AGENTS.md')).toBe(1);
+    expect(await read('AGENTS.md')).toContain(teamRules);
+    expect(await claudeInstructions()).toBe('agents_md');
+
+    update('--scope', 'project', '--yes', '--language', 'zh');
+    await expect(read('CLAUDE.md')).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await resumeBlocks('AGENTS.md')).toBe(1);
+    expect(await claudeInstructions()).toBe('agents_md');
+    expect(await enabled()).toBe(true);
+
+    expect(update('--claude-instructions', 'claude_md').projectInstructions.updated).toBe(1);
+    expect(await resumeBlocks('CLAUDE.md')).toBe(1);
+    expect(await claudeInstructions()).toBe('claude_md');
+  }, 60_000);
+
+  it('moves an existing project to AGENTS.md only on update', async () => {
+    init('--ambient-resume', 'on');
+    expect(await resumeBlocks('CLAUDE.md')).toBe(1);
+
+    expect(update('--claude-instructions', 'agents_md').projectInstructions.updated).toBe(1);
+    await expect(read('CLAUDE.md')).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await resumeBlocks('AGENTS.md')).toBe(1);
+
+    await fs.writeFile(path.join(root, 'CLAUDE.md'), teamRules);
+    expect(update().projectInstructions.updated).toBe(0);
+    expect(await read('CLAUDE.md')).toBe(teamRules);
+    expect(await claudeInstructions()).toBe('agents_md');
   }, 60_000);
 });

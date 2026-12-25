@@ -235,6 +235,68 @@ describe('Comet project instructions', () => {
     );
   });
 
+  it('keeps Claude Code instructions in AGENTS.md only without creating CLAUDE.md', async () => {
+    const result = await syncCometProjectInstructions(tmpDir, 'en', true, ['claude'], 'agents_md');
+
+    expect(result.changed).toBe(1);
+    await expect(fs.readFile(path.join(tmpDir, 'AGENTS.md'), 'utf8')).resolves.toContain(
+      '<comet-ambient-resume>',
+    );
+    await expect(fs.access(path.join(tmpDir, 'CLAUDE.md'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+    expect(
+      (await syncCometProjectInstructions(tmpDir, 'en', true, ['claude'], 'agents_md')).changed,
+    ).toBe(0);
+  });
+
+  it('removes only the managed block from an existing CLAUDE.md for AGENTS.md only', async () => {
+    const claude = path.join(tmpDir, 'CLAUDE.md');
+    await fs.writeFile(claude, '# Claude rules\n\nKeep Claude rules.\n', 'utf8');
+    await installCometProjectInstructions(tmpDir, 'en');
+
+    const result = await syncCometProjectInstructions(tmpDir, 'en', true, ['claude'], 'agents_md');
+
+    expect(result.changed).toBe(1);
+    await expect(fs.readFile(claude, 'utf8')).resolves.toBe(
+      '# Claude rules\n\nKeep Claude rules.\n',
+    );
+    const agents = await fs.readFile(path.join(tmpDir, 'AGENTS.md'), 'utf8');
+    expect(agents.match(/<comet-ambient-resume>/gu)).toHaveLength(1);
+  });
+
+  it('deletes a CLAUDE.md that held only the managed block for AGENTS.md only', async () => {
+    await installCometProjectInstructions(tmpDir, 'zh');
+
+    const result = await syncCometProjectInstructions(tmpDir, 'zh', true, ['claude'], 'agents_md');
+
+    expect(result.changed).toBe(1);
+    await expect(fs.access(path.join(tmpDir, 'CLAUDE.md'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+    await expect(fs.readFile(path.join(tmpDir, 'AGENTS.md'), 'utf8')).resolves.toContain(
+      '<comet-ambient-resume>',
+    );
+  });
+
+  it('keeps one block in an aliased instruction file for AGENTS.md only', async () => {
+    await fs.writeFile(path.join(tmpDir, 'AGENTS.md'), '# Shared rules\n', 'utf8');
+    try {
+      await fs.symlink('AGENTS.md', path.join(tmpDir, 'CLAUDE.md'), 'file');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EPERM') return;
+      throw error;
+    }
+
+    const result = await syncCometProjectInstructions(tmpDir, 'en', true, ['claude'], 'agents_md');
+
+    expect(result.changed).toBe(1);
+    expect((await fs.lstat(path.join(tmpDir, 'CLAUDE.md'))).isSymbolicLink()).toBe(true);
+    const content = await fs.readFile(path.join(tmpDir, 'AGENTS.md'), 'utf8');
+    expect(content.startsWith('# Shared rules\n')).toBe(true);
+    expect(content.match(/<comet-ambient-resume>/gu)).toHaveLength(1);
+  });
+
   it('preserves existing user rules and updates only the managed block', async () => {
     const agents = path.join(tmpDir, 'AGENTS.md');
     await fs.writeFile(agents, '# User Rules\n\n必须中文回答。\n', 'utf8');

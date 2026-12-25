@@ -6,6 +6,7 @@ import { spawn } from 'child_process';
 import { select } from '@inquirer/prompts';
 import {
   projectAmbientResume,
+  projectClaudeInstructions,
   selectAmbientResume,
   type AmbientResumeMode,
 } from './ambient-resume-prompt.js';
@@ -83,6 +84,7 @@ import {
   writeWorkflowGlobalConfig,
 } from '../../domains/workflow-contract/global-config.js';
 import type { InitWorkflowSelection } from '../../domains/comet-entry/types.js';
+import type { WorkflowClaudeInstructions } from '../../domains/workflow-contract/types.js';
 import { migrateLegacyClassicSelection } from '../../domains/comet-entry/current-selection.js';
 import type { InstallScope, InstallMode } from '../../platform/install/types.js';
 import {
@@ -104,6 +106,7 @@ const OFFICIAL_REGISTRY = 'https://registry.npmjs.org';
 
 interface UpdateOptions {
   ambientResume?: AmbientResumeMode;
+  claudeInstructions?: WorkflowClaudeInstructions;
   json?: boolean;
   yes?: boolean;
   targetVersion?: string;
@@ -1497,13 +1500,24 @@ async function updateSingleProject(
     projectConfigDocument,
     scopeMode,
   );
+  const projectPlatformIds = targets
+    .filter((target) => target.scope === 'project')
+    .map((target) => target.platform.id);
+  const claudeInstructions = await projectClaudeInstructions(
+    projectTarget ? options : { ...options, yes: true },
+    projectLanguageId,
+    projectConfigDocument,
+    scopeMode,
+    { ambientResume, platformIds: projectPlatformIds },
+  );
   let projectInstructionsUpdated = 0;
   const syncProjectInstructions = async (): Promise<void> => {
     const instructions = await syncCometProjectInstructions(
       projectPath,
       projectLanguageId,
       ambientResume,
-      targets.filter((target) => target.scope === 'project').map((target) => target.platform.id),
+      projectPlatformIds,
+      claudeInstructions,
     );
     projectInstructionsUpdated = instructions.changed;
     if (projectInstructionsUpdated > 0) {
@@ -1521,6 +1535,7 @@ async function updateSingleProject(
       true,
       classicProject,
       ambientResume,
+      claudeInstructions,
     );
     if (nativeProject || classicProject) await ensureCometProjectGitignore(projectPath);
     log(`  ${t(lang, 'configMerged')}`);
@@ -2121,6 +2136,7 @@ async function updateSingleProject(
         true,
         classicProject,
         ambientResume,
+        claudeInstructions,
       );
       if (nativeProject || classicProject) await ensureCometProjectGitignore(configRoot);
     }
@@ -2521,6 +2537,9 @@ export async function updateCommand(
 
   if (options.scope === 'global' && options.ambientResume) {
     throw new Error('--ambient-resume requires a project installation');
+  }
+  if (options.scope === 'global' && options.claudeInstructions) {
+    throw new Error('--claude-instructions requires a project installation');
   }
   const scopeMode = await resolveProjectScopeMode('update', options, registryProjects.length);
   options = resolveSelfUpdateOptions(options);

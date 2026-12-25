@@ -2,6 +2,7 @@ import type { SkillLanguageId } from './languages.js';
 import path from 'path';
 import { promises as fs } from 'fs';
 import { resolveProtectedProjectInstructionPath } from '../workflow-contract/protected-project-path.js';
+import type { WorkflowClaudeInstructions } from '../workflow-contract/types.js';
 import {
   mergeManagedMarkdownBlock,
   removeManagedMarkdownBlock,
@@ -129,10 +130,20 @@ export function renderCometAmbientResumeContent(languageId: SkillLanguageId): st
   ].join('\n');
 }
 
+async function removeClaudeResumeBlock(target: string): Promise<ManagedMarkdownBlockResult> {
+  const result = await removeManagedMarkdownBlock(target, COMET_AMBIENT_RESUME_TAG);
+  // By default Claude Code skips AGENTS.md whenever a CLAUDE.md exists, even an empty one.
+  if (result.action === 'removed' && !(await fs.readFile(target, 'utf8')).trim()) {
+    await fs.rm(target);
+  }
+  return result;
+}
+
 export async function installCometProjectInstructions(
   projectPath: string,
   languageId: SkillLanguageId,
   platformIds: readonly string[] = ['claude'],
+  claudeInstructions: WorkflowClaudeInstructions = 'claude_md',
 ): Promise<ProjectInstructionResult> {
   const content = renderCometAmbientResumeContent(languageId);
   const files = [];
@@ -156,12 +167,15 @@ export async function installCometProjectInstructions(
 
   if (claude) {
     if (normalizeInstructionTarget(agents.target) !== normalizeInstructionTarget(claude.target)) {
-      const result = claudeImportsAgents
-        ? await removeManagedMarkdownBlock(claude.target, COMET_AMBIENT_RESUME_TAG)
-        : await mergeManagedMarkdownBlock(claude.target, {
-            tagName: COMET_AMBIENT_RESUME_TAG,
-            content,
-          });
+      const result =
+        claudeInstructions === 'agents_md'
+          ? await removeClaudeResumeBlock(claude.target)
+          : claudeImportsAgents
+            ? await removeManagedMarkdownBlock(claude.target, COMET_AMBIENT_RESUME_TAG)
+            : await mergeManagedMarkdownBlock(claude.target, {
+                tagName: COMET_AMBIENT_RESUME_TAG,
+                content,
+              });
       files.push({ file: 'CLAUDE.md', result });
     }
   }
@@ -177,13 +191,19 @@ export async function syncCometProjectInstructions(
   languageId: SkillLanguageId,
   ambientResumeEnabled: boolean,
   platformIds: readonly string[] = ['claude'],
+  claudeInstructions: WorkflowClaudeInstructions = 'claude_md',
 ): Promise<{ changed: number }> {
   if (!ambientResumeEnabled) {
     const result = await removeCometProjectInstructions(projectPath);
     return { changed: result.removed };
   }
 
-  const result = await installCometProjectInstructions(projectPath, languageId, platformIds);
+  const result = await installCometProjectInstructions(
+    projectPath,
+    languageId,
+    platformIds,
+    claudeInstructions,
+  );
   return { changed: result.changed };
 }
 

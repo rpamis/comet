@@ -96,6 +96,9 @@ export type TranslationKey =
   | 'ambientResumeOff'
   | 'ambientResumeRemove'
   | 'ambientResumeOn'
+  | 'claudeInstructionsPrompt'
+  | 'claudeInstructionsClaudeMd'
+  | 'claudeInstructionsAgentsMd'
   | 'installModeSymlink'
   | 'symlinkCreated'
   | 'symlinkFailed'
@@ -255,6 +258,11 @@ const TRANSLATIONS: Record<Language, Record<TranslationKey, string>> = {
     ambientResumeOff: 'Off — skip resume instructions and use Comet manually',
     ambientResumeRemove: 'Off — remove existing resume instructions and use Comet manually',
     ambientResumeOn: 'On — automatically find Comet tasks you can resume',
+    claudeInstructionsPrompt: 'Where should Claude Code read the resume instructions?',
+    claudeInstructionsClaudeMd:
+      'AGENTS.md and CLAUDE.md — works with every Claude Code version; creates CLAUDE.md if missing',
+    claudeInstructionsAgentsMd:
+      'AGENTS.md only — needs Claude Code v2.1.277+; never creates CLAUDE.md',
     installModeSymlink: 'Symlink (shared central store, saves space)',
     symlinkCreated: 'symlink created',
     symlinkFailed: 'symlink creation failed',
@@ -417,6 +425,11 @@ const TRANSLATIONS: Record<Language, Record<TranslationKey, string>> = {
     ambientResumeOff: '关闭 — 不添加恢复规则，仍可手动使用 Comet',
     ambientResumeRemove: '关闭 — 移除已有的恢复规则，仍可手动使用 Comet',
     ambientResumeOn: '开启 — 自动识别可恢复的 Comet 任务',
+    claudeInstructionsPrompt: 'Claude Code 从哪个文件读取恢复规则？',
+    claudeInstructionsClaudeMd:
+      'AGENTS.md 和 CLAUDE.md — 适用于所有 Claude Code 版本；缺少时会创建 CLAUDE.md',
+    claudeInstructionsAgentsMd:
+      '仅 AGENTS.md — 需要 Claude Code v2.1.277 及以上；不会创建 CLAUDE.md',
     installModeSymlink: 'Symlink（共享中央存储，节省空间）',
     symlinkCreated: 'Symlink 已创建',
     symlinkFailed: 'Symlink 创建失败',

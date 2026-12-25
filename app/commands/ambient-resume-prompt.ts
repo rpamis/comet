@@ -1,5 +1,8 @@
 import { select } from '@inquirer/prompts';
-import type { ParsedWorkflowProjectConfigDocument } from '../../domains/workflow-contract/types.js';
+import type {
+  ParsedWorkflowProjectConfigDocument,
+  WorkflowClaudeInstructions,
+} from '../../domains/workflow-contract/types.js';
 import { t } from './i18n.js';
 import type { ProjectScopeMode } from './project-scope-selection.js';
 
@@ -42,4 +45,41 @@ export async function selectAmbientResume(
     default: all ? 'keep' : enabled ? 'on' : 'off',
   });
   return mode === 'keep' ? undefined : mode;
+}
+
+type ClaudeInstructionsOptions = AmbientResumeOptions & {
+  claudeInstructions?: WorkflowClaudeInstructions;
+};
+
+/**
+ * Asks only right after the interactive Ambient Resume question. Undefined means no file
+ * choice was saved or made; callers then use claude_md.
+ */
+export async function projectClaudeInstructions(
+  options: ClaudeInstructionsOptions,
+  lang: string,
+  document: ParsedWorkflowProjectConfigDocument | null,
+  scope: ProjectScopeMode | 'init',
+  target: { ambientResume: boolean; platformIds: readonly string[] },
+): Promise<WorkflowClaudeInstructions | undefined> {
+  const configured = document?.claude_instructions;
+  if (options.claudeInstructions) return options.claudeInstructions;
+  if (
+    scope === 'all-projects' ||
+    options.ambientResume ||
+    options.yes ||
+    options.json ||
+    !target.ambientResume ||
+    !target.platformIds.includes('claude')
+  ) {
+    return configured;
+  }
+  return select<WorkflowClaudeInstructions>({
+    message: t(lang, 'claudeInstructionsPrompt'),
+    choices: [
+      { name: t(lang, 'claudeInstructionsClaudeMd'), value: 'claude_md' },
+      { name: t(lang, 'claudeInstructionsAgentsMd'), value: 'agents_md' },
+    ],
+    default: configured ?? 'claude_md',
+  });
 }
