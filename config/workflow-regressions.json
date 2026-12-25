@@ -62265,7 +62265,7 @@
       "sources": ["https://github.com/rpamis/comet/issues/663"],
       "coverageLevel": "public-cli",
       "reproduction": "用 comet init --ambient-resume on 为 Claude Code 写入 AGENTS.md 和 CLAUDE.md 后，master 9462b3d2 的每次 comet update 都会保留或重新写入 CLAUDE.md 中的恢复规则块。按 Claude Code 文档，默认设置下只要存在 CLAUDE.md（即使为空）就不会读取 AGENTS.md。",
-      "expected": "comet update --claude-instructions agents_md 删除只包含受管块的 CLAUDE.md，AGENTS.md 保留一个恢复规则块；含团队规则的 CLAUDE.md 只移除受管块，其余内容逐字保留；之后的 update 不再写入 CLAUDE.md。",
+      "expected": "comet update --claude-instructions agents_md 删除只包含受管块的 CLAUDE.md，AGENTS.md 保留一个恢复规则块；含团队规则的 CLAUDE.md 只移除受管块，其余内容逐字保留；之后的 update 不再写入 CLAUDE.md；以 agents_md 关闭恢复探针时同样删除只剩空白的 CLAUDE.md，别名文件保持不变。",
       "forbidden": "删除或改写 CLAUDE.md 中的用户内容；切换后留下只剩空白的 CLAUDE.md；在 CLAUDE.md 与 AGENTS.md 互为别名时删除共享文件。",
       "rootCause": "恢复规则同步只区分开启和关闭，开启时总是为 Claude Code 维护 CLAUDE.md，无法只从 CLAUDE.md 撤下 Comet 受管块。",
       "tests": [
@@ -62295,6 +62295,34 @@
           "namePattern": "^Comet project instructions keeps one block in an aliased instruction file for AGENTS\\.md only$",
           "requiredNames": [
             "Comet project instructions keeps one block in an aliased instruction file for AGENTS.md only"
+          ]
+        },
+        {
+          "file": "test/app/ambient-resume-cli.test.ts",
+          "namePattern": "^Ambient Resume CLI does not leave an empty CLAUDE\\.md when turning resume off for AGENTS\\.md only$",
+          "requiredNames": [
+            "Ambient Resume CLI does not leave an empty CLAUDE.md when turning resume off for AGENTS.md only"
+          ]
+        },
+        {
+          "file": "test/domains/skill/project-instructions.test.ts",
+          "namePattern": "^Comet project instructions deletes a CLAUDE\\.md left empty when disabling Ambient Resume for AGENTS\\.md only$",
+          "requiredNames": [
+            "Comet project instructions deletes a CLAUDE.md left empty when disabling Ambient Resume for AGENTS.md only"
+          ]
+        },
+        {
+          "file": "test/domains/skill/project-instructions.test.ts",
+          "namePattern": "^Comet project instructions keeps CLAUDE\\.md user content when disabling Ambient Resume for AGENTS\\.md only$",
+          "requiredNames": [
+            "Comet project instructions keeps CLAUDE.md user content when disabling Ambient Resume for AGENTS.md only"
+          ]
+        },
+        {
+          "file": "test/domains/skill/project-instructions.test.ts",
+          "namePattern": "^Comet project instructions keeps an aliased CLAUDE\\.md when disabling Ambient Resume for AGENTS\\.md only$",
+          "requiredNames": [
+            "Comet project instructions keeps an aliased CLAUDE.md when disabling Ambient Resume for AGENTS.md only"
           ]
         }
       ]

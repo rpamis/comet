@@ -151,4 +151,16 @@ describe('Ambient Resume CLI', () => {
     expect(await read('CLAUDE.md')).toBe(teamRules);
     expect(await claudeInstructions()).toBe('agents_md');
   }, 60_000);
+
+  it('does not leave an empty CLAUDE.md when turning resume off for AGENTS.md only', async () => {
+    init('--ambient-resume', 'on');
+    expect(await resumeBlocks('CLAUDE.md')).toBe(1);
+
+    const result = update('--ambient-resume', 'off', '--claude-instructions', 'agents_md');
+    expect(result.projectInstructions.updated).toBe(2);
+    await expect(read('CLAUDE.md')).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await read('AGENTS.md')).toBe(teamRules);
+    expect(await enabled()).toBe(false);
+    expect(await claudeInstructions()).toBe('agents_md');
+  }, 60_000);
 });

@@ -194,7 +194,7 @@ export async function syncCometProjectInstructions(
   claudeInstructions: WorkflowClaudeInstructions = 'claude_md',
 ): Promise<{ changed: number }> {
   if (!ambientResumeEnabled) {
-    const result = await removeCometProjectInstructions(projectPath);
+    const result = await removeCometProjectInstructions(projectPath, claudeInstructions);
     return { changed: result.removed };
   }
 
@@ -209,12 +209,23 @@ export async function syncCometProjectInstructions(
 
 export async function removeCometProjectInstructions(
   projectPath: string,
+  claudeInstructions: WorkflowClaudeInstructions = 'claude_md',
 ): Promise<ProjectInstructionRemovalResult> {
   const files = [];
+  const agents = await resolveProtectedProjectInstructionPath(projectPath, 'AGENTS.md');
 
   for (const file of PROJECT_INSTRUCTION_FILES) {
-    const instruction = await resolveProtectedProjectInstructionPath(projectPath, file);
-    const result = await removeManagedMarkdownBlock(instruction.target, COMET_AMBIENT_RESUME_TAG);
+    const instruction =
+      file === 'AGENTS.md'
+        ? agents
+        : await resolveProtectedProjectInstructionPath(projectPath, file);
+    const separateClaude =
+      file === 'CLAUDE.md' &&
+      normalizeInstructionTarget(instruction.target) !== normalizeInstructionTarget(agents.target);
+    const result =
+      separateClaude && claudeInstructions === 'agents_md'
+        ? await removeClaudeResumeBlock(instruction.target)
+        : await removeManagedMarkdownBlock(instruction.target, COMET_AMBIENT_RESUME_TAG);
     files.push({ file, result });
   }
 

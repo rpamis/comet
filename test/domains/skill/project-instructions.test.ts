@@ -412,6 +412,47 @@ describe('Comet project instructions', () => {
     );
   });
 
+  it('deletes a CLAUDE.md left empty when disabling Ambient Resume for AGENTS.md only', async () => {
+    const agents = path.join(tmpDir, 'AGENTS.md');
+    await fs.writeFile(agents, '# User\n\nKeep AGENTS rules.\n', 'utf8');
+    await installCometProjectInstructions(tmpDir, 'en');
+
+    const result = await syncCometProjectInstructions(tmpDir, 'en', false, ['claude'], 'agents_md');
+
+    expect(result.changed).toBe(2);
+    await expect(fs.access(path.join(tmpDir, 'CLAUDE.md'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+    await expect(fs.readFile(agents, 'utf8')).resolves.toBe('# User\n\nKeep AGENTS rules.\n');
+  });
+
+  it('keeps CLAUDE.md user content when disabling Ambient Resume for AGENTS.md only', async () => {
+    const claude = path.join(tmpDir, 'CLAUDE.md');
+    await fs.writeFile(claude, '# User\n\nKeep Claude rules.\n', 'utf8');
+    await installCometProjectInstructions(tmpDir, 'en');
+
+    await syncCometProjectInstructions(tmpDir, 'en', false, ['claude'], 'agents_md');
+
+    await expect(fs.readFile(claude, 'utf8')).resolves.toBe('# User\n\nKeep Claude rules.\n');
+  });
+
+  it('keeps an aliased CLAUDE.md when disabling Ambient Resume for AGENTS.md only', async () => {
+    await fs.writeFile(path.join(tmpDir, 'AGENTS.md'), '', 'utf8');
+    try {
+      await fs.symlink('AGENTS.md', path.join(tmpDir, 'CLAUDE.md'), 'file');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EPERM') return;
+      throw error;
+    }
+    await installCometProjectInstructions(tmpDir, 'en');
+
+    const result = await syncCometProjectInstructions(tmpDir, 'en', false, ['claude'], 'agents_md');
+
+    expect(result.changed).toBe(1);
+    expect((await fs.lstat(path.join(tmpDir, 'CLAUDE.md'))).isSymbolicLink()).toBe(true);
+    await expect(fs.access(path.join(tmpDir, 'AGENTS.md'))).resolves.toBeUndefined();
+  });
+
   it('updates the in-project target without replacing an AGENTS.md alias', async () => {
     await fs.writeFile(path.join(tmpDir, 'CLAUDE.md'), '# User instructions\n', 'utf8');
     try {
