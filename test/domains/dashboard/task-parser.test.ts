@@ -104,4 +104,40 @@ describe('parseTasksMarkdown', () => {
 
     expect(result.incomplete).toEqual(['Implement `/api/dashboard` endpoint (P0)']);
   });
+
+  it('counts three completed child groups under an empty parent as 3 of 3', () => {
+    const md = [
+      '# Parent',
+      '## Group A',
+      '- [x] a',
+      '## Group B',
+      '- [x] b',
+      '## Group C',
+      '- [x] c',
+    ].join('\n');
+    const result = parseTasksMarkdown(md);
+    expect(result.completed).toBe(3);
+    expect(result.total).toBe(3);
+    expect(result.sections).toHaveLength(3);
+    expect(result.sections.every((s) => s.total > 0)).toBe(true);
+  });
+
+  it('returns no sections for heading-only content', () => {
+    const result = parseTasksMarkdown('# Only Heading');
+    expect(result.sections).toEqual([]);
+    expect(result.total).toBe(0);
+  });
+
+  it('keeps child groups and skips empty parents in mixed content', () => {
+    const md = [
+      '# Empty Parent',
+      '## Real Group',
+      '- [x] done',
+      '# Another Empty',
+      '## Second Group',
+      '- [ ] todo',
+    ].join('\n');
+    const result = parseTasksMarkdown(md);
+    expect(result.sections.map((s) => s.title)).toEqual(['Real Group', 'Second Group']);
+  });
 });
