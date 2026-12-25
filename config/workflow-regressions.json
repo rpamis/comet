@@ -62199,6 +62199,70 @@
           ]
         }
       ]
+    },
+    {
+      "id": "issue-659-native-sdk-verify-configured-budget",
+      "behavior": "创建 change 前把 native.max_verify_failures 设为非默认值且之后不改配置时，Native SDK Verify 正常接受验收结果，不误报配置变化；配置在 Run 创建后真的改变时仍然拒绝。",
+      "sources": ["https://github.com/rpamis/comet/issues/659"],
+      "coverageLevel": "runtime",
+      "reproduction": "在临时项目把 native.max_verify_failures 设为 7，通过公开的 comet native new 创建 change，完成 Shape 和 Build 后提交 Verifier 结果。0.6.0 和 master 65756a0a 拒绝该结果并报 Native project configuration changed after Run creation；配置为默认 5 时通过。",
+      "expected": "新 Run 的 input 记录 maxVerifyFailures: 7，Verifier 的 pass 结果被接受并进入 verify.confirm；Run 创建后把配置改为 6 时仍报告配置变化。",
+      "forbidden": "配置未变时拒绝 Verify 结果并报告配置变化；Run 创建后配置真的改变时接受 Verify 结果。",
+      "rootCause": "native-sdk-create.ts 的 startNativeSdkRun() 只把 name、task 和 artifactRootRef 写入 run.input，没有写 maxVerifyFailures；native-sdk-application.ts 的 verifierValidator 把缺失字段回退为默认 5 后与项目配置比较。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-sdk-verify-failure-budget.test.ts",
+          "namePattern": "^Native SDK Verify with a configured native\\.max_verify_failures records the configured budget in a new Run and accepts Verify without reporting drift$",
+          "requiredNames": [
+            "Native SDK Verify with a configured native.max_verify_failures records the configured budget in a new Run and accepts Verify without reporting drift"
+          ]
+        },
+        {
+          "file": "test/domains/comet-native/native-sdk-verify-failure-budget.test.ts",
+          "namePattern": "^Native SDK Verify with a configured native\\.max_verify_failures still rejects Verify when native\\.max_verify_failures changes after Run creation$",
+          "requiredNames": [
+            "Native SDK Verify with a configured native.max_verify_failures still rejects Verify when native.max_verify_failures changes after Run creation"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "issue-659-native-sdk-verify-failure-budget",
+      "behavior": "Native SDK Verify 按创建 change 时配置的 native.max_verify_failures 计算失败预算，而不是固定使用默认值 5。",
+      "sources": ["https://github.com/rpamis/comet/issues/659"],
+      "coverageLevel": "runtime",
+      "reproduction": "在临时项目把 native.max_verify_failures 设为 2，通过 comet native new 创建 change 并连续提交两次失败的 Verifier 结果。旧代码第一次就以配置变化拒绝；即使接受，applyNativeVerifierEnvelope 也使用回退的默认预算 5。",
+      "expected": "第一次失败返回 Build，第二次失败后 Run 停在 Verify，status 为 await-user，stop_reason 为 budget，并等待 verify.stop。",
+      "forbidden": "配置为 2 时 Verify 结果被拒绝；第二次失败后仍返回 Build 或按默认 5 继续循环。",
+      "rootCause": "verifierResultState 读取 run.input.maxVerifyFailures，缺失时回退为默认 5；startNativeSdkRun() 从未写入该字段。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-sdk-verify-failure-budget.test.ts",
+          "namePattern": "^Native SDK Verify with a configured native\\.max_verify_failures stops Verify at the configured failure budget instead of the default$",
+          "requiredNames": [
+            "Native SDK Verify with a configured native.max_verify_failures stops Verify at the configured failure budget instead of the default"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "issue-659-native-sdk-unrecorded-budget-recovery",
+      "behavior": "0.6.0 创建的、run.input 没有 maxVerifyFailures 的 Native SDK Run 在项目配置为非默认值时，Verify 给出可执行的恢复方法，按方法操作后可以继续验收。",
+      "sources": ["https://github.com/rpamis/comet/issues/659"],
+      "coverageLevel": "runtime",
+      "reproduction": "按 0.6.0 的方式启动 input 只有 name 和 artifactRootRef 的 Native SDK Run，项目配置 native.max_verify_failures: 7，完成 Shape 和 Build 后提交 Verifier 结果。旧代码只报 Native project configuration changed after Run creation，没有说明原因和恢复方法。",
+      "expected": "拒绝原因说明该 Run 没有记录 native.max_verify_failures、使用默认 5，并提示在该 change 通过 Verify 前把配置改回 5 或新建 change；把配置改回 5 后，同一 Verifier 领取上的 pass 结果被接受并进入 verify.confirm。",
+      "forbidden": "旧 Run 只得到无法操作的配置变化提示；旧 Run 静默改用当前配置的预算；按提示恢复后仍无法提交 Verify 结果。",
+      "rootCause": "旧 Run 的失败预算已固定为默认 5，而 Transition Handler 无法读取项目配置，因此只能由 verifierValidator 识别缺失字段并给出恢复方法。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-sdk-verify-failure-budget.test.ts",
+          "namePattern": "^Native SDK Verify with a configured native\\.max_verify_failures tells a Run created without a recorded budget how to continue Verify$",
+          "requiredNames": [
+            "Native SDK Verify with a configured native.max_verify_failures tells a Run created without a recorded budget how to continue Verify"
+          ]
+        }
+      ]
     }
   ],
   "historicalTestMigrations": [
