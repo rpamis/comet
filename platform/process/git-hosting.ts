@@ -196,6 +196,8 @@ function normalize(
     throw new Error('Hosting response request identity mismatch');
   let headRefName: string, baseRefName: string, headRefOid: string;
   if (gitlab) {
+    if (!Number.isSafeInteger(r.source_project_id) || !Number.isSafeInteger(r.target_project_id))
+      throw new Error('Missing GitLab repository evidence');
     if (r.source_project_id !== projectId || r.target_project_id !== projectId) return null;
     headRefName = string(r.source_branch);
     baseRefName = string(r.target_branch);
@@ -204,8 +206,8 @@ function normalize(
     const head = record(r.head),
       base = record(r.base);
     if (
-      String(record(head.repo).full_name).toLowerCase() !== repo.path.toLowerCase() ||
-      String(record(base.repo).full_name).toLowerCase() !== repo.path.toLowerCase()
+      string(record(head.repo).full_name).toLowerCase() !== repo.path.toLowerCase() ||
+      string(record(base.repo).full_name).toLowerCase() !== repo.path.toLowerCase()
     )
       return null;
     headRefName = string(head.ref);
@@ -240,12 +242,59 @@ function projectId(cwd: string, repo: HostingRepository, run: Command) {
     throw new Error('GitLab project identity mismatch');
   return project.id;
 }
+const GITHUB_REQUEST_FIELDS =
+  'number,url,baseRefName,headRefName,headRefOid,state,isCrossRepository';
+
+function githubRequest(value: unknown, repo: HostingRepository): HostingRequest | null {
+  const r = record(value);
+  if (r.isCrossRepository === true) return null;
+  if (r.isCrossRepository !== false) throw new Error('Missing GitHub cross-repository evidence');
+  const number = r.number;
+  const url = string(r.url);
+  const headRefOid = string(r.headRefOid);
+  if (
+    typeof number !== 'number' ||
+    hostingRequestNumber(url, repo) !== number ||
+    !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(headRefOid) ||
+    (r.state !== 'OPEN' && r.state !== 'MERGED' && r.state !== 'CLOSED')
+  )
+    throw new Error('Invalid GitHub request identity or state');
+  return {
+    number,
+    url,
+    isCrossRepository: false,
+    baseRefName: string(r.baseRefName),
+    headRefName: string(r.headRefName),
+    headRefOid,
+    state: r.state,
+  };
+}
+
+function githubRead(cwd: string, repo: HostingRepository, args: string[], run: Command) {
+  try {
+    return JSON.parse(
+      run(
+        'gh',
+        ['pr', ...args, '--repo', repo.host + '/' + repo.path, '--json', GITHUB_REQUEST_FIELDS],
+        { cwd, timeoutMs: 30_000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } },
+      ),
+    );
+  } catch {
+    throw new Error('github request verification unavailable');
+  }
+}
+
 export function readHostingRequest(
   cwd: string,
   repo: HostingRepository,
   number: number,
   run: Command = runExternalCommand,
 ): HostingRequest | null {
+  if (repo.provider === 'github') {
+    const result = githubRequest(githubRead(cwd, repo, ['view', String(number)], run), repo);
+    if (result && result.number !== number) throw new Error('Hosting request number mismatch');
+    return result;
+  }
   const result = normalize(
     json(cwd, repo, `${requestPath(repo)}/${number}`, run),
     repo,
@@ -261,6 +310,36 @@ export function findHostingRequests(
   base?: string,
   run: Command = runExternalCommand,
 ): HostingRequest[] {
+  if (repo.provider === 'github') {
+    const rows = githubRead(
+      cwd,
+      repo,
+      [
+        'list',
+        '--state',
+        'all',
+        '--head',
+        head,
+        ...(base ? ['--base', base] : []),
+        '--limit',
+        '1000',
+      ],
+      run,
+    );
+    if (!Array.isArray(rows) || rows.length >= 1000)
+      throw new Error('Incomplete hosting discovery');
+    const matches: HostingRequest[] = [];
+    const seen = new Set<number>();
+    for (const row of rows) {
+      const request = githubRequest(row, repo);
+      if (!request || request.headRefName !== head || (base && request.baseRefName !== base))
+        continue;
+      if (seen.has(request.number)) throw new Error('Incomplete hosting discovery');
+      seen.add(request.number);
+      matches.push(request);
+    }
+    return matches;
+  }
   const id = projectId(cwd, repo, run);
   const matches: HostingRequest[] = [];
   const seen = new Set<number>();

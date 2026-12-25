@@ -179,6 +179,7 @@ function parseRepositoryCommandOutput(source: string): RepositoryCommandProvider
 
 export function nativeHosting(options: {
   projectRoot: string;
+  configRoot?: string;
   remote?: string;
   hostingIdentity?: string;
 }): HostingRepository {
@@ -192,26 +193,30 @@ export function nativeHosting(options: {
     timeoutMs: GH_TIMEOUT_MS,
   }).trim();
   if (push !== value) throw new Error('Git delivery remote fetch and push destinations differ');
-  const repository = hostingRepository(value, gitProviderSetting(options.projectRoot));
+  const repository = hostingRepository(
+    value,
+    gitProviderSetting(options.configRoot ?? options.projectRoot),
+  );
   if (!repository) throw new Error('Unsupported or unknown Git hosting provider');
   if (options.hostingIdentity && options.hostingIdentity !== nativeHostingIdentity(repository))
     throw new Error('Approved Native Git hosting remote identity changed');
   return repository;
 }
 
-function nativeHostingIdentity(repo: HostingRepository): string {
+export function nativeHostingIdentity(repo: HostingRepository): string {
   return `${repo.provider}:${repo.host}/${repo.path}`;
 }
 export function assertNativePullRequestRemote(
   projectRoot: string,
   remote: string,
   hostingIdentity?: string,
+  configRoot?: string,
 ): void {
   if (!hostingIdentity)
     throw new Error(
       'Native pull request requires a recorded Git hosting identity and renewed authorization',
     );
-  nativeHosting({ projectRoot, remote, hostingIdentity });
+  nativeHosting({ projectRoot, remote, hostingIdentity, configRoot });
 }
 export function assertNativePullRequestHostingAvailable(
   projectRoot: string,
@@ -248,6 +253,8 @@ function nativeRequest(
 
 export function observeNativePullRequest(options: {
   projectRoot: string;
+  configRoot?: string;
+  hostingIdentity?: string;
   remote?: string;
   baseBranch: string;
   headBranch: string;
@@ -292,6 +299,8 @@ export function observeNativePullRequest(options: {
 
 function verifyNativePullRequest(options: {
   projectRoot: string;
+  configRoot?: string;
+  hostingIdentity?: string;
   remote?: string;
   pullRequest: ProviderPullRequestRecord | NativePullRequestRecord;
   baseBranch: string;
@@ -526,6 +535,7 @@ function createWithRepositoryCommand(options: {
 
 export function finishNativePullRequest(options: {
   projectRoot: string;
+  configRoot?: string;
   changeName: string;
   transactionId: string;
   remote: string;
@@ -600,12 +610,18 @@ export function finishNativePullRequest(options: {
 /** Recovery from a recorded push is read-only. Never push again to recover an uncertain PR. */
 export function assertNativePriorPush(options: {
   projectRoot: string;
+  configRoot?: string;
   remote: string;
   hostingIdentity: string;
   headBranch: string;
   headSha: string;
 }): void {
-  assertNativePullRequestRemote(options.projectRoot, options.remote, options.hostingIdentity);
+  assertNativePullRequestRemote(
+    options.projectRoot,
+    options.remote,
+    options.hostingIdentity,
+    options.configRoot,
+  );
   const ref = `refs/heads/${options.headBranch}`;
   const output = runExternalCommand(
     'git',

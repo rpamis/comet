@@ -5555,9 +5555,21 @@ async function expectSupervisorDeliveryChoices(root: string, branch: string, nam
   expect(git('rev-parse', 'delivery-target')).toBe(before);
   git('remote', 'add', 'review', 'https://example.invalid/fixture.git');
   const withRemote = JSON.parse(cli('status', '--json')).data.continuation.gitDelivery;
-  expect(
-    withRemote.options.filter((option: { available: boolean }) => option.available),
-  ).toHaveLength(4);
+  expect(withRemote.options).toContainEqual(
+    expect.objectContaining({ action: 'push', available: true }),
+  );
+  expect(withRemote.options).toContainEqual(
+    expect.objectContaining({ action: 'pull-request', available: false }),
+  );
+  expect(withRemote.hostingRemotes).toEqual([]);
+  git('remote', 'set-url', 'review', 'https://gitlab.com/group/fixture.git');
+  const withHosting = JSON.parse(cli('status', '--json')).data.continuation.gitDelivery;
+  expect(withHosting.options).toContainEqual(
+    expect.objectContaining({ action: 'pull-request', available: true }),
+  );
+  expect(withHosting.hostingRemotes).toMatchObject([
+    { remote: 'review', provider: 'gitlab', host: 'gitlab.com', repository: 'group/fixture' },
+  ]);
   git('add', '-A');
   git('commit', '-m', 'Archive the fixture change');
   const linked = path.join(path.dirname(root), path.basename(root) + '-delivery');

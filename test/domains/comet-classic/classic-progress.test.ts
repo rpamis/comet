@@ -1080,6 +1080,40 @@ describe('Classic structured progress', () => {
     }
   });
 
+  it('rejects Classic Compat provider drift for the same self-hosted remote', async () => {
+    git('remote', 'set-url', 'origin', 'https://git.company.example/example/project.git');
+    await mkdir(path.join(root, '.comet'), { recursive: true });
+    await writeFile(path.join(root, '.comet/config.yaml'), 'git:\n  provider: gitlab\n');
+    await writeClassicDelivery(
+      root,
+      change,
+      {
+        action: 'pr',
+        targetBranch: 'main',
+        baseBranch: 'develop',
+        remote: 'origin',
+      },
+      state,
+    );
+    const previous = await readClassicDelivery(root, change);
+    expect(previous.delivery).not.toBeNull();
+    await writeFile(path.join(root, '.comet/config.yaml'), 'git:\n  provider: github\n');
+    await expect(
+      writeClassicDelivery(
+        root,
+        change,
+        {
+          action: 'pr',
+          targetBranch: 'main',
+          baseBranch: 'develop',
+          remote: 'origin',
+          prUrl: 'https://git.company.example/example/project/pull/17',
+        },
+        state,
+      ),
+    ).rejects.toThrow(/hosting|provider|authorization/i);
+  });
+
   it('rejects paths outside the project and linked progress directories', async () => {
     await expect(
       writeClassicCheckpoint(root, path.join(root, '..', 'outside'), input(), tasks),

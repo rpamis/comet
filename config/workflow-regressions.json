@@ -62305,6 +62305,47 @@
             "skills-zh SDK flow handoffs presents the hosting provider before delivery and carries the approved merge base",
             "skills SDK flow handoffs presents the hosting provider before delivery and carries the approved merge base"
           ]
+        },
+        {
+          "file": "test/domains/comet-classic/classic-sdk-application.test.ts",
+          "namePattern": "^Classic workflow application through the public Runtime SDK rejects a Classic SDK remote or hosting provider changed before user approval$",
+          "requiredNames": [
+            "Classic workflow application through the public Runtime SDK rejects a Classic SDK remote or hosting provider changed before user approval"
+          ]
+        },
+        {
+          "file": "test/domains/comet-classic/classic-progress.test.ts",
+          "namePattern": "^Classic structured progress rejects Classic Compat provider drift for the same self-hosted remote$",
+          "requiredNames": [
+            "Classic structured progress rejects Classic Compat provider drift for the same self-hosted remote"
+          ]
+        },
+        {
+          "file": "test/domains/comet-native/native-archive-command-recovery.test.ts",
+          "namePattern": "^Native Archive workspace finish recovery command requires a fresh hosting destination before a new Native Compat pull-request Archive$",
+          "requiredNames": [
+            "Native Archive workspace finish recovery command requires a fresh hosting destination before a new Native Compat pull-request Archive"
+          ]
+        },
+        {
+          "file": "test/app/workflow-git-delivery.test.ts",
+          "namePattern": "^(SDK Git delivery public command routes comet workflow git-delivery through the installed CLI namespace|SDK Git delivery public command verifies existing github SDK delivery using its actual hosting API|SDK Git delivery public command verifies existing gitcode SDK delivery using its actual hosting API|SDK Git delivery public command resolves the owning project provider and blocks changed targets without remote calls|SDK Git delivery public command finds and independently verifies existing GitLab MR, including merged, without writes|SDK Git delivery public command pushes the exact approved SDK commit once and rejects target or source drift|SDK Git delivery public command creates only an explicitly approved missing MR for the exact pushed head, then reuses it)$",
+          "requiredNames": [
+            "SDK Git delivery public command routes comet workflow git-delivery through the installed CLI namespace",
+            "SDK Git delivery public command verifies existing github SDK delivery using its actual hosting API",
+            "SDK Git delivery public command verifies existing gitcode SDK delivery using its actual hosting API",
+            "SDK Git delivery public command resolves the owning project provider and blocks changed targets without remote calls",
+            "SDK Git delivery public command finds and independently verifies existing GitLab MR, including merged, without writes",
+            "SDK Git delivery public command pushes the exact approved SDK commit once and rejects target or source drift",
+            "SDK Git delivery public command creates only an explicitly approved missing MR for the exact pushed head, then reuses it"
+          ]
+        },
+        {
+          "file": "test/domains/comet-native/native-sdk-application.test.ts",
+          "namePattern": "^Native SDK Workflow Application handles parent repair, delivery, and cleanup after Supervisor DAG restart \\(post-archive-delivery\\)$",
+          "requiredNames": [
+            "Native SDK Workflow Application handles parent repair, delivery, and cleanup after Supervisor DAG restart (post-archive-delivery)"
+          ]
         }
       ],
       "additionalAcceptance": [

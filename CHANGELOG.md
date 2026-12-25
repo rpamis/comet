@@ -6,7 +6,7 @@ All notable changes to @rpamis/comet will be documented in this file.
 
 ### Added
 
-- **Git hosting**: Support GitHub, GitLab and GitCode PR / MR delivery in Classic and Native, including existing repository-owned creation commands, independent repository, branch, commit and request verification, and a project-level hosting provider selector in Dashboard settings ([#654](https://github.com/rpamis/comet/issues/654)).
+- **Git hosting**: Support GitHub, GitLab and GitCode PR / MR delivery in Classic and Native, including existing repository-owned creation commands, independent repository, branch, commit and request verification, approval-bound delivery destinations and safe recovery, the shared SDK Git delivery command, and a project-level hosting provider selector in Dashboard settings ([#654](https://github.com/rpamis/comet/issues/654)).
 
 ### Fixed
 

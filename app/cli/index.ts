@@ -4,6 +4,7 @@ import { COMET_TAGLINE } from './comet-banner.js';
 import { registerRuntimeCommand, reportRuntimeCliFailure } from './runtime-command.js';
 import { commandUsageForError, configureCommandUsageErrors } from './command-usage.js';
 import { registerWorkflowRecords } from '../commands/workflow-records.js';
+import { registerWorkflowGitDelivery } from '../commands/workflow-git-delivery.js';
 
 // Command handlers are imported lazily inside each `.action()` so that running
 // `comet status` does not load the dashboard/eval/creator/bundle modules (and
@@ -163,6 +164,7 @@ const workflow = program
 
 if (requestedArgs.includes('workflow')) {
   registerWorkflowRecords(workflow);
+  registerWorkflowGitDelivery(workflow);
   workflow
     .command('workspace [path]')
     .description(

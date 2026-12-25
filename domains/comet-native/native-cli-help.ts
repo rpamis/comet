@@ -279,6 +279,7 @@ const HELP: Readonly<Record<string, NativeHelpEntry>> = Object.freeze({
       '--dry-run          Run the complete read-only Archive and workspace-finish readiness check; it persists only an explicit --finish choice.',
       '--finish <action>  Persist merge, push, pull-request, or keep for an isolated workspace.',
       '--expected-state-version <n>  Preserve this continuation-issued guard when confirming a new finish choice; stale choices are rejected before it is recorded.',
+      '--expected-hosting <identity>  Compat pull-request only: use the exact Git hosting destination from a fresh Archive dry-run after user approval. Existing recovery journals retain their own identity.',
       '--commit-message <text>  For compat changes, set the archive commit message; Unicode and multiline text are supported. Git hooks still run.',
       '--merge-message <text>   For compat changes, set the local merge commit message; requires merge finish. Omit it to use Git defaults.',
       '--serial-first <current-change>  During execution only, confirm that this change archives before detected capability peers; the value must equal <change-name>.',

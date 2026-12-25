@@ -14,6 +14,7 @@ import { classicGuardCommand } from '../../../domains/comet-classic/classic-guar
 import { resolveClassicDesignContext } from '../../../domains/comet-classic/classic-handoff.js';
 import { resolveClassicChangeRuntimeOwner } from '../../../domains/comet-classic/classic-runtime-ownership.js';
 import { resolveClassicLocalTarget } from '../../../domains/comet-classic/classic-runtime-paths.js';
+import { bindClassicSdkArchiveSummary } from '../../../domains/comet-classic/classic-sdk-remote.js';
 import { classicOpenEvidenceReceipt } from '../../../domains/comet-classic/classic-sdk-application.js';
 import {
   captureClassicArchiveInputs,
@@ -642,7 +643,11 @@ async function reachFullArchiveExecuteAction(
       targetBranch: 'sdk-build',
       ...(options.deliveryAction && options.deliveryAction !== 'local' ? { remote: 'origin' } : {}),
       ...(options.prBaseBranch ? { prBaseBranch: options.prBaseBranch } : {}),
-      summary: 'Archive example change',
+      summary: bindClassicSdkArchiveSummary(
+        projectRoot,
+        'Archive example change',
+        options.deliveryAction && options.deliveryAction !== 'local' ? 'origin' : undefined,
+      ),
     },
     `${runId}-prepared`,
   );
@@ -2423,6 +2428,89 @@ describe('Classic workflow application through the public Runtime SDK', () => {
     expect(
       (await classicStateCommand(['get', 'example', 'archive_confirmation'], options)).stdout,
     ).toBe('confirmed\n');
+  });
+
+  it('rejects a Classic SDK remote or hosting provider changed before user approval', async () => {
+    const { run, projectRoot } = await reachFullArchivePrepareAction('example', {
+      fileStore: true,
+    });
+    await registerSdkChangeOwner(projectRoot, {
+      schema: 'comet.change-owner.v1',
+      workflow: 'classic',
+      change: 'example',
+      format: 'sdk',
+      application: 'classic-full',
+      runId: run.runId,
+    });
+    execFileSync(
+      'git',
+      ['remote', 'add', 'origin', 'https://git.company.example/group/project.git'],
+      { cwd: projectRoot },
+    );
+    const configFile = path.join(projectRoot, '.comet/config.yaml');
+    const originalConfig = await fs.readFile(configFile, 'utf8');
+    const configure = (provider: string) =>
+      fs.writeFile(configFile, originalConfig + `\ngit:\n  provider: ${provider}\n`);
+    await configure('gitlab');
+    const options = { json: true, invocationCwd: projectRoot, projectRoot };
+    const proposal = await classicStateCommand(
+      [
+        'propose-archive',
+        'example',
+        '--summary',
+        'Archive',
+        '--remote',
+        'origin',
+        '--pr-base',
+        'main',
+      ],
+      options,
+    );
+    expect(proposal.exitCode, proposal.stderr).toBe(0);
+    const hash = (proposal.data as { wait: { proposalHash: string } }).wait.proposalHash;
+    execFileSync(
+      'git',
+      ['remote', 'set-url', 'origin', 'https://git.company.example/other/project.git'],
+      { cwd: projectRoot },
+    );
+    const decide = () =>
+      classicStateCommand(
+        ['decide-archive', 'example', '--proposal-hash', hash, '--choice', 'pr'],
+        options,
+      );
+    expect((await decide()).exitCode).not.toBe(0);
+    execFileSync(
+      'git',
+      ['remote', 'set-url', 'origin', 'https://git.company.example/group/project.git'],
+      { cwd: projectRoot },
+    );
+    await configure('github');
+    expect((await decide()).exitCode).not.toBe(0);
+    expect(
+      (await classicStateCommand(['get', 'example', 'archive_confirmation'], options)).stdout,
+    ).toBe('pending\n');
+    await configure('gitlab');
+    expect((await decide()).exitCode).toBe(0);
+    const inspected = await inspectClassicSdkRun(projectRoot, 'example');
+    await configure('github');
+    await expect(
+      classicDomain.executeClassicSdkArchivePreflight(inspected.runtime, {
+        runId: inspected.run.runId,
+        projectRoot,
+      }),
+    ).rejects.toThrow(/hosting provider changed/);
+    expect((await inspected.runtime.inspect(inspected.run.runId)).actions.at(-1)?.status).toBe(
+      'pending',
+    );
+    await configure('gitlab');
+    const preflighted = await classicDomain.executeClassicSdkArchivePreflight(inspected.runtime, {
+      runId: inspected.run.runId,
+      projectRoot,
+    });
+    expect(preflighted.actions.at(-1)).toMatchObject({
+      stepId: 'full.archive.execute',
+      status: 'pending',
+    });
   });
 
   it.each(['source-change', 'late-git-init'] as const)(

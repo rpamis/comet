@@ -20,7 +20,7 @@ import {
 } from './classic-sdk-application.js';
 import { classicArchiveDocumentOutputs } from './classic-sdk-archive-documents.js';
 import { classicSdkRunMatchesProfile } from './classic-sdk-profile.js';
-import { classicSdkRemoteIdentity } from './classic-sdk-remote.js';
+import { assertClassicSdkArchiveBinding } from './classic-sdk-remote.js';
 import type { ClassicState } from './classic-state.js';
 interface ClassicSdkArchivePreflightInput {
   runId: string;
@@ -32,6 +32,7 @@ interface ClassicSdkArchiveApproval {
   remote?: string;
   prBaseBranch?: string;
   deliveryPaths?: string[];
+  summary?: unknown;
 }
 function archiveApproval(run: WorkflowRun): ClassicSdkArchiveApproval {
   const profile = (run.state as ClassicState | undefined)?.workflow;
@@ -56,6 +57,7 @@ function archiveApproval(run: WorkflowRun): ClassicSdkArchiveApproval {
         remote?: unknown;
         prBaseBranch?: unknown;
         deliveryPaths?: string[];
+        summary?: unknown;
       }
     | undefined;
   if (
@@ -73,6 +75,7 @@ function archiveApproval(run: WorkflowRun): ClassicSdkArchiveApproval {
   return {
     action: wait.decision.choice as 'local' | 'push' | 'pr',
     targetBranch: proposed.targetBranch,
+    summary: proposed.summary,
     ...(typeof proposed.remote === 'string' ? { remote: proposed.remote } : {}),
     ...(typeof proposed.prBaseBranch === 'string' ? { prBaseBranch: proposed.prBaseBranch } : {}),
     ...(proposed.deliveryPaths ? { deliveryPaths: proposed.deliveryPaths } : {}),
@@ -99,6 +102,22 @@ export async function assertClassicSdkArchiveReady(
       throw new Error('Classic SDK Run is not ready to Archive');
     }
     const approved = archiveApproval(run);
+    if (approved.action !== 'local') {
+      try {
+        assertClassicSdkArchiveBinding(
+          projectRoot,
+          approved.remote!,
+          approved.summary,
+          approved.action,
+        );
+      } catch (error) {
+        const name = (run.input as { change: string }).change;
+        throw new Error(
+          `${(error as Error).message}\nRevalidate before delivery: comet state reopen-verification ${name} --expected-revision ${run.revision}`,
+          { cause: error },
+        );
+      }
+    }
     await assertVerifiedClassicIntegration(projectRoot, run);
     await assertClassicPresetRequirementsCurrent(
       String(
@@ -219,9 +238,15 @@ export async function runClassicSdkArchivePreflight(
     throw new Error('Current Classic SDK Run has no Archive preflight Action');
   const approved = await assertClassicSdkArchiveReady(run, projectRoot);
   const branch = approved.targetBranch;
-  const remoteIdentity = approved.remote
-    ? classicSdkRemoteIdentity(projectRoot, approved.remote)
-    : undefined;
+  const remoteIdentity =
+    approved.action !== 'local'
+      ? assertClassicSdkArchiveBinding(
+          projectRoot,
+          approved.remote!,
+          approved.summary,
+          approved.action,
+        ).remoteIdentity
+      : undefined;
   const baseCommit = execFileSync('git', ['rev-parse', 'HEAD'], {
     cwd: projectRoot,
     encoding: 'utf8',
@@ -240,7 +265,7 @@ export async function runClassicSdkArchivePreflight(
         run,
         approved.deliveryPaths,
       ),
-      ...(approved.remote ? { remote: approved.remote, remoteIdentity } : {}),
+      ...(approved.action !== 'local' ? { remote: approved.remote!, remoteIdentity } : {}),
       ...(approved.prBaseBranch ? { prBaseBranch: approved.prBaseBranch } : {}),
     },
   };

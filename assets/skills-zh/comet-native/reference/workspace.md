@@ -38,6 +38,12 @@ SDK：执行 continuation 的 Archive 命令，不携带 Compat 的 finish 或 c
 
 Supervisor 的 `gitDelivery` 列出保留、本地合并、推送和推送后创建 PR 的效果及不可用原因。以后继续交付时，先用 `comet native status <change-name> --json` 读取原收据，核对当前 Git 和已有 PR。推送、创建 PR、删除 change 分支分别需要用户明确授权。用户要求合并后删分支时，先用 `git merge-base --is-ancestor` 确认 change 分支最新提交已在目标分支中，再安全删除并核对结果。
 
+SDK 的 PR/MR 交付（普通 change 和 Supervisor 均适用）：使用项目 `git.provider`（默认 auto），不要猜测未知平台或默认 GitHub。先在本地提交与实际 Git 核对后运行：
+
+`comet workflow git-delivery inspect --project-root <Comet项目根> --repository <实际Git仓库根> --remote <名称> --base <目标分支> --head <源分支> --head-sha <准确提交SHA> --json`
+
+该操作仅检查本地，返回 provider、host、repository 和 approvalTarget。向用户展示实际托管平台、仓库、源/目标分支及提交；已有完全匹配的授权直接复用，否则等待明确确认。GitLab/GitCode 使用 MR 术语；无法识别时澄清平台或提供本地/仅推送选择。选定后保留 approvalTarget，后续调用同一命令时替换 inspect 为 push、find、verify 或 create，保留全部目标参数并加 `--expected-target <approvalTarget>`。仅在用户明确授权推送后用 push 加 `--confirmed`，推送同一准确提交且不强推，远端已匹配时不重复推送。find 只读查找并核对已有请求；已知 URL 时用 verify 并加 `--url <URL>`。需要新建时，先确认远端源分支已包含准确 SHA，仅在用户明确授权推送及新建时使用 create 加 `--confirmed --change <change-name>`；该命令不会推送，会先复用已存在的匹配请求。创建结果不确定时只用 find/verify 恢复，不自动再次 create；推送结果不确定时先只读核验远端分支，不重复执行未知的写操作。目标、provider 或提交变化时重新核对、重新确认。只有独立核验成功才报告 PR/MR 交付完成，不改已完成的 SDK Run 收据。
+
 以下收尾选项、workspaceFinishResult 与恢复命令仅用于 Compat。
 
 只有 `continuation` 允许 Archive 时才继续。归档直接使用已接受的验收结果。用户接受结果时已经选择了收尾方式的，沿用该选择，不再次询问。使用 `current` 工作区时，不需要选择收尾方式：展示当前分支和目录，说明不会执行 merge、push 或创建 PR，再按最新 `continuation` 继续。
@@ -52,11 +58,11 @@ Supervisor 的 `gitDelivery` 列出保留、本地合并、推送和推送后创
 | D    | 归档、推送并创建 PR（`pull-request`） | 完成归档并创建归档提交，推送 change 分支，再以目标分支作为基础分支创建 PR           |
 | E    | 暂不归档                              | 不执行归档或工作区收尾，保留当前仍在进行的 change 和工作区，等待稍后继续            |
 
-用户选择 A、B、C 或 D 后，分别按 `keep`、`merge`、`push` 或 `pull-request` 执行 Runtime 返回的完整命令；选择 E 后停止。Archive-ready 时按以下顺序操作：
+用户选择 A、B、C 或 D 后，分别按 `keep`、`merge`、`push` 或 `pull-request` 执行 Runtime 返回的完整命令；选择 E 后停止。D 的确认执行必须携带最新实际 Git 托管身份；先向用户展示实际 remote、源/目标分支、托管主机与仓库（可使用上文 `comet workflow git-delivery inspect`），用户选择 D 后使用 `archive --dry-run --finish pull-request` 获取 `gitDelivery.hostingIdentity`，确认仍为用户所批准的目标，执行返回的带 `--expected-hosting` 的命令。身份变化或旧确认没有身份时重新取得同一实际目标的明确批准。Archive-ready 时按以下顺序操作：
 
 归档前沿用已生效的项目提交规范，准备归档提交说明；选择本地合并时也准备合并说明。格式、语言和正文要求已有明确规范时直接采用，无需再次询问；存在冲突或缺少必须由用户提供的信息时，只询问缺失内容。通过公开的 `--commit-message <text>` 传入归档说明，`--merge-message <text>` 仅用于 merge。中文和多行正文须作为一个完整参数传入。没有项目约定或用户要求时可沿用默认说明，项目 Git Hooks 始终正常执行。
 
-1. 执行最新 continuation。隔离工作区尚未选择 finish 时，等待用户选择后执行对应的 `--confirmed --finish` 完整备选命令，保留状态版本参数；Runtime 一次完成预检和事务内复查。需要预览自定义说明时，执行 `archive --dry-run --finish` 并补入上述消息参数，选择 merge 时同时核对合并说明。除公开消息参数外，保留 Runtime 给出的工作区、确认和串行归档参数，不自行增删。
+1. 执行最新 continuation。隔离工作区尚未选择 finish 时，等待用户选择后执行对应的 `--confirmed --finish` 完整备选命令，保留状态版本参数；PR/MR 使用上面的身份绑定预览，其余选项由 Runtime 一次完成预检和事务内复查。需要预览自定义说明时，执行 `archive --dry-run --finish` 并补入上述消息参数，选择 merge 时同时核对合并说明。除公开消息参数外，保留 Runtime 给出的工作区、确认和串行归档参数，不自行增删。
 2. dry-run 返回 `ready: false` 时，只处理同一响应列出的阻塞。不要先额外运行 `status`、重复 Archive，或手工提交 Native 的状态和 verification 文件。
 3. dry-run 返回 `ready: true` 后，核对 `commitMessages` 与已准备的说明一致，执行它返回的唯一 `archive --confirmed` 命令，完整保留消息内容；不再重跑相同预览或重新拼接说明。
 4. dry-run 或 confirmed 失败时，只按最新结构化 `continuation` 和 `workspaceFinishResult.recoveryArgs` 继续，不从错误文本猜测下一步。
@@ -69,6 +75,6 @@ Supervisor 最终交付后，Runtime 只自动清理没有未提交修改、且�
 
 项目 Git Hook 拒绝提交或合并说明时，卷宗可能已封存而 Git 收尾尚未完成。按项目规范修正尚未完成步骤的说明，在返回的恢复命令中传入对应消息参数；Runtime 复用已完成的归档提交、Spec 发布和合并。已完成提交的说明不能通过恢复改写，也不绕过 Hook 或重新创建 change。
 
-用户或 Agent 已按授权手动完成 Git 收尾时，先运行 `comet native doctor <change-name> --json`，按返回的恢复命令继续。`doctor --repair` 对本地 keep / merge 收尾只在卷宗身份、提交内容和所选收尾条件得到证明后清理记录；push / pull-request 仍通过 Archive 核对远端和平台结果。Doctor 不代替提交、合并或推送。归档目录存在或 portable 状态为 done 不代表工作区交付完成；以公开状态和收尾结果为准。
+用户或 Agent 已按授权手动完成 Git 收尾时，先运行 `comet native doctor <change-name> --json`，按返回的恢复命令继续。`doctor --repair` 对本地 keep / merge 收尾只在卷宗身份、提交内容和所选收尾条件得到证明后清理记录；push / pull-request 仍通过 Archive 核对远端和平台结果。Doctor 不代替提交、合并或推送。若已记录 push、未确认 MR 创建结果，仅只读核对现有请求；确认缺失后，用户明确重新授权才可通过上文共享 Git delivery CLI 创建该已推送 SHA 的请求，再执行原恢复命令，不重复推送。归档目录存在或 portable 状态为 done 不代表工作区交付完成；以公开状态和收尾结果为准。
 
 完成标准：状态为 `done`，用户授权的工作区收尾结果为已完成（`completed`）或已保留（`kept`）；其他结果按 `continuation` 继续。任务结束时，用当前 workflow 和 change 调用 `comet task --complete`。不要运行 `printenv COMET_TASK` 或读取其他未声明的环境变量来猜测任务内容。

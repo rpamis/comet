@@ -69,6 +69,14 @@ describe.each(['skills-zh', 'skills'])('%s SDK flow handoffs', (root) => {
     const compat = await read('comet-archive/reference/compat.md');
     const native = await read('comet-native/reference/workspace.md');
     for (const source of [sdk, compat, native]) expect(source).toContain('git.provider');
+    expect(native.split(root === 'skills-zh' ? '以下收尾选项' : 'The finish options')[0]).toContain(
+      'comet workflow git-delivery inspect',
+    );
+    expect(native).toContain('--expected-target <approvalTarget>');
+    expect(native).toContain('--expected-hosting');
+    expect(sdk).toContain('--workflow classic');
+    expect(sdk).toContain('--expected-target <approvalTarget>');
+    expect(native).toContain('--confirmed --change <change-name>');
     expect(compat).toContain('baseBranch');
     expect(compat).toContain('GitHub');
     expect(compat).toContain('GitLab');

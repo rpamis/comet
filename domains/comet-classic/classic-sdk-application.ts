@@ -81,6 +81,7 @@ import {
   classicSdkPullRequestMatches,
   classicSdkRemoteBranchHead,
   classicSdkRemoteIdentity,
+  assertClassicSdkArchiveBinding,
 } from './classic-sdk-remote.js';
 import { resolveClassicStateFile } from '../workflow-contract/classic-state-file.js';
 import type { ClassicProfile, ClassicState } from './classic-state.js';
@@ -413,6 +414,19 @@ const deliveryOutcomeValidator: RuntimeValidator = {
         ) {
           return { accepted: false, reason: 'Classic delivery remote changed after approval' };
         }
+      }
+      if (approved.deliveryAction === 'push' || approved.deliveryAction === 'pr') {
+        const proposal = outputs?.[`${profile}.archive.prepare`] as
+          { summary?: unknown } | undefined;
+        assertClassicSdkArchiveBinding(
+          root,
+          approved.remote as string,
+          proposal?.summary,
+          approved.deliveryAction,
+          {
+            readOnlyLegacyIdentity: approved.remoteIdentity as string,
+          },
+        );
       }
       const head = execFileSync('git', ['rev-parse', 'HEAD'], {
         cwd: root,
