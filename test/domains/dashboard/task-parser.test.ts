@@ -53,7 +53,7 @@ describe('parseTasksMarkdown', () => {
     ]);
   });
 
-  it('marks sections with no checkboxes as pending', () => {
+  it('skips sections with no checkboxes', () => {
     const md = ['## Scope Review', 'Some narrative.', '', '## Inventory', '- [ ] Listing'].join(
       '\n',
     );
@@ -61,7 +61,6 @@ describe('parseTasksMarkdown', () => {
     const result = parseTasksMarkdown(md);
 
     expect(result.sections).toEqual([
-      { title: 'Scope Review', completed: 0, total: 0, status: 'pending' },
       { title: 'Inventory', completed: 0, total: 1, status: 'pending' },
     ]);
   });
@@ -87,13 +86,12 @@ describe('parseTasksMarkdown', () => {
     });
   });
 
-  it('keeps every heading as a section, including empty parents', () => {
+  it('skips empty parent headings', () => {
     const md = ['# Top', '## Sub A', '- [ ] task one', '## Sub B', '- [x] task two'].join('\n');
 
     const result = parseTasksMarkdown(md);
 
     expect(result.sections).toEqual([
-      { title: 'Top', completed: 0, total: 0, status: 'pending' },
       { title: 'Sub A', completed: 0, total: 1, status: 'pending' },
       { title: 'Sub B', completed: 1, total: 1, status: 'done' },
     ]);
@@ -105,5 +103,41 @@ describe('parseTasksMarkdown', () => {
     const result = parseTasksMarkdown(md);
 
     expect(result.incomplete).toEqual(['Implement `/api/dashboard` endpoint (P0)']);
+  });
+
+  it('counts three completed child groups under an empty parent as 3 of 3', () => {
+    const md = [
+      '# Parent',
+      '## Group A',
+      '- [x] a',
+      '## Group B',
+      '- [x] b',
+      '## Group C',
+      '- [x] c',
+    ].join('\n');
+    const result = parseTasksMarkdown(md);
+    expect(result.completed).toBe(3);
+    expect(result.total).toBe(3);
+    expect(result.sections).toHaveLength(3);
+    expect(result.sections.every((s) => s.total > 0)).toBe(true);
+  });
+
+  it('returns no sections for heading-only content', () => {
+    const result = parseTasksMarkdown('# Only Heading');
+    expect(result.sections).toEqual([]);
+    expect(result.total).toBe(0);
+  });
+
+  it('keeps child groups and skips empty parents in mixed content', () => {
+    const md = [
+      '# Empty Parent',
+      '## Real Group',
+      '- [x] done',
+      '# Another Empty',
+      '## Second Group',
+      '- [ ] todo',
+    ].join('\n');
+    const result = parseTasksMarkdown(md);
+    expect(result.sections.map((s) => s.title)).toEqual(['Real Group', 'Second Group']);
   });
 });

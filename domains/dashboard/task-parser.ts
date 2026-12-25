@@ -7,8 +7,9 @@ import type { TaskSectionSummary, TasksSummary } from './types.js';
  *  - Markdown headings (`#` ~ `######`) become section titles. Tasks without
  *    a preceding heading land in a default section called `Tasks`.
  *  - Checkboxes (`- [x]`, `- [X]`, `- [ ]`) at any indentation count.
+ *  - Headings with no checkboxes are skipped.
  *  - Section status: `done` when completed === total > 0, `active` when
- *    completed > 0 and < total, otherwise `pending` (including total === 0).
+ *    completed > 0 and < total, otherwise `pending`.
  */
 export function parseTasksMarkdown(content: string): TasksSummary {
   if (!content || !content.trim()) {
@@ -37,9 +38,6 @@ export function parseTasksMarkdown(content: string): TasksSummary {
     if (headingMatch) {
       currentTitle = headingMatch[2].trim();
       currentSection = null;
-      // Reserve the heading as an empty section; if checkboxes follow it will
-      // be reused (see ensureCurrentSection), otherwise it stays as a pending
-      // placeholder so the UI can list every section the spec mentioned.
       const placeholder: TaskSectionSummary = {
         title: currentTitle,
         completed: 0,
@@ -68,9 +66,6 @@ export function parseTasksMarkdown(content: string): TasksSummary {
     }
   }
 
-  // Sections introduced by headings but never followed by checkboxes are kept
-  // as pending placeholders so the UI reflects the spec's section list verbatim.
-
   for (const section of sections) {
     if (section.total === 0) {
       section.status = 'pending';
@@ -83,5 +78,10 @@ export function parseTasksMarkdown(content: string): TasksSummary {
     }
   }
 
-  return { completed, total, incomplete, sections };
+  return {
+    completed,
+    total,
+    incomplete,
+    sections: sections.filter((section) => section.total > 0),
+  };
 }
