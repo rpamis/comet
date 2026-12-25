@@ -2,6 +2,12 @@
 
 All notable changes to @rpamis/comet will be documented in this file.
 
+## What's Changed [0.6.2] - 2026-12-25
+
+### Added
+
+- **Ambient Resume for Claude Code through AGENTS.md**: Projects that share one `AGENTS.md` between Claude Code and other agents can keep Comet's resume instructions there only. Choose **AGENTS.md only** after turning on Ambient Resume in interactive `comet init` or `comet update`, or pass `--claude-instructions agents_md`. Comet then never creates `CLAUDE.md`, removes only its own block from an existing one, deletes a `CLAUDE.md` that held nothing but that block, and keeps the choice as `claude_instructions` in `.comet/config.yaml` for later updates. Reading `AGENTS.md` directly needs Claude Code v2.1.277 or later. The default `claude_md` keeps writing both files ([#663](https://github.com/rpamis/comet/issues/663)).
+
 ## What's Changed [0.6.1] - 2026-12-25
 
 ### Fixed

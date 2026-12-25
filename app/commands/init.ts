@@ -2,7 +2,11 @@ import path from 'path';
 import os from 'os';
 import { checkbox, select } from '@inquirer/prompts';
 import { platformSelectPrompt } from './platform-select-prompt.js';
-import { projectAmbientResume, type AmbientResumeMode } from './ambient-resume-prompt.js';
+import {
+  projectAmbientResume,
+  projectClaudeInstructions,
+  type AmbientResumeMode,
+} from './ambient-resume-prompt.js';
 import { workflowSelectPrompt, type WorkflowSelectChoice } from './workflow-select-prompt.js';
 import {
   PLATFORMS,
@@ -76,6 +80,7 @@ import {
   writeWorkflowGlobalConfig,
 } from '../../domains/workflow-contract/global-config.js';
 import type {
+  WorkflowClaudeInstructions,
   WorkflowGlobalConfig,
   WorkflowProjectConfig,
 } from '../../domains/workflow-contract/types.js';
@@ -107,6 +112,7 @@ type InitOptions = {
   customPlatform?: boolean;
   codegraph?: 'init' | 'skip';
   ambientResume?: AmbientResumeMode;
+  claudeInstructions?: WorkflowClaudeInstructions;
 };
 
 function workflowChoiceNames(lang: string): Array<WorkflowSelectChoice<InitWorkflowSelection>> {
@@ -569,6 +575,9 @@ export async function initCommand(
   if (scope === 'global' && options.ambientResume) {
     throw new Error('--ambient-resume requires a project installation');
   }
+  if (scope === 'global' && options.claudeInstructions) {
+    throw new Error('--claude-instructions requires a project installation');
+  }
   const explicitTarget = options.platform
     ? resolvePlatformTarget(options.platform, scope, { allowCustom: options.customPlatform })
     : null;
@@ -705,6 +714,13 @@ export async function initCommand(
   const ambientResume =
     scope === 'project' &&
     (await projectAmbientResume(options, lang, initialProjectConfigDocument));
+  const claudeInstructions =
+    scope === 'project'
+      ? await projectClaudeInstructions(options, lang, initialProjectConfigDocument, 'init', {
+          ambientResume,
+          platformIds: selectedPlatformIds,
+        })
+      : undefined;
   const baseDir = getBaseDir(scope, projectPath);
 
   type PlatformPlan = ComponentPlan & {
@@ -1275,6 +1291,7 @@ export async function initCommand(
         language.id,
         ambientResume,
         selectedPlatformIds,
+        claudeInstructions,
       );
 
       const successfulCometPlatforms = new Set(
@@ -1354,6 +1371,7 @@ export async function initCommand(
           ? {
               ...existing,
               ambient_resume: ambientResume,
+              ...(claudeInstructions ? { claude_instructions: claudeInstructions } : {}),
               ...(existing.native ? { native: { ...existing.native } } : {}),
               ...(existing.classic ? { classic: { ...existing.classic } } : {}),
             }
@@ -1361,6 +1379,7 @@ export async function initCommand(
               schema: 'comet.project.v1',
               default_workflow: workflowDecision.workflow,
               ambient_resume: ambientResume,
+              ...(claudeInstructions ? { claude_instructions: claudeInstructions } : {}),
               change_walkthrough: existingDocument?.change_walkthrough ?? true,
               ...(existingDocument?.classic ? { classic: { ...existingDocument.classic } } : {}),
             };

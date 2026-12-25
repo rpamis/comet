@@ -261,6 +261,7 @@ describe('CLI help text', () => {
     const help = runCli(command, '--help');
     expect(help.status, help.stderr).toBe(0);
     expect(help.stdout).toContain('--ambient-resume <mode>');
+    expect(help.stdout).toContain('--claude-instructions <file>');
     expect(help.stdout).toContain('AGENTS.md');
     expect(help.stdout).toContain('teammates');
   });
