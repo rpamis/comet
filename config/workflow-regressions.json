@@ -62229,9 +62229,7 @@
     {
       "id": "classic-dashboard-empty-task-group",
       "behavior": "Classic Dashboard does not count empty task headings as 0/0 groups.",
-      "sources": [
-        "https://github.com/rpamis/comet/issues/655"
-      ],
+      "sources": ["https://github.com/rpamis/comet/issues/655"],
       "coverageLevel": "unit",
       "reproduction": "Three completed child groups under an empty parent showed 3/4 with an empty Tasks 0/0 row.",
       "rootCause": "Parser returned headings with no checkboxes as sections.",
@@ -62242,7 +62240,7 @@
           "layer": "Dashboard browser",
           "status": "verified",
           "evidence": [
-            "Classic Dashboard on localhost with empty parent and three completed child groups showed 100% progress, 3/3 groups, and no 0/0 row."
+            "Tested locally on commit 264fa21 build v0.6.2, Classic Dashboard change empty-task-group-check with empty parent heading and three completed child groups showed 3/3 groups, full progress bar, and no 0/0 row. Screenshot attached in PR comment."
           ]
         }
       ],
@@ -62253,7 +62251,7 @@
           "requiredNames": [
             "parseTasksMarkdown skips sections with no checkboxes",
             "parseTasksMarkdown skips empty parent headings",
-          "parseTasksMarkdown counts three completed child groups under an empty parent as 3 of 3"
+            "parseTasksMarkdown counts three completed child groups under an empty parent as 3 of 3"
           ]
         }
       ]
