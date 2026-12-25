@@ -62237,13 +62237,23 @@
       "rootCause": "Parser returned headings with no checkboxes as sections.",
       "expected": "Progress is 100%, group count 3/3, empty 0/0 row gone.",
       "forbidden": "Empty headings appear as task groups or increase group count.",
+      "additionalAcceptance": [
+        {
+          "layer": "Dashboard browser",
+          "status": "verified",
+          "evidence": [
+            "Classic Dashboard on localhost with empty parent and three completed child groups showed 100% progress, 3/3 groups, and no 0/0 row."
+          ]
+        }
+      ],
       "tests": [
         {
           "file": "test/domains/dashboard/task-parser.test.ts",
-          "namePattern": "^(parseTasksMarkdown skips sections with no checkboxes|parseTasksMarkdown skips empty parent headings)$",
+          "namePattern": "^(parseTasksMarkdown skips sections with no checkboxes|parseTasksMarkdown skips empty parent headings|parseTasksMarkdown counts three completed child groups under an empty parent as 3 of 3)$",
           "requiredNames": [
             "parseTasksMarkdown skips sections with no checkboxes",
-            "parseTasksMarkdown skips empty parent headings"
+            "parseTasksMarkdown skips empty parent headings",
+          "parseTasksMarkdown counts three completed child groups under an empty parent as 3 of 3"
           ]
         }
       ]
