@@ -62402,6 +62402,13 @@
         },
         {
           "file": "test/domains/skill/project-instructions.test.ts",
+          "namePattern": "^Comet project instructions does not treat distinct instruction files as the same when inode is 0$",
+          "requiredNames": [
+            "Comet project instructions does not treat distinct instruction files as the same when inode is 0"
+          ]
+        },
+        {
+          "file": "test/domains/skill/project-instructions.test.ts",
           "namePattern": "^Comet project instructions removes a stale CLAUDE\\.md block for AGENTS\\.md only without a Claude target$",
           "requiredNames": [
             "Comet project instructions removes a stale CLAUDE.md block for AGENTS.md only without a Claude target"

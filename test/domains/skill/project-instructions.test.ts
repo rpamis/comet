@@ -311,6 +311,37 @@ describe('Comet project instructions', () => {
     }
   });
 
+  it('does not treat distinct instruction files as the same when inode is 0', async () => {
+    const agents = path.join(tmpDir, 'AGENTS.md');
+    const claude = path.join(tmpDir, 'CLAUDE.md');
+    await fs.writeFile(claude, '# Claude rules\n', 'utf8');
+    await installCometProjectInstructions(tmpDir, 'en');
+
+    const stat = fs.stat.bind(fs);
+    const spy = vi.spyOn(fs, 'stat').mockImplementation(async (target, options) => {
+      const info = await stat(target, options as never);
+      if (options && typeof options === 'object' && 'bigint' in options && options.bigint) {
+        return Object.assign(info, { ino: 0n });
+      }
+      return info;
+    });
+    try {
+      const result = await syncCometProjectInstructions(
+        tmpDir,
+        'en',
+        true,
+        ['claude'],
+        'agents_md',
+      );
+
+      expect(result.changed).toBe(1);
+      await expect(fs.readFile(claude, 'utf8')).resolves.toBe('# Claude rules\n');
+      await expect(fs.readFile(agents, 'utf8')).resolves.toContain('<comet-ambient-resume>');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('removes a stale CLAUDE.md block for AGENTS.md only without a Claude target', async () => {
     const claude = path.join(tmpDir, 'CLAUDE.md');
     await fs.writeFile(claude, '# Claude rules\n', 'utf8');

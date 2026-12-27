@@ -139,7 +139,7 @@ async function isSameInstructionFile(left: string, right: string): Promise<boole
       fs.stat(left, { bigint: true }),
       fs.stat(right, { bigint: true }),
     ]);
-    return a.dev === b.dev && a.ino === b.ino;
+    return a.ino !== 0n && a.dev === b.dev && a.ino === b.ino;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
     throw error;
