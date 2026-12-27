@@ -62533,6 +62533,72 @@
           ]
         }
       ]
+    },
+    {
+      "id": "ci-independent-platform-builds",
+      "behavior": "Linux 和 Windows 只等待各自的构建，所有平台依然是 CI 必需检查。",
+      "sources": [
+        "report:pr-657-ci-retries",
+        "https://github.com/rpamis/comet/actions/runs/51799282774/attempts/5"
+      ],
+      "coverageLevel": "unit",
+      "reproduction": "macOS 构建未获分配执行器，其他平台构建成功后仍跳过了下游检查。",
+      "rootCause": "各平台的测试都依赖整个构建矩阵。",
+      "expected": "各平台独立推进，CI required 拒绝失败、取消或跳过的 macOS 任务。",
+      "forbidden": "其他平台等待 macOS，或缺少 macOS 结果时允许通过。",
+      "tests": [
+        {
+          "file": "test/repository/ci-workflows.test.ts",
+          "namePattern": "^CI workflows keeps Linux and Windows independent when the macOS runner is unavailable$",
+          "requiredNames": [
+            "CI workflows keeps Linux and Windows independent when the macOS runner is unavailable"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ci-single-macos-runner",
+      "behavior": "一次 macOS 调度完成构建、Runtime、安装、SDK 和回归检查。",
+      "sources": [
+        "report:pr-657-ci-retries",
+        "https://github.com/rpamis/comet/actions/runs/51799282774/attempts/4"
+      ],
+      "coverageLevel": "unit",
+      "reproduction": "macOS 构建成功后，Runtime 和回归任务再次申请执行器时被取消。",
+      "rootCause": "五个独立任务分别申请 macOS 执行器。",
+      "expected": "同一个 macOS 任务使用本次构建依次执行所有检查。",
+      "forbidden": "拆分为多次 macOS 调度、遗漏检查或依赖上一次构建产物。",
+      "tests": [
+        {
+          "file": "test/repository/ci-workflows.test.ts",
+          "namePattern": "^CI workflows runs all macOS checks on one runner without downloading a previous build$",
+          "requiredNames": [
+            "CI workflows runs all macOS checks on one runner without downloading a previous build"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ci-build-artifact-retention",
+      "behavior": "同一轮 CI 跨天重试时可复用 Linux 和 Windows 的构建产物。",
+      "sources": [
+        "report:pr-657-ci-retries",
+        "https://github.com/rpamis/comet/actions/runs/51799282774/attempts/3"
+      ],
+      "coverageLevel": "unit",
+      "reproduction": "两天后重跑失败任务时无法下载 build-macos-latest。",
+      "rootCause": "原构建产物只保留一天，重试必须下载已过期的产物。",
+      "expected": "Linux 和 Windows 共享的 dist 产物均保留七天，macOS 在同一任务内构建。",
+      "forbidden": "仍有跨任务使用的构建产物仅保留一天。",
+      "tests": [
+        {
+          "file": "test/repository/ci-workflows.test.ts",
+          "namePattern": "^CI workflows retains shared builds for seven days for delayed CI retries$",
+          "requiredNames": [
+            "CI workflows retains shared builds for seven days for delayed CI retries"
+          ]
+        }
+      ]
     }
   ],
   "historicalTestMigrations": [

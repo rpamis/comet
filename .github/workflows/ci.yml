@@ -22,40 +22,67 @@ jobs:
       - name: Validate GitHub Actions workflows
         run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
 
-  build:
-    name: Build (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+  # A runner shortage on one platform must not block the other platforms.
+  build-linux:
+    name: Build (ubuntu-latest)
+    runs-on: ubuntu-latest
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-      - uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - &checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - &pnpm
+        uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
+      - &node-minimum
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: ${{ matrix.os == 'ubuntu-latest' && '22.16.0' || '24' }}
+          node-version: '22.16.0'
           cache: pnpm
-      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - &install
+        run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Verify generated runtimes before rebuilding
-        if: matrix.os == 'ubuntu-latest'
         run: pnpm check:generated
-      - run: pnpm build
-      - name: Verify build is deterministic
+      - &build
+        run: pnpm build
+      - &verify-build
+        name: Verify build is deterministic
         run: git diff --exit-code -- assets domains/engine/runtime-schema.generated.ts
-      - name: Verify the packaged desktop CLI and Dashboard outside the checkout
+      - &package-desktop
+        name: Verify the packaged desktop CLI and Dashboard outside the checkout
         run: pnpm package:desktop --dir
       - name: Share compiled outputs with test jobs
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: build-${{ matrix.os }}
+          name: build-ubuntu-latest
           path: dist/
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
+
+  build-windows:
+    name: Build (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - *pnpm
+      - &node-24
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - *install
+      - *build
+      - *verify-build
+      - *package-desktop
+      - name: Share compiled outputs with test jobs
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: build-windows-latest
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
 
   quality:
-    needs: [build]
+    needs: [build-linux]
     name: Quality and coverage
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -173,17 +200,14 @@ jobs:
           NODE
 
   core-regressions:
-    needs: [build]
+    needs: [build-windows]
     name: Badcase regressions (${{ matrix.os }}${{ matrix.shards > 1 && format(', shard {0}/{1}', matrix.shard, matrix.shards) || '' }})
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
-            shard: 1
-            shards: 1
           - os: windows-latest
             shard: 1
             shards: 4
@@ -197,36 +221,40 @@ jobs:
             shard: 4
             shards: 4
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - &checkout-history
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile --ignore-scripts
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+      - *pnpm
+      - *node-24
+      - *install
+      - &python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: '3.12'
-      - uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
+      - &uv
+        uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
         with:
           version: '0.11.29'
-      - run: uv sync --locked --extra dev --extra langsmith
+      - &sync-eval
+        run: uv sync --locked --extra dev --extra langsmith
         working-directory: eval
-      - name: Validate badcase registration and preserve baseline
+      - &check-registration
+        name: Validate badcase registration and preserve baseline
         env:
           BADCASE_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
         run: pnpm check:badcase-registration
-      - name: Restore compiled outputs
+      - &restore-windows
+        name: Restore compiled outputs
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
-          name: build-${{ matrix.os }}
+          name: build-windows-latest
           path: dist
-      - run: pnpm test:core-regressions --shard=${{ matrix.shard }}/${{ matrix.shards }}
+      - id: core-tests
+        run: pnpm test:core-regressions --shard=${{ matrix.shard }}/${{ matrix.shards }}
       - name: Preserve core regression evidence
-        if: always()
+        if: always() && steps.core-tests.outcome != 'skipped'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: core-regressions-${{ matrix.os }}-${{ matrix.shard }}
@@ -234,7 +262,7 @@ jobs:
           if-no-files-found: error
 
   node-compatibility:
-    needs: [build]
+    needs: [build-linux]
     name: Node 22 compatibility (shard ${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -277,47 +305,59 @@ jobs:
           path: coverage/node22/
           if-no-files-found: error
 
-  runtime-smoke:
-    needs: [build]
-    name: Runtime smoke (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+  runtime-linux:
+    needs: [build-linux]
+    name: Runtime smoke (ubuntu-latest)
+    runs-on: ubuntu-latest
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-      - uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile --ignore-scripts
-      - name: Restore compiled outputs
+      - *checkout
+      - *pnpm
+      - *node-24
+      - *install
+      - &restore-linux
+        name: Restore compiled outputs
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
-          name: build-${{ matrix.os }}
+          name: build-ubuntu-latest
           path: dist
-      - if: matrix.os != 'ubuntu-latest'
+      - name: Verify Eval cancellation against real Docker containers
+        env:
+          COMET_EVAL_DOCKER_INTEGRATION: '1'
+        run: |
+          docker pull alpine:3.21
+          pnpm exec vitest run test/domains/eval/eval-container-cleanup.integration.test.ts --maxWorkers=1
+
+  runtime-smoke:
+    needs: [build-windows]
+    name: Runtime smoke (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - *pnpm
+      - *node-24
+      - *install
+      - *restore-windows
+      - &native-parallel
         run: pnpm test:native-parallel
-      - name: Workspace Runtime identity and storage regressions
-        if: matrix.os != 'ubuntu-latest'
+      - &workspace-runtime
+        name: Workspace Runtime identity and storage regressions
         run: >-
           pnpm exec vitest run
           test/platform/workspace-runtime.test.ts
           test/domains/workflow-contract/workspace-runtime-entrypoints.test.ts
           test/domains/workflow-contract/workspace-runtime-current-business.test.ts
-      - name: DSH Hook installation and denial regressions
-        if: matrix.os != 'ubuntu-latest'
+      - &dsh-hooks
+        name: DSH Hook installation and denial regressions
         run: >-
           pnpm exec vitest run
           test/domains/skill/dsh-hooks.test.ts
           test/platform/dsh-profiles.test.ts
           test/domains/comet-entry/hook-adapter.test.ts
           test/domains/comet-entry/hook-router-runtime.test.ts
-      - name: CLI-owned process cleanup regressions
-        if: matrix.os != 'ubuntu-latest'
+      - &process-cleanup
+        name: CLI-owned process cleanup regressions
         run: >-
           pnpm exec vitest run
           test/platform/process/process-identity.test.ts
@@ -326,63 +366,54 @@ jobs:
           test/platform/process/owned-command-termination.test.ts
           test/domains/comet-native/native-supervisor-legacy-diagnostics.test.ts
           --maxWorkers=1
-      - if: matrix.os != 'ubuntu-latest'
+      - &runtime-smoke
         run: pnpm test:runtime-smoke
-      - name: Verify Eval stop and cleanup recovery on the host platform
-        if: matrix.os != 'ubuntu-latest'
+      - &eval-cleanup
+        name: Verify Eval stop and cleanup recovery on the host platform
         run: >-
           pnpm exec vitest run
           test/domains/eval/eval-container-cleanup.test.ts
           test/domains/eval/eval-process-cleanup-proof.test.ts
           test/app/eval-run-lifecycle.test.ts
           --maxWorkers=1
-      - name: Verify Eval cancellation against real Docker containers
-        if: matrix.os == 'ubuntu-latest'
-        env:
-          COMET_EVAL_DOCKER_INTEGRATION: '1'
-        run: |
-          docker pull alpine:3.21
-          pnpm exec vitest run test/domains/eval/eval-container-cleanup.integration.test.ts --maxWorkers=1
 
-  package-e2e:
-    needs: [build]
-    name: Package install (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+  package-linux:
+    needs: [build-linux]
+    name: Package install (ubuntu-latest)
+    runs-on: ubuntu-latest
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-      - uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
+      - *checkout
+      - *pnpm
+      - *node-24
+      - *install
+      - *restore-linux
+      - &package-test
+        run: pnpm test:package-e2e
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: 24
-          cache: pnpm
-      - name: Use the real host temporary directory on macOS
-        if: matrix.os == 'macos-latest'
-        run: node -e "require('node:fs').appendFileSync(process.env.GITHUB_ENV, 'TMPDIR=' + require('node:fs').realpathSync(require('node:os').tmpdir()) + '\n')"
-      - name: Use the real host temporary directory on Windows
-        if: matrix.os == 'windows-latest'
-        run: node -e "const dir=require('node:fs').realpathSync.native(require('node:os').tmpdir()); require('node:fs').appendFileSync(process.env.GITHUB_ENV, 'TEMP=' + dir + '\nTMP=' + dir + '\n')"
-      - run: pnpm install --frozen-lockfile --ignore-scripts
-      - name: Restore compiled outputs
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
-        with:
-          name: build-${{ matrix.os }}
-          path: dist
-      - run: pnpm test:package-e2e
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        if: matrix.os == 'ubuntu-latest'
         with:
           node-version: 22.16.0
       - name: Verify package on the minimum supported Node version
-        if: matrix.os == 'ubuntu-latest'
         run: pnpm test:package-e2e
 
+  package-e2e:
+    needs: [build-windows]
+    name: Package install (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - *pnpm
+      - *node-24
+      - &windows-temp
+        name: Use the real host temporary directory on Windows
+        run: node -e "const dir=require('node:fs').realpathSync.native(require('node:os').tmpdir()); require('node:fs').appendFileSync(process.env.GITHUB_ENV, 'TEMP=' + dir + '\nTMP=' + dir + '\n')"
+      - *install
+      - *restore-windows
+      - *package-test
+
   eval-static:
-    needs: [build]
+    needs: [build-linux]
     name: Eval static tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -527,23 +558,40 @@ jobs:
             coverage/playwright-results/
           if-no-files-found: warn
 
+  sdk-linux:
+    needs: [build-linux]
+    name: SDK contracts (ubuntu-latest, Node 22.16.0)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - &checkout-sdk
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - *pnpm
+      - *node-minimum
+      - *install
+      - *restore-linux
+      - name: Exercise SDK protocol, application lifecycle, Creator and domain adapters
+        id: sdk-tests
+        run: pnpm test:sdk --shard=1/1 --reporter=default --reporter=json --outputFile.json=coverage/sdk/results.json
+      - name: Upload SDK test results
+        if: always() && steps.sdk-tests.outcome != 'skipped'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: sdk-results-ubuntu-latest-node-22.16.0-shard-1-of-1
+          path: coverage/sdk/
+          if-no-files-found: error
+
   sdk-contracts:
-    needs: [build]
+    needs: [build-windows]
     name: SDK contracts (${{ matrix.os }}, Node ${{ matrix.node }}${{ matrix.shards > 1 && format(', shard {0}/{1}', matrix.shard, matrix.shards) || '' }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 90 || 60 }}
+    runs-on: windows-latest
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
-            node: '22.16.0'
-            shard: 1
-            shards: 1
-          - os: macos-latest
-            node: '24'
-            shard: 1
-            shards: 1
           - os: windows-latest
             node: '24'
             shard: 1
@@ -577,37 +625,19 @@ jobs:
             shard: 8
             shards: 8
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: ${{ matrix.node }}
-          cache: pnpm
-      - name: Use the real host temporary directory on macOS
-        if: matrix.os == 'macos-latest'
-        run: node -e "require('node:fs').appendFileSync(process.env.GITHUB_ENV, 'TMPDIR=' + require('node:fs').realpathSync(require('node:os').tmpdir()) + '\n')"
-      - name: Use the real host temporary directory on Windows
-        if: matrix.os == 'windows-latest'
-        run: node -e "const dir=require('node:fs').realpathSync.native(require('node:os').tmpdir()); require('node:fs').appendFileSync(process.env.GITHUB_ENV, 'TEMP=' + dir + '\nTMP=' + dir + '\n')"
-      - run: pnpm install --frozen-lockfile --ignore-scripts
-      - name: Restore compiled outputs
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
-        with:
-          name: build-${{ matrix.os }}
-          path: dist
+      - *checkout-sdk
+      - *pnpm
+      - *node-24
+      - *windows-temp
+      - *install
+      - *restore-windows
       - name: Exercise SDK protocol, application lifecycle, Creator and domain adapters
         id: sdk-tests
-        run: pnpm test:sdk --shard=${{ matrix.shard }}/${{ matrix.shards }} ${{ matrix.os == 'windows-latest' && '--maxWorkers=1 --exclude test/domains/comet-classic/classic-application.test.ts' || matrix.os == 'macos-latest' && '--exclude test/app/native-runtime-dispatch.test.ts' || '' }} --reporter=default --reporter=json --outputFile.json=coverage/sdk/results.json
+        run: pnpm test:sdk --shard=${{ matrix.shard }}/${{ matrix.shards }} --maxWorkers=1 --exclude test/domains/comet-classic/classic-application.test.ts --reporter=default --reporter=json --outputFile.json=coverage/sdk/results.json
       - name: Exercise the Windows Classic lifecycle without competing SDK subprocesses
         id: classic-sdk-tests
-        if: ${{ !cancelled() && matrix.os == 'windows-latest' && matrix.shard == 1 && steps.sdk-tests.outcome != 'skipped' }}
+        if: ${{ !cancelled() && matrix.shard == 1 && steps.sdk-tests.outcome != 'skipped' }}
         run: pnpm exec vitest run test/domains/comet-classic/classic-application.test.ts --maxWorkers=1 --reporter=default --reporter=json --outputFile.json=coverage/sdk/classic-results.json
-      - name: Exercise macOS claim context delivery without competing SDK subprocesses
-        id: claim-context-tests
-        if: ${{ !cancelled() && matrix.os == 'macos-latest' && matrix.shard == 1 && steps.sdk-tests.outcome != 'skipped' }}
-        run: pnpm exec vitest run test/app/native-runtime-dispatch.test.ts --maxWorkers=1 --reporter=default --reporter=json --outputFile.json=coverage/sdk/claim-context-results.json
       - name: Upload SDK test results
         if: always() && steps.sdk-tests.outcome != 'skipped'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -616,11 +646,66 @@ jobs:
           path: coverage/sdk/
           if-no-files-found: error
 
+  # Keep the build and all four suites on the same hosted Mac, including retries.
+  macos:
+    name: macOS build, Runtime, package, SDK and badcase regressions
+    runs-on: macos-latest
+    timeout-minutes: 300
+    steps:
+      - *checkout-history
+      - *pnpm
+      - *node-24
+      - name: Use the real host temporary directory on macOS
+        run: node -e "require('node:fs').appendFileSync(process.env.GITHUB_ENV, 'TMPDIR=' + require('node:fs').realpathSync(require('node:os').tmpdir()) + '\n')"
+      - *install
+      - *build
+      - *verify-build
+      - *package-desktop
+      - *native-parallel
+      - *workspace-runtime
+      - *dsh-hooks
+      - *process-cleanup
+      - *runtime-smoke
+      - *eval-cleanup
+      - *package-test
+      - name: Exercise SDK protocol, application lifecycle, Creator and domain adapters
+        id: sdk-tests
+        run: pnpm test:sdk --shard=1/1 --exclude test/app/native-runtime-dispatch.test.ts --reporter=default --reporter=json --outputFile.json=coverage/sdk/results.json
+      - name: Exercise macOS claim context delivery without competing SDK subprocesses
+        id: claim-context-tests
+        if: ${{ !cancelled() && steps.sdk-tests.outcome != 'skipped' }}
+        run: pnpm exec vitest run test/app/native-runtime-dispatch.test.ts --maxWorkers=1 --reporter=default --reporter=json --outputFile.json=coverage/sdk/claim-context-results.json
+      - name: Upload SDK test results
+        if: always() && steps.sdk-tests.outcome != 'skipped'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: sdk-results-macos-latest-node-24-shard-1-of-1
+          path: coverage/sdk/
+          if-no-files-found: error
+      - *python
+      - *uv
+      - *sync-eval
+      - *check-registration
+      - id: core-tests
+        run: pnpm test:core-regressions --shard=1/1
+      - name: Preserve core regression evidence
+        if: always() && steps.core-tests.outcome != 'skipped'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: core-regressions-macos-latest-1
+          path: coverage/core-regressions/
+          if-no-files-found: error
+
   ci-required:
     name: CI required
     if: always()
     needs:
-      - build
+      - build-linux
+      - build-windows
+      - macos
+      - runtime-linux
+      - package-linux
+      - sdk-linux
       - workflow-lint
       - quality
       - core-regressions
