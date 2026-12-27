@@ -12,6 +12,7 @@ import {
 import type { InstallScope } from '../../platform/install/types.js';
 import { fileExists } from '../../platform/fs/file-system.js';
 import { replacesAbsoluteProjectHook } from '../../platform/process/hook-command.js';
+import { CODEX_APPLICATION_HOOK_MATCHER } from '../../platform/install/application-host.js';
 import {
   buildHookCommand,
   buildHookInvocation,
@@ -175,7 +176,7 @@ function countGroupedHookMatches(
   config: Record<string, unknown>,
   groupName: string,
   expected: ExpectedHookDescriptor,
-  expectedMatcher: (matcher: string) => string = (matcher) => matcher,
+  matches: (actual: unknown, matcher: string) => boolean = (actual, matcher) => actual === matcher,
   isExpectedHandler: (
     handler: Record<string, unknown>,
     expected: ExpectedHookDescriptor,
@@ -191,7 +192,7 @@ function countGroupedHookMatches(
   return groups.reduce((count, group) => {
     if (!group || typeof group !== 'object' || Array.isArray(group)) return count;
     const record = group as Record<string, unknown>;
-    if (record.matcher !== expectedMatcher(expected.matcher) || !Array.isArray(record.hooks)) {
+    if (!matches(record.matcher, expected.matcher) || !Array.isArray(record.hooks)) {
       return count;
     }
     return (
@@ -730,8 +731,13 @@ export async function inspectCometHooksForPlatform(
         expectedHooks,
         (config) => collectGroupedCommands(config, 'PreToolUse'),
         (config, expected) =>
-          countGroupedHookMatches(config, 'PreToolUse', expected, (matcher) =>
-            resolveInstalledHookMatcher(platform, matcher),
+          countGroupedHookMatches(
+            config,
+            'PreToolUse',
+            expected,
+            (actual, matcher) =>
+              actual === resolveInstalledHookMatcher(platform, matcher) ||
+              (platform.id === 'codex' && actual === CODEX_APPLICATION_HOOK_MATCHER),
           ),
       );
       for (const legacyFile of platform.legacyHookConfigFiles ?? []) {
@@ -740,8 +746,11 @@ export async function inspectCometHooksForPlatform(
           expectedHooks,
           (config) => collectGroupedCommands(config, 'PreToolUse'),
           (config, expected) =>
-            countGroupedHookMatches(config, 'PreToolUse', expected, (matcher) =>
-              resolveInstalledHookMatcher(platform, matcher),
+            countGroupedHookMatches(
+              config,
+              'PreToolUse',
+              expected,
+              (actual, matcher) => actual === resolveInstalledHookMatcher(platform, matcher),
             ),
         );
         if (legacy.error) {
@@ -764,8 +773,11 @@ export async function inspectCometHooksForPlatform(
         expectedHooks,
         (config) => collectGroupedCommands(config, 'PreToolUse'),
         (config, expected) =>
-          countGroupedHookMatches(config, 'PreToolUse', expected, (matcher) =>
-            resolveInstalledHookMatcher(platform, matcher),
+          countGroupedHookMatches(
+            config,
+            'PreToolUse',
+            expected,
+            (actual, matcher) => actual === resolveInstalledHookMatcher(platform, matcher),
           ),
       );
       const bridge = await inspectDshCordisPatch(baseDir, platform, scope);
@@ -804,8 +816,12 @@ export async function inspectCometHooksForPlatform(
         expectedHooks,
         (config) => collectGroupedCommands(config, 'BeforeTool'),
         (config, expected) =>
-          countGroupedHookMatches(config, 'BeforeTool', expected, (matcher) =>
-            matcher === 'Write|Edit' ? 'write_file|edit_file' : matcher,
+          countGroupedHookMatches(
+            config,
+            'BeforeTool',
+            expected,
+            (actual, matcher) =>
+              actual === (matcher === 'Write|Edit' ? 'write_file|edit_file' : matcher),
           ),
       );
       break;
