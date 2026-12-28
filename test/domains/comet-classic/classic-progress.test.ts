@@ -947,6 +947,26 @@ describe('Classic structured progress', () => {
     ).toBe('unavailable');
   });
 
+  it('rejects invalid PR bases before authorization and reauthorization', async () => {
+    const delivery = { action: 'pr', targetBranch: 'main', remote: 'origin' };
+    for (const baseBranch of ['main.', 'release.lock/topic', 'release/.hidden']) {
+      await expect(
+        writeClassicDelivery(root, change, { ...delivery, baseBranch }, state),
+      ).rejects.toThrow('Invalid Classic delivery baseBranch');
+      expect((await readClassicDelivery(root, change)).delivery).toBeNull();
+    }
+    await archivedDelivery('pr', false);
+    const renew = (baseBranch: string) =>
+      reauthorizeClassicDelivery(
+        root,
+        change,
+        { ...delivery, baseBranch },
+        { ...state, archived: true },
+      );
+    await expect(renew('main.')).rejects.toThrow('Invalid Classic delivery baseBranch');
+    expect((await renew('release/main')).delivery?.baseBranch).toBe('release/main');
+  });
+
   it('rejects multiple push destinations before recording Classic authorization', async () => {
     git('remote', 'set-url', '--add', '--push', 'origin', git('remote', 'get-url', 'origin'));
     git('remote', 'set-url', '--add', '--push', 'origin', 'https://github.com/example/mirror.git');

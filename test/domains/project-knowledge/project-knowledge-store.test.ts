@@ -6,6 +6,7 @@ import path from 'node:path';
 
 import { describe, expect, test } from 'vitest';
 
+import { LocalProjectKnowledgeProvider } from '../../../domains/project-knowledge/local-provider.js';
 import { ProjectKnowledgeLocalStore } from '../../../domains/project-knowledge/local-store.js';
 import { createProjectKnowledgeQuery } from '../../../domains/project-knowledge/query.js';
 import type { ProjectKnowledgeRecord } from '../../../domains/project-knowledge/records.js';
@@ -923,6 +924,56 @@ describe('project knowledge local store', () => {
     }
   });
 
+  test('keeps valid knowledge visible when higher ranked verification scripts disappear', async () => {
+    const root = await temporaryRoot('comet-knowledge-search-');
+    const storageRoot = await temporaryRoot('comet-knowledge-search-cache-');
+    const store = new ProjectKnowledgeLocalStore({ projectRoot: root, storageRoot });
+    const provider = new LocalProjectKnowledgeProvider({
+      projectRoot: root,
+      localStore: store,
+      corpus: [],
+    });
+    try {
+      const manifest = path.join(root, 'package.json');
+      await fs.writeFile(manifest, JSON.stringify({ scripts: { test: 'vitest run' } }));
+      const match = record({ id: 'current', title: 'Router configuration' });
+      await store.apply({ kind: 'upsert', record: match });
+      insertLegacyRecords(store.databasePath, [
+        ...Array.from({ length: 499 }, (_, i) => record({ id: 'unrelated-' + i })),
+        ...Array.from({ length: 40 }, (_, i) =>
+          record({
+            ...match,
+            id: 'constraint-' + i,
+            type: 'constraint',
+            state: 'enforced',
+            authority: 'user',
+            verification: [{ command: 'pnpm run test', expected: 'pass' }],
+            updatedAt: '2026-08-20T00:00:00.000Z',
+          }),
+        ),
+      ]);
+      const search = () =>
+        provider.query({ kind: 'search', query: createProjectKnowledgeQuery({ task: 'Router' }) });
+      expect(await search()).toMatchObject({
+        records: [
+          expect.objectContaining({ state: 'enforced' }),
+          expect.objectContaining({ state: 'enforced' }),
+        ],
+        truncated: true,
+      });
+      await fs.writeFile(manifest, JSON.stringify({ scripts: {} }));
+      expect(await search()).toMatchObject({
+        records: [expect.objectContaining({ id: match.id })],
+        truncated: false,
+        diagnostics: [],
+      });
+    } finally {
+      provider.close();
+      await fs.rm(root, { recursive: true, force: true });
+      await fs.rm(storageRoot, { recursive: true, force: true });
+    }
+  });
+
   test('withholds an enforced constraint locally when its package script disappears', async () => {
     const root = await temporaryRoot('comet-project-knowledge-command-refresh-');
     const storageRoot = await temporaryRoot('comet-project-knowledge-command-refresh-storage-');
@@ -1318,6 +1369,10 @@ describe('project knowledge local store', () => {
     const storageRoot = await temporaryRoot('comet-project-knowledge-ranking-storage-');
     let store: ProjectKnowledgeLocalStore | undefined;
     try {
+      await fs.writeFile(
+        path.join(root, 'package.json'),
+        JSON.stringify({ scripts: { build: 'tsc' } }),
+      );
       store = new ProjectKnowledgeLocalStore({ projectRoot: root, storageRoot });
       const trial = record({
         id: 'record-trial-path-match',

@@ -1371,6 +1371,7 @@ export async function finishArchivedNativeWorkspace(options: {
         runGitCommand(options.plan.changeRoot, [
           'push',
           '--no-follow-tags',
+          '--recurse-submodules=no',
           '--set-upstream',
           options.plan.remote!,
           options.plan.changeBranch,

@@ -382,6 +382,7 @@ describe('SDK Git delivery public command', () => {
 
   it('pushes the exact approved SDK commit once and rejects target or source drift', async () => {
     git('config', 'push.followTags', 'true');
+    git('config', 'push.recurseSubmodules', 'on-demand');
     const { approvalTarget } = await invoke('inspect');
     const args = ['--expected-target', approvalTarget];
     ref = 'b'.repeat(40);
@@ -402,7 +403,7 @@ describe('SDK Git delivery public command', () => {
     expect(pushed).toBe(1);
     expect(
       external.runExternalCommand.mock.calls.find(([, args]) => args.includes('push'))?.[1],
-    ).toContain('--no-follow-tags');
+    ).toEqual(expect.arrayContaining(['--no-follow-tags', '--recurse-submodules=no']));
   });
 
   it('creates only an explicitly approved missing MR for the exact pushed head, then reuses it', async () => {

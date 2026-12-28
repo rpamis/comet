@@ -1176,6 +1176,19 @@ export async function readClassicDelivery(
     },
   };
 }
+function assertDeliveryBranches(root: string, delivery: ClassicDeliveryInput): void {
+  if (delivery.action === 'archive-only') return;
+  for (const key of ['targetBranch', 'baseBranch'] as const) {
+    const branch = delivery[key];
+    if (
+      branch !== undefined &&
+      verifyingGit(root, ['check-ref-format', `refs/heads/${branch}`]) === null
+    ) {
+      throw new Error(`Invalid Classic delivery ${key}`);
+    }
+  }
+}
+
 /** Caller holds the state lock. This records authorization, never performs delivery. */
 export async function writeClassicDelivery(
   root: string,
@@ -1191,11 +1204,7 @@ export async function writeClassicDelivery(
     throw new Error(
       'Classic Git delivery requires a Git coordination root; use archive-only for local documents in a non-Git root',
     );
-  if (
-    next.action !== 'archive-only' &&
-    verifyingGit(root, ['check-ref-format', `refs/heads/${next.targetBranch}`]) === null
-  )
-    throw new Error('Invalid Classic delivery targetBranch');
+  assertDeliveryBranches(root, next);
   if (
     next.action === 'archive-only' &&
     verifyingGit(root, ['rev-parse', '--show-toplevel']) !== null
@@ -1347,9 +1356,7 @@ export async function reauthorizeClassicDelivery(
   if (next.commit !== undefined || next.prUrl !== undefined) {
     throw new Error('Classic delivery reauthorization cannot change sealed commit or PR evidence');
   }
-  if (verifyingGit(root, ['check-ref-format', `refs/heads/${next.targetBranch}`]) === null) {
-    throw new Error('Invalid Classic delivery targetBranch');
-  }
+  assertDeliveryBranches(root, next);
   if (localGit(root, ['symbolic-ref', '--quiet', '--short', 'HEAD']) !== next.targetBranch) {
     throw new Error(
       'Classic delivery reauthorization requires the current branch to match targetBranch',

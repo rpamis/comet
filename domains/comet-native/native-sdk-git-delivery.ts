@@ -129,7 +129,15 @@ export async function sdkGitDelivery(input: SdkGitDeliveryInput) {
     nativeHosting(options);
     runExternalCommand(
       'git',
-      [...protocol, 'push', '--no-follow-tags', '--porcelain', remote, `${headSha}:${ref}`],
+      [
+        ...protocol,
+        'push',
+        '--no-follow-tags',
+        '--recurse-submodules=no',
+        '--porcelain',
+        remote,
+        `${headSha}:${ref}`,
+      ],
       {
         ...gitOptions,
         timeoutMs: 60_000,

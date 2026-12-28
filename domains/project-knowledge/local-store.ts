@@ -597,7 +597,9 @@ export class ProjectKnowledgeLocalStore {
     );
     for (const row of rows.iterate()) {
       const record = parseProjectKnowledgeRecord(JSON.parse(String(row.payload_json)));
-      if (recordMatchesSelectors(record, query)) applicableRecords.push(record);
+      if (recordMatchesSelectors(record, query) && this.canDeliverRecord(record)) {
+        applicableRecords.push(record);
+      }
     }
     const direct = applicableRecords
       .map((record) => {
