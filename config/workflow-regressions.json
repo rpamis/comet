@@ -7,7 +7,7 @@
       "sources": ["https://github.com/rpamis/comet/issues/665"],
       "coverageLevel": "unit",
       "reproduction": "保存 500 条近期记录和 40 条较早的强制约束，查询后删除这些约束依赖的测试脚本，再执行同一查询。",
-      "expected": "脚本存在时优先召回强制约束，移除脚本后仍召回有效匹配项并正确报告截断状态。",
+      "expected": "脚本存在时优先召回强制约束，移除脚本后仍召回有效匹配项并正确报告截断状态。每次搜索按需读取一次包脚本，无匹配时不读。",
       "forbidden": "失效的约束占满候选上限，导致查询为空。",
       "rootCause": "候选先截取前 40 项，再剔除依赖脚本失效的记录。",
       "tests": [
@@ -72,8 +72,8 @@
       "sources": ["https://github.com/rpamis/comet/issues/654"],
       "coverageLevel": "unit",
       "reproduction": "启用 push.followTags 和 push.recurseSubmodules=on-demand，执行已批准的 SDK 推送和 Native PR 交付。",
-      "expected": "显式关闭附带标签和递归推送子模块，按原目标仅推送一次。",
-      "forbidden": "通过用户配置额外发布标签或推送子模块。",
+      "expected": "显式关闭附带标签，检查子模块提交可用性且不代为推送，按原目标仅推送一次。",
+      "forbidden": "通过用户配置额外发布标签或推送子模块，或跳过子模块提交可用性检查。",
       "rootCause": "Git push 默认继承 push.followTags 和 push.recurseSubmodules 配置。",
       "tests": [
         {

@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { promises as fs } from 'node:fs';
+import nodeFs, { promises as fs } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 
 import { LocalProjectKnowledgeProvider } from '../../../domains/project-knowledge/local-provider.js';
 import { ProjectKnowledgeLocalStore } from '../../../domains/project-knowledge/local-store.js';
@@ -933,6 +934,8 @@ describe('project knowledge local store', () => {
       localStore: store,
       corpus: [],
     });
+    const read = vi.spyOn(nodeFs, 'readFileSync');
+    syncBuiltinESMExports();
     try {
       const manifest = path.join(root, 'package.json');
       await fs.writeFile(manifest, JSON.stringify({ scripts: { test: 'vitest run' } }));
@@ -954,6 +957,10 @@ describe('project knowledge local store', () => {
       ]);
       const search = () =>
         provider.query({ kind: 'search', query: createProjectKnowledgeQuery({ task: 'Router' }) });
+      const manifestReads = () => read.mock.calls.filter(([file]) => file === manifest).length;
+      read.mockClear();
+      store.searchRecords(createProjectKnowledgeQuery({ task: 'UnrelatedNeedle' }));
+      expect(manifestReads()).toBe(0);
       expect(await search()).toMatchObject({
         records: [
           expect.objectContaining({ state: 'enforced' }),
@@ -961,13 +968,17 @@ describe('project knowledge local store', () => {
         ],
         truncated: true,
       });
+      expect(manifestReads()).toBe(1);
       await fs.writeFile(manifest, JSON.stringify({ scripts: {} }));
       expect(await search()).toMatchObject({
         records: [expect.objectContaining({ id: match.id })],
         truncated: false,
         diagnostics: [],
       });
+      expect(manifestReads()).toBe(2);
     } finally {
+      read.mockRestore();
+      syncBuiltinESMExports();
       provider.close();
       await fs.rm(root, { recursive: true, force: true });
       await fs.rm(storageRoot, { recursive: true, force: true });

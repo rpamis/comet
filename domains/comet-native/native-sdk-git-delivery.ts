@@ -133,7 +133,7 @@ export async function sdkGitDelivery(input: SdkGitDeliveryInput) {
         ...protocol,
         'push',
         '--no-follow-tags',
-        '--recurse-submodules=no',
+        '--recurse-submodules=check',
         '--porcelain',
         remote,
         `${headSha}:${ref}`,

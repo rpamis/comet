@@ -431,7 +431,7 @@ describe('Native archived workspace finish', () => {
     expect(git.runGitCommand).toHaveBeenCalledWith(projectRoot, [
       'push',
       '--no-follow-tags',
-      '--recurse-submodules=no',
+      '--recurse-submodules=check',
       '--set-upstream',
       'origin',
       'comet/change',

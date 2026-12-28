@@ -403,7 +403,7 @@ describe('SDK Git delivery public command', () => {
     expect(pushed).toBe(1);
     expect(
       external.runExternalCommand.mock.calls.find(([, args]) => args.includes('push'))?.[1],
-    ).toEqual(expect.arrayContaining(['--no-follow-tags', '--recurse-submodules=no']));
+    ).toEqual(expect.arrayContaining(['--no-follow-tags', '--recurse-submodules=check']));
   });
 
   it('creates only an explicitly approved missing MR for the exact pushed head, then reuses it', async () => {
