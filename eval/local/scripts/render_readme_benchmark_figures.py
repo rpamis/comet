@@ -8,8 +8,6 @@ import re
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from resvg_py import svg_to_bytes
-
 DEFAULT_EXPERIMENT = "combined_comet_workflow_full_k5_20260705_v4_extra_rounds"
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -201,6 +199,16 @@ def save_figure(output: Path, elements: list[str], width: int, height: int) -> N
         'font-family="DejaVu Sans, Arial, Liberation Sans, sans-serif">'
         '<rect width="100%" height="100%" fill="white"/>' + "".join(elements) + "</svg>"
     )
+    write_png(output, svg)
+
+
+def write_png(output: Path, svg: str) -> None:
+    try:
+        from resvg_py import svg_to_bytes
+    except ModuleNotFoundError as error:
+        if error.name != "resvg_py":
+            raise
+        raise SystemExit("Run uv sync --extra dev in eval/ to render PNG figures.") from error
     output.write_bytes(svg_to_bytes(svg_string=svg))
 
 
