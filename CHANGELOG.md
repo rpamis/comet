@@ -2,7 +2,7 @@
 
 All notable changes to @rpamis/comet will be documented in this file.
 
-## What's Changed [0.6.1] - 2026-12-25
+## What's Changed [0.6.1] - 2026-12-28
 
 ### Added
 
@@ -18,6 +18,10 @@ All notable changes to @rpamis/comet will be documented in this file.
 - **Native Verify with a custom failure budget**: Changes created with a non-default `native.max_verify_failures` no longer have every Verify result rejected as "Native project configuration changed after Run creation". New changes record the configured value, so Verify accepts results and stops after that many failed rounds. Changes created on 0.6.0 with a custom value keep the default budget of 5, and Verify now says so: set `native.max_verify_failures` back to 5 until the change passes Verify, or start a new change ([#659](https://github.com/rpamis/comet/issues/659)).
 - **macOS Desktop packaging**: Use ad-hoc signing when no Developer ID is configured and verify the app signature and bundled runtime before accepting the DMG. These builds are not Apple-notarized ([#653](https://github.com/rpamis/comet/issues/653)).
 - **Native walkthrough**: Prepare the chosen HTML walkthrough before accepting a passing result or triggering Archive, whether archival is automatic or requires confirmation ([#656](https://github.com/rpamis/comet/issues/656)).
+
+### Security
+
+- **Dependencies**: Updated Hono, es-toolkit and parse5 in both Node lockfiles. The optional Python tooling now uses LangSmith and LangGraph SDK releases without orjson and renders README benchmark figures without Pillow.
 
 ## What's Changed [0.6.0] - 2026-12-19
 
