@@ -127,10 +127,14 @@ export async function sdkGitDelivery(input: SdkGitDeliveryInput) {
         throw new Error('Remote source branch response could not be verified');
     }
     nativeHosting(options);
-    runExternalCommand('git', [...protocol, 'push', '--porcelain', remote, `${headSha}:${ref}`], {
-      ...gitOptions,
-      timeoutMs: 60_000,
-    });
+    runExternalCommand(
+      'git',
+      [...protocol, 'push', '--no-follow-tags', '--porcelain', remote, `${headSha}:${ref}`],
+      {
+        ...gitOptions,
+        timeoutMs: 60_000,
+      },
+    );
     assertNativePriorPush(options);
     return { ...target, disposition: 'pushed' as const, remoteVerified: true };
   }

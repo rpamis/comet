@@ -297,14 +297,13 @@ export class LocalProjectKnowledgeProvider implements ProjectKnowledgeProvider {
       };
     }
     if (request.kind === 'list') {
-      const records =
-        store?.list({
-          ...(request.projectId ? { projectId: request.projectId } : {}),
-          ...(request.type ? { type: request.type } : {}),
-          ...(request.state && request.state !== 'all' ? { state: request.state } : {}),
-          ...(request.authority ? { authority: request.authority } : {}),
-          ...(request.limit ? { limit: request.limit } : {}),
-        }) ?? [];
+      const page = store?.listPage({
+        ...(request.projectId ? { projectId: request.projectId } : {}),
+        ...(request.type ? { type: request.type } : {}),
+        ...(request.state && request.state !== 'all' ? { state: request.state } : {}),
+        ...(request.authority ? { authority: request.authority } : {}),
+        ...(request.limit ? { limit: request.limit } : {}),
+      }) ?? { records: [], truncated: false };
       const counts =
         store &&
         request.projectId &&
@@ -315,11 +314,9 @@ export class LocalProjectKnowledgeProvider implements ProjectKnowledgeProvider {
           : undefined;
       return {
         kind: 'list',
-        records: records.map(activeKnowledgeRecord),
+        records: page.records.map(activeKnowledgeRecord),
         ...(counts === undefined ? {} : { counts }),
-        truncated:
-          request.limit !== undefined &&
-          (counts === undefined ? records.length >= request.limit : counts.total > records.length),
+        truncated: page.truncated,
         diagnostics: store ? [] : [this.recordStoreError!],
       };
     }

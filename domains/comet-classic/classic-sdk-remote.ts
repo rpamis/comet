@@ -8,11 +8,15 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 
 function remoteUrl(projectRoot: string, remote: string, push: boolean): string {
-  const value = execFileSync('git', ['remote', 'get-url', ...(push ? ['--push'] : []), remote], {
-    cwd: projectRoot,
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-  }).trim();
+  const value = execFileSync(
+    'git',
+    ['remote', 'get-url', ...(push ? ['--push', '--all'] : []), remote],
+    {
+      cwd: projectRoot,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  ).trim();
   if (!value) throw new Error('Classic delivery remote URL is empty');
   let parsed: URL | null = null;
   try {

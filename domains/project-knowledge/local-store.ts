@@ -449,6 +449,10 @@ export class ProjectKnowledgeLocalStore {
   }
 
   list(options: ProjectKnowledgeRecordListOptions = {}): readonly ProjectKnowledgeRecord[] {
+    return this.listPage(options).records;
+  }
+
+  listPage(options: ProjectKnowledgeRecordListOptions = {}) {
     const clauses: string[] = [];
     const values: Array<string | number> = [];
     if (options.projectId) {
@@ -474,8 +478,13 @@ export class ProjectKnowledgeLocalStore {
       .prepare(
         `SELECT payload_json FROM pk_records${clauses.length ? ` WHERE ${clauses.join(' AND ')}` : ''} ORDER BY updated_at DESC, id LIMIT ?`,
       )
-      .all(...values, limit) as unknown as StoredRecordRow[];
-    return rows.map((row) => parseProjectKnowledgeRecord(JSON.parse(row.payload_json)));
+      .all(...values, limit + 1) as unknown as StoredRecordRow[];
+    return {
+      records: rows
+        .slice(0, limit)
+        .map((row) => parseProjectKnowledgeRecord(JSON.parse(row.payload_json))),
+      truncated: rows.length > limit,
+    };
   }
 
   projectCounts(projectId: string): ProjectKnowledgeRecordCounts {
@@ -581,9 +590,15 @@ export class ProjectKnowledgeLocalStore {
     ];
     const discovery =
       query.path === undefined && query.operation === undefined && query.phase === undefined;
-    const applicableRecords = this.list().filter(
-      (record) => record.state !== 'superseded' && recordMatchesSelectors(record, query),
+    // Match before applying the delivery budget, including records outside the listing page.
+    const applicableRecords: ProjectKnowledgeRecord[] = [];
+    const rows = this.requireDatabase().prepare(
+      "SELECT payload_json FROM pk_records WHERE state != 'superseded'",
     );
+    for (const row of rows.iterate()) {
+      const record = parseProjectKnowledgeRecord(JSON.parse(String(row.payload_json)));
+      if (recordMatchesSelectors(record, query)) applicableRecords.push(record);
+    }
     const direct = applicableRecords
       .map((record) => {
         const text = recordSearchText(record);

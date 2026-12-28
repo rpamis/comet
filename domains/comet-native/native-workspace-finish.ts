@@ -167,7 +167,7 @@ function parseNativeWorkspaceFinishJournal(value: unknown): NativeWorkspaceFinis
       (plan.remote !== null && typeof plan.remote !== 'string') ||
       (plan.hostingIdentity !== undefined &&
         (typeof plan.hostingIdentity !== 'string' ||
-          !/^(?:github|gitlab|gitcode):[a-z0-9.-]+\/[a-zA-Z0-9_./-]+$/u.test(
+          !/^(?:github|gitlab|gitcode):[a-z0-9.-]+(?::\d{1,5})?\/[a-zA-Z0-9_./-]+$/u.test(
             plan.hostingIdentity,
           ))) ||
       typeof plan.commitMessage !== 'string' ||
@@ -346,6 +346,8 @@ export async function prepareNativeWorkspaceFinishMessages(options: {
   name: string;
   plan: NativeWorkspaceFinishPlan;
   journal?: NativeWorkspaceFinishJournal | null;
+  /** Only for a read-only preview or a freshly confirmed legacy delivery. */
+  legacyHostingApproval?: string;
   commitMessage?: string;
   mergeMessage?: string;
 }): Promise<NativeWorkspaceFinishPlan> {
@@ -354,7 +356,8 @@ export async function prepareNativeWorkspaceFinishMessages(options: {
   if (
     journal &&
     plan.finish === 'pull-request' &&
-    (!recorded?.hostingIdentity || plan.hostingIdentity !== recorded.hostingIdentity)
+    (!plan.hostingIdentity ||
+      plan.hostingIdentity !== (recorded?.hostingIdentity ?? options.legacyHostingApproval))
   ) {
     throw new Error(
       'Recorded Native Git hosting identity is absent or changed; renewed explicit authorization is required',
@@ -1367,6 +1370,7 @@ export async function finishArchivedNativeWorkspace(options: {
       } else {
         runGitCommand(options.plan.changeRoot, [
           'push',
+          '--no-follow-tags',
           '--set-upstream',
           options.plan.remote!,
           options.plan.changeBranch,

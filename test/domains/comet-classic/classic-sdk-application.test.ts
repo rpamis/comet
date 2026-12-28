@@ -2490,6 +2490,15 @@ describe('Classic workflow application through the public Runtime SDK', () => {
       (await classicStateCommand(['get', 'example', 'archive_confirmation'], options)).stdout,
     ).toBe('pending\n');
     await configure('gitlab');
+    const pushConfig = ['config', '--add', 'remote.origin.pushurl'];
+    execFileSync('git', [...pushConfig, 'https://git.company.example/group/project.git'], {
+      cwd: projectRoot,
+    });
+    execFileSync('git', [...pushConfig, 'https://git.company.example/other/project.git'], {
+      cwd: projectRoot,
+    });
+    expect((await decide()).exitCode).not.toBe(0);
+    execFileSync('git', ['config', '--unset-all', 'remote.origin.pushurl'], { cwd: projectRoot });
     expect((await decide()).exitCode).toBe(0);
     const inspected = await inspectClassicSdkRun(projectRoot, 'example');
     await configure('github');

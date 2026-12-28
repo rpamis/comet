@@ -6,6 +6,7 @@ export type GitProviderSetting = GitProvider | 'auto';
 export interface HostingRepository {
   provider: GitProvider;
   host: string;
+  sshPort?: string;
   path: string;
 }
 
@@ -35,7 +36,7 @@ export function hostingRepository(
       (url.port && url.protocol === 'https:')
     )
       return null;
-    const host = url.hostname;
+    const host = url.hostname.toLowerCase();
     const detected =
       host === 'github.com'
         ? 'github'
@@ -62,7 +63,7 @@ export function hostingRepository(
       parts.some((p) => !/^[a-zA-Z0-9_.-]+$/u.test(p) || p === '.' || p === '..')
     )
       return null;
-    return { provider, host, path: parts.join('/') };
+    return { provider, host, ...(url.port ? { sshPort: url.port } : {}), path: parts.join('/') };
   } catch {
     return null;
   }

@@ -188,7 +188,7 @@ export function nativeHosting(options: {
     cwd: options.projectRoot,
     timeoutMs: GH_TIMEOUT_MS,
   }).trim();
-  const push = runExternalCommand('git', ['remote', 'get-url', '--push', remote], {
+  const push = runExternalCommand('git', ['remote', 'get-url', '--push', '--all', remote], {
     cwd: options.projectRoot,
     timeoutMs: GH_TIMEOUT_MS,
   }).trim();
@@ -204,7 +204,8 @@ export function nativeHosting(options: {
 }
 
 export function nativeHostingIdentity(repo: HostingRepository): string {
-  return `${repo.provider}:${repo.host}/${repo.path}`;
+  const port = repo.sshPort ? `:${repo.sshPort}` : '';
+  return `${repo.provider}:${repo.host}${port}/${repo.path}`;
 }
 export function assertNativePullRequestRemote(
   projectRoot: string,

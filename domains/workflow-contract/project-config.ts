@@ -966,6 +966,7 @@ function normalizeClaudeInstructions(value: unknown): WorkflowClaudeInstructions
 
 function normalizeWorkflowProjectConfig(
   root: Record<string, unknown>,
+  git: WorkflowProjectConfig['git'],
   hook: WorkflowHookProjectConfig | undefined,
   memory: WorkflowMemoryProjectConfig,
   knowledge: WorkflowKnowledgeProjectConfig,
@@ -1011,7 +1012,7 @@ function normalizeWorkflowProjectConfig(
     ambient_resume: ambientResume,
     ...(claudeInstructions ? { claude_instructions: claudeInstructions } : {}),
     change_walkthrough: normalizeChangeWalkthrough(root.change_walkthrough),
-    ...(root.git !== undefined ? { git: normalizeGitProvider(root.git) } : {}),
+    ...(git ? { git } : {}),
     ...(root.task_context === undefined
       ? {}
       : { task_context: { timeout_ms: taskContextTimeout(root.task_context) } }),
@@ -1063,7 +1064,7 @@ export function parseWorkflowProjectConfigDocument(
   const ambientResume = normalizeAmbientResume(value.ambient_resume);
   const claudeInstructions = normalizeClaudeInstructions(value.claude_instructions);
   const changeWalkthrough = normalizeChangeWalkthrough(value.change_walkthrough);
-  if (value.git !== undefined) normalizeGitProvider(value.git);
+  const git = value.git === undefined ? undefined : normalizeGitProvider(value.git);
   const hook =
     value.hook === undefined ? undefined : normalizeWorkflowHookProjectConfig(value.hook);
   const memory = normalizeWorkflowMemoryProjectConfig(value.memory);
@@ -1078,6 +1079,7 @@ export function parseWorkflowProjectConfigDocument(
     value.classic === undefined ? undefined : normalizeWorkflowClassicProjectConfig(value.classic);
   const config = normalizeWorkflowProjectConfig(
     value,
+    git,
     hook,
     memory,
     knowledge,
@@ -1092,6 +1094,7 @@ export function parseWorkflowProjectConfigDocument(
   return {
     value,
     config,
+    ...(git ? { git } : {}),
     ambient_resume: ambientResume,
     ...(claudeInstructions ? { claude_instructions: claudeInstructions } : {}),
     change_walkthrough: changeWalkthrough,

@@ -947,6 +947,15 @@ describe('Classic structured progress', () => {
     ).toBe('unavailable');
   });
 
+  it('rejects multiple push destinations before recording Classic authorization', async () => {
+    git('remote', 'set-url', '--add', '--push', 'origin', git('remote', 'get-url', 'origin'));
+    git('remote', 'set-url', '--add', '--push', 'origin', 'https://github.com/example/mirror.git');
+    await expect(
+      writeClassicDelivery(root, change, { action: 'push', targetBranch: 'main' }, state),
+    ).rejects.toThrow(/one configured/iu);
+    expect((await readClassicDelivery(root, change)).delivery).toBeNull();
+  });
+
   it('rejects a wrong-repository PR URL before persisting immutable authorization or receipts', async () => {
     const delivery = { action: 'pr', targetBranch: 'main', remote: 'origin' };
     const bad = { ...delivery, prUrl: 'https://github.com/other/project/pull/1' };

@@ -1,3 +1,4 @@
+import '../helpers/isolated-agent-home.js';
 import { execFileSync } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
@@ -133,6 +134,37 @@ afterEach(async () => {
 });
 
 describe('SDK Git delivery public command', () => {
+  it('blocks extra push destinations added after inspection before contacting any remote', async () => {
+    const { approvalTarget } = await invoke('inspect');
+    ref = '';
+    git('remote', 'set-url', '--add', '--push', 'origin', git('remote', 'get-url', 'origin'));
+    git(
+      'remote',
+      'set-url',
+      '--add',
+      '--push',
+      'origin',
+      'https://git.example.test/other/mirror.git',
+    );
+    await expect(
+      invoke('push', ['--expected-target', approvalTarget, '--confirmed']),
+    ).rejects.toThrow(/destination|one .*remote/iu);
+    expect(pushed).toBe(0);
+    expect(
+      external.runExternalCommand.mock.calls.some(([, args]) => args.includes('ls-remote')),
+    ).toBe(false);
+  });
+
+  it('binds a self-hosted SSH port to the inspected approval target', async () => {
+    git('remote', 'set-url', 'origin', 'ssh://git@git.example.test:2222/group/sub/project.git');
+    const { approvalTarget } = await invoke('inspect');
+    git('remote', 'set-url', 'origin', 'ssh://git@git.example.test:3333/group/sub/project.git');
+    await expect(
+      invoke('push', ['--expected-target', approvalTarget, '--confirmed']),
+    ).rejects.toThrow(/target changed/iu);
+    expect(pushed).toBe(0);
+  });
+
   it('routes comet workflow git-delivery through the installed CLI namespace', async () => {
     const argv = process.argv;
     const exitCode = process.exitCode;
@@ -349,6 +381,7 @@ describe('SDK Git delivery public command', () => {
   });
 
   it('pushes the exact approved SDK commit once and rejects target or source drift', async () => {
+    git('config', 'push.followTags', 'true');
     const { approvalTarget } = await invoke('inspect');
     const args = ['--expected-target', approvalTarget];
     ref = 'b'.repeat(40);
@@ -367,6 +400,9 @@ describe('SDK Git delivery public command', () => {
     git('remote', 'set-url', 'origin', 'https://git.example.test/other/project.git');
     await expect(invoke('push', [...args, '--confirmed'])).rejects.toThrow(/target changed/);
     expect(pushed).toBe(1);
+    expect(
+      external.runExternalCommand.mock.calls.find(([, args]) => args.includes('push'))?.[1],
+    ).toContain('--no-follow-tags');
   });
 
   it('creates only an explicitly approved missing MR for the exact pushed head, then reuses it', async () => {

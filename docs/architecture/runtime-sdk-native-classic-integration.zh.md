@@ -42,6 +42,9 @@ flowchart LR
     Git[当前分支与 worktree] --> Status
     Status --> Agent[Agent 核对已有授权或展示交付选择]
     Agent --> Delivery[执行并验证用户指定的 Git 操作]
+    Delivery --> CLI[comet workflow git-delivery]
+    CLI --> SDK[Native 和 Classic 共享交付入口]
+    SDK --> Hosting[Git 托管平台适配器]
 ```
 
 Native 和 Classic 应成为两种完整的 Workflow Application：都通过公开 SDK 创建、推进、确认、恢复和结束 Run，分别展示自主的 Native 流程与依赖外部 Skill 的 Classic 流程。SDK 统一承担持久化编排机制；两套流程保留各自的阶段、验收和交互规则。
@@ -189,6 +192,10 @@ Classic SDK 在 [Build](../../domains/comet-classic/classic-sdk-build.ts) 和 [V
 - **不推荐：把 Native/Classic 阶段硬编码进 SDK。** 两套流程应分别提供转移与验证实现；SDK 只负责通用提交、调度与恢复不变量。
 
 ### Git 托管平台交付
+
+[Git 交付命令](../../app/commands/workflow-git-delivery.ts)通过[共享 SDK 交付入口](../../domains/comet-native/native-sdk-git-delivery.ts)调用[托管平台适配器](../../platform/process/git-hosting.ts)。交付前核对推送地址唯一且与拉取地址一致。自建服务的 SSH 端口变更需要重新批准。
+
+升级前遗留的 Native PR 交付记录如果缺少托管目标，先用 `comet native archive <change> --dry-run` 核对仓库和分支。用户重新批准后，执行返回的带 `--confirmed --expected-hosting` 的恢复命令。[归档恢复](../../domains/comet-native/native-archive-command.ts)保留原事务、提交和推送结果。已推送时只读取远端核验，不再推送。已有托管目标的记录不能通过这个流程更换目标。
 
 项目可选配置 `git.provider: auto|github|gitlab|gitcode`（默认 auto）。auto 从已选中的 Git remote 识别 github.com、gitlab.com、gitcode.com；自建 GitLab 应显式设置 gitlab。未知地址不尝试 GitHub。GitHub 使用原有 gh，GitLab 使用已登录对应主机的 glab，GitCode 使用 curl 和进程环境变量 GITCODE_TOKEN（不要写入项目配置或日志）。Classic Compat 新的非 GitHub PR 授权须提供独立的 baseBranch（目标分支），保留 targetBranch 作为源分支；旧记录保留但缺少 baseBranch 时不将非 GitHub 请求标为已验证。Native 默认通过所选托管平台创建请求，已有唯一匹配请求可直接观察核对；已配置的 repository-command 优先。创建结果不明确时保留失败记录及观察到的请求，不自动重复提交。远端核对使用项目内编号、源/目标仓库、分支、提交和状态；访问异常或多条匹配不作为请求缺失。GitCode 等提供的 locked 请求不影响其他分支的查找；匹配目标的 locked 请求保持待核验，不据此创建新请求。GitLab 跨组路径支持 URL 编码。
 Classic SDK 的 Archive 提案在原 proposalHash 内绑定真实 remote 的已有身份及解析后的 provider/host/repository；等待批准、归档预检、执行及交付回执重新核对。旧未批准的远端提案须返回 Verify 或用 `reopen-verification` 重新提案；已完成收据保持不变，旧已归档且存在已绑定公开 GitHub remote 的交付可只读核对历史证据。Classic Compat 封存首次明确授权的 provider、host、repository，远端或平台变化须重新授权。Native Compat 的 PR/MR dry-run 返回具体 `gitDelivery.hostingIdentity` 和携带 `--expected-hosting` 的确认命令；不得用缺失或漂移的身份启动首次交付。已存在 journal 继续核对原身份，已推送而请求结果不明确时只读查找；确认缺失且获得新的明确授权后，可通过共享 Git delivery CLI 为同一已推送 SHA 创建请求并恢复原 Archive，无需重新 push。

@@ -660,7 +660,14 @@ jobs:
       - *install
       - *build
       - *verify-build
-      - *package-desktop
+      # electron-builder skips even ad-hoc signing on PRs by default. This
+      # hosted job uses no signing secrets and still runs strict verification.
+      - name: Verify the ad-hoc signed desktop CLI and Dashboard outside the checkout
+        env:
+          CSC_FOR_PULL_REQUEST: 'true'
+          CSC_NAME: '-'
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: pnpm package:desktop --dir
       - *native-parallel
       - *workspace-runtime
       - *dsh-hooks

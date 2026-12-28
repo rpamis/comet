@@ -121,6 +121,7 @@ export interface WorkflowNativeEnabledProjectConfig extends WorkflowProjectConfi
  */
 export interface ParsedWorkflowProjectConfigDocument {
   value: Record<string, unknown>;
+  git?: WorkflowProjectConfig['git'];
   config: WorkflowProjectConfig | null;
   ambient_resume: boolean;
   claude_instructions?: WorkflowClaudeInstructions;

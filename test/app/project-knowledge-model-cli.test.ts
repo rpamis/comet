@@ -46,6 +46,24 @@ async function knowledge(action: string, ...args: string[]) {
   return JSON.parse(stdout);
 }
 
+test('finds a matching module beyond the first 500 stored records', async () => {
+  for (let i = 0; i < 500; i++) {
+    const dir = path.join(root, 'src', 'mod-' + i);
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, 'main.py'), 'pass');
+  }
+  await fs.mkdir(path.join(root, 'src/z-last'));
+  await fs.writeFile(path.join(root, 'src/z-last/main.py'), 'pass');
+  const id = 'generated-module-src-z-last';
+  const listed = await knowledge('list');
+  expect(listed.result.records).toHaveLength(500);
+  expect(listed.result.records).not.toContainEqual(expect.objectContaining({ id }));
+  expect((await knowledge('get', '--id', id)).result.record.id).toBe(id);
+  const query = await knowledge('query', '--task', 'z-last', '--path', 'src/z-last/main.py');
+  expect(query.result.records).toContainEqual(expect.objectContaining({ id }));
+  expect(listed.result.truncated).toBe(true);
+});
+
 test('rebuilds beyond 512 source files and keeps the late module queryable', async () => {
   const heavy = path.join(root, 'domains/a-heavy');
   const target = path.join(root, 'domains/z-target');

@@ -10,6 +10,11 @@ import {
 const sha = 'a'.repeat(40);
 
 it('identifies explicit Git hosting repositories without guessing unknown hosts', () => {
+  expect(hostingRepository('git@GitHub.com:Owner/Repo.git')).toEqual({
+    provider: 'github',
+    host: 'github.com',
+    path: 'Owner/Repo',
+  });
   const gitcode = hostingRepository('git@gitcode.com:example/project.git')!;
   expect(gitcode.provider).toBe('gitcode');
   expect(

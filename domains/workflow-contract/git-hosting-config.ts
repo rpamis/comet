@@ -12,15 +12,8 @@ export function gitProviderSetting(root: string): GitProviderSetting {
     const data = parseWorkflowProjectConfigDocument(readFileSync(file, 'utf8'), {
       allowPartialProject: true,
       allowMissingNativeFields: true,
-    }).value;
-    const git = data.git;
-    if (git === undefined) return 'auto';
-    if (!git || typeof git !== 'object' || Array.isArray(git))
-      throw new Error('git must be a mapping');
-    const setting = (git as { provider?: unknown }).provider ?? 'auto';
-    if (setting !== 'auto' && setting !== 'github' && setting !== 'gitlab' && setting !== 'gitcode')
-      throw new Error('Invalid git.provider');
-    return setting;
+    });
+    return data.git?.provider ?? 'auto';
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 'auto';
     throw error;

@@ -493,7 +493,7 @@ function remoteUrl(root: string, remote: string, push = false): string | null {
   return readCommand(
     root,
     'git',
-    ['-C', root, 'remote', 'get-url', ...(push ? ['--push'] : []), remote],
+    ['-C', root, 'remote', 'get-url', ...(push ? ['--push', '--all'] : []), remote],
     true,
   );
 }

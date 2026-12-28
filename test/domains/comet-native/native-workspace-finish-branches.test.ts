@@ -429,6 +429,13 @@ describe('Native archived workspace finish', () => {
       cleanup: { performed: true },
     });
     expect(git.runGitCommand).toHaveBeenCalledWith(projectRoot, [
+      'push',
+      '--no-follow-tags',
+      '--set-upstream',
+      'origin',
+      'comet/change',
+    ]);
+    expect(git.runGitCommand).toHaveBeenCalledWith(projectRoot, [
       'worktree',
       'remove',
       projectRoot,

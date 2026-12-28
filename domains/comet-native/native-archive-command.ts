@@ -207,14 +207,47 @@ export async function nativeArchiveCommand(
         `Recorded workspace finish is '${finishJournal.plan?.finish ?? finishJournal.result?.action}'; retry it without changing --finish`,
       );
     }
-    if (expectedHosting !== undefined && expectedHosting !== finishJournal.plan?.hostingIdentity)
+    const needsHostingApproval =
+      !finishJournal.plan?.hostingIdentity &&
+      (finishJournal.plan?.finish ?? finishJournal.result?.action) === 'pull-request';
+    if (
+      !needsHostingApproval &&
+      expectedHosting !== undefined &&
+      expectedHosting !== finishJournal.plan?.hostingIdentity
+    )
       throw new NativeUsageError('Native recovery cannot change the recorded hosting identity');
+    if (needsHostingApproval && !dryRun && !expectedHosting)
+      throw new NativeUsageError(
+        'Run archive --dry-run and approve the current destination with --confirmed --expected-hosting before recovering this legacy PR delivery',
+      );
+    const archived = needsHostingApproval
+      ? await readNativeWorkspaceFinishArchive(configured.paths, finishJournal)
+      : undefined;
+    let recoveryPlan = finishJournal.plan;
+    if (archived) {
+      const current = await prepareNativePortableWorkspaceFinish({
+        paths: configured.paths,
+        state: archived.state,
+        archiveDir: finishJournal.archiveDir!,
+        pullRequestFinish: configured.config.native.finish?.pull_request,
+      });
+      if (
+        current?.finish !== 'pull-request' ||
+        !current.hostingIdentity ||
+        (!dryRun && expectedHosting !== current.hostingIdentity)
+      )
+        throw new NativeUsageError(
+          'Native recovery hosting destination changed. Run archive --dry-run again for renewed approval',
+        );
+      recoveryPlan = current;
+    }
     if (dryRun) {
-      const prepared = finishJournal.plan
+      const prepared = recoveryPlan
         ? await prepareNativeWorkspaceFinishMessages({
             name,
-            plan: finishJournal.plan,
+            plan: recoveryPlan,
             journal: finishJournal,
+            legacyHostingApproval: recoveryPlan.hostingIdentity,
             commitMessage,
             mergeMessage,
           })
@@ -226,6 +259,16 @@ export async function nativeArchiveCommand(
           change: name,
           archived: true,
           workspaceFinishResult: finishJournal.result,
+          ...(needsHostingApproval && prepared
+            ? {
+                gitDelivery: {
+                  remote: prepared.remote,
+                  hostingIdentity: prepared.hostingIdentity,
+                  sourceBranch: prepared.changeBranch,
+                  targetBranch: prepared.targetBranch,
+                },
+              }
+            : {}),
           commitMessages: {
             commitMessage:
               commitMessage ?? prepared?.commitMessage ?? `chore(native): archive ${name}`,
@@ -240,6 +283,9 @@ export async function nativeArchiveCommand(
               '--confirmed',
             ]),
             ...messageOptions,
+            ...(needsHostingApproval && prepared?.hostingIdentity
+              ? ['--expected-hosting', prepared.hostingIdentity]
+              : []),
             ...(prepared?.mergeMessage && mergeMessage === undefined
               ? ['--merge-message', prepared.mergeMessage]
               : []),
@@ -257,7 +303,8 @@ export async function nativeArchiveCommand(
       );
     }
     assertNoArguments(args);
-    const archivedRecord = await readNativeWorkspaceFinishArchive(configured.paths, finishJournal);
+    const archivedRecord =
+      archived ?? (await readNativeWorkspaceFinishArchive(configured.paths, finishJournal));
     const cleanup = await nativePortableSupervisorCleanupBinding(
       configured.paths,
       archivedRecord.state,
@@ -279,6 +326,7 @@ export async function nativeArchiveCommand(
           name,
           plan: finishPlan,
           journal: finishJournal,
+          legacyHostingApproval: expectedHosting,
           commitMessage,
           mergeMessage,
         });
@@ -426,7 +474,13 @@ export async function nativeArchiveCommand(
       );
     }
     const selectedFinish = finish ?? state?.workspace.finish;
-    if (!dryRun && state && !finishJournal && selectedFinish === 'pull-request' && !expectedHosting)
+    if (
+      !dryRun &&
+      state &&
+      !finishJournal?.plan?.hostingIdentity &&
+      selectedFinish === 'pull-request' &&
+      (!confirmed || !expectedHosting)
+    )
       throw new NativeUsageError(
         'Native pull-request Archive requires --expected-hosting from a fresh dry-run; show the actual repository and obtain approval first',
       );
@@ -527,6 +581,7 @@ export async function nativeArchiveCommand(
               name,
               plan: previewFinishPlan,
               journal: finishJournal,
+              legacyHostingApproval: previewFinishPlan.hostingIdentity,
               commitMessage,
               mergeMessage,
             });
@@ -629,7 +684,7 @@ export async function nativeArchiveCommand(
         });
         if (
           finishPlan?.finish === 'pull-request' &&
-          !finishJournal &&
+          !finishJournal?.plan?.hostingIdentity &&
           expectedHosting !== finishPlan.hostingIdentity
         )
           throw new Error(
@@ -640,6 +695,7 @@ export async function nativeArchiveCommand(
             name,
             plan: finishPlan,
             journal: finishJournal,
+            legacyHostingApproval: expectedHosting,
             commitMessage,
             mergeMessage,
           });
@@ -752,7 +808,7 @@ export async function nativeArchiveCommand(
         });
         if (
           finishPlan?.finish === 'pull-request' &&
-          !finishJournal &&
+          !finishJournal?.plan?.hostingIdentity &&
           (!expectedHosting || expectedHosting !== finishPlan.hostingIdentity)
         )
           throw new Error(
@@ -763,6 +819,7 @@ export async function nativeArchiveCommand(
             name,
             plan: finishPlan,
             journal: finishJournal,
+            legacyHostingApproval: expectedHosting,
             commitMessage,
             mergeMessage,
           });

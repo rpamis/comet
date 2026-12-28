@@ -136,6 +136,22 @@ describe('CI workflows', () => {
     }
   });
 
+  it('uses ad-hoc signing only in the macOS desktop packaging step on PRs', async () => {
+    const { jobs } = parse(await readWorkflow('ci.yml'));
+    const steps = jobs.macos.steps.filter(
+      (step: { env?: Record<string, string> }) => step.env?.CSC_FOR_PULL_REQUEST,
+    );
+    expect(steps).toEqual([
+      expect.objectContaining({
+        run: 'pnpm package:desktop --dir',
+        env: { CSC_FOR_PULL_REQUEST: 'true', CSC_NAME: '-', CSC_IDENTITY_AUTO_DISCOVERY: 'false' },
+      }),
+    ]);
+    for (const id of ['build-linux', 'build-windows']) {
+      expect(JSON.stringify(jobs[id])).not.toContain('CSC_FOR_PULL_REQUEST');
+    }
+  });
+
   it('retains shared builds for seven days for delayed CI retries', async () => {
     const { jobs } = parse(await readWorkflow('ci.yml'));
     for (const id of ['build-linux', 'build-windows']) {

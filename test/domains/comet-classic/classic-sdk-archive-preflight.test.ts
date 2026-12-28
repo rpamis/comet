@@ -1,3 +1,4 @@
+import '../../helpers/isolated-agent-home.js';
 import { writeClassicPlatformChecks } from '../../helpers/classic-platform-checks.js';
 import { execFileSync } from 'node:child_process';
 import { promises as fs } from 'node:fs';
@@ -29,6 +30,7 @@ async function fixture(
     metadata?: boolean;
     preflight?: boolean;
     choice?: 'local' | 'push' | 'pr';
+    offerRemote?: boolean;
     verifyOnly?: boolean;
   } = {},
 ) {
@@ -119,15 +121,19 @@ async function fixture(
     };
   await writeClassicPlatformChecks(projectRoot, [process.execPath, '-e', 'process.exit(0)']);
   await cli('guard', 'example', 'verify', '--report', report, '--apply', '--checks', checks);
+  const offerRemote = options.offerRemote || (options.choice && options.choice !== 'local');
+  if (offerRemote) {
+    execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/example/project.git'], {
+      cwd: projectRoot,
+    });
+  }
   const proposed = await cli(
     'state',
     'propose-archive',
     'example',
     '--summary',
     'Archive the verified example',
-    ...(options.choice && options.choice !== 'local'
-      ? ['--remote', 'origin', '--pr-base', 'main']
-      : []),
+    ...(offerRemote ? ['--remote', 'origin', '--pr-base', 'main'] : []),
   );
   await cli(
     'state',
@@ -147,6 +153,19 @@ async function fixture(
 }
 
 describe('Classic SDK Archive dependency preflight', () => {
+  it('archives locally when an offered remote is removed after preflight', async () => {
+    const f = await fixture({ choice: 'local', offerRemote: true });
+    execFileSync('git', ['remote', 'remove', 'origin'], { cwd: f.projectRoot });
+    vi.stubEnv('COMET_OPENSPEC', f.executable);
+    await f.install();
+    const completed = await executeClassicSdkArchive(f.runtime, {
+      runId: f.run.runId,
+      projectRoot: f.projectRoot,
+    });
+    expect(completed.state).toMatchObject({ archived: true });
+    expect(await fs.readFile(f.count, 'utf8')).toBe('archive\n');
+  });
+
   it('keeps a different legitimate action when Guard was called for the wrong phase', async () => {
     const f = await fixture({ preflight: false });
     const response = await runClassicCli(['guard', 'example', 'build', '--json'], undefined, {

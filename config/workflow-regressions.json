@@ -2,6 +2,202 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "classic-local-archive-remote-choice",
+      "behavior": "Classic 提供远端选项后选择本地归档，不再要求该远端可用。",
+      "sources": ["https://github.com/rpamis/comet/issues/654"],
+      "coverageLevel": "unit",
+      "reproduction": "提出含 origin 的归档方案，批准 local，通过预检后移除 origin，再执行归档。",
+      "expected": "仅本地归档一次。已选 push 和 pr 的验证恢复仍保留批准和编辑。",
+      "forbidden": "要求本地归档重新绑定远端，或丢弃远端交付批准。",
+      "rootCause": "预检已按选择省略本地归档的远端，执行时仍按方案中的远端核对。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-sdk-archive-preflight.test.ts",
+          "namePattern": "^Classic SDK Archive dependency preflight archives locally when an offered remote is removed after preflight$",
+          "requiredNames": [
+            "Classic SDK Archive dependency preflight archives locally when an offered remote is removed after preflight"
+          ]
+        },
+        {
+          "file": "test/domains/comet-classic/classic-sdk-archive-preflight.test.ts",
+          "namePattern": "^(Classic explicit verification recovery reopens approved push delivery without losing edits or approvals|Classic explicit verification recovery reopens approved pr delivery without losing edits or approvals)$",
+          "requiredNames": [
+            "Classic explicit verification recovery reopens approved push delivery without losing edits or approvals",
+            "Classic explicit verification recovery reopens approved pr delivery without losing edits or approvals"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "git-delivery-branch-only",
+      "behavior": "Git 交付只推送已批准的分支，不自动附带标签。",
+      "sources": ["https://github.com/rpamis/comet/issues/654"],
+      "coverageLevel": "unit",
+      "reproduction": "启用 push.followTags，执行已批准的 SDK 推送和 Native PR 交付。",
+      "expected": "显式关闭自动附带标签，按原目标仅推送一次。",
+      "forbidden": "通过用户配置额外发布未批准的标签。",
+      "rootCause": "Git push 默认继承 push.followTags 配置。",
+      "tests": [
+        {
+          "file": "test/app/workflow-git-delivery.test.ts",
+          "namePattern": "^SDK Git delivery public command pushes the exact approved SDK commit once and rejects target or source drift$",
+          "requiredNames": [
+            "SDK Git delivery public command pushes the exact approved SDK commit once and rejects target or source drift"
+          ]
+        },
+        {
+          "file": "test/domains/comet-native/native-workspace-finish-branches.test.ts",
+          "namePattern": "^Native archived workspace finish publishes, opens a pull request, and cleans a detached change worktree$",
+          "requiredNames": [
+            "Native archived workspace finish publishes, opens a pull request, and cleans a detached change worktree"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "git-hosting-mixed-case-host",
+      "behavior": "Git 托管平台识别忽略主机名大小写，保留仓库路径大小写。",
+      "sources": ["https://github.com/rpamis/comet/issues/654"],
+      "coverageLevel": "unit",
+      "reproduction": "以 git@GitHub.com:Owner/Repo.git 自动识别仓库。",
+      "expected": "识别 github.com 上的 Owner/Repo。",
+      "forbidden": "拒绝合法主机或改写仓库路径。",
+      "rootCause": "SSH 地址解析后直接按小写常量匹配原主机名。",
+      "tests": [
+        {
+          "file": "test/platform/process/git-hosting.test.ts",
+          "namePattern": "^identifies explicit Git hosting repositories without guessing unknown hosts$",
+          "requiredNames": [
+            "identifies explicit Git hosting repositories without guessing unknown hosts"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "knowledge-search-after-list-limit",
+      "behavior": "本地检索在列表展示范围之外仍能召回匹配的模块。",
+      "sources": ["https://github.com/rpamis/comet/issues/665"],
+      "coverageLevel": "public-cli",
+      "reproduction": "用 501 个模块执行 knowledge list，再按最后一个模块的 ID 和路径分别执行 get 和 query。",
+      "expected": "列表标明截断，按 ID 与路径均能读到目标模块。",
+      "forbidden": "仅能按 ID 读取，按路径找不到，或列表错误地显示完整。",
+      "rootCause": "搜索在匹配前复用 500 条列表上限。",
+      "tests": [
+        {
+          "file": "test/app/project-knowledge-model-cli.test.ts",
+          "namePattern": "^finds a matching module beyond the first 500 stored records$",
+          "requiredNames": ["finds a matching module beyond the first 500 stored records"]
+        }
+      ]
+    },
+    {
+      "id": "git-delivery-single-push-destination",
+      "behavior": "Git 交付授权只允许一个推送目标。",
+      "sources": ["https://github.com/rpamis/comet/issues/654"],
+      "coverageLevel": "unit",
+      "reproduction": "检查交付目标后给 origin 新增第二个推送地址，再用原目标确认。",
+      "expected": "SDK 和 Classic 拒绝多目标，保留待决定状态，不访问远端。",
+      "forbidden": "把第二个仓库纳入原批准，或按 remote 写入。",
+      "rootCause": "只取首个推送地址，未核对 Git 实际使用的所有推送地址。",
+      "tests": [
+        {
+          "file": "test/app/workflow-git-delivery.test.ts",
+          "namePattern": "^SDK Git delivery public command blocks extra push destinations added after inspection before contacting any remote$",
+          "requiredNames": [
+            "SDK Git delivery public command blocks extra push destinations added after inspection before contacting any remote"
+          ]
+        },
+        {
+          "file": "test/domains/comet-classic/classic-progress.test.ts",
+          "namePattern": "^Classic structured progress rejects multiple push destinations before recording Classic authorization$",
+          "requiredNames": [
+            "Classic structured progress rejects multiple push destinations before recording Classic authorization"
+          ]
+        },
+        {
+          "file": "test/domains/comet-classic/classic-sdk-application.test.ts",
+          "namePattern": "^Classic workflow application through the public Runtime SDK rejects a Classic SDK remote or hosting provider changed before user approval$",
+          "requiredNames": [
+            "Classic workflow application through the public Runtime SDK rejects a Classic SDK remote or hosting provider changed before user approval"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "git-delivery-ssh-port",
+      "behavior": "自建托管平台切换 SSH 端口后须重新核对交付目标。",
+      "sources": ["https://github.com/rpamis/comet/issues/654"],
+      "coverageLevel": "unit",
+      "reproduction": "检查 2222 端口后将同主机同路径换到 3333 并沿用原批准推送。",
+      "expected": "拒绝原目标，不执行推送。",
+      "forbidden": "复用不同端口的批准。",
+      "rootCause": "Native 和共享 SDK 的托管身份缺少 SSH 端口。",
+      "tests": [
+        {
+          "file": "test/app/workflow-git-delivery.test.ts",
+          "namePattern": "^SDK Git delivery public command binds a self-hosted SSH port to the inspected approval target$",
+          "requiredNames": [
+            "SDK Git delivery public command binds a self-hosted SSH port to the inspected approval target"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "native-legacy-pr-recovery",
+      "behavior": "缺少托管身份的旧 Native PR 交付记录可按当前目标重新批准并恢复。",
+      "sources": ["https://github.com/rpamis/comet/issues/654"],
+      "coverageLevel": "unit",
+      "reproduction": "读取旧 PR 交付记录，依次执行预览、缺少批准、目标不符和正确批准的恢复。",
+      "expected": "预览给出当前目标，批准匹配后补存身份并保留原事务和已推送提交。",
+      "forbidden": "预览失败、无批准推进、覆盖已有目标或再次推送。",
+      "rootCause": "将缺失身份等同已有身份漂移，导致无法预览及重新批准。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-archive-command-recovery.test.ts",
+          "namePattern": "^Native Archive workspace finish recovery command requires fresh approval to recover a legacy PR journal without losing the prior push$",
+          "requiredNames": [
+            "Native Archive workspace finish recovery command requires fresh approval to recover a legacy PR journal without losing the prior push"
+          ]
+        },
+        {
+          "file": "test/domains/comet-native/native-workspace-finish-branches.test.ts",
+          "namePattern": "^keeps a pushed Native journal pending without replaying the push or request creation$",
+          "requiredNames": [
+            "keeps a pushed Native journal pending without replaying the push or request creation"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ci-macos-pr-ad-hoc-signing",
+      "behavior": "macOS PR 打包在无证书环境使用临时签名并严格验签。",
+      "sources": [
+        "report:pr-666-macos-signing",
+        "https://github.com/rpamis/comet/actions/runs/52207228440/job/161442603232"
+      ],
+      "coverageLevel": "unit",
+      "reproduction": "运行 PR macOS 的桌面目录打包步骤，见 GitHub Actions 52207228440 作业 161442603232。",
+      "expected": "只对 macOS 打包步骤启用临时签名并保留验签。",
+      "forbidden": "跳过签名后验签失败，或注入发布证书。",
+      "rootCause": "electron-builder 在 PR 默认跳过签名，即使身份指定为临时签名。",
+      "tests": [
+        {
+          "file": "test/repository/ci-workflows.test.ts",
+          "namePattern": "^CI workflows uses ad-hoc signing only in the macOS desktop packaging step on PRs$",
+          "requiredNames": [
+            "CI workflows uses ad-hoc signing only in the macOS desktop packaging step on PRs"
+          ]
+        },
+        {
+          "file": "test/scripts/desktop-runtime.test.ts",
+          "namePattern": "^rejects macOS installers when app signing or signature verification is missing$",
+          "requiredNames": [
+            "rejects macOS installers when app signing or signature verification is missing"
+          ]
+        }
+      ]
+    },
+    {
       "id": "issue-665-source-scan",
       "behavior": "重建扫描超过 512 个源码文件后仍保留后续模块的入口和依赖。",
       "sources": ["https://github.com/rpamis/comet/issues/665"],
