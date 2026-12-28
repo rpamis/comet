@@ -3,10 +3,11 @@ import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 
 import {
   extractDeterministicProjectRecords,
+  ensureProjectKnowledgeReady,
   LocalProjectKnowledgeProvider,
   ProjectKnowledgeLearningService,
   createProjectKnowledgeExtractionInput,
@@ -355,7 +356,7 @@ describe('project knowledge learning', () => {
     }
   });
 
-  test('prioritizes a missing module before the bounded source scan', async () => {
+  test('keeps late modules and their dependencies with or without a preferred record', async () => {
     const root = await temporaryRoot('comet-project-knowledge-module-priority-');
     try {
       const heavyModule = path.join(root, 'domains', 'a-heavy');
@@ -370,7 +371,7 @@ describe('project knowledge learning', () => {
           ),
         ),
       );
-      await fs.writeFile(path.join(targetModule, 'main.ts'), 'export const target = true;\n');
+      await fs.writeFile(path.join(targetModule, 'main.ts'), "import '../a-heavy/file-000.js';\n");
 
       const ordinary = await extractDeterministicProjectRecords({ projectRoot: root });
       const diagnostics: string[] = [];
@@ -380,20 +381,86 @@ describe('project knowledge learning', () => {
         reportDiagnostic: (diagnostic) => diagnostics.push(diagnostic.code),
       });
 
-      expect(ordinary.some((record) => record.id === 'generated-module-domains-z-target')).toBe(
-        false,
-      );
-      expect(prioritized).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            id: 'generated-module-domains-z-target',
-            title: '模块入口与依赖：domains/z-target',
-          }),
-        ]),
-      );
-      expect(diagnostics).toContain('project-model-source-limit');
+      for (const records of [ordinary, prioritized]) {
+        expect(
+          records.find((record) => record.id === 'generated-module-domains-z-target'),
+        ).toMatchObject({
+          title: '模块入口与依赖：domains/z-target',
+          relations: [{ type: 'depends-on', targetId: 'generated-module-domains-a-heavy' }],
+        });
+        expect(
+          records.find((record) => record.id === 'generated-module-domains-a-heavy')?.summary,
+        ).toContain('domains/z-target');
+      }
+      expect(diagnostics).toEqual([]);
     } finally {
       await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test('finishes module discovery and extraction across slow filesystem operations', async () => {
+    const root = await temporaryRoot('comet-slow-project-model-');
+    const storageRoot = await temporaryRoot('comet-slow-project-model-cache-');
+    const provider = await createProvider(root, storageRoot);
+    try {
+      await fs.mkdir(path.join(root, 'src'));
+      await fs.writeFile(path.join(root, 'src', 'main.ts'), 'export const main = true;');
+      let now = Date.now();
+      const clock = vi.spyOn(Date, 'now').mockImplementation(() => (now += 1600));
+      const diagnostics: string[] = [];
+      try {
+        await ensureProjectKnowledgeReady({
+          projectRoot: root,
+          provider,
+          reportDiagnostic: (d) => diagnostics.push(d.code),
+        });
+      } finally {
+        clock.mockRestore();
+      }
+      expect(diagnostics).toEqual([]);
+      await expect(
+        provider.query({ kind: 'get', id: 'generated-module-src' }),
+      ).resolves.toMatchObject({
+        record: { id: 'generated-module-src', state: 'proven' },
+      });
+    } finally {
+      provider.close();
+      await fs.rm(root, { recursive: true, force: true });
+      await fs.rm(storageRoot, { recursive: true, force: true });
+    }
+  });
+
+  test('keeps all module records and the verification policy during learning', async () => {
+    const root = await temporaryRoot('comet-many-modules-');
+    const storageRoot = await temporaryRoot('comet-many-modules-cache-');
+    const provider = await createProvider(root, storageRoot);
+    try {
+      await fs.writeFile(path.join(root, 'package.json'), '{}');
+      const modules = Array.from({ length: 66 }, (_, i) => 'mod-' + String(i).padStart(2, '0'));
+      await Promise.all(
+        modules.map(async (name) => {
+          const dir = path.join(root, 'src', name);
+          await fs.mkdir(dir, { recursive: true });
+          await fs.writeFile(path.join(dir, 'main.ts'), 'export const main = true;');
+        }),
+      );
+      const service = new ProjectKnowledgeLearningService({ projectRoot: root, provider });
+      const expected = modules.map((name) => 'generated-module-src-' + name);
+      const bootstrap = await service.bootstrapProjectModel();
+      const reflection = await service.reflectEvent(
+        event('verification.completed', {
+          ...verifiedPayload(),
+          changedPaths: ['src/mod-65/main.ts'],
+        }),
+      );
+      expect(bootstrap.persisted).toEqual(expect.arrayContaining(expected));
+      expect(reflection.deltas.map((delta) => delta.targetId)).toEqual(
+        expect.arrayContaining([...expected, expect.stringMatching(/^learned-constraint-/u)]),
+      );
+    } finally {
+      provider.close();
+      await fs.rm(root, { recursive: true, force: true });
+      await fs.rm(storageRoot, { recursive: true, force: true });
     }
   });
 

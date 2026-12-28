@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
 
 import type { WorkflowRun } from '../engine/runtime.js';
+import {
+  bindClassicSdkArchiveSummary,
+  assertClassicSdkArchiveBinding,
+} from './classic-sdk-remote.js';
 import { liveGitBranch } from './classic-branch-binding.js';
 import { assertVerifiedClassicIntegration } from './classic-supervisor-evidence.js';
 import { assertVerifyEvidenceCurrent } from './classic-sdk-archive-preflight.js';
@@ -43,7 +47,7 @@ export async function proposeClassicSdkArchive(options: {
   // Delivery choices and the Archive preflight still revalidate the evidence.
   const output = {
     targetBranch: state.boundBranch,
-    summary: options.summary.trim(),
+    summary: bindClassicSdkArchiveSummary(projectRoot, options.summary, options.remote?.trim()),
     ...(options.remote ? { remote: options.remote.trim() } : {}),
     ...(options.prBaseBranch ? { prBaseBranch: options.prBaseBranch.trim() } : {}),
     ...(options.deliveryPaths ? { deliveryPaths: options.deliveryPaths } : {}),
@@ -100,7 +104,9 @@ export async function decideClassicSdkArchive(options: {
   }
   const proposed = (wait.proposal as { outputs?: Record<string, unknown> } | undefined)?.outputs?.[
     `${profile}.archive.prepare`
-  ] as { targetBranch?: unknown; remote?: unknown; prBaseBranch?: unknown } | undefined;
+  ] as
+    | { targetBranch?: unknown; remote?: unknown; prBaseBranch?: unknown; summary?: unknown }
+    | undefined;
   if (
     !proposed ||
     proposed.targetBranch !== state.boundBranch ||
@@ -113,6 +119,13 @@ export async function decideClassicSdkArchive(options: {
   ) {
     throw new Error('Classic Archive proposal no longer matches the delivery target');
   }
+  if (options.choice === 'push' || options.choice === 'pr')
+    assertClassicSdkArchiveBinding(
+      options.projectRoot,
+      proposed.remote as string,
+      proposed.summary,
+      options.choice,
+    );
   if (!['reverify', 'later'].includes(options.choice)) {
     try {
       await assertVerifyEvidenceCurrent(run, state);

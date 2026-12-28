@@ -4,6 +4,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Arch, Platform, build } from 'electron-builder';
 import { desktopRuntimeResources } from './desktop-runtime.mjs';
+import {
+  macDesktopSigningOptions,
+  requireMacDesktopInstallerSignature,
+  verifyMacDesktopSignature,
+} from './desktop-mac-signing.mjs';
 import { resolveNpmCommand } from '../../dist/platform/process/node-cli-command.js';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -93,6 +98,22 @@ if (pnpm.error) throw pnpm.error;
 if (pnpm.status !== 0) process.exit(pnpm.status ?? 1);
 
 const icon = path.join(runtime, 'dist/domains/dashboard/web/favicon.png');
+let macSignatureVerified = false;
+
+function verifyPackagedRuntime({ appOutDir, packager }) {
+  const resources = packager.getResourcesDir(appOutDir);
+  const node = path.join(resources, 'node', process.platform === 'win32' ? 'node.exe' : 'node');
+  execFileSync(
+    node,
+    [
+      '--no-global-search-paths',
+      path.join(root, 'scripts/build/check-desktop-runtime.mjs'),
+      path.join(resources, 'comet'),
+      metadata.version,
+    ],
+    { stdio: 'inherit', timeout: 120_000 },
+  );
+}
 
 await build({
   projectDir: appDir,
@@ -105,19 +126,13 @@ await build({
     electronVersion: metadata.devDependencies.electron,
     npmRebuild: false,
     directories: { output },
-    afterPack: async ({ appOutDir, packager }) => {
-      const resources = packager.getResourcesDir(appOutDir);
-      const node = path.join(resources, 'node', process.platform === 'win32' ? 'node.exe' : 'node');
-      execFileSync(
-        node,
-        [
-          '--no-global-search-paths',
-          path.join(root, 'scripts/build/check-desktop-runtime.mjs'),
-          path.join(resources, 'comet'),
-          metadata.version,
-        ],
-        { stdio: 'inherit', timeout: 120_000 },
-      );
+    afterPack: verifyPackagedRuntime,
+    afterSign: (context) => {
+      if (process.platform !== 'darwin') return;
+      const app = path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`);
+      verifyMacDesktopSignature(app);
+      verifyPackagedRuntime(context);
+      macSignatureVerified = true;
     },
     files: ['main.js', 'service-client.js', 'preload.cjs', 'package.json'],
     extraResources: [
@@ -139,7 +154,7 @@ await build({
     mac: {
       target: 'dmg',
       category: 'public.app-category.developer-tools',
-      hardenedRuntime: true,
+      ...macDesktopSigningOptions(),
     },
     linux: {
       target: ['deb', 'rpm', 'AppImage'],
@@ -149,6 +164,7 @@ await build({
     },
   },
 });
+requireMacDesktopInstallerSignature(process.platform, directoryOnly, macSignatureVerified);
 if (!directoryOnly) {
   for (const extension of extensions) {
     const file = path.join(output, `${artifactStem}.${extension}`);

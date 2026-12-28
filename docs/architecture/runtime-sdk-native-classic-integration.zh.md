@@ -42,6 +42,9 @@ flowchart LR
     Git[当前分支与 worktree] --> Status
     Status --> Agent[Agent 核对已有授权或展示交付选择]
     Agent --> Delivery[执行并验证用户指定的 Git 操作]
+    Delivery --> CLI[comet workflow git-delivery]
+    CLI --> SDK[Native 和 Classic 共享交付入口]
+    SDK --> Hosting[Git 托管平台适配器]
 ```
 
 Native 和 Classic 应成为两种完整的 Workflow Application：都通过公开 SDK 创建、推进、确认、恢复和结束 Run，分别展示自主的 Native 流程与依赖外部 Skill 的 Classic 流程。SDK 统一承担持久化编排机制；两套流程保留各自的阶段、验收和交互规则。
@@ -158,6 +161,25 @@ Native 和 Classic 共享[逐仓核对方式](comet-skill.zh.md#项目恢复探�
 
 Classic SDK 在 [Build](../../domains/comet-classic/classic-sdk-build.ts) 和 [Verify](../../domains/comet-classic/classic-sdk-guard.ts) 接受新的检查报告前，按清单核对每个实施仓。Agent 在各仓执行检查，Runtime 将检出路径写入原 v2 检查名称。重放已完成的 Build 时比对原结果。归档修复仍以原批准的项目交付为准，其他仓库的交付另行核对。
 
+### Classic 归档交付范围与修复
+
+```mermaid
+flowchart LR
+    Proposal[提案展示纳入和排除的路径] --> Approval[用户确认交付范围]
+    Approval --> Archive[归档一次并保留检查点]
+    Archive --> Verify[核对提交范围和交付目标]
+    Verify -->|遗漏路径| Repair[补充已提交的路径并提交检查报告]
+    Repair --> Decision[展示提交和完整清单并重新批准]
+    Decision --> Verify
+    Verify -->|核对通过| Receipt[原 Run 保存交付回执]
+```
+
+[归档提案](../../domains/comet-classic/classic-state-command.ts)展示[实现清单和排除路径](../../domains/comet-classic/classic-sdk-delivery-inputs.ts)。默认排除 change 开始时已有改动的路径。要交付这些改动，首次提案用多个 `--delivery-path` 列出完整实现清单，包括主仓中的子模块指针。未归档前发现漏项，选择 `reverify` 后重新验证并提案。已归档的旧 Run 保留原预检结果。
+
+已提交后若交付被拒，核对原基线到 HEAD 的所有提交，重新执行检查。对 SDK v2 使用 `comet state repair-delivery <change> --expected-revision <revision> --checks <file> --delivery-path <path>`，逐项列出相对原归档清单的全部漏项。[修复检查](../../domains/comet-classic/classic-sdk-delivery-repair.ts)复用原分支、归档和交付目标，新增路径必须出现在连续提交中。执行 `comet state next <change> --continue --json`，向用户展示提交、新增路径、完整清单及远端目标。取得明确批准后运行 `comet state decide-delivery-repair <change> --proposal-hash <hash> --choice approved`，再用原提交和已有 PR/MR 回执完成交付。提交变更后须重新检查和批准。旧 PR 记录缺少平台信息时，仍须匹配原 remote，在修复中确认解析出的平台和仓库并独立核验远端结果。
+
+[归档检查点](../../domains/comet-classic/classic-sdk-delivery-checkpoint.ts)保留交付前基线，[修复批准](../../domains/comet-classic/classic-sdk-delivery-repair-model.ts)和交付回执保存在本机权威 Run。跨设备仅复制归档文件不会带走后续批准。恢复时核对实际 Git 结果，不重复归档、提交、推送或创建 PR/MR。
+
 ## Classic 旧批次恢复
 
 [`comet workflow batch`](../../domains/comet-classic/classic-batch.ts) 从现有记录发现批次。对用户已经确认的旧清单，用 `import` 关联各自的独立 change，保留原文件。创建缺失成员后再调用同一入口。每项经 `comet state check <name> design --json` 核实后用 `update` 记录 Open 完成。全部就绪且用户指定起点后记录唯一选择。用 `list` 和 `show` 恢复时，不能从目录顺序推断成员，也不把原 Run 改造成 Supervisor。
@@ -187,3 +209,14 @@ Classic SDK 在 [Build](../../domains/comet-classic/classic-sdk-build.ts) 和 [V
 - **推荐：新旧格式按 change 分流，旧 change 默认不自动迁移。** 这降低进行中任务的升级风险，但在过渡期保留两套运行实现。
 - **推荐：SDK Run 是新 change 的唯一逻辑权威。** 兼容状态文件只作视图；这需要改造两套流程的写入路径，范围明显大于目前的 Action 接入。
 - **不推荐：把 Native/Classic 阶段硬编码进 SDK。** 两套流程应分别提供转移与验证实现；SDK 只负责通用提交、调度与恢复不变量。
+
+### Git 托管平台交付
+
+[Git 交付命令](../../app/commands/workflow-git-delivery.ts)通过[共享 SDK 交付入口](../../domains/comet-native/native-sdk-git-delivery.ts)调用[托管平台适配器](../../platform/process/git-hosting.ts)。交付前核对推送地址唯一且与拉取地址一致。自建服务的 SSH 端口变更需要重新批准。
+
+升级前遗留的 Native PR 交付记录如果缺少托管目标，先用 `comet native archive <change> --dry-run` 核对仓库和分支。用户重新批准后，执行返回的带 `--confirmed --expected-hosting` 的恢复命令。[归档恢复](../../domains/comet-native/native-archive-command.ts)保留原事务、提交和推送结果。已推送时只读取远端核验，不再推送。已有托管目标的记录不能通过这个流程更换目标。
+
+项目可选配置 `git.provider: auto|github|gitlab|gitcode`（默认 auto）。auto 从已选中的 Git remote 识别 github.com、gitlab.com、gitcode.com；自建 GitLab 应显式设置 gitlab。未知地址不尝试 GitHub。GitHub 使用原有 gh，GitLab 使用已登录对应主机的 glab，GitCode 使用 curl 和进程环境变量 GITCODE_TOKEN（不要写入项目配置或日志）。Classic Compat 新的非 GitHub PR 授权须提供独立的 baseBranch（目标分支），保留 targetBranch 作为源分支；旧记录保留但缺少 baseBranch 时不将非 GitHub 请求标为已验证。Native 默认通过所选托管平台创建请求，已有唯一匹配请求可直接观察核对；已配置的 repository-command 优先。创建结果不明确时保留失败记录及观察到的请求，不自动重复提交。远端核对使用项目内编号、源/目标仓库、分支、提交和状态；访问异常或多条匹配不作为请求缺失。GitCode 等提供的 locked 请求不影响其他分支的查找；匹配目标的 locked 请求保持待核验，不据此创建新请求。GitLab 跨组路径支持 URL 编码。
+Classic SDK 的 Archive 提案在原 proposalHash 内绑定真实 remote 的已有身份及解析后的 provider/host/repository；等待批准、归档预检、执行及交付回执重新核对。旧未批准的远端提案须返回 Verify 或用 `reopen-verification` 重新提案；已完成收据保持不变，旧已归档且存在已绑定公开 GitHub remote 的交付可只读核对历史证据。Classic Compat 封存首次明确授权的 provider、host、repository，远端或平台变化须重新授权。Native Compat 的 PR/MR dry-run 返回具体 `gitDelivery.hostingIdentity` 和携带 `--expected-hosting` 的确认命令；不得用缺失或漂移的身份启动首次交付。已存在 journal 继续核对原身份，已推送而请求结果不明确时只读查找；确认缺失且获得新的明确授权后，可通过共享 Git delivery CLI 为同一已推送 SHA 创建请求并恢复原 Archive，无需重新 push。
+
+Native 和 Classic SDK 共用 `comet workflow git-delivery <inspect|push|find|verify|create>`，不更改 SDK 的 Archive 协议。项目根读取 `git.provider`，实际 checkout 执行 Git；inspect 返回真实 provider/host/repository 及绑定 remote、源/目标分支、精确提交的 approvalTarget。后续操作携带相同 expected-target；push/create 需单独显式确认。push 不强推且先只读核对远端，已完成不重复写；find/verify 不创建请求，精确匹配 OPEN 或 MERGED 状态才通过。GitHub/GitLab/GitCode 复用同一托管核验入口。Classic 指定 --workflow classic，不调用 Native 的 repository-command。Git 交付的结果不确定时只读核验，原 SDK Run 不重复归档。

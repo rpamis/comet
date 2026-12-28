@@ -54,6 +54,8 @@ Supervisor 响应中的 `task.child`、`task.scope` 和 `workspace.projectRoot` 
 
 内置 SDK Run 的完整验收通过且只剩接受决定时，`native.archive_confirmation: automatic` 允许 Runtime 按项目策略接受当前结果并继续归档。按返回的下一步推进。如果 Runtime 仍要求用户接受，先展示结论并等待明确确认。固定应用按自身的决定协议推进。
 
+如果用户已选择 HTML 讲解且项目允许，主 Agent 按[生成页面](../../comet/reference/change-walkthrough.md#生成页面)用最终验收结论生成、更新并展示当前 change 的 `walkthrough.html`，再提交可能自动归档的结果或执行接受/归档命令。`automatic` 和 `required` 均适用：`--accept-on-pass`、`--accept-result` 可在同一次调用中归档并移除当前 change；直接执行 `native archive` 前若尚未执行归档且当前 change 仍存在，也先核对讲解。独立 Verifier 先交回结论，由主 Agent 生成页面，原 Action 持有者用原身份提交。生成失败如实报告，不改变真实验收结论；归档后不补生成。
+
 只有用户已明确委托“全部通过后接受并归档”时，才添加 `--accept-on-pass <授权摘要>`。Runtime 把该授权绑定到当前通过结果与确认。这个选项不授权 Git merge、push、PR 或清理，也不改变旧 `--accept-result` 的提案绑定。重复结果使用原 Action 和相同内容，错误会话、不同结果、候选漂移按原 Runtime 协议拒绝。
 
 以下底层协议只供旧 Run、固定应用、明确异常或调试使用。当前高层响应已充分时直接继续。
@@ -98,7 +100,7 @@ Builder 开始本轮实现前、Verifier 开始验收前，复制当前 Action �
 
 `verify.confirm` 待处理且 continuation 要求用户决定时，先展示实际验收结论并等待用户选择。只用当前 `run.waits[].proposalHash`、`stateVersion` 和对应 `--expected-action`，执行 `native next <change> --accept-result|--revise-implementation --summary <text> --proposal-hash <hash> --expected-state-version <n> --expected-action <action>`；Runtime 将接受决定绑定到当前候选和结构化验收结果。新 Run 的 Markdown 报告作为阅读视图；旧 Run 保留原报告与执行关联，不根据当前文件字节重新验收。用户修改需求或验收标准时，先说明重新确认 Shape 的影响，得到明确选择后使用当前状态版本执行 `native next <change> --revise-requirements --summary <text> --expected-state-version <n> --expected-action revise-requirements`；该 SDK 命令通过版本化命令替换当前未领取的工作，不使用 Verify 的提案哈希。从新的 Shape 继续，不复用原验收。Archive 中 `archive.execute` 尚未成功时也可修订；已执行归档后不得倒退修改。`verify.retry` 待处理时，用户明确选择重试后才以相同保护参数执行 `--retry-verifier`，继续使用原候选和有效检查。
 
-进入 Archive 后直接执行当前 continuation 返回的 `native archive <change> --json` 命令；Runtime 会按顺序组合执行可安全推进的 `archive.prepare`、`archive.execute`、`archive.finalize`，并保留每个 Action 的真实结果。仅需预览或诊断时使用 `native archive <change> --dry-run --json`。每次只按返回的最新 continuation 继续，不固定重复 Archive，不用旧状态版本重放。Supervisor 还会有 `supervisor.cleanup`：Runtime 只在目标分支仍是已验收提交、临时 worktree 干净且分支已合入时清理本次创建的 Child 和集成 worktree；遇到脏 worktree 或结果未知，保留现场并按原 Action 核对，不强制删除。只有 SDK Run 为 `completed` 且业务状态为 `done` 才说 SDK 归档完成。merge、push、PR 和非 Supervisor 临时工作区的收尾仍按用户授权分别执行和核对，SDK 归档不自动证明这些外部交付已完成。
+进入 Archive 后，先按[任务结果回报](#任务结果回报)核对尚未执行归档时已选讲解的生成顺序，再执行当前 continuation 返回的 `native archive <change> --json` 命令；Runtime 会按顺序组合执行可安全推进的 `archive.prepare`、`archive.execute`、`archive.finalize`，并保留每个 Action 的真实结果。仅需预览或诊断时使用 `native archive <change> --dry-run --json`。每次只按返回的最新 continuation 继续，不固定重复 Archive，不用旧状态版本重放。Supervisor 还会有 `supervisor.cleanup`：Runtime 只在目标分支仍是已验收提交、临时 worktree 干净且分支已合入时清理本次创建的 Child 和集成 worktree；遇到脏 worktree 或结果未知，保留现场并按原 Action 核对，不强制删除。只有 SDK Run 为 `completed` 且业务状态为 `done` 才说 SDK 归档完成。merge、push、PR 和非 Supervisor 临时工作区的收尾仍按用户授权分别执行和核对，SDK 归档不自动证明这些外部交付已完成。
 
 普通 Native 或 Supervisor Builder 的原报告未登记时，接手会话使用 `builderResults` 返回的命令补录。填入原 Action 的领取令牌、实际接手会话及可读取的原报告，核对工作区、候选和实际检查。只有领取记录时执行情况未知，不能仅凭 commit 或等待超时提交成功。已保存的 Child 报告直接用父级 `native next <change> --json` 接收。
 

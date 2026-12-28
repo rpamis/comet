@@ -190,6 +190,8 @@ Comet Dashboard 独立桌面端原生支持 **Windows、macOS、Linux 三端**�
 | **macOS** | DMG 镜像 | Apple Silicon (ARM64) / Intel (x64) | [GitHub Releases](https://github.com/rpamis/comet/releases/latest) |
 | **Linux** | DEB / RPM / AppImage | x64 / ARM64 | [GitHub Releases](https://github.com/rpamis/comet/releases/latest) |
 
+> **macOS 首次启动**：未配置 Developer ID 的 DMG 使用 ad-hoc 签名，未经过 Apple 公证，首次打开可能被 macOS 拦截。请仅从官方 Releases 下载；如系统提示无法验证开发者，可参考 [Apple 的安全打开应用说明](https://support.apple.com/zh-cn/102445)。如提示应用已损坏，请不要绕过系统保护，改用下方 CLI / 浏览器方式并反馈问题。
+
 ### 方式二：通过 npm 安装并唤起 Comet Dashboard
 
 前置要求：

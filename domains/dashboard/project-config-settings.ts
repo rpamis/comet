@@ -66,6 +66,7 @@ export interface DashboardProjectConfigSettings {
   defaultWorkflow: CometProjectWorkflow;
   workflows: CometProjectWorkflow[];
   ambientResume: boolean;
+  gitProvider: NonNullable<WorkflowProjectConfig['git']>['provider'];
   changeWalkthrough: boolean;
   taskContextTimeoutSeconds: number;
   hookAllowPaths: string[];
@@ -78,9 +79,16 @@ interface DashboardProjectConfigUpdate {
   expectedRevision: string;
   config: Omit<
     DashboardProjectConfigSettings,
-    'path' | 'revision' | 'schema' | 'knowledge' | 'changeWalkthrough' | 'taskContextTimeoutSeconds'
+    | 'path'
+    | 'revision'
+    | 'schema'
+    | 'knowledge'
+    | 'gitProvider'
+    | 'changeWalkthrough'
+    | 'taskContextTimeoutSeconds'
   > & {
     knowledge?: DashboardKnowledgeConfigSettings;
+    gitProvider?: DashboardProjectConfigSettings['gitProvider'];
     changeWalkthrough?: boolean;
     taskContextTimeoutSeconds?: number;
   };
@@ -188,6 +196,15 @@ function parseUpdate(value: unknown): DashboardProjectConfigUpdate {
             ),
           }),
       ambientResume: requiredBoolean(config.ambientResume, 'ambientResume'),
+      ...(config.gitProvider === undefined
+        ? {}
+        : {
+            gitProvider: enumValue(
+              config.gitProvider,
+              ['auto', 'github', 'gitlab', 'gitcode'] as const,
+              'gitProvider',
+            ),
+          }),
       ...(config.changeWalkthrough === undefined
         ? {}
         : { changeWalkthrough: requiredBoolean(config.changeWalkthrough, 'changeWalkthrough') }),
@@ -290,6 +307,7 @@ function toDashboardSettings(
     defaultWorkflow: config.default_workflow,
     workflows: [...(config.workflows ?? [config.default_workflow])],
     ambientResume: config.ambient_resume,
+    gitProvider: config.git?.provider ?? 'auto',
     taskContextTimeoutSeconds:
       (config.task_context?.timeout_ms ?? DEFAULT_TASK_CONTEXT_TIMEOUT_MS) / 1000,
     changeWalkthrough: config.change_walkthrough ?? true,
@@ -401,6 +419,9 @@ export async function updateDashboardProjectConfigSettings(
     default_workflow: update.config.defaultWorkflow,
     workflows: update.config.workflows,
     ambient_resume: update.config.ambientResume,
+    ...(update.config.gitProvider === undefined
+      ? {}
+      : { git: { provider: update.config.gitProvider } }),
     ...(update.config.taskContextTimeoutSeconds === undefined
       ? {}
       : { task_context: { timeout_ms: update.config.taskContextTimeoutSeconds * 1000 } }),

@@ -132,6 +132,7 @@ import {
 import { assertNotClassicSupervisorChild } from './classic-supervisor-changes.js';
 import { classicSdkRunSummary, classicSdkEntryData as sdkEntryData } from './classic-sdk-output.js';
 import { inspectClassicSdkRevisionReadiness } from './classic-sdk-revision-readiness.js';
+import { previewClassicSdkDeliveryInputs } from './classic-sdk-delivery-inputs.js';
 import { rebindClassicSdkWork, reviseClassicSdkWork } from './classic-sdk-revision.js';
 import { CLASSIC_MANAGED_RUN_MARKER } from './classic-sdk-state-store.js';
 import { findClassicSdkWorkspace, inspectClassicSdkRun } from './classic-sdk-status.js';
@@ -2883,6 +2884,13 @@ export const classicStateCommand: ClassicCommandHandler = withProjectContext(
             ? null
             : await findClassicSdkWorkspace(projectRoot, rest[0]);
         if (!workspace) fail(`ERROR: Classic change '${rest[0]}' is not owned by an SDK Run`);
+        const preview = proposing
+          ? await previewClassicSdkDeliveryInputs(
+              workspace.projectRoot,
+              workspace.run,
+              deliveryPaths.length ? deliveryPaths : undefined,
+            )
+          : undefined;
         const run = proposing
           ? await proposeClassicSdkArchive({
               projectRoot: workspace.projectRoot,
@@ -2890,7 +2898,7 @@ export const classicStateCommand: ClassicCommandHandler = withProjectContext(
               summary: summary!,
               ...(remote ? { remote } : {}),
               ...(prBaseBranch ? { prBaseBranch } : {}),
-              ...(deliveryPaths.length ? { deliveryPaths } : {}),
+              deliveryPaths: preview!.deliveryPaths,
             })
           : await decideClassicSdkArchive({
               projectRoot: workspace.projectRoot,
@@ -2910,8 +2918,11 @@ export const classicStateCommand: ClassicCommandHandler = withProjectContext(
           }
           output.data = {
             ...(await sdkEntryData(rest[0], { run, projectRoot: workspace.projectRoot })),
+            ...preview,
             wait: { id: wait.id, proposalHash: wait.proposalHash, choices: wait.choices },
           };
+          output.stdout.push('交付实现路径：' + JSON.stringify(preview!.deliveryPaths));
+          if (preview?.deliveryWarning) output.stdout.push(preview.deliveryWarning);
           output.stdout.push(`Archive proposal recorded for ${rest[0]}; user decision is pending.`);
         } else {
           await nextSdk(output, rest[0], run, workspace.projectRoot);
@@ -2953,20 +2964,29 @@ export const classicStateCommand: ClassicCommandHandler = withProjectContext(
         subcommand === 'repair-delivery' ||
         subcommand === 'repair-archive'
       ) {
+        const addedDeliveryPaths: string[] = [];
+        let checksRef: string | undefined;
+        const repairUsage =
+          'Usage: comet state repair-delivery <change-name> --expected-revision <revision> --checks <checks-json-file> [--delivery-path <path>]...';
+        if (subcommand === 'repair-delivery') {
+          for (let i = 3; i < rest.length; i += 2) {
+            const value = rest[i + 1];
+            if (!value?.trim() || value.startsWith('--')) fail(repairUsage);
+            if (rest[i] === '--checks' && !checksRef) checksRef = value;
+            else if (rest[i] === '--delivery-path') addedDeliveryPaths.push(value);
+            else fail(repairUsage);
+          }
+        }
         if (
-          (rest.length !== 3 &&
-            !(
-              subcommand === 'repair-delivery' &&
-              rest.length === 5 &&
-              rest[3] === '--checks' &&
-              rest[4]?.trim()
-            )) ||
+          (subcommand !== 'repair-delivery' && rest.length !== 3) ||
           rest[1] !== '--expected-revision' ||
           !/^[1-9]\d*$/u.test(rest[2]) ||
           !Number.isSafeInteger(Number(rest[2]))
         ) {
           fail(
-            `Usage: comet state ${subcommand} <change-name> --expected-revision <revision>${subcommand === 'repair-delivery' ? ' [--checks <checks-json-file>]' : ''}`,
+            subcommand === 'repair-delivery'
+              ? repairUsage
+              : `Usage: comet state ${subcommand} <change-name> --expected-revision <revision>`,
           );
         }
         validateChangeName(rest[0]);
@@ -2977,7 +2997,8 @@ export const classicStateCommand: ClassicCommandHandler = withProjectContext(
           change: rest[0],
           name: subcommand,
           expectedRevision: Number(rest[2]),
-          checksRef: rest[4],
+          checksRef,
+          addedDeliveryPaths,
         });
         await nextSdk(output, rest[0], run, workspace.projectRoot);
       } else if (subcommand === 'submit-plan' || subcommand === 'continue-plan') {

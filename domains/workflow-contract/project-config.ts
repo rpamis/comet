@@ -943,6 +943,19 @@ function normalizeAmbientResume(value: unknown): boolean {
   return resolved;
 }
 
+export function normalizeGitProvider(value: unknown): NonNullable<WorkflowProjectConfig['git']> {
+  const git = value === undefined ? {} : projectConfigRecord(value, 'git');
+  const provider = git.provider ?? 'auto';
+  if (
+    provider !== 'auto' &&
+    provider !== 'github' &&
+    provider !== 'gitlab' &&
+    provider !== 'gitcode'
+  )
+    throw new Error('Invalid git.provider');
+  return { provider };
+}
+
 function normalizeClaudeInstructions(value: unknown): WorkflowClaudeInstructions | undefined {
   if (value === undefined) return undefined;
   if (value !== 'claude_md' && value !== 'agents_md') {
@@ -953,6 +966,7 @@ function normalizeClaudeInstructions(value: unknown): WorkflowClaudeInstructions
 
 function normalizeWorkflowProjectConfig(
   root: Record<string, unknown>,
+  git: WorkflowProjectConfig['git'],
   hook: WorkflowHookProjectConfig | undefined,
   memory: WorkflowMemoryProjectConfig,
   knowledge: WorkflowKnowledgeProjectConfig,
@@ -998,6 +1012,7 @@ function normalizeWorkflowProjectConfig(
     ambient_resume: ambientResume,
     ...(claudeInstructions ? { claude_instructions: claudeInstructions } : {}),
     change_walkthrough: normalizeChangeWalkthrough(root.change_walkthrough),
+    ...(git ? { git } : {}),
     ...(root.task_context === undefined
       ? {}
       : { task_context: { timeout_ms: taskContextTimeout(root.task_context) } }),
@@ -1049,6 +1064,7 @@ export function parseWorkflowProjectConfigDocument(
   const ambientResume = normalizeAmbientResume(value.ambient_resume);
   const claudeInstructions = normalizeClaudeInstructions(value.claude_instructions);
   const changeWalkthrough = normalizeChangeWalkthrough(value.change_walkthrough);
+  const git = value.git === undefined ? undefined : normalizeGitProvider(value.git);
   const hook =
     value.hook === undefined ? undefined : normalizeWorkflowHookProjectConfig(value.hook);
   const memory = normalizeWorkflowMemoryProjectConfig(value.memory);
@@ -1063,6 +1079,7 @@ export function parseWorkflowProjectConfigDocument(
     value.classic === undefined ? undefined : normalizeWorkflowClassicProjectConfig(value.classic);
   const config = normalizeWorkflowProjectConfig(
     value,
+    git,
     hook,
     memory,
     knowledge,
@@ -1077,6 +1094,7 @@ export function parseWorkflowProjectConfigDocument(
   return {
     value,
     config,
+    ...(git ? { git } : {}),
     ambient_resume: ambientResume,
     ...(claudeInstructions ? { claude_instructions: claudeInstructions } : {}),
     change_walkthrough: changeWalkthrough,
@@ -1119,6 +1137,7 @@ export function workflowProjectConfigManagedValue(
     ambient_resume: config.ambient_resume,
     ...(config.claude_instructions ? { claude_instructions: config.claude_instructions } : {}),
     change_walkthrough: config.change_walkthrough ?? true,
+    ...(config.git ? { git: config.git } : {}),
     ...(config.task_context ? { task_context: config.task_context } : {}),
     memory: config.memory ?? { ...DEFAULT_WORKFLOW_MEMORY_PROJECT_CONFIG },
     knowledge: {
@@ -1234,6 +1253,7 @@ export function mergeWorkflowProjectConfigDocument(
       ? { claude_instructions: validated.claude_instructions }
       : {}),
     change_walkthrough: validated.change_walkthrough ?? true,
+    ...(validated.git ? { git: { ...optionalRecord(existing.git), ...validated.git } } : {}),
   };
   if (validated.task_context)
     output.task_context = { ...optionalRecord(existing.task_context), ...validated.task_context };

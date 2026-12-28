@@ -866,6 +866,21 @@ describe('Comet workflow optimization contracts', () => {
     },
   );
 
+  function hasShellCommand(content: string): boolean {
+    const commands = content.replace(
+      /`comet workflow git-delivery inspect [^`\r\n]*`/gu,
+      (command) => command.replace(/ --head(?:-sha)?(?= )/gu, ''),
+    );
+    return /\bgrep\b|\bsed\b|\bhead\b|mkdir -p|\$\(/u.test(commands);
+  }
+
+  it('distinguishes Git delivery flags from shell commands in workflow docs', () => {
+    const inspect = 'comet workflow git-delivery inspect --head <branch> --head-sha <commit>';
+    expect(hasShellCommand(`\`${inspect}\``)).toBe(false);
+    expect(hasShellCommand(`\`${inspect} | head -1\``)).toBe(true);
+    expect(hasShellCommand('`head -n 5 file`')).toBe(true);
+  });
+
   it.each([
     ['中文', zhSkillRoot],
     ['English', skillRoot],
@@ -888,7 +903,7 @@ describe('Comet workflow optimization contracts', () => {
         expect(content).not.toMatch(/node "\$COMET_(?:STATE|GUARD|HANDOFF|ARCHIVE)"/u);
         expect(content).not.toContain('"$COMET_BASH"');
         expect(content).not.toMatch(/`comet-(?:state|guard|handoff)(?:\.mjs)?\s/u);
-        expect(content).not.toMatch(/\bgrep\b|\bsed\b|\bhead\b|mkdir -p|\$\(/u);
+        expect(hasShellCommand(content), content).toBe(false);
       }
     },
   );

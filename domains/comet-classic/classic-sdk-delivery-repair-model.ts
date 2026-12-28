@@ -8,6 +8,9 @@ import type { ClassicState } from './classic-state.js';
 
 export interface ClassicDeliveryRepair {
   checkpointHash?: string;
+  addedDeliveryPaths?: string[];
+  commit?: string;
+  hostingIdentity?: string;
   archiveActionId: string;
   checkActionId: string;
   policyHash?: string;
@@ -97,7 +100,10 @@ export function classicDeliveryRepairInputs(
     ? (output.deliveryPaths as string[])
     : Object.keys((output.deliveryInputs as Record<string, string>) ?? {});
   const excluded = new Set(proof.excludedOutputPaths ?? Object.keys(proof.excludedOutputs ?? {}));
-  return paths.filter((ref) => !excluded.has(ref));
+  const retained = paths.filter((ref) => !excluded.has(ref));
+  return proof.addedDeliveryPaths
+    ? [...new Set([...retained, ...proof.addedDeliveryPaths])].sort()
+    : retained;
 }
 
 export function canRepairClassicDelivery(run: Readonly<WorkflowRun>): boolean {

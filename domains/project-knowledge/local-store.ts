@@ -201,12 +201,17 @@ function archivedGeneratedRecord(
   });
 }
 
-function verificationCommandsAreAvailable(
+function recordIsDeliverable(
   projectRoot: string,
   record: ProjectKnowledgeRecord,
+  scripts?: () => Record<string, unknown>,
 ): boolean {
-  return record.verification.every(
-    (entry) => verificationCommandStatus(projectRoot, entry.command) !== 'missing',
+  return (
+    record.state !== 'superseded' &&
+    (record.state !== 'enforced' ||
+      record.verification.every(
+        (entry) => verificationCommandStatus(projectRoot, entry.command, scripts) !== 'missing',
+      ))
   );
 }
 
@@ -224,9 +229,21 @@ function verificationCommandsAreConfirmed(
 
 type VerificationCommandStatus = 'current' | 'missing' | 'unknown';
 
+function readPackageScripts(projectRoot: string): Record<string, unknown> {
+  try {
+    const manifest = JSON.parse(readFileSync(path.join(projectRoot, 'package.json'), 'utf8')) as {
+      scripts?: Record<string, unknown>;
+    };
+    return manifest.scripts ?? {};
+  } catch {
+    return {};
+  }
+}
+
 function verificationCommandStatus(
   projectRoot: string,
   command: string,
+  scripts = () => readPackageScripts(projectRoot),
 ): VerificationCommandStatus {
   const normalized = command.trim().replace(/\s+/gu, ' ');
   if (/^comet (?:native check|classic guard)(?:\s|$)/u.test(normalized)) return 'current';
@@ -235,14 +252,7 @@ function verificationCommandStatus(
   const npmLifecycle = /^npm (test|start|stop|restart)(?:\s|$)/u.exec(normalized);
   const scriptName = explicitRun?.[1] ?? directScript?.[1] ?? npmLifecycle?.[1];
   if (scriptName !== undefined) {
-    try {
-      const manifest = JSON.parse(readFileSync(path.join(projectRoot, 'package.json'), 'utf8')) as {
-        scripts?: Record<string, unknown>;
-      };
-      return typeof manifest.scripts?.[scriptName] === 'string' ? 'current' : 'missing';
-    } catch {
-      return 'missing';
-    }
+    return typeof scripts()[scriptName] === 'string' ? 'current' : 'missing';
   }
 
   const executable = normalized.split(' ')[0]?.replaceAll('\\', '/') ?? '';
@@ -449,6 +459,10 @@ export class ProjectKnowledgeLocalStore {
   }
 
   list(options: ProjectKnowledgeRecordListOptions = {}): readonly ProjectKnowledgeRecord[] {
+    return this.listPage(options).records;
+  }
+
+  listPage(options: ProjectKnowledgeRecordListOptions = {}) {
     const clauses: string[] = [];
     const values: Array<string | number> = [];
     if (options.projectId) {
@@ -474,8 +488,13 @@ export class ProjectKnowledgeLocalStore {
       .prepare(
         `SELECT payload_json FROM pk_records${clauses.length ? ` WHERE ${clauses.join(' AND ')}` : ''} ORDER BY updated_at DESC, id LIMIT ?`,
       )
-      .all(...values, limit) as unknown as StoredRecordRow[];
-    return rows.map((row) => parseProjectKnowledgeRecord(JSON.parse(row.payload_json)));
+      .all(...values, limit + 1) as unknown as StoredRecordRow[];
+    return {
+      records: rows
+        .slice(0, limit)
+        .map((row) => parseProjectKnowledgeRecord(JSON.parse(row.payload_json))),
+      truncated: rows.length > limit,
+    };
   }
 
   projectCounts(projectId: string): ProjectKnowledgeRecordCounts {
@@ -581,9 +600,20 @@ export class ProjectKnowledgeLocalStore {
     ];
     const discovery =
       query.path === undefined && query.operation === undefined && query.phase === undefined;
-    const applicableRecords = this.list().filter(
-      (record) => record.state !== 'superseded' && recordMatchesSelectors(record, query),
+    // Match before applying the delivery budget, including records outside the listing page.
+    const applicableRecords: ProjectKnowledgeRecord[] = [];
+    const rows = this.requireDatabase().prepare(
+      "SELECT payload_json FROM pk_records WHERE state != 'superseded'",
     );
+    for (const row of rows.iterate()) {
+      const record = parseProjectKnowledgeRecord(JSON.parse(String(row.payload_json)));
+      if (recordMatchesSelectors(record, query)) applicableRecords.push(record);
+    }
+    // Share one lazy manifest read across direct and related hits for this search only.
+    let scripts: Record<string, unknown> | undefined;
+    const currentScripts = () => (scripts ??= readPackageScripts(this.projectRoot));
+    const available = (record: ProjectKnowledgeRecord) =>
+      recordIsDeliverable(this.projectRoot, record, currentScripts);
     const direct = applicableRecords
       .map((record) => {
         const text = recordSearchText(record);
@@ -600,6 +630,7 @@ export class ProjectKnowledgeLocalStore {
           ? pathAssociation || query.path === undefined
           : matches > 0 || pathAssociation,
       )
+      .filter(({ record }) => available(record))
       .sort((left, right) => {
         // During task discovery, a directly relevant lesson must remain
         // discoverable among broad generated models. Known-scope activation
@@ -632,7 +663,7 @@ export class ProjectKnowledgeLocalStore {
     for (const { record } of direct) {
       for (const relation of record.relations) {
         const related = recordsById.get(relation.targetId);
-        if (!related || seen.has(related.id)) continue;
+        if (!related || seen.has(related.id) || !available(related)) continue;
         ranked.push({
           record: related,
           matches: 0,
@@ -806,10 +837,7 @@ export class ProjectKnowledgeLocalStore {
   }
 
   canDeliverRecord(record: ProjectKnowledgeRecord): boolean {
-    return (
-      record.state !== 'superseded' &&
-      (record.state !== 'enforced' || verificationCommandsAreAvailable(this.projectRoot, record))
-    );
+    return recordIsDeliverable(this.projectRoot, record);
   }
 
   async syncCorpus(

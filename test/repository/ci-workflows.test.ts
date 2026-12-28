@@ -43,38 +43,156 @@ function classifyIssue(
 }
 
 describe('CI workflows', () => {
+  it('keeps Linux and Windows independent when the macOS runner is unavailable', async () => {
+    const { jobs } = parse(await readWorkflow('ci.yml'));
+    const required = jobs['ci-required'];
+    expect(required.if).toBe('always()');
+    expect(required.needs.slice().sort()).toEqual(
+      Object.keys(jobs)
+        .filter((id) => id !== 'ci-required')
+        .sort(),
+    );
+    for (const [os, ids] of [
+      [
+        'ubuntu-latest',
+        [
+          'quality',
+          'node-compatibility',
+          'eval-static',
+          'runtime-linux',
+          'package-linux',
+          'sdk-linux',
+        ],
+      ],
+      ['windows-latest', ['core-regressions', 'runtime-smoke', 'package-e2e', 'sdk-contracts']],
+    ] as const) {
+      for (const id of ids) {
+        const job = jobs[id];
+        expect(job.needs, id).toEqual([os === 'ubuntu-latest' ? 'build-linux' : 'build-windows']);
+        const build = jobs[job.needs[0]];
+        expect(build.needs, id).toBeUndefined();
+        expect(build['runs-on'], id).toBe(os);
+        expect(job['runs-on'], id).toBe(os);
+      }
+    }
+    const check = required.steps.find(
+      (step: { env?: { NEEDS_CONTEXT?: string } }) => step.env?.NEEDS_CONTEXT,
+    );
+    expect(check.env.NEEDS_CONTEXT).toBe('${{ toJson(needs) }}');
+    const script = check.run.trim().match(/^node -e "(.+)"$/u)?.[1];
+    expect(script).toBeDefined();
+    for (const result of ['success', 'failure', 'cancelled', 'skipped']) {
+      const needs = Object.fromEntries(
+        required.needs.map((key: string) => [
+          key,
+          { result: key === 'macos' ? result : 'success' },
+        ]),
+      );
+      let exitCode = 0;
+      runInNewContext(script, {
+        process: {
+          env: { NEEDS_CONTEXT: JSON.stringify(needs) },
+          exit: (code: number) => {
+            exitCode = code;
+          },
+        },
+        console: { error() {} },
+      });
+      expect(exitCode, result).toBe(result === 'success' ? 0 : 1);
+    }
+  });
+
+  it('runs all macOS checks on one runner without downloading a previous build', async () => {
+    const { jobs } = parse(await readWorkflow('ci.yml'));
+    const hosts = Object.keys(jobs).filter(
+      (id) =>
+        jobs[id]['runs-on'] === 'macos-latest' ||
+        JSON.stringify(jobs[id].strategy ?? {}).includes('macos-latest'),
+    );
+    expect(hosts).toEqual(['macos']);
+    const mac = jobs.macos;
+    expect(mac['runs-on']).toBe('macos-latest');
+    expect(mac.strategy).toBeUndefined();
+    expect(mac.needs).toBeUndefined();
+    expect(mac.if).toBeUndefined();
+    expect(mac['continue-on-error']).toBeUndefined();
+    expect(
+      mac.steps.some((s: { uses?: string }) => s.uses?.startsWith('actions/download-artifact@')),
+    ).toBe(false);
+    const commands = mac.steps.map((s: { run?: string }) => s.run ?? '');
+    expect(commands).toContain('pnpm build');
+    for (const command of [
+      'pnpm package:desktop --dir',
+      'pnpm test:runtime-smoke',
+      'pnpm test:package-e2e',
+      'pnpm test:sdk ',
+      'pnpm check:badcase-registration',
+      'pnpm test:core-regressions --shard=1/1',
+    ]) {
+      const index = commands.findIndex((run: string) => run.startsWith(command));
+      expect(index, command).toBeGreaterThan(commands.indexOf('pnpm build'));
+      expect(mac.steps[index].if, command).toBeUndefined();
+      expect(mac.steps[index]['continue-on-error'], command).toBeUndefined();
+    }
+  });
+
+  it('uses ad-hoc signing only in the macOS desktop packaging step on PRs', async () => {
+    const { jobs } = parse(await readWorkflow('ci.yml'));
+    const steps = jobs.macos.steps.filter(
+      (step: { env?: Record<string, string> }) => step.env?.CSC_FOR_PULL_REQUEST,
+    );
+    expect(steps).toEqual([
+      expect.objectContaining({
+        run: 'pnpm package:desktop --dir',
+        env: { CSC_FOR_PULL_REQUEST: 'true', CSC_NAME: '-', CSC_IDENTITY_AUTO_DISCOVERY: 'false' },
+      }),
+    ]);
+    for (const id of ['build-linux', 'build-windows']) {
+      expect(JSON.stringify(jobs[id])).not.toContain('CSC_FOR_PULL_REQUEST');
+    }
+  });
+
+  it('retains shared builds for seven days for delayed CI retries', async () => {
+    const { jobs } = parse(await readWorkflow('ci.yml'));
+    for (const id of ['build-linux', 'build-windows']) {
+      const upload = jobs[id].steps.find(
+        (step: { with?: { path?: string } }) => step.with?.path === 'dist/',
+      );
+      expect(upload.with['retention-days'], id).toBe(7);
+    }
+  });
+
   it('builds once per operating system and shares complete outputs with test shards', async () => {
     const ci = parse(await readWorkflow('ci.yml'));
-    const build = ci.jobs.build;
-    expect(build.strategy.matrix.os).toEqual(['ubuntu-latest', 'macos-latest', 'windows-latest']);
-    expect(build.steps.map((step: { run?: string }) => step.run)).toContain('pnpm build');
-    const commands = build.steps.map((step: { run?: string }) => step.run);
-    expect(commands.indexOf('pnpm package:desktop --dir')).toBeGreaterThan(
-      commands.indexOf('pnpm build'),
-    );
-    expect(
-      build.steps.find((step: { uses?: string }) => step.uses?.startsWith('actions/setup-node@'))
-        .with['node-version'],
-    ).toBe("${{ matrix.os == 'ubuntu-latest' && '22.16.0' || '24' }}");
-    const upload = build.steps.find((step: { uses?: string }) =>
-      step.uses?.startsWith('actions/upload-artifact@'),
-    );
-    expect(upload.with).toMatchObject({
-      name: 'build-${{ matrix.os }}',
-      path: 'dist/',
-      'if-no-files-found': 'error',
-    });
-    for (const name of [
-      'quality',
-      'core-regressions',
-      'node-compatibility',
-      'runtime-smoke',
-      'package-e2e',
-      'eval-static',
-      'sdk-contracts',
-    ]) {
+    for (const [name, version] of [
+      ['build-linux', '22.16.0'],
+      ['build-windows', 24],
+      ['macos', 24],
+    ] as const) {
+      const build = ci.jobs[name];
+      const commands = build.steps.map((step: { run?: string }) => step.run);
+      expect(commands.filter((run: string) => run === 'pnpm build')).toHaveLength(1);
+      expect(commands.indexOf('pnpm package:desktop --dir')).toBeGreaterThan(
+        commands.indexOf('pnpm build'),
+      );
+      expect(
+        build.steps.find((step: { uses?: string }) => step.uses?.startsWith('actions/setup-node@'))
+          .with['node-version'],
+      ).toBe(version);
+      if (name === 'macos') continue;
+      const upload = build.steps.find((step: { uses?: string }) =>
+        step.uses?.startsWith('actions/upload-artifact@'),
+      );
+      expect(upload.with).toMatchObject({
+        name: 'build-' + build['runs-on'],
+        path: 'dist/',
+        'if-no-files-found': 'error',
+      });
+    }
+    for (const name of Object.keys(ci.jobs)) {
       const job = ci.jobs[name];
-      expect(job.needs, name).toContain('build');
+      if (!['build-linux', 'build-windows'].includes(job.needs?.[0]) || name === 'ci-required')
+        continue;
       expect(
         job.steps.some(
           (step: { run?: string }) =>
@@ -85,16 +203,10 @@ describe('CI workflows', () => {
       const download = job.steps.find((step: { uses?: string }) =>
         step.uses?.startsWith('actions/download-artifact@'),
       );
-      expect(download.with, name).toEqual({
-        name: ['quality', 'node-compatibility', 'eval-static'].includes(name)
-          ? 'build-ubuntu-latest'
-          : 'build-${{ matrix.os }}',
-        path: 'dist',
-      });
-      expect(download.if, name).toBeUndefined();
-      expect(download['continue-on-error'], name).toBeUndefined();
+      expect(download?.with, name).toEqual({ name: 'build-' + job['runs-on'], path: 'dist' });
+      expect(download?.if, name).toBeUndefined();
+      expect(download?.['continue-on-error'], name).toBeUndefined();
     }
-    expect(ci.jobs['ci-required'].needs).toContain('build');
   });
   it('runs all Windows badcase shards with separate evidence and the original deadline', async () => {
     const workflow = parse(await readWorkflow('ci.yml'));
@@ -105,11 +217,22 @@ describe('CI workflows', () => {
     expect(matrix.filter((item: { os: string }) => item.os === 'windows-latest')).toEqual(
       [1, 2, 3, 4].map((shard) => ({ os: 'windows-latest', shard, shards: 4 })),
     );
-    for (const os of ['macos-latest'])
-      expect(matrix.filter((item: { os: string }) => item.os === os)).toEqual([
-        { os, shard: 1, shards: 1 },
-      ]);
-    expect(matrix.some((item: { os: string }) => item.os === 'ubuntu-latest')).toBe(false);
+    expect(matrix).toHaveLength(4);
+    const mac = workflow.jobs.macos;
+    expect(mac.steps.find((step: { id?: string }) => step.id === 'core-tests').run).toBe(
+      'pnpm test:core-regressions --shard=1/1',
+    );
+    const evidence = mac.steps.find(
+      (step: { name?: string }) => step.name === 'Preserve core regression evidence',
+    );
+    expect(evidence.with.name).toBe('core-regressions-macos-latest-1');
+    expect(evidence.with.path).toBe('coverage/core-regressions/');
+    for (const job of [core, mac]) {
+      const upload = job.steps.find(
+        (step: { name?: string }) => step.name === 'Preserve core regression evidence',
+      );
+      expect(upload.if).toBe("always() && steps.core-tests.outcome != 'skipped'");
+    }
     const linux = workflow.jobs['core-regression-report'];
     expect(linux.needs).toBe('quality');
     expect(
@@ -140,7 +263,7 @@ describe('CI workflows', () => {
   });
   it('prepares locked Python dependencies before Node regression jobs invoke the Eval harness', async () => {
     const workflow = parse(await readWorkflow('ci.yml'));
-    for (const name of ['quality', 'core-regressions', 'node-compatibility']) {
+    for (const name of ['quality', 'core-regressions', 'macos', 'node-compatibility']) {
       const steps = workflow.jobs[name].steps;
       const python = steps.findIndex((step: { uses?: string }) =>
         step.uses?.startsWith('actions/setup-python@'),
@@ -363,7 +486,8 @@ describe('CI workflows', () => {
     );
     expect(ordinary).toHaveLength(6);
     for (const step of ordinary) {
-      expect(step.if).toBe("matrix.os != 'ubuntu-latest'");
+      expect(step.if).toBeUndefined();
+      expect(workflow.jobs.macos.steps).toContainEqual(step);
       expect(step['continue-on-error']).toBeUndefined();
     }
     const files = [
@@ -430,11 +554,12 @@ describe('CI workflows', () => {
     failed.numFailedTests = 1;
     failed.testResults[0].assertionResults[0].status = 'failed';
     expect(() => verify(failed)).toThrow();
-    const docker = runtime.steps.find(
+    const docker = workflow.jobs['runtime-linux'].steps.find(
       (item: { name?: string }) =>
         item.name === 'Verify Eval cancellation against real Docker containers',
     );
-    expect(docker.if).toBe("matrix.os == 'ubuntu-latest'");
+    expect(docker.if).toBeUndefined();
+    expect(workflow.jobs['runtime-linux']['runs-on']).toBe('ubuntu-latest');
     expect(docker.env.COMET_EVAL_DOCKER_INTEGRATION).toBe('1');
     expect(docker.run).toContain('docker pull alpine:3.21');
     expect(docker.run).toContain(
@@ -448,7 +573,7 @@ describe('CI workflows', () => {
   it('executes DSH installation and PowerShell protocol regressions on the OS matrix', async () => {
     const workflow = parse(await readWorkflow('ci.yml'));
     const runtime = workflow.jobs['runtime-smoke'];
-    expect(runtime.strategy.matrix.os).toContain('windows-latest');
+    expect(runtime['runs-on']).toBe('windows-latest');
     const commands = runtime.steps.map((step: { run?: string }) => step.run ?? '').join('\n');
     expect(commands).toContain('test/domains/skill/dsh-hooks.test.ts');
     expect(commands).toContain('test/platform/dsh-profiles.test.ts');
@@ -457,7 +582,9 @@ describe('CI workflows', () => {
   it('exercises workspace identity and storage regressions on every runtime OS', async () => {
     const workflow = parse(await readWorkflow('ci.yml'));
     const runtime = workflow.jobs['runtime-smoke'];
-    expect(runtime.strategy.matrix.os).toEqual(['ubuntu-latest', 'macos-latest', 'windows-latest']);
+    expect(
+      [workflow.jobs['runtime-linux'], workflow.jobs.macos, runtime].map((job) => job['runs-on']),
+    ).toEqual(['ubuntu-latest', 'macos-latest', 'windows-latest']);
     const commands = runtime.steps.map((step: { run?: string }) => step.run ?? '').join('\n');
     expect(commands).toContain('test/platform/workspace-runtime.test.ts');
     expect(commands).toContain(
@@ -478,7 +605,8 @@ describe('CI workflows', () => {
     expect(step.run).toContain('test/platform/process/owned-command-termination.test.ts');
     expect(step.run).toContain('test/platform/process/node-cli-command.test.ts');
     expect(step.run).toContain('test/platform/process/process-identity.test.ts');
-    expect(step.if).toBe("matrix.os != 'ubuntu-latest'");
+    expect(step.if).toBeUndefined();
+    expect(workflow.jobs.macos.steps).toContainEqual(step);
     expect(step['continue-on-error']).toBeUndefined();
   });
 
@@ -558,12 +686,13 @@ describe('CI workflows', () => {
         }
       >;
     };
-    expect(ci.jobs?.['package-e2e']?.strategy?.matrix?.os).toEqual([
-      'ubuntu-latest',
-      'macos-latest',
-      'windows-latest',
-    ]);
-    expect(ci.jobs?.['ci-required']?.needs).toContain('package-e2e');
+    for (const name of ['package-linux', 'package-e2e', 'macos']) {
+      const commands = ci.jobs?.[name]?.steps?.map((step) => step.run);
+      expect(commands?.filter((run) => run === 'pnpm test:package-e2e')).toHaveLength(
+        name === 'package-linux' ? 2 : 1,
+      );
+      expect(ci.jobs?.['ci-required']?.needs).toContain(name);
+    }
     for (const jobName of ['quality', 'node-compatibility']) {
       expect(ci.jobs?.[jobName]?.steps?.map((step) => step.run)).toContain(
         'pnpm test:openspec-upstream',
@@ -642,19 +771,22 @@ describe('CI workflows', () => {
 
   it('canonicalizes only the existing macOS host temporary directory before package and SDK tests', async () => {
     const ci = parse(await readWorkflow('ci.yml')) as {
-      jobs: Record<string, { steps?: Array<{ name?: string; run?: string; if?: string }> }>;
+      jobs: Record<
+        string,
+        { 'runs-on': string; steps?: Array<{ name?: string; run?: string; if?: string }> }
+      >;
     };
     const prepared = Object.entries(ci.jobs).flatMap(([job, config]) =>
       (config.steps ?? [])
         .filter((step) => step.run?.includes('TMPDIR='))
         .map((step) => ({ job, step })),
     );
-    expect(prepared.map(({ job }) => job).sort()).toEqual(['package-e2e', 'sdk-contracts']);
+    expect(prepared.map(({ job }) => job)).toEqual(['macos']);
     for (const { job, step } of prepared) {
-      expect(step.if).toBe("matrix.os == 'macos-latest'");
+      expect(step.if).toBeUndefined();
       const steps = ci.jobs[job].steps ?? [];
       expect(steps.indexOf(step)).toBeLessThan(
-        steps.findIndex((item) => item.name === 'Restore compiled outputs'),
+        steps.findIndex((item) => item.run?.startsWith('pnpm install ')),
       );
       const source = step.run?.match(/^node -e "([\s\S]+)"$/)?.[1];
       expect(source).toBeDefined();
@@ -680,7 +812,10 @@ describe('CI workflows', () => {
 
   it('uses the real existing Windows temporary directory for both TEMP and TMP before package and SDK tests', async () => {
     const ci = parse(await readWorkflow('ci.yml')) as {
-      jobs: Record<string, { steps?: Array<{ name?: string; run?: string; if?: string }> }>;
+      jobs: Record<
+        string,
+        { 'runs-on': string; steps?: Array<{ name?: string; run?: string; if?: string }> }
+      >;
     };
     const prepared = Object.entries(ci.jobs).flatMap(([job, config]) =>
       (config.steps ?? [])
@@ -689,7 +824,8 @@ describe('CI workflows', () => {
     );
     expect(prepared.map(({ job }) => job).sort()).toEqual(['package-e2e', 'sdk-contracts']);
     for (const { job, step } of prepared) {
-      expect(step.if).toBe("matrix.os == 'windows-latest'");
+      expect(step.if).toBeUndefined();
+      expect(ci.jobs[job]['runs-on']).toBe('windows-latest');
       const steps = ci.jobs[job].steps ?? [];
       expect(steps.indexOf(step)).toBeLessThan(
         steps.findIndex((item) => item.name === 'Restore compiled outputs'),
@@ -730,10 +866,10 @@ describe('CI workflows', () => {
     const steps = ci.jobs['sdk-contracts'].steps;
     const sdk = steps.find((step) => step.id === 'sdk-tests')!;
     const classic = steps.find((step) => step.id === 'classic-sdk-tests')!;
-    expect(sdk.run).toContain("matrix.os == 'windows-latest'");
+    expect(sdk.run).toContain('--maxWorkers=1');
     expect(sdk.run).toContain('--exclude test/domains/comet-classic/classic-application.test.ts');
     expect(classic.if).toBe(
-      "${{ !cancelled() && matrix.os == 'windows-latest' && matrix.shard == 1 && steps.sdk-tests.outcome != 'skipped' }}",
+      "${{ !cancelled() && matrix.shard == 1 && steps.sdk-tests.outcome != 'skipped' }}",
     );
     expect(classic.run).toContain(
       'vitest run test/domains/comet-classic/classic-application.test.ts',
@@ -757,16 +893,12 @@ describe('CI workflows', () => {
         }
       >;
     };
-    const steps = ci.jobs['sdk-contracts'].steps;
+    const steps = ci.jobs.macos.steps;
     const sdk = steps.find((step) => step.id === 'sdk-tests')!;
     const claim = steps.find((step) => step.id === 'claim-context-tests')!;
     const upload = steps.find((step) => step.uses?.startsWith('actions/upload-artifact@'))!;
-    expect(sdk.run).toContain(
-      "matrix.os == 'macos-latest' && '--exclude test/app/native-runtime-dispatch.test.ts'",
-    );
-    expect(claim.if).toBe(
-      "${{ !cancelled() && matrix.os == 'macos-latest' && matrix.shard == 1 && steps.sdk-tests.outcome != 'skipped' }}",
-    );
+    expect(sdk.run).toContain('--exclude test/app/native-runtime-dispatch.test.ts');
+    expect(claim.if).toBe("${{ !cancelled() && steps.sdk-tests.outcome != 'skipped' }}");
     expect(claim.run).toContain(
       'vitest run test/app/native-runtime-dispatch.test.ts --maxWorkers=1',
     );
@@ -803,22 +935,36 @@ describe('CI workflows', () => {
       >;
     };
     const contracts = ci.jobs['sdk-contracts'];
-    expect(contracts?.strategy?.matrix?.include).toEqual([
-      { os: 'ubuntu-latest', node: '22.16.0', shard: 1, shards: 1 },
-      { os: 'macos-latest', node: '24', shard: 1, shards: 1 },
-      ...Array.from({ length: 8 }, (_, index) => ({
+    expect(contracts?.strategy?.matrix?.include).toEqual(
+      Array.from({ length: 8 }, (_, index) => ({
         os: 'windows-latest',
         node: '24',
         shard: index + 1,
         shards: 8,
       })),
-    ]);
-    expect(contracts['timeout-minutes']).toBe("${{ matrix.os == 'windows-latest' && 90 || 60 }}");
+    );
+    expect(contracts['timeout-minutes']).toBe(90);
+    for (const [id, os, node] of [
+      ['sdk-linux', 'ubuntu-latest', '22.16.0'],
+      ['macos', 'macos-latest', 24],
+    ] as const) {
+      const steps = ci.jobs[id].steps ?? [];
+      expect(
+        steps.find((step) => step.uses?.startsWith('actions/setup-node@'))?.with?.['node-version'],
+      ).toBe(node);
+      expect(steps.find((step) => step.id === 'sdk-tests')?.run).toContain(
+        'pnpm test:sdk --shard=1/1',
+      );
+      const report = steps.find((step) => step.with?.path === 'coverage/sdk/');
+      expect(report?.with?.name).toBe(`sdk-results-${os}-node-${node}-shard-1-of-1`);
+      expect(report?.if).toContain('always()');
+      expect(ci.jobs['ci-required'].needs).toContain(id);
+    }
     expect(contracts.strategy?.['fail-fast']).toBe(false);
     const test = contracts.steps?.find((step) => step.id === 'sdk-tests');
     expect(test?.run).toContain('pnpm test:sdk');
     expect(test?.run).toContain('--shard=${{ matrix.shard }}/${{ matrix.shards }}');
-    expect(test?.run).toContain("matrix.os == 'windows-latest' && '--maxWorkers=1 --exclude");
+    expect(test?.run).toContain('--maxWorkers=1 --exclude');
     expect(test?.run).toContain('--outputFile.json=coverage/sdk/results.json');
     expect(
       contracts.steps?.find((step) => step.uses?.startsWith('actions/upload-artifact@'))?.if,
@@ -868,7 +1014,7 @@ describe('CI workflows', () => {
     expect(steps.findIndex((step) => step.run === 'pnpm check:sdk-api')).toBeGreaterThan(
       steps.findIndex((step) => step.name === 'Restore compiled outputs'),
     );
-    const buildSteps = ci.jobs.build.steps ?? [];
+    const buildSteps = ci.jobs['build-linux'].steps ?? [];
     expect(
       buildSteps.findIndex((step) => step.run === 'pnpm check:generated'),
     ).toBeGreaterThanOrEqual(0);

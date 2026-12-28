@@ -1,3 +1,10 @@
+import {
+  hostingRepository,
+  hostingRequestNumber,
+  readHostingRequest,
+  findHostingRequests,
+} from '../../platform/process/git-hosting.js';
+import { gitProviderSetting } from '../workflow-contract/git-hosting-config.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -38,6 +45,7 @@ export interface ClassicCheckpoint {
 export interface ClassicDeliveryInput {
   action: 'local' | 'push' | 'pr' | 'archive-only';
   targetBranch?: string;
+  baseBranch?: string;
   remote?: string;
   commit?: string;
   prUrl?: string;
@@ -46,6 +54,7 @@ export interface ClassicDelivery extends ClassicDeliveryInput {
   schemaVersion: 1;
   changeIdentity: string;
   authorizedRemoteUrl?: string;
+  authorizedHostingIdentity?: string;
   authorizationId: string;
 }
 function object(input: unknown): Record<string, unknown> {
@@ -134,8 +143,10 @@ interface ClassicDeliveryReauthorization {
   authorizationId: string;
   action: ClassicDeliveryInput['action'];
   targetBranch: string;
+  baseBranch?: string;
   remote?: string;
   authorizedRemoteUrl?: string;
+  authorizedHostingIdentity?: string;
 }
 async function readClassicDeliveryReauthorization(
   root: string,
@@ -161,8 +172,10 @@ async function readClassicDeliveryReauthorization(
     'authorizationId',
     'action',
     'targetBranch',
+    'baseBranch',
     'remote',
     'authorizedRemoteUrl',
+    'authorizedHostingIdentity',
   ]);
   if (value.schemaVersion !== 1 || value.changeIdentity !== changeIdentity) {
     throw new Error('Classic delivery reauthorization identity is invalid');
@@ -171,6 +184,7 @@ async function readClassicDeliveryReauthorization(
     {
       action: value.action,
       targetBranch: value.targetBranch,
+      ...(value.baseBranch === undefined ? {} : { baseBranch: value.baseBranch }),
       ...(value.remote === undefined ? {} : { remote: value.remote }),
     },
     true,
@@ -190,6 +204,14 @@ async function readClassicDeliveryReauthorization(
     ...(value.authorizedRemoteUrl === undefined
       ? {}
       : { authorizedRemoteUrl: text(value.authorizedRemoteUrl, 'authorizedRemoteUrl') }),
+    ...(value.authorizedHostingIdentity === undefined
+      ? {}
+      : {
+          authorizedHostingIdentity: text(
+            value.authorizedHostingIdentity,
+            'authorizedHostingIdentity',
+          ),
+        }),
   };
 }
 export async function readClassicCheckpoint(root: string, changeDir: string, tasksSource: string) {
@@ -281,11 +303,18 @@ function deliveryInput(input: unknown, persisted = false): ClassicDeliveryInput 
   keys(value, [
     'action',
     'targetBranch',
+    'baseBranch',
     'remote',
     'commit',
     'prUrl',
     ...(persisted
-      ? ['schemaVersion', 'changeIdentity', 'authorizedRemoteUrl', 'authorizationId']
+      ? [
+          'schemaVersion',
+          'changeIdentity',
+          'authorizedRemoteUrl',
+          'authorizedHostingIdentity',
+          'authorizationId',
+        ]
       : []),
   ]);
   if (!['local', 'push', 'pr', 'archive-only'].includes(value.action as string))
@@ -295,6 +324,7 @@ function deliveryInput(input: unknown, persisted = false): ClassicDeliveryInput 
   if (value.action === 'archive-only') {
     if (
       value.targetBranch !== undefined ||
+      value.baseBranch !== undefined ||
       value.remote !== undefined ||
       value.commit !== undefined ||
       value.prUrl !== undefined
@@ -316,6 +346,18 @@ function deliveryInput(input: unknown, persisted = false): ClassicDeliveryInput 
     action: value.action as ClassicDeliveryInput['action'],
     targetBranch,
   };
+  if (value.baseBranch !== undefined) {
+    const branch = text(value.baseBranch, 'baseBranch');
+    if (
+      value.action !== 'pr' ||
+      branch.startsWith('-') ||
+      /[~^:?*[\\\s]/u.test(branch) ||
+      branch.includes('..') ||
+      branch.includes('@{')
+    )
+      throw new Error('Invalid Classic delivery baseBranch');
+    record.baseBranch = branch;
+  }
   if (value.remote !== undefined) {
     const remote = text(value.remote, 'remote');
     if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/u.test(remote))
@@ -451,7 +493,7 @@ function remoteUrl(root: string, remote: string, push = false): string | null {
   return readCommand(
     root,
     'git',
-    ['-C', root, 'remote', 'get-url', ...(push ? ['--push'] : []), remote],
+    ['-C', root, 'remote', 'get-url', ...(push ? ['--push', '--all'] : []), remote],
     true,
   );
 }
@@ -792,6 +834,20 @@ function verifiedPrUrl(value: string, repository: string): string | null {
     return null;
   }
 }
+function classicHostingIdentity(host: NonNullable<ReturnType<typeof hostingRepository>>): string {
+  return `${host.provider}:${host.host}/${host.path}`;
+}
+function authorizedClassicHosting(root: string, remote: string, approved?: string) {
+  const host = hostingRepository(remote, gitProviderSetting(root));
+  if (!host) return null;
+  if (approved) return classicHostingIdentity(host) === approved ? host : null;
+  // Old records with a known public host are unambiguous. Self-hosted records
+  // without a recorded provider must be explicitly reauthorized.
+  const detected = hostingRepository(remote, 'auto');
+  return detected && classicHostingIdentity(detected) === classicHostingIdentity(host)
+    ? host
+    : null;
+}
 export async function readClassicDelivery(
   root: string,
   changeDir: string,
@@ -818,6 +874,9 @@ export async function readClassicDelivery(
     ? {
         action: reauthorization.action,
         targetBranch: reauthorization.targetBranch,
+        ...(reauthorization.baseBranch === undefined
+          ? {}
+          : { baseBranch: reauthorization.baseBranch }),
         ...(reauthorization.remote === undefined ? {} : { remote: reauthorization.remote }),
       }
     : input;
@@ -843,13 +902,21 @@ export async function readClassicDelivery(
     value.authorizedRemoteUrl === undefined
       ? undefined
       : text(value.authorizedRemoteUrl, 'authorizedRemoteUrl');
-  const authorizedRemoteUrl = reauthorization?.authorizedRemoteUrl ?? sealedAuthorizedRemoteUrl;
+  const authorizedRemoteUrl = reauthorization
+    ? reauthorization.authorizedRemoteUrl
+    : sealedAuthorizedRemoteUrl;
+  const authorizedHostingIdentity = reauthorization
+    ? reauthorization.authorizedHostingIdentity
+    : value.authorizedHostingIdentity === undefined
+      ? undefined
+      : text(value.authorizedHostingIdentity, 'authorizedHostingIdentity');
   const delivery: ClassicDelivery = {
     ...effectiveInput,
     schemaVersion: 1,
     changeIdentity,
     authorizationId: effectiveId,
     ...(authorizedRemoteUrl ? { authorizedRemoteUrl } : {}),
+    ...(authorizedHostingIdentity ? { authorizedHostingIdentity } : {}),
   };
   if (effectiveInput.action === 'archive-only') {
     const archiveVerified =
@@ -967,12 +1034,16 @@ export async function readClassicDelivery(
             localGit(root, ['cat-file', '-t', remoteHead]) !== 'commit'
           ? 'unavailable'
           : 'missing';
-    const repository = repositoryFromRemote(authorizedRemoteUrl);
+    const host = authorizedClassicHosting(root, authorizedRemoteUrl, authorizedHostingIdentity);
+    const repository =
+      host?.provider === 'github' ? repositoryFromRemote(authorizedRemoteUrl) : null;
     const prUrl =
       repository && effectiveInput.prUrl ? verifiedPrUrl(effectiveInput.prUrl, repository) : null;
     const canCheckPr = remoteVerified || remoteOutput === '';
     const matchesPrHead = (pr: Record<string, unknown>) =>
+      pr.isCrossRepository === false &&
       pr.headRefName === effectiveInput.targetBranch &&
+      (!effectiveInput.baseBranch || pr.baseRefName === effectiveInput.baseBranch) &&
       typeof pr.headRefOid === 'string' &&
       /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(pr.headRefOid) &&
       (remoteVerified
@@ -982,11 +1053,49 @@ export async function readClassicDelivery(
           !!commit &&
           containsCommit(root, commit, pr.headRefOid));
     if (canCheckPr && effectiveInput.action === 'pr') prStatus = 'unavailable';
-    if (canCheckPr && effectiveInput.action === 'pr' && prUrl && repository) {
+    if (
+      canCheckPr &&
+      effectiveInput.action === 'pr' &&
+      host &&
+      host.provider !== 'github' &&
+      effectiveInput.baseBranch
+    ) {
+      try {
+        const number = effectiveInput.prUrl
+          ? hostingRequestNumber(effectiveInput.prUrl, host)
+          : undefined;
+        const records = number
+          ? [readHostingRequest(root, host, number)]
+          : effectiveInput.prUrl
+            ? []
+            : findHostingRequests(
+                root,
+                host,
+                effectiveInput.targetBranch!,
+                effectiveInput.baseBranch,
+              );
+        const matches = records.filter((pr) => pr && matchesPrHead({ ...pr }));
+        if (matches.length === 1) {
+          observedPrUrl = matches[0]!.url;
+          prVerified = true;
+          prStatus = 'verified';
+        } else prStatus = matches.length ? 'unavailable' : 'missing';
+      } catch {
+        prStatus = 'unavailable';
+      }
+    } else if (canCheckPr && effectiveInput.action === 'pr' && prUrl && repository) {
       const result = readCommand(
         root,
         'gh',
-        ['pr', 'view', prUrl, '--repo', repository, '--json', 'url,headRefName,headRefOid,state'],
+        [
+          'pr',
+          'view',
+          prUrl,
+          '--repo',
+          repository,
+          '--json',
+          'url,headRefName,headRefOid,baseRefName,state,isCrossRepository',
+        ],
         true,
       );
       try {
@@ -1020,7 +1129,7 @@ export async function readClassicDelivery(
           '--state',
           'all',
           '--json',
-          'url,headRefName,headRefOid,state',
+          'url,headRefName,headRefOid,baseRefName,state,isCrossRepository',
           '--limit',
           '100',
         ],
@@ -1067,6 +1176,19 @@ export async function readClassicDelivery(
     },
   };
 }
+function assertDeliveryBranches(root: string, delivery: ClassicDeliveryInput): void {
+  if (delivery.action === 'archive-only') return;
+  for (const key of ['targetBranch', 'baseBranch'] as const) {
+    const branch = delivery[key];
+    if (
+      branch !== undefined &&
+      verifyingGit(root, ['check-ref-format', `refs/heads/${branch}`]) === null
+    ) {
+      throw new Error(`Invalid Classic delivery ${key}`);
+    }
+  }
+}
+
 /** Caller holds the state lock. This records authorization, never performs delivery. */
 export async function writeClassicDelivery(
   root: string,
@@ -1082,11 +1204,7 @@ export async function writeClassicDelivery(
     throw new Error(
       'Classic Git delivery requires a Git coordination root; use archive-only for local documents in a non-Git root',
     );
-  if (
-    next.action !== 'archive-only' &&
-    verifyingGit(root, ['check-ref-format', `refs/heads/${next.targetBranch}`]) === null
-  )
-    throw new Error('Invalid Classic delivery targetBranch');
+  assertDeliveryBranches(root, next);
   if (
     next.action === 'archive-only' &&
     verifyingGit(root, ['rev-parse', '--show-toplevel']) !== null
@@ -1119,6 +1237,7 @@ export async function writeClassicDelivery(
     previous &&
     (next.action !== previous.action ||
       next.targetBranch !== previous.targetBranch ||
+      (next.baseBranch !== undefined && next.baseBranch !== previous.baseBranch) ||
       (next.remote !== undefined && next.remote !== previous.remote))
   )
     throw new Error('Classic delivery authorization cannot be overwritten');
@@ -1144,16 +1263,37 @@ export async function writeClassicDelivery(
     );
   }
   let authorizedRemoteUrl = previous?.authorizedRemoteUrl;
+  let authorizedHostingIdentity = previous?.authorizedHostingIdentity;
   if (!previous && next.action !== 'local' && next.action !== 'archive-only') {
     next.remote ??= 'origin';
     authorizedRemoteUrl = remoteUrl(root, next.remote) ?? undefined;
     if (!authorizedRemoteUrl || remoteUrl(root, next.remote, true) !== authorizedRemoteUrl)
       throw new Error('Classic delivery requires one configured fetch/push remote repository');
     assertSafeClassicRemoteUrl(authorizedRemoteUrl);
+    if (next.action === 'pr') {
+      const host = hostingRepository(authorizedRemoteUrl, gitProviderSetting(root));
+      if (!host) throw new Error('Unsupported or unknown Git hosting provider');
+      authorizedHostingIdentity = classicHostingIdentity(host);
+      if (host.provider !== 'github' && !next.baseBranch)
+        throw new Error('Non-GitHub PR delivery requires an approved baseBranch');
+    }
   }
+  if (
+    previous &&
+    next.action === 'pr' &&
+    (!authorizedRemoteUrl ||
+      remoteUrl(root, previous.remote!) !== authorizedRemoteUrl ||
+      remoteUrl(root, previous.remote!, true) !== authorizedRemoteUrl ||
+      !authorizedClassicHosting(root, authorizedRemoteUrl, authorizedHostingIdentity))
+  )
+    throw new Error(
+      'Classic delivery hosting provider or remote changed; renewed authorization is required',
+    );
   if (next.prUrl) {
-    const repository = authorizedRemoteUrl ? repositoryFromRemote(authorizedRemoteUrl) : null;
-    if (next.action !== 'pr' || !repository || !verifiedPrUrl(next.prUrl, repository))
+    const host = authorizedRemoteUrl
+      ? authorizedClassicHosting(root, authorizedRemoteUrl, authorizedHostingIdentity)
+      : null;
+    if (next.action !== 'pr' || !host || !hostingRequestNumber(next.prUrl, host))
       throw new Error('Classic delivery prUrl must belong to the authorized remote repository');
   }
   const record: ClassicDelivery = {
@@ -1163,6 +1303,7 @@ export async function writeClassicDelivery(
     changeIdentity: previous?.changeIdentity ?? identity(actual, changeDir, root),
     authorizationId: previous?.authorizationId ?? randomUUID(),
     ...(authorizedRemoteUrl ? { authorizedRemoteUrl } : {}),
+    ...(authorizedHostingIdentity ? { authorizedHostingIdentity } : {}),
   };
   if (!previous) {
     const authorization = { ...record };
@@ -1215,15 +1356,14 @@ export async function reauthorizeClassicDelivery(
   if (next.commit !== undefined || next.prUrl !== undefined) {
     throw new Error('Classic delivery reauthorization cannot change sealed commit or PR evidence');
   }
-  if (verifyingGit(root, ['check-ref-format', `refs/heads/${next.targetBranch}`]) === null) {
-    throw new Error('Invalid Classic delivery targetBranch');
-  }
+  assertDeliveryBranches(root, next);
   if (localGit(root, ['symbolic-ref', '--quiet', '--short', 'HEAD']) !== next.targetBranch) {
     throw new Error(
       'Classic delivery reauthorization requires the current branch to match targetBranch',
     );
   }
   let authorizedRemoteUrl: string | undefined;
+  let authorizedHostingIdentity: string | undefined;
   if (next.action !== 'local') {
     next.remote ??= 'origin';
     authorizedRemoteUrl = remoteUrl(root, next.remote) ?? undefined;
@@ -1233,6 +1373,13 @@ export async function reauthorizeClassicDelivery(
       );
     }
     assertSafeClassicRemoteUrl(authorizedRemoteUrl);
+    if (next.action === 'pr') {
+      const host = hostingRepository(authorizedRemoteUrl, gitProviderSetting(root));
+      if (!host) throw new Error('Unsupported or unknown Git hosting provider');
+      authorizedHostingIdentity = classicHostingIdentity(host);
+      if (host.provider !== 'github' && !next.baseBranch)
+        throw new Error('Non-GitHub PR delivery requires an approved baseBranch');
+    }
   }
   const record: ClassicDeliveryReauthorization = {
     schemaVersion: 1,
@@ -1242,6 +1389,7 @@ export async function reauthorizeClassicDelivery(
     ...next,
     targetBranch: next.targetBranch!,
     ...(authorizedRemoteUrl ? { authorizedRemoteUrl } : {}),
+    ...(authorizedHostingIdentity ? { authorizedHostingIdentity } : {}),
   };
   const directory = path.join(resolveWorkspaceRuntimeRootSync(root), 'classic-delivery');
   await ensureClassicProjectDirectory(

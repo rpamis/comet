@@ -4,22 +4,12 @@ from __future__ import annotations
 
 import argparse
 import math
-import os
 import re
 from pathlib import Path
-
-import numpy as np
+from xml.sax.saxutils import escape
 
 DEFAULT_EXPERIMENT = "combined_comet_workflow_full_k5_20260705_v4_extra_rounds"
 REPO_ROOT = Path(__file__).resolve().parents[3]
-os.environ.setdefault("MPLCONFIGDIR", str(REPO_ROOT / "eval" / ".cache" / "matplotlib"))
-
-import matplotlib  # noqa: E402
-
-matplotlib.use("Agg")
-
-import matplotlib.pyplot as plt  # noqa: E402
-from matplotlib.colors import LinearSegmentedColormap  # noqa: E402
 
 DEFAULT_REPORT = (
     REPO_ROOT
@@ -185,82 +175,119 @@ def judge_value(rows: list[dict[str, str]], dimension: str, treatment: str) -> f
     return math.nan
 
 
-def configure_style() -> None:
-    plt.rcParams.update(
-        {
-            "figure.dpi": 160,
-            "savefig.dpi": 320,
-            "font.family": "DejaVu Sans",
-            "font.size": 10.5,
-            "axes.titlesize": 12,
-            "axes.labelsize": 10.5,
-            "axes.linewidth": 0.8,
-            "xtick.labelsize": 9.5,
-            "ytick.labelsize": 9.5,
-            "legend.fontsize": 9.5,
-            "figure.facecolor": "white",
-            "axes.facecolor": "white",
-        }
+def text(
+    x: float,
+    y: float,
+    label: str,
+    size: int = 15,
+    *,
+    anchor: str = "middle",
+    color: str = "#101828",
+    bold: bool = False,
+) -> str:
+    weight = "bold" if bold else "normal"
+    return (
+        f'<text x="{x}" y="{y}" font-size="{size}" text-anchor="{anchor}" '
+        f'fill="{color}" font-weight="{weight}">{escape(label)}</text>'
+    )
+
+
+def save_figure(output: Path, elements: list[str], width: int, height: int) -> None:
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
+        f'viewBox="0 0 {width / 3} {height / 3}" '
+        'font-family="DejaVu Sans, Arial, Liberation Sans, sans-serif">'
+        '<rect width="100%" height="100%" fill="white"/>' + "".join(elements) + "</svg>"
+    )
+    write_png(output, svg)
+
+
+def write_png(output: Path, svg: str) -> None:
+    try:
+        from resvg_py import svg_to_bytes
+    except ModuleNotFoundError as error:
+        if error.name != "resvg_py":
+            raise
+        raise SystemExit("Run uv sync --extra dev in eval/ to render PNG figures.") from error
+    output.write_bytes(svg_to_bytes(svg_string=svg))
+
+
+def pass_color(value: float) -> str:
+    if not math.isfinite(value):
+        return "#f2f4f7"
+    palette = [(248, 251, 255), (216, 236, 255), (140, 200, 255), (45, 156, 255), (0, 114, 206)]
+    position = min(1, max(0, value)) * (len(palette) - 1)
+    index = min(int(position), len(palette) - 2)
+    return "#" + "".join(
+        f"{round(a + (b - a) * (position - index)):02x}"
+        for a, b in zip(palette[index], palette[index + 1])
     )
 
 
 def render_pass5_figure(rows: list[dict[str, str]], output: Path) -> None:
-    configure_style()
-    columns = [
-        ("Overall\npass@5", "overall", "pass@5"),
-        ("Business\npass@5", "business", "pass@5"),
-        ("Workflow\npass@5", "workflow", "pass@5"),
-        ("Overall\npass^5", "overall", "pass^5"),
-        ("Business\npass^5", "business", "pass^5"),
-        ("Workflow\npass^5", "workflow", "pass^5"),
+    elements = [
+        text(
+            155,
+            32,
+            "Pass@5 saturates; pass^5 exposes strict-reliability gaps",
+            19,
+            anchor="start",
+            bold=True,
+        )
     ]
-    matrix = np.array(
-        [
-            [value_for(rows, metric, treatment, column) for _, metric, column in columns]
-            for treatment in TREATMENT_ORDER
-        ],
-        dtype=float,
+    columns = [
+        (metric, score)
+        for score in ("pass@5", "pass^5")
+        for metric in ("overall", "business", "workflow")
+    ]
+    for column, (metric, score) in enumerate(columns):
+        x = 155 + column * 166
+        elements.extend([text(x + 83, 340, metric.title()), text(x + 83, 360, score)])
+        for row, treatment in enumerate(TREATMENT_ORDER):
+            y = 52 + row * 89
+            value = value_for(rows, metric, treatment, score)
+            label = f"{value:.2f}" if math.isfinite(value) else "N/A"
+            elements.append(
+                f'<rect x="{x}" y="{y}" width="166" height="89" fill="{pass_color(value)}"/>'
+            )
+            elements.append(
+                text(
+                    x + 83,
+                    y + 50,
+                    label,
+                    17,
+                    bold=True,
+                    color="white" if value >= 0.75 else "#101828",
+                )
+            )
+    for row, treatment in enumerate(TREATMENT_ORDER):
+        elements.append(text(143, 102 + row * 89, TREATMENT_LABELS[treatment], anchor="end"))
+    elements.append('<path d="M653 52V319" stroke="white" stroke-width="4"/>')
+    elements.append(
+        text(
+            14,
+            398,
+            "Source: 16 Comet workflow tasks x 3 treatments x 5 samples. "
+            "pass@5 is a capability ceiling; pass^5 requires all five samples to pass.",
+            13,
+            anchor="start",
+            color="#667085",
+        )
     )
-    masked = np.ma.masked_invalid(matrix)
+    save_figure(output, elements, 3493, 1241)
 
-    cmap = LinearSegmentedColormap.from_list(
-        "paper_bright_blue",
-        ["#f8fbff", "#d8ecff", "#8cc8ff", "#2d9cff", "#0072ce"],
-    )
-    cmap.set_bad("#f2f4f7")
 
-    fig, ax = plt.subplots(figsize=(10.8, 3.55), constrained_layout=True)
-    ax.imshow(masked, cmap=cmap, vmin=0, vmax=1, aspect="auto")
-    ax.set_title(
-        "Pass@5 saturates; pass^5 exposes strict-reliability gaps",
-        loc="left",
-        pad=14,
-        weight="bold",
-    )
-    ax.set_xticks(range(len(columns)), [label for label, _, _ in columns])
-    ax.set_yticks(range(len(TREATMENT_ORDER)), [TREATMENT_LABELS[item] for item in TREATMENT_ORDER])
-    ax.tick_params(axis="both", length=0)
-    ax.axvline(2.5, color="white", linewidth=2.4)
-
-    for row_index in range(matrix.shape[0]):
-        for col_index in range(matrix.shape[1]):
-            value = matrix[row_index, col_index]
-            label = "N/A" if math.isnan(value) else f"{value:.2f}"
-            color = "#101828" if math.isnan(value) or value < 0.75 else "white"
-            ax.text(col_index, row_index, label, ha="center", va="center", color=color, weight="bold")
-
-    for spine in ax.spines.values():
-        spine.set_visible(False)
-    fig.text(
-        0.01,
-        -0.04,
-        "Source: 16 Comet workflow tasks x 3 treatments x 5 samples. pass@5 is a capability ceiling; pass^5 requires all five samples to pass.",
-        ha="left",
-        fontsize=9,
-        color="#667085",
-    )
-    fig.savefig(output, bbox_inches="tight")
-    plt.close(fig)
+def marker(x: float, y: float, treatment: str, *, judge: bool = False) -> str:
+    color = COLORS[treatment]
+    if judge:
+        return (
+            f'<path d="M{x} {y - 7}l7 7-7 7-7-7z" fill="white" stroke="{color}" stroke-width="2"/>'
+        )
+    if treatment == "COMET_FULL_039":
+        return (
+            f'<rect x="{x - 6}" y="{y - 6}" width="12" height="12" fill="{color}" stroke="white"/>'
+        )
+    return f'<circle cx="{x}" cy="{y}" r="7" fill="{color}" stroke="white"/>'
 
 
 def render_rubric_figure(
@@ -268,148 +295,89 @@ def render_rubric_figure(
     judge_rows: list[dict[str, str]],
     output: Path,
 ) -> None:
-    configure_style()
-    rows = sorted(
-        rubric_rows,
-        key=lambda row: parse_float(row.get("Δ (workflow−baseline)", "0")),
-        reverse=True,
-    )
-    overall = [row for row in rows if row["Dimension"] == "Overall"]
-    dimensions = [row for row in rows if row["Dimension"] != "Overall"]
-    ordered_rows = overall + dimensions
+    def delta(row: dict[str, str]) -> float:
+        return parse_float(row.get("Δ (workflow−baseline)", ""))
 
-    fig, ax = plt.subplots(figsize=(12.6, 6.7), constrained_layout=True)
-    render_rubric_dumbbell(ax, ordered_rows, judge_rows)
+    scores = [parse_float(row[key]) for row in rubric_rows for key in TREATMENT_ORDER[1:]]
+    scores.extend(parse_float(row.get("Judge", "")) for row in judge_rows)
+    start_tick = 0 if any(score < 0.45 for score in scores) else 5
 
-    handles = [
-        plt.Line2D([], [], marker="o", color=COLORS["COMET_FULL_040_BETA"], linestyle=""),
-        plt.Line2D([], [], marker="s", color=COLORS["COMET_FULL_039"], linestyle=""),
-        plt.Line2D(
-            [],
-            [],
-            marker="D",
-            markerfacecolor="white",
-            markeredgecolor="#475467",
-            color="none",
-            linestyle="",
-        ),
+    def score_x(value: float) -> float:
+        lower = start_tick / 10 - 0.05
+        return 240 + (value - lower) * 869 / (1 - lower)
+
+    rows = sorted(rubric_rows, key=lambda row: (row["Dimension"] != "Overall", -delta(row)))
+    elements = [
+        text(240, 81, "Rubric profile: 0.4.0 advantages over 0.3.9", 19, anchor="start", bold=True)
     ]
-    fig.legend(
-        handles,
-        ["Comet 0.4.0 rubric", "Comet 0.3.9 rubric", "LLM judge"],
-        loc="upper center",
-        bbox_to_anchor=(0.56, 1.06),
-        ncols=3,
-        frameon=False,
+    for x, treatment in [(465, "COMET_FULL_040_BETA"), (670, "COMET_FULL_039")]:
+        elements.extend(
+            [
+                marker(x, 26, treatment),
+                text(x + 15, 31, TREATMENT_LABELS[treatment] + " rubric", anchor="start"),
+            ]
+        )
+    elements.extend(
+        [marker(880, 26, "CONTROL", judge=True), text(895, 31, "LLM judge", anchor="start")]
     )
-    fig.text(
-        0.01,
-        -0.02,
-        "Source: same k=5 LangSmith comparison report. Filled markers are deterministic rubric means; hollow diamonds are independent LLM-as-judge means.",
-        ha="left",
-        fontsize=9,
-        color="#667085",
+    for tick in range(start_tick, 11):
+        x = score_x(tick / 10)
+        elements.append(f'<path d="M{x} 102V691" stroke="#e5e7eb"/>')
+        elements.append(text(x, 713, f"{tick / 10:.1f}"))
+    elements.append('<path d="M240 102V691H1299" fill="none" stroke="#98a2b3"/>')
+    step = 589 / max(1, len(rows))
+    for index, row in enumerate(rows):
+        dimension = row["Dimension"]
+        y = 102 + (index + 0.5) * step
+        elements.append(text(227, y + 5, DIMENSION_LABELS.get(dimension, dimension), anchor="end"))
+        current, baseline = [score_x(parse_float(row[key])) for key in TREATMENT_ORDER[1:]]
+        gain = delta(row)
+        blue = COLORS["COMET_FULL_040_BETA"]
+        if math.isfinite(current) and math.isfinite(baseline):
+            color = "#98a2b3" if abs(gain) < 0.005 else blue
+            elements.append(
+                f'<path d="M{current} {y}H{baseline}" stroke="{color}" '
+                'stroke-width="3" opacity="0.72"/>'
+            )
+        for x, treatment in zip((current, baseline), TREATMENT_ORDER[1:]):
+            if math.isfinite(x):
+                elements.append(marker(x, y, treatment))
+        elements.append(
+            text(
+                1243,
+                y + 5,
+                f"{gain:+.2f}" if math.isfinite(gain) else "N/A",
+                anchor="start",
+                color=blue if gain > 0 else "#475467",
+                bold=gain >= 0.07,
+            )
+        )
+        if dimension in ("artifact_quality", "spec_drift", "main_flow"):
+            for offset, treatment in enumerate(TREATMENT_ORDER, start=-1):
+                value = judge_value(judge_rows, dimension, treatment)
+                if math.isfinite(value):
+                    x, cy = score_x(value), y + offset * step * 0.25
+                    elements.extend(
+                        [
+                            marker(x, cy, treatment, judge=True),
+                            text(
+                                x + 14, cy + 4, f"{value:.2f}", 12, anchor="start", color="#475467"
+                            ),
+                        ]
+                    )
+    elements.append(text(770, 741, "Mean score", 16))
+    elements.append(
+        text(
+            14,
+            775,
+            "Source: same k=5 LangSmith comparison report. "
+            "Filled markers are deterministic rubric means; hollow diamonds are independent LLM-as-judge means.",
+            13,
+            anchor="start",
+            color="#667085",
+        )
     )
-    fig.savefig(output, bbox_inches="tight")
-    plt.close(fig)
-
-
-def render_rubric_dumbbell(
-    ax: plt.Axes,
-    rows: list[dict[str, str]],
-    judge_rows: list[dict[str, str]],
-) -> None:
-    y_positions = list(range(len(rows)))
-    labels = [DIMENSION_LABELS.get(row["Dimension"], row["Dimension"]) for row in rows]
-
-    for y, row in zip(y_positions, rows):
-        current = parse_float(row["COMET_FULL_040_BETA"])
-        baseline = parse_float(row["COMET_FULL_039"])
-        delta = parse_float(row.get("Δ (workflow−baseline)", ""))
-        low, high = sorted([current, baseline])
-        line_color = "#98a2b3" if abs(delta) < 0.005 else COLORS["COMET_FULL_040_BETA"]
-        ax.hlines(y, low, high, color=line_color, linewidth=2.3, alpha=0.72)
-        ax.scatter(
-            current,
-            y,
-            s=54,
-            color=COLORS["COMET_FULL_040_BETA"],
-            edgecolor="white",
-            linewidth=0.8,
-            zorder=3,
-        )
-        ax.scatter(
-            baseline,
-            y,
-            s=44,
-            marker="s",
-            color=COLORS["COMET_FULL_039"],
-            edgecolor="white",
-            linewidth=0.8,
-            zorder=3,
-        )
-        delta_label = f"{delta:+.2f}"
-        is_large_gain = delta >= 0.07
-        ax.text(
-            1.085,
-            y,
-            delta_label,
-            ha="left",
-            va="center",
-            color=COLORS["COMET_FULL_040_BETA"] if delta > 0 else "#475467",
-            weight="bold" if is_large_gain else "normal",
-        )
-
-    overlay_judge_markers(ax, rows, judge_rows)
-    ax.set_title("Rubric profile: 0.4.0 advantages over 0.3.9", loc="left", pad=22, weight="bold")
-    ax.set_yticks(y_positions, labels)
-    ax.invert_yaxis()
-    ax.set_xlim(0.45, 1.12)
-    ax.set_xticks(np.arange(0.5, 1.01, 0.1))
-    ax.set_xlabel("Mean score")
-    ax.grid(axis="x", color="#e5e7eb", linewidth=0.8)
-    ax.axvline(1.0, color="#d0d5dd", linewidth=0.9, linestyle="--")
-    ax.tick_params(axis="y", length=0)
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
-    ax.spines["left"].set_color("#98a2b3")
-    ax.spines["bottom"].set_color("#98a2b3")
-
-
-def overlay_judge_markers(
-    ax: plt.Axes,
-    rubric_rows: list[dict[str, str]],
-    judge_rows: list[dict[str, str]],
-) -> None:
-    row_index_by_dimension = {row["Dimension"]: index for index, row in enumerate(rubric_rows)}
-    offsets = {"CONTROL": -0.22, "COMET_FULL_040_BETA": 0.0, "COMET_FULL_039": 0.22}
-    for treatment in TREATMENT_ORDER:
-        for dimension in ("artifact_quality", "spec_drift", "main_flow"):
-            y = row_index_by_dimension.get(dimension)
-            if y is None:
-                continue
-            x = judge_value(judge_rows, dimension, treatment)
-            if math.isnan(x):
-                continue
-            color = COLORS[treatment]
-            ax.scatter(
-                x,
-                y + offsets[treatment],
-                s=44,
-                marker="D",
-                facecolor="white",
-                edgecolor=color,
-                linewidth=1.4,
-                zorder=4,
-            )
-            ax.text(
-                x + 0.012,
-                y + offsets[treatment],
-                f"{x:.2f}",
-                va="center",
-                fontsize=7.8,
-                color="#475467",
-            )
+    save_figure(output, elements, 4069, 2368)
 
 
 if __name__ == "__main__":

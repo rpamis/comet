@@ -37,7 +37,7 @@ comet state check <name> archive --json
 - 验证报告路径和结论
 - 当前分支、工作区，以及未提交改动分别属于哪些工作的核对结果
 - 本次归档将执行的不可逆动作：按 OpenSpec delta 语义合并主 spec、标注 design doc / plan、移动 change 到 archive 目录
-- 归档完成后将采用的提交处理方式：只保留在本地、推送当前绑定分支，或推送后创建 PR
+- 归档完成后将采用的提交处理方式：只保留在本地、推送当前绑定分支，或推送后创建 PR/MR。选择远端交付时，展示已选 remote 的主机和仓库、源分支、目标 base，以及按项目 `git.provider`（缺省 auto）解析出的托管平台。未知平台或交付目标不明时先澄清，不猜测 GitHub，不静默改为仅推送
 
 Git 协调根的用户确认问题必须以单选题形式呈现，包含以下全部选项。文本降级模式必须使用下表；使用结构化提问时，将“方式”作为短标签、“实际影响”作为说明，不得缩短为含义不明确的选项：
 
@@ -49,7 +49,7 @@ Git 协调根的用户确认问题必须以单选题形式呈现，包含以下�
 | D    | 「需要调整或重新验证」          | 不归档；运行 `comet state transition <change-name> archive-reopen` 回到 `phase: verify`，再调用 `/comet-verify`；若确认需要修复，再按验证失败决策回到 `/comet-build` |
 | E    | 「暂不归档」                    | 不运行 `archive-confirm` 或归档命令，不提交、不推送；保留未归档的 change、`phase: archive` 和 `branch_status: pending`，等待稍后再次调用 `/comet-archive`            |
 
-若协调根目录本身不属于 Git 工作树，而业务代码在独立的子仓库，改为向用户确认“仅归档协调文档”或选择 D/E。说明该方式会合并主 spec、移动并保存归档文档，在协调根的 `.comet/classic-deliveries/` 留下文件摘要回执；子仓库的提交和推送须按各仓库单独核对，不能作为协调文档的归档提交。用户确认后写入 `{ "action": "archive-only" }`，不填写 `targetBranch`、`remote`、`commit` 或 `prUrl`。该方式仅适用于非 Git 协调根；Git 项目仍使用 A/B/C。
+若协调根目录本身不属于 Git 工作树，而业务代码在独立的子仓库，改为向用户确认“仅归档协调文档”或选择 D/E。说明该方式会合并主 spec、移动并保存归档文档，在协调根的 `.comet/classic-deliveries/` 留下文件摘要回执；子仓库的提交和推送须按各仓库单独核对，不能作为协调文档的归档提交。用户确认后写入 `{ "action": "archive-only" }`，不填写 `targetBranch`、`baseBranch`、`remote`、`commit` 或 `prUrl`。该方式仅适用于非 Git 协调根；Git 项目仍使用 A/B/C。
 
 只有用户选择 A、B、C 或明确确认上述“仅归档协调文档”后，才将选择保存为 JSON 并通过 Runtime 记录，再确认归档：
 
@@ -58,9 +58,9 @@ comet state delivery <change-name> --file <json-path>
 comet state transition <change-name> archive-confirm
 ```
 
-Git 交付的 JSON 包含 action（A=local、B=push、C=pr）、targetBranch，以及可选的 remote、commit 和 prUrl。文档归档的 JSON 只包含 `action: archive-only`。初次记录时，只填写已确认的动作和目标；尚不知道的 commit/prUrl 不得伪造，等操作实际完成后再补写。
+Git 交付的 JSON 包含 action（A=local、B=push、C=pr）、targetBranch，以及可选的 remote、baseBranch、commit 和 prUrl。文档归档的 JSON 只包含 `action: archive-only`。初次记录时，只填写已确认的动作和目标；尚不知道的 commit/prUrl 不得伪造，等操作实际完成后再补写。
 
-targetBranch 是接收归档提交的绑定分支，与 PR 的 base 分支含义不同。PR base 使用已有的明确配置；存在歧义时先澄清。存在多个 remote 时，明确推送目的地，不自行猜测。例如，用户已确认推送时：
+targetBranch 是接收归档提交的绑定分支，与 PR 的 base 分支含义不同。PR base 使用已有的明确配置；非 GitHub PR/MR 必须在初次授权时填写已确认的 `baseBranch`，存在歧义时先澄清。存在多个 remote 时，明确推送目的地，不自行猜测。例如，用户已确认推送时：
 
 ```json
 {
@@ -70,7 +70,7 @@ targetBranch 是接收归档提交的绑定分支，与 PR 的 base 分支含义
 }
 ```
 
-用文件工具保存 JSON，再传给 delivery --file。输入文件放在 change 目录之外（例如仓库根的 `delivery-input.json`），用后删除；不得写进 change 目录，尤其不得使用 `<change-dir>/.comet/delivery.json`——那是 Runtime 的交付记录，Runtime 会识别同一路径的大小写写法和文件系统别名，并直接报告输入路径冲突。输入只包含 action、targetBranch 和可选的 remote、commit、prUrl；schemaVersion 等字段属于 Runtime 记录，不得出现在输入中。归档提交确认后，在同一完整记录中追加 `"commit": "<actual-archive-commit-sha>"`；action 为 pr 且 PR 已创建时，再追加真实 prUrl。commit 由 Runtime 保存在 Git 忽略的交付回执中，change 目录内被跟踪的 `delivery.json` 始终不含 commit；归档提交后 change 目录必须与该提交保持零差异，不得在其中新增、修改或删除文件，否则完整性校验失败。local 示例只需 action:local 和已确认 targetBranch，不要求 remote。
+用文件工具保存 JSON，再传给 delivery --file。输入文件放在 change 目录之外（例如仓库根的 `delivery-input.json`），用后删除；不得写进 change 目录，尤其不得使用 `<change-dir>/.comet/delivery.json`——那是 Runtime 的交付记录，Runtime 会识别同一路径的大小写写法和文件系统别名，并直接报告输入路径冲突。输入只包含 action、targetBranch 和可选的 remote、baseBranch、commit、prUrl；schemaVersion 等字段属于 Runtime 记录，不得出现在输入中。归档提交确认后，在同一完整记录中追加 `"commit": "<actual-archive-commit-sha>"`；action 为 pr 且 PR 已创建时，再追加真实 prUrl。commit 由 Runtime 保存在 Git 忽略的交付回执中，change 目录内被跟踪的 `delivery.json` 始终不含 commit；归档提交后 change 目录必须与该提交保持零差异，不得在其中新增、修改或删除文件，否则完整性校验失败。local 示例只需 action:local 和已确认 targetBranch，不要求 remote。
 
 普通 `comet state delivery <change-name>` 只读取已保存的记录，入口摘要也不访问网络。恢复远端交付、上次调用没有返回明确结果，或准备宣告完成时，必须显式运行：
 
@@ -157,7 +157,7 @@ git commit -m "<符合项目规范的归档说明>"
 
 - A「仅归档（不推送）」：不执行任何远端操作，归档提交只保留在当前绑定分支。
 - B「确认归档并立即推送」：推送当前绑定分支一次。
-- C「确认归档、立即推送并创建 PR」：先推送当前绑定分支一次，再通过已配置的 GitHub 集成创建 PR；Step 1 的明确选择就是创建 PR 的授权，不得再次改成其他分支处置方式。
+- C「确认归档、立即推送并创建 PR」：先推送当前绑定分支一次，再通过已批准的托管平台（GitHub、GitLab 或 GitCode）查询并复用唯一匹配的 PR/MR，明确未创建时才执行已授权的创建；Step 1 的明确选择就是创建 PR 的授权，不得再次改成其他分支处置方式。
 
 push 或 PR 调用后，使用 delivery --verify 核对实际远端分支和 PR。PR 创建成功后，通过 delivery --file 补写实际 prUrl，并保留此前的 action、目标和 commit。调用超时或没有返回明确结果时，先查询实际结果，不能盲目重试。失败时保留 delivery 和 current selection，只继续已授权但尚未完成的动作；不得改写、删除或切换分支。
 

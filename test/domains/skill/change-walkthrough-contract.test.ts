@@ -61,6 +61,46 @@ describe('optional walkthrough Skill contract', () => {
     expect(englishVerify).toContain('change-walkthrough.md#generate-the-page');
   });
 
+  it('prepares the chosen Native walkthrough before every Archive trigger', () => {
+    for (const language of ['skills-zh', 'skills']) {
+      const root = path.resolve('assets', language);
+      const skill = readFileSync(path.join(root, 'comet-native/SKILL.md'), 'utf8');
+      const verify = skill.split('## Verify\n')[1].split('## Archive\n')[0];
+      const archive = skill.split('## Archive\n')[1].split('\n## ')[0];
+      const commands = readFileSync(path.join(root, 'comet-native/reference/commands.md'), 'utf8');
+      const guidance = readFileSync(
+        path.join(root, 'comet/reference/change-walkthrough.md'),
+        'utf8',
+      );
+      const zh = language === 'skills-zh';
+      const before = zh ? '先完成或更新' : 'generate or update';
+      const order = verify.split('\n\n').find((paragraph) => paragraph.includes(before));
+      expect(order).toBeDefined();
+      expect(order).toContain('automatic');
+      expect(order).toContain('required');
+      expect(order).toContain('--accept-result');
+      expect(order).toContain('--accept-on-pass');
+      expect(order).toContain(zh ? '原身份' : 'original identity');
+      expect(order).toContain(zh ? '如实报告' : 'report it');
+      expect(archive).toContain(zh ? '尚未执行归档' : 'Archive has not executed');
+      for (const source of [commands, guidance]) {
+        const preflight = source
+          .split('\n\n')
+          .find(
+            (paragraph) =>
+              paragraph.includes('--accept-result') &&
+              paragraph.includes('--accept-on-pass') &&
+              paragraph.includes('walkthrough.html'),
+          );
+        expect(preflight).toBeDefined();
+        expect(preflight).toContain('automatic');
+        expect(preflight).toContain('required');
+        expect(preflight).toContain('native archive');
+        expect(preflight).toContain(zh ? '归档后不补生成' : 'do not backfill after Archive');
+      }
+    }
+  });
+
   it.each([
     ['skills-zh', '用户明确要求在 Build 预览', '用户请求变更说明时', '本次 Verify 已有实际结果'],
     [

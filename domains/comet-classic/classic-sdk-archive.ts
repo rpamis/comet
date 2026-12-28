@@ -117,8 +117,9 @@ async function classicArchiveContext(
     approvedPreflight.verifiedBranch !== approved.targetBranch ||
     (approved.action === 'pr' && approvedPreflight.prBaseBranch !== approved.prBaseBranch) ||
     typeof approvedPreflight.baseCommit !== 'string' ||
-    (approved.remote !== undefined &&
-      (approvedPreflight.remote !== approved.remote ||
+    (approved.action !== 'local' &&
+      (!approved.remote ||
+        approvedPreflight.remote !== approved.remote ||
         approvedPreflight.remoteIdentity !==
           classicSdkRemoteIdentity(projectRoot, approved.remote))) ||
     execFileSync('git', ['rev-parse', 'HEAD'], { cwd: projectRoot, encoding: 'utf8' }).trim() !==

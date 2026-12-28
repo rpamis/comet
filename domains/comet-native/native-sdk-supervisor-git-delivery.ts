@@ -2,6 +2,7 @@ import { listGitWorktrees, resolveGitRef } from '../../platform/paths/git-worktr
 import { runGitCommand } from '../../platform/process/git.js';
 import type { WorkflowRun } from '../engine/runtime.js';
 import type { NativePortableState } from './native-portable-types.js';
+import { nativeHosting, nativeHostingIdentity } from './native-pull-request-finish.js';
 
 /** Read the original delivery receipt, then inspect refs in the caller's repository. */
 export function projectSupervisorGitDelivery(
@@ -36,12 +37,47 @@ export function projectSupervisorGitDelivery(
         '本地 change 分支不存在，或无法核实它仍包含归档时的提交。',
       );
   let remoteProblem: string | null = null;
+  const hostingRemotes: {
+    remote: string;
+    provider: string;
+    host: string;
+    repository: string;
+    identity: string;
+  }[] = [];
   try {
-    if (!runGitCommand(projectRoot, ['remote']))
+    const remotes = runGitCommand(projectRoot, ['remote']).split(/\s+/u).filter(Boolean);
+    if (remotes.length === 0)
       remoteProblem = localize('No Git remote is configured.', '尚未配置 Git 远端。');
+    for (const remote of remotes) {
+      try {
+        const repo = nativeHosting({
+          projectRoot: worktree ?? projectRoot,
+          configRoot: projectRoot,
+          remote,
+        });
+        hostingRemotes.push({
+          remote,
+          provider: repo.provider,
+          host: repo.host,
+          repository: repo.path,
+          identity: nativeHostingIdentity(repo),
+        });
+      } catch {
+        // Unsupported or mismatched destinations are not available for PR/MR.
+        // Push/local delivery are independent of hosting API support.
+      }
+    }
   } catch {
     remoteProblem = localize('Git remotes could not be read.', '无法读取 Git 远端。');
   }
+  const hostingProblem =
+    remoteProblem ??
+    (hostingRemotes.length === 0
+      ? localize(
+          'No configured remote resolves to a supported Git hosting provider; select git.provider or choose local/push-only delivery.',
+          '没有远端可解析为受支持的 Git 托管平台；请选择 git.provider，或选择本地/仅推送。',
+        )
+      : null);
   const baseProblem = !targetBranch
     ? localize('No target branch is recorded.', '未记录目标分支。')
     : changeBranch === targetBranch
@@ -88,10 +124,10 @@ export function projectSupervisorGitDelivery(
     option(
       'pull-request',
       localize(
-        `Push ${changeBranch} and open a PR into ${target} (requires provider access)`,
-        `推送 ${changeBranch} 并向 ${target} 创建 PR（需要代码平台访问权限）`,
+        `Push ${changeBranch} and open a PR/MR into ${target} (requires provider access)`,
+        `推送 ${changeBranch} 并向 ${target} 创建 PR/MR（需要代码平台访问权限）`,
       ),
-      branchProblem ?? remoteProblem ?? baseProblem,
+      branchProblem ?? hostingProblem ?? baseProblem,
     ),
   ];
   const temporaryWorktreesCleaned = Boolean(run.outputs['supervisor.cleanup']);
@@ -115,8 +151,8 @@ export function projectSupervisorGitDelivery(
         )
       : '');
   const instruction = localize(
-    'Follow the user’s latest explicit delivery instruction without asking again. Otherwise offer the available choices once using a selection UI or a short text menu, explaining unavailable choices. Keep or defer ends here. Before delivery, inspect change-owned Archive files and commit them as needed. Check Git and any existing PR first, perform only the missing authorized actions, then verify target reachability, remote tip or PR head and base as applicable. Push, PR creation and branch deletion each require explicit authorization. Before deleting a merged branch verify its current tip is reachable from the target.',
-    '按用户最近一次明确的交付指令执行，无需再问。尚未指定时，用单选工具或简短文字菜单展示一次可用选项，说明不可用原因。保留或稍后决定即可结束。交付前核对本次归档文件，按需提交。先检查实际 Git 和已有 PR，仅补做已授权的操作，并按操作核对目标分支包含的提交、远端提交或 PR 的来源与目标。推送、创建 PR、删除分支分别需要明确授权。删分支前核实目标已包含 change 分支最新提交。',
+    'Follow the user’s latest explicit delivery instruction without asking again. Otherwise offer the available choices once using a selection UI or a short text menu, explaining unavailable choices. Keep or defer ends here. Before delivery, inspect change-owned Archive files and commit them as needed. Before PR/MR approval, use comet workflow git-delivery inspect to show the real remote, provider, repository and source/target; keep approvalTarget and require renewed approval if it changes. Use find/verify for existing requests and create only after the exact push and creation are authorized. Verify target reachability, remote tip or request head and base as applicable. Push, PR creation and branch deletion each require explicit authorization. Before deleting a merged branch verify its current tip is reachable from the target.',
+    '按用户最近一次明确的交付指令执行，无需再问。尚未指定时，用单选工具或简短文字菜单展示一次可用选项，说明不可用原因。保留或稍后决定即可结束。交付前核对本次归档文件，按需提交。PR/MR 审批前使用 comet workflow git-delivery inspect 展示真实远端、平台、仓库和源/目标分支，保留 approvalTarget，变化时重新确认。用 find/verify 核验已有请求，仅在精确推送和创建已获授权后使用 create。按操作核对目标分支包含的提交、远端提交或请求的来源与目标。推送、创建 PR、删除分支分别需要明确授权。删分支前核实目标已包含 change 分支最新提交。',
   );
   const relevantOptions = selectedAction
     ? options.filter(({ action }) => action === selectedAction)
@@ -144,6 +180,7 @@ export function projectSupervisorGitDelivery(
       integrationCommit,
       temporaryWorktreesCleaned,
       selectedAction,
+      hostingRemotes,
       ...(originalRequest ? { originalRequest } : {}),
       options,
     },

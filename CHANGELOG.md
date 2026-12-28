@@ -2,17 +2,27 @@
 
 All notable changes to @rpamis/comet will be documented in this file.
 
-## What's Changed [0.6.1] - 2026-12-25
+## What's Changed [0.6.1] - 2026-12-28
 
 ### Added
 
+- **Git hosting**: Support GitHub, GitLab and GitCode PR / MR delivery in Classic and Native, including existing repository-owned creation commands, independent repository, branch, commit and request verification, approval-bound delivery destinations and safe recovery for locked requests, the shared SDK Git delivery command, and a project-level hosting provider selector in Dashboard settings ([#654](https://github.com/rpamis/comet/issues/654)).
 - **Ambient Resume for Claude Code through AGENTS.md**: Projects that share one `AGENTS.md` between Claude Code and other agents can keep Comet's resume instructions there only. Choose **AGENTS.md only** after turning on Ambient Resume in interactive `comet init` or `comet update`, or pass `--claude-instructions agents_md`. Comet then never creates `CLAUDE.md`, removes only its own block from an existing one, deletes a `CLAUDE.md` that held nothing but that block, and keeps the choice as `claude_instructions` in `.comet/config.yaml` for later updates. Reading `AGENTS.md` directly needs Claude Code v2.1.277 or later. The default `claude_md` keeps writing both files ([#663](https://github.com/rpamis/comet/issues/663)).
 
 ### Fixed
 
+- **Classic archive delivery**: Review excluded paths before archiving and recover omitted committed paths, including submodule pointers, with fresh approval on the same Run. Delivery repair preserves the archived state file and does not repeat Git operations ([#667](https://github.com/rpamis/comet/issues/667)).
+- **Project knowledge**: Automatic modeling and `comet knowledge rebuild` now scan eligible modules beyond the first 512 source files, 64 modules and 30 top-level directories, even when the scan takes longer than 1.5 seconds. Queries also find matching modules beyond the first 500 stored records ([#665](https://github.com/rpamis/comet/issues/665)).
+- **Native PR recovery**: Pending deliveries created before hosting destinations were recorded can resume after a fresh preview and approval, without repeating a recorded push ([#654](https://github.com/rpamis/comet/issues/654)).
 - **Classic Dashboard**: Empty task headings no longer count as 0/0 groups in task progress ([#655](https://github.com/rpamis/comet/issues/655)).
 - **Doctor**: `comet doctor` now recognizes the Router and Guard scripts and Codex Hook matcher installed by `comet application distribute`, so a healthy installation no longer prompts you to repair or update it ([#658](https://github.com/rpamis/comet/issues/658)).
 - **Native Verify with a custom failure budget**: Changes created with a non-default `native.max_verify_failures` no longer have every Verify result rejected as "Native project configuration changed after Run creation". New changes record the configured value, so Verify accepts results and stops after that many failed rounds. Changes created on 0.6.0 with a custom value keep the default budget of 5, and Verify now says so: set `native.max_verify_failures` back to 5 until the change passes Verify, or start a new change ([#659](https://github.com/rpamis/comet/issues/659)).
+- **macOS Desktop packaging**: Use ad-hoc signing when no Developer ID is configured and verify the app signature and bundled runtime before accepting the DMG. These builds are not Apple-notarized ([#653](https://github.com/rpamis/comet/issues/653)).
+- **Native walkthrough**: Prepare the chosen HTML walkthrough before accepting a passing result or triggering Archive, whether archival is automatic or requires confirmation ([#656](https://github.com/rpamis/comet/issues/656)).
+
+### Security
+
+- **Dependencies**: Updated Hono, es-toolkit and parse5 in both Node lockfiles. The optional Python tooling now uses LangSmith and LangGraph SDK releases without orjson and renders README benchmark figures without Pillow.
 
 ## What's Changed [0.6.0] - 2026-12-19
 

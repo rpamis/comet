@@ -653,7 +653,7 @@ describe('Classic structured progress', () => {
             '--state',
             'all',
             '--json',
-            'url,headRefName,headRefOid,state',
+            'url,headRefName,headRefOid,baseRefName,state,isCrossRepository',
             '--limit',
             '100',
           ]);
@@ -666,7 +666,7 @@ describe('Classic structured progress', () => {
             '--repo',
             'github.com/example/project',
             '--json',
-            'url,headRefName,headRefOid,state',
+            'url,headRefName,headRefOid,baseRefName,state,isCrossRepository',
           ]);
         }
         if (pr instanceof Error || !pr) throw pr ?? new Error('gh unavailable');
@@ -699,6 +699,7 @@ describe('Classic structured progress', () => {
       url: 'https://github.com/example/project/pull/1',
       headRefName: 'wrong-branch',
       headRefOid: commit,
+      isCrossRepository: false,
       state: 'OPEN',
     });
     expect(
@@ -715,6 +716,7 @@ describe('Classic structured progress', () => {
       url: 'https://github.com/example/project/pull/2',
       headRefName: 'main',
       headRefOid: commit,
+      isCrossRepository: false,
       state: 'OPEN',
     });
     expect(
@@ -735,6 +737,7 @@ describe('Classic structured progress', () => {
             : 'https://github.com/example/project/pull/1',
         headRefName: scenario === 'wrong-branch' ? 'other' : 'main',
         headRefOid: scenario === 'wrong-commit' ? 'f'.repeat(40) : commit,
+        isCrossRepository: false,
         state: scenario === 'open' ? 'OPEN' : 'MERGED',
       };
       mockRemote(commit, scenario === 'discovered' ? [pr] : pr, '');
@@ -856,6 +859,7 @@ describe('Classic structured progress', () => {
       url: 'https://github.com/example/project/pull/1',
       headRefName: 'main',
       headRefOid: commit,
+      isCrossRepository: false,
       state: scenario === 'merged' ? 'MERGED' : 'OPEN',
     };
     const response =
@@ -943,6 +947,35 @@ describe('Classic structured progress', () => {
     ).toBe('unavailable');
   });
 
+  it('rejects invalid PR bases before authorization and reauthorization', async () => {
+    const delivery = { action: 'pr', targetBranch: 'main', remote: 'origin' };
+    for (const baseBranch of ['main.', 'release.lock/topic', 'release/.hidden']) {
+      await expect(
+        writeClassicDelivery(root, change, { ...delivery, baseBranch }, state),
+      ).rejects.toThrow('Invalid Classic delivery baseBranch');
+      expect((await readClassicDelivery(root, change)).delivery).toBeNull();
+    }
+    await archivedDelivery('pr', false);
+    const renew = (baseBranch: string) =>
+      reauthorizeClassicDelivery(
+        root,
+        change,
+        { ...delivery, baseBranch },
+        { ...state, archived: true },
+      );
+    await expect(renew('main.')).rejects.toThrow('Invalid Classic delivery baseBranch');
+    expect((await renew('release/main')).delivery?.baseBranch).toBe('release/main');
+  });
+
+  it('rejects multiple push destinations before recording Classic authorization', async () => {
+    git('remote', 'set-url', '--add', '--push', 'origin', git('remote', 'get-url', 'origin'));
+    git('remote', 'set-url', '--add', '--push', 'origin', 'https://github.com/example/mirror.git');
+    await expect(
+      writeClassicDelivery(root, change, { action: 'push', targetBranch: 'main' }, state),
+    ).rejects.toThrow(/one configured/iu);
+    expect((await readClassicDelivery(root, change)).delivery).toBeNull();
+  });
+
   it('rejects a wrong-repository PR URL before persisting immutable authorization or receipts', async () => {
     const delivery = { action: 'pr', targetBranch: 'main', remote: 'origin' };
     const bad = { ...delivery, prUrl: 'https://github.com/other/project/pull/1' };
@@ -1004,12 +1037,110 @@ describe('Classic structured progress', () => {
       url: 'https://github.com/example/project/pull/1',
       headRefName: 'main',
       headRefOid: commit,
+      isCrossRepository: false,
       state: 'OPEN',
       ...patch,
     });
     expect(
       (await readClassicDelivery(root, change, { verifyRemote: true })).verification.status,
     ).toBe(complete ? 'complete' : 'needsVerification');
+  });
+
+  it('verifies a Classic Compat GitCode request and rejects wrong base, source and unavailable transport', async () => {
+    git('remote', 'set-url', 'origin', 'https://gitcode.com/example/project.git');
+    await writeFile(path.join(root, '.git', 'info', 'exclude'), '/.comet/runtime\n');
+    const url = 'https://gitcode.com/example/project/pull/17';
+    await writeClassicDelivery(
+      root,
+      change,
+      { action: 'pr', targetBranch: 'main', baseBranch: 'develop', remote: 'origin', prUrl: url },
+      state,
+    );
+    await writeFile(path.join(change, '.comet.yaml'), yaml(true));
+    git('add', '.');
+    git('commit', '-m', 'archive');
+    const commit = git('rev-parse', 'HEAD');
+    vi.stubEnv('GITCODE_TOKEN', 'test-only');
+    try {
+      for (const scenario of ['valid', 'wrong-base', 'wrong-source', 'wrong-head', 'unavailable']) {
+        vi.mocked(childProcess.execFileSync).mockImplementation(((
+          command: string,
+          args: string[],
+          options: unknown,
+        ) => {
+          if (commandName(command) === 'git' && args.includes('ls-remote'))
+            return `${commit}\trefs/heads/main`;
+          if (commandName(command) === 'gh') throw new Error('GitHub CLI must not be used');
+          if (commandName(command) === 'curl') {
+            if (scenario === 'unavailable') throw new Error('offline');
+            return JSON.stringify({
+              number: 17,
+              html_url: url,
+              state: 'open',
+              head: {
+                ref: 'main',
+                sha: scenario === 'wrong-head' ? 'f'.repeat(40) : commit,
+                repo: {
+                  full_name: scenario === 'wrong-source' ? 'foreign/project' : 'example/project',
+                },
+              },
+              base: {
+                ref: scenario === 'wrong-base' ? 'other' : 'develop',
+                repo: { full_name: 'example/project' },
+              },
+            });
+          }
+          return actualChildProcess.execFileSync(command, args, options as never);
+        }) as typeof childProcess.execFileSync);
+        expect(
+          (await readClassicDelivery(root, change, { verifyRemote: true })).verification,
+        ).toMatchObject({
+          status: scenario === 'valid' ? 'complete' : 'needsVerification',
+          prStatus:
+            scenario === 'valid'
+              ? 'verified'
+              : scenario === 'unavailable'
+                ? 'unavailable'
+                : 'missing',
+        });
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('rejects Classic Compat provider drift for the same self-hosted remote', async () => {
+    git('remote', 'set-url', 'origin', 'https://git.company.example/example/project.git');
+    await mkdir(path.join(root, '.comet'), { recursive: true });
+    await writeFile(path.join(root, '.comet/config.yaml'), 'git:\n  provider: gitlab\n');
+    await writeClassicDelivery(
+      root,
+      change,
+      {
+        action: 'pr',
+        targetBranch: 'main',
+        baseBranch: 'develop',
+        remote: 'origin',
+      },
+      state,
+    );
+    const previous = await readClassicDelivery(root, change);
+    expect(previous.delivery).not.toBeNull();
+    await writeFile(path.join(root, '.comet/config.yaml'), 'git:\n  provider: github\n');
+    await expect(
+      writeClassicDelivery(
+        root,
+        change,
+        {
+          action: 'pr',
+          targetBranch: 'main',
+          baseBranch: 'develop',
+          remote: 'origin',
+          prUrl: 'https://git.company.example/example/project/pull/17',
+        },
+        state,
+      ),
+    ).rejects.toThrow(/hosting|provider|authorization/i);
   });
 
   it('rejects paths outside the project and linked progress directories', async () => {

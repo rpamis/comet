@@ -71,7 +71,7 @@ async function prepareProjectKnowledge(
     language: options.language ?? 'zh-CN',
     reportDiagnostic: options.reportDiagnostic,
   });
-  for (const record of candidates.slice(0, 66)) {
+  for (const record of candidates) {
     try {
       const result = await options.provider.apply({ kind: 'upsert', record });
       changed ||= result.changed;

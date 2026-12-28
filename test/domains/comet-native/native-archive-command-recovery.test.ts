@@ -110,7 +110,6 @@ vi.mock('../../../domains/comet-native/native-workspace-finish.js', async (impor
   ...(await importOriginal<
     typeof import('../../../domains/comet-native/native-workspace-finish.js')
   >()),
-  prepareNativeWorkspaceFinishMessages: ({ plan }: { plan: unknown }) => plan,
   validateNativeWorkspaceFinishMessage: () => undefined,
   clearNativeWorkspaceFinishJournal: mocks.clearJournal,
   finishArchivedNativeWorkspace: mocks.finishArchivedWorkspace,
@@ -132,6 +131,7 @@ vi.mock('../../../domains/comet-native/native-archived-status.js', () => ({
   readNativeStatusRecord: mocks.readStatusRecord,
 }));
 
+import { archiveNativePortableChange } from '../../../domains/comet-native/native-portable-archive.js';
 import { nativeArchiveCommand } from '../../../domains/comet-native/native-archive-command.js';
 import type { NativeWorkspaceFinishJournal } from '../../../domains/comet-native/native-workspace-finish.js';
 
@@ -205,6 +205,110 @@ describe('Native Archive workspace finish recovery command', () => {
     await expect(nativeArchiveCommand(['finish-change', '--finish', 'push'], root)).rejects.toThrow(
       "Recorded workspace finish is 'merge'; retry it without changing --finish",
     );
+  });
+
+  it('requires a fresh hosting destination before a new Native Compat pull-request Archive', async () => {
+    mocks.readJournal.mockResolvedValue(null);
+    mocks.isNativePortableChange.mockResolvedValue(true);
+    mocks.readPortableChange.mockResolvedValue({
+      name: 'finish-change',
+      state_version: 7,
+      workspace: {
+        isolation: 'branch',
+        finish: 'pull-request',
+        change_branch: 'feature',
+        target_branch: 'main',
+      },
+    });
+    mocks.prepareFinish.mockResolvedValue({
+      finish: 'pull-request',
+      remote: 'origin',
+      hostingIdentity: 'gitlab:gitlab.com/other/project',
+    });
+    const error = await nativeArchiveCommand(['finish-change', '--confirmed'], root).catch(
+      (error) => error,
+    );
+    expect(archiveNativePortableChange).not.toHaveBeenCalled();
+    expect(mocks.writeJournal).not.toHaveBeenCalled();
+    expect(error).toBeInstanceOf(Error);
+    expect(error.message).toContain('expected-hosting');
+    await expect(
+      nativeArchiveCommand(
+        [
+          'finish-change',
+          '--confirmed',
+          '--expected-hosting',
+          'gitlab:gitlab.com/original/project',
+        ],
+        root,
+      ),
+    ).resolves.toMatchObject({
+      exitCode: 73,
+      data: { archived: false },
+      error: { message: expect.stringContaining('destination changed') },
+    });
+    expect(archiveNativePortableChange).not.toHaveBeenCalled();
+    expect(mocks.writeJournal).not.toHaveBeenCalled();
+  });
+
+  it('requires fresh approval to recover a legacy PR journal without losing the prior push', async () => {
+    const plan = {
+      finish: 'pull-request',
+      isolation: 'branch',
+      remote: 'origin',
+      changeBranch: 'feature',
+      targetBranch: 'main',
+      changeRoot: root,
+      primaryRoot: root,
+      targetRoot: root,
+      commitMessage: 'Archive',
+      mergeMessage: null,
+    };
+    const hostingIdentity = 'gitlab:gitlab.com/group/project';
+    const result = { action: 'pull-request', pushed: true, commit: 'a'.repeat(40) };
+    mocks.readJournal.mockResolvedValue({ ...journal, plan, result });
+    mocks.readStatusRecord.mockResolvedValue({
+      state: {
+        name: journal.name,
+        archived: true,
+        status: 'done',
+        workspace: { finish: 'pull-request' },
+      },
+    });
+    mocks.prepareFinish.mockResolvedValue({ ...plan, hostingIdentity });
+    const args = [journal.name, '--confirmed', '--expected-hosting', hostingIdentity];
+    await expect(nativeArchiveCommand([journal.name, '--dry-run'], root)).resolves.toMatchObject({
+      data: {
+        gitDelivery: {
+          hostingIdentity,
+          remote: 'origin',
+          sourceBranch: 'feature',
+          targetBranch: 'main',
+        },
+        recovery: ['comet', 'native', 'archive', ...args],
+        workspaceFinishResult: result,
+      },
+    });
+    await expect(nativeArchiveCommand([journal.name, '--confirmed'], root)).rejects.toThrow(
+      'expected-hosting',
+    );
+    await expect(
+      nativeArchiveCommand([...args.slice(0, -1), 'gitlab:gitlab.com/other/project'], root),
+    ).rejects.toThrow(/hosting/iu);
+    expect(mocks.writeJournal).not.toHaveBeenCalled();
+    expect(mocks.finishArchivedWorkspace).not.toHaveBeenCalled();
+    mocks.finishArchivedWorkspace.mockResolvedValue({ ...result, status: 'completed' });
+    await expect(nativeArchiveCommand([...args], root)).resolves.toMatchObject({ exitCode: 0 });
+    expect(mocks.writeJournal).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        transactionId: journal.transactionId,
+        result,
+        plan: expect.objectContaining({ ...plan, hostingIdentity }),
+      }),
+    );
+    expect(mocks.finishArchivedWorkspace).toHaveBeenCalledTimes(1);
+    expect(archiveNativePortableChange).not.toHaveBeenCalled();
   });
 
   it('clears a completed finish journal when the archived record is valid', async () => {

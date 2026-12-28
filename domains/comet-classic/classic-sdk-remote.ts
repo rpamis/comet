@@ -1,12 +1,22 @@
+import {
+  hostingRepository,
+  hostingRequestNumber,
+  readHostingRequest,
+} from '../../platform/process/git-hosting.js';
+import { gitProviderSetting } from '../workflow-contract/git-hosting-config.js';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 
 function remoteUrl(projectRoot: string, remote: string, push: boolean): string {
-  const value = execFileSync('git', ['remote', 'get-url', ...(push ? ['--push'] : []), remote], {
-    cwd: projectRoot,
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-  }).trim();
+  const value = execFileSync(
+    'git',
+    ['remote', 'get-url', ...(push ? ['--push', '--all'] : []), remote],
+    {
+      cwd: projectRoot,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  ).trim();
   if (!value) throw new Error('Classic delivery remote URL is empty');
   let parsed: URL | null = null;
   try {
@@ -26,15 +36,102 @@ function remoteUrl(projectRoot: string, remote: string, push: boolean): string {
   return value;
 }
 
-/** Bind a Git remote without persisting a possibly private URL in the SDK Run. */
-export function classicSdkRemoteIdentity(projectRoot: string, remote: string): string {
-  if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/u.test(remote)) {
+/** Reuse the existing Git remote identity; proposal summary is hash-bound by SDK v2.
+ * A reserved final line avoids changing the persisted workflow definition or old Run receipts.
+ */
+const CLASSIC_GIT_BINDING_MARKER = '[comet-git-delivery] ';
+interface ClassicSdkGitBinding {
+  remoteIdentity: string;
+  hostingIdentity: string | null;
+}
+export function currentClassicSdkGitBinding(
+  projectRoot: string,
+  remote: string,
+): ClassicSdkGitBinding {
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/u.test(remote))
     throw new Error('Classic delivery remote must be a configured remote name');
-  }
   const fetch = remoteUrl(projectRoot, remote, false);
   const push = remoteUrl(projectRoot, remote, true);
   if (fetch !== push) throw new Error('Classic delivery remote has different fetch and push URLs');
-  return createHash('sha256').update(fetch).digest('hex');
+  const host = hostingRepository(fetch, gitProviderSetting(projectRoot));
+  return {
+    remoteIdentity: createHash('sha256').update(fetch).digest('hex'),
+    hostingIdentity: host ? `${host.provider}:${host.host}/${host.path}` : null,
+  };
+}
+export function classicSdkRemoteIdentity(projectRoot: string, remote: string): string {
+  return currentClassicSdkGitBinding(projectRoot, remote).remoteIdentity;
+}
+export function bindClassicSdkArchiveSummary(
+  projectRoot: string,
+  summary: string,
+  remote?: string,
+): string {
+  if (summary.includes(CLASSIC_GIT_BINDING_MARKER))
+    throw new Error('Classic Archive summary contains a reserved delivery binding marker');
+  return remote
+    ? `${summary.trim()}\n${CLASSIC_GIT_BINDING_MARKER}${JSON.stringify(currentClassicSdkGitBinding(projectRoot, remote))}`
+    : summary.trim();
+}
+function readClassicSdkArchiveBinding(summary: unknown): ClassicSdkGitBinding | null {
+  if (typeof summary !== 'string' || !summary.includes(CLASSIC_GIT_BINDING_MARKER)) return null;
+  const lines = summary.split('\n');
+  const last = lines.at(-1)!;
+  if (
+    !last.startsWith(CLASSIC_GIT_BINDING_MARKER) ||
+    lines.slice(0, -1).some((line) => line.includes(CLASSIC_GIT_BINDING_MARKER))
+  )
+    throw new Error('Invalid Classic Git delivery binding');
+  const binding = JSON.parse(last.slice(CLASSIC_GIT_BINDING_MARKER.length)) as ClassicSdkGitBinding;
+  if (
+    !binding ||
+    Object.keys(binding).length !== 2 ||
+    typeof binding.remoteIdentity !== 'string' ||
+    !/^[a-f0-9]{64}$/u.test(binding.remoteIdentity) ||
+    !(
+      binding.hostingIdentity === null ||
+      (typeof binding.hostingIdentity === 'string' &&
+        /^(github|gitlab|gitcode):[a-zA-Z0-9.-]+\/[a-zA-Z0-9_./-]+$/u.test(binding.hostingIdentity))
+    )
+  )
+    throw new Error('Invalid Classic Git delivery binding');
+  return binding;
+}
+export function assertClassicSdkArchiveBinding(
+  projectRoot: string,
+  remote: string,
+  summary: unknown,
+  action: 'push' | 'pr',
+  options: { readOnlyLegacyIdentity?: string; approvedRepairHost?: string } = {},
+): ClassicSdkGitBinding {
+  const actual = currentClassicSdkGitBinding(projectRoot, remote);
+  const approved = readClassicSdkArchiveBinding(summary);
+  if (!approved) {
+    // An already-archived old Run may still submit independently verified evidence
+    // for its recorded public GitHub destination; never use this exception to authorize new writes.
+    if (
+      options.readOnlyLegacyIdentity === actual.remoteIdentity &&
+      (action === 'push' ||
+        actual.hostingIdentity?.startsWith('github:github.com/') ||
+        (actual.hostingIdentity && options.approvedRepairHost === actual.hostingIdentity))
+    )
+      return actual;
+    throw new Error(
+      'Classic archive delivery binding is missing; renewed approval is required (choose reverify for a new proposal)',
+    );
+  }
+  if (
+    approved.remoteIdentity !== actual.remoteIdentity ||
+    approved.hostingIdentity !== actual.hostingIdentity
+  )
+    throw new Error(
+      'Classic delivery remote or hosting provider changed; renewed approval is required',
+    );
+  if (action === 'pr' && !approved.hostingIdentity)
+    throw new Error(
+      'Unknown Git hosting provider; select a provider or approve push-only/local delivery',
+    );
+  return actual;
 }
 
 /** A read-only remote check; a missing or unavailable ref never authorizes another push. */
@@ -130,7 +227,21 @@ export function classicSdkPullRequestMatches(input: {
   commit: string;
   baseBranch: string;
 }): boolean {
-  const repository = repositoryFromRemote(remoteUrl(input.projectRoot, input.remote, false));
+  const remote = remoteUrl(input.projectRoot, input.remote, false);
+  const host = hostingRepository(remote, gitProviderSetting(input.projectRoot));
+  if (!host) return false;
+  if (host.provider !== 'github') {
+    const number = hostingRequestNumber(input.prUrl, host);
+    const record = number && readHostingRequest(input.projectRoot, host, number);
+    return Boolean(
+      record &&
+      record.headRefName === input.targetBranch &&
+      record.headRefOid === input.commit &&
+      record.baseRefName === input.baseBranch &&
+      ['OPEN', 'MERGED'].includes(record.state),
+    );
+  }
+  const repository = repositoryFromRemote(remote);
   const canonicalUrl = repository && verifiedPrUrl(input.prUrl, repository);
   if (!repository || !canonicalUrl) return false;
   const result = execFileSync(
@@ -142,7 +253,7 @@ export function classicSdkPullRequestMatches(input: {
       '--repo',
       repository,
       '--json',
-      'url,headRefName,headRefOid,baseRefName,state',
+      'url,headRefName,headRefOid,baseRefName,state,isCrossRepository',
     ],
     {
       cwd: input.projectRoot,
@@ -156,6 +267,7 @@ export function classicSdkPullRequestMatches(input: {
   return (
     typeof pr.url === 'string' &&
     verifiedPrUrl(pr.url, repository) === canonicalUrl &&
+    pr.isCrossRepository === false &&
     pr.headRefName === input.targetBranch &&
     pr.headRefOid === input.commit &&
     pr.baseRefName === input.baseBranch &&

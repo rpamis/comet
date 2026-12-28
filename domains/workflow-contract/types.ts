@@ -96,6 +96,7 @@ export interface WorkflowProjectConfig {
   ambient_resume: boolean;
   claude_instructions?: WorkflowClaudeInstructions;
   change_walkthrough?: boolean;
+  git?: { provider: 'auto' | 'github' | 'gitlab' | 'gitcode' };
   hook?: WorkflowHookProjectConfig;
   memory?: WorkflowMemoryProjectConfig;
   knowledge?: WorkflowKnowledgeProjectConfig;
@@ -120,6 +121,7 @@ export interface WorkflowNativeEnabledProjectConfig extends WorkflowProjectConfi
  */
 export interface ParsedWorkflowProjectConfigDocument {
   value: Record<string, unknown>;
+  git?: WorkflowProjectConfig['git'];
   config: WorkflowProjectConfig | null;
   ambient_resume: boolean;
   claude_instructions?: WorkflowClaudeInstructions;

@@ -81,6 +81,7 @@ async function publicStateRuntime(root: string, command: 'state' | 'archive' = '
 
 async function hotfix(
   options: {
+    submodules?: boolean;
     parked?: boolean;
     nativeRoot?: string;
     deliveryAction?: 'local' | 'push';
@@ -154,6 +155,14 @@ async function hotfix(
   git('init', '-b', 'main');
   git('add', '--all');
   git('commit', '-m', 'base');
+  const modules = options.submodules ? ['api', 'web'] : [];
+  for (const name of modules) {
+    git('init', '-b', 'main', name);
+    git('-C', name, 'commit', '--allow-empty', '-m', 'initial');
+    git('add', '--', name);
+  }
+  if (modules.length) git('commit', '-m', 'track gitlinks');
+  for (const name of modules) git('-C', name, 'commit', '--allow-empty', '-m', 'existing work');
   if (options.isolation === 'worktree') {
     const featureRoot = path.join(root, 'feature-worktree');
     git('worktree', 'add', '-b', 'feature/example', featureRoot);
@@ -246,6 +255,7 @@ async function hotfix(
     await put(`${activeRef}/specs/ready/spec.md`, '# ADDED Requirements\nReady must be true.\n');
   const open = await cli('guard', 'example', 'open');
   await cli('guard', 'example', 'open', '--apply', '--approval-hash', open.approvalHash);
+  for (const name of modules) git('-C', name, 'commit', '--allow-empty', '-m', 'verified work');
   await put('source.js', 'export const ready = true;\n');
   if (options.initialDraft === 'modified')
     await put('unrelated-draft.ts', 'export const unfinished = false;\n');
@@ -377,6 +387,8 @@ async function hotfix(
     root,
     projectRoot,
     integrationRoot,
+    checks,
+    proposal,
     remoteRoot,
     git,
     put,
@@ -394,6 +406,112 @@ async function hotfix(
     commitArchive,
   };
 }
+
+it('warns before archiving excluded pre-existing submodule pointers', async () => {
+  const f = await hotfix({ submodules: true });
+  expect(f.proposal.deliveryPaths).toEqual(['source.js', 'src/changes/adapter.ts']);
+  expect(f.proposal.excludedDeliveryPaths).toEqual(['api', 'web']);
+  expect(f.proposal.deliveryWarning).toContain('--delivery-path');
+  expect(f.archived.outputs['hotfix.archive.preflight'].value).toMatchObject({
+    deliveryPaths: f.proposal.deliveryPaths,
+  });
+});
+
+it('repairs committed submodule paths only after fresh approval on the same Run', async () => {
+  const f = await hotfix({ submodules: true });
+  f.git('add', '--', 'api', 'web');
+  f.commitImplementation();
+  const sha = f.commitArchive();
+  const runtime = await publicStateRuntime(f.root);
+  const state = (...args: string[]) => {
+    const result = spawnSync(process.execPath, [runtime, ...args, '--json'], {
+      cwd: f.projectRoot,
+      encoding: 'utf8',
+    });
+    return JSON.parse(result.stdout);
+  };
+  const complete = () => state('complete-delivery', 'example', '--commit', sha);
+  expect(complete().stderr).toContain('api, web');
+  const repair = (...refs: string[]) =>
+    state(
+      'repair-delivery',
+      'example',
+      '--expected-revision',
+      String(f.archived.revision),
+      '--checks',
+      f.checks,
+      ...refs.flatMap((ref) => ['--delivery-path', ref]),
+    );
+  for (const ref of [
+    '../api',
+    '.comet/config.yaml',
+    f.reportRef.replace('example', 'other'),
+    'missing.ts',
+  ]) {
+    expect(repair(ref).exitCode).not.toBe(0);
+    expect((await f.inspect()).run.revision).toBe(f.archived.revision);
+  }
+  const accepted = repair('web', 'api');
+  expect(accepted.exitCode, accepted.stderr).toBe(0);
+  await f.cli('state', 'next', 'example', '--continue');
+  const waiting = (await f.inspect()).run;
+  const decision = waiting.waits.find((w) => w.status === 'pending')!;
+  expect(decision.proposal).toMatchObject({
+    outputs: {
+      'hotfix.delivery.check': {
+        deliveryPaths: ['api', 'source.js', 'src/changes/adapter.ts', 'web'],
+        addedDeliveryPaths: ['api', 'web'],
+        commit: sha,
+      },
+    },
+  });
+  expect(complete().exitCode).not.toBe(0);
+  const approve = (hash: string) =>
+    state('decide-delivery-repair', 'example', '--proposal-hash', hash, '--choice', 'approved');
+  expect(approve(f.proposal.wait.proposalHash).exitCode).not.toBe(0);
+  expect((await f.inspect()).run).toEqual(waiting);
+  expect(approve(decision.proposalHash).exitCode).toBe(0);
+  expect(complete().data.nextAction.kind).toBe('done');
+  expect((await f.inspect()).run.status).toBe('completed');
+  expect(f.git('rev-parse', 'HEAD')).toBe(sha);
+  expect(f.git('diff', '--name-only', 'HEAD')).toBe('');
+  expect(await f.openSpec.invocations()).toHaveLength(1);
+}, 240_000);
+
+it('keeps the committed archive checkpoint unchanged throughout delivery repair', async () => {
+  const f = await hotfix();
+  f.commitImplementation();
+  const sha = f.commitArchive();
+  const file = path.join(f.projectRoot, f.archiveRef, 'comet-state.yaml');
+  const before = await fs.readFile(file, 'utf8');
+  await f.cli(
+    'state',
+    'repair-delivery',
+    'example',
+    '--expected-revision',
+    String(f.archived.revision),
+    '--checks',
+    f.checks,
+  );
+  expect((await fs.readFile(file, 'utf8')) === before).toBe(true);
+  await f.cli('state', 'next', 'example', '--continue');
+  const wait = (await f.inspect()).run.waits.find((w) => w.status === 'pending')!;
+  await f.cli(
+    'state',
+    'decide-delivery-repair',
+    'example',
+    '--proposal-hash',
+    wait.proposalHash,
+    '--choice',
+    'approved',
+  );
+  expect(await fs.readFile(file, 'utf8')).toBe(before);
+  expect(
+    (await f.cli('state', 'complete-delivery', 'example', '--commit', sha)).nextAction.kind,
+  ).toBe('done');
+  expect((await f.inspect()).run.status).toBe('completed');
+  expect(f.git('diff', '--name-only', 'HEAD')).toBe('');
+});
 
 it('delivers without an unchanged untracked draft that predates the change', async () => {
   const f = await hotfix({ initialDraft: 'unchanged' });

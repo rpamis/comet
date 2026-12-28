@@ -3,8 +3,13 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { desktopRuntimeResources } from '../../scripts/build/desktop-runtime.mjs';
+import {
+  macDesktopSigningOptions,
+  requireMacDesktopInstallerSignature,
+  verifyMacDesktopSignature,
+} from '../../scripts/build/desktop-mac-signing.mjs';
 
 async function installer() {
   const build = await readFile('scripts/build/build-desktop.mjs', 'utf8');
@@ -24,6 +29,55 @@ it('offers independent launch and desktop shortcut options on the Windows finish
   expect(include).toContain('!define MUI_FINISHPAGE_SHOWREADME_FUNCTION "CreateDesktopShortcut"');
   expect(include).toContain('CreateShortCut "$newDesktopLink" "$appExe"');
   expect(include).toContain('${isNoDesktopShortcut}');
+});
+
+it('selects ad-hoc macOS signing when no Developer ID is configured', async () => {
+  expect(macDesktopSigningOptions({})).toEqual({
+    identity: '-',
+    notarize: false,
+    hardenedRuntime: true,
+    forceCodeSigning: true,
+  });
+  for (const env of [
+    { CSC_LINK: 'certificate' },
+    { CSC_NAME: 'Developer ID Application: Example' },
+  ]) {
+    expect(macDesktopSigningOptions(env)).toEqual({
+      hardenedRuntime: true,
+      forceCodeSigning: true,
+    });
+  }
+  const build = await readFile('scripts/build/build-desktop.mjs', 'utf8');
+  expect(build).toContain('...macDesktopSigningOptions()');
+});
+
+it('rejects macOS installers when app signing or signature verification is missing', async () => {
+  const app = '/fixture/Comet Desktop.app';
+  const execute = vi.fn();
+  verifyMacDesktopSignature(app, execute);
+  expect(execute).toHaveBeenCalledWith(
+    '/usr/bin/codesign',
+    ['--verify', '--deep', '--strict', '--verbose=2', app],
+    { stdio: 'inherit', timeout: 120_000 },
+  );
+  const failed = vi.fn(() => {
+    throw new Error('invalid signature');
+  });
+  expect(() => verifyMacDesktopSignature(app, failed)).toThrow('invalid signature');
+  expect(() => requireMacDesktopInstallerSignature('darwin', false, false)).toThrow(
+    'requires a verified app signature',
+  );
+  expect(() => requireMacDesktopInstallerSignature('darwin', false, true)).not.toThrow();
+  expect(() => requireMacDesktopInstallerSignature('darwin', true, false)).not.toThrow();
+  for (const platform of ['win32', 'linux']) {
+    expect(() => requireMacDesktopInstallerSignature(platform, false, false)).not.toThrow();
+  }
+  const build = await readFile('scripts/build/build-desktop.mjs', 'utf8');
+  expect(build).toContain('afterSign: (context) =>');
+  expect(build).toContain('verifyMacDesktopSignature(app);');
+  expect(build).toContain(
+    'requireMacDesktopInstallerSignature(process.platform, directoryOnly, macSignatureVerified);',
+  );
 });
 
 it('loads direct and nested production dependencies from relocated desktop resources', async () => {

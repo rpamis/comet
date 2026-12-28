@@ -19,6 +19,19 @@ import {
   assertClassicDeliveryRepairCurrent,
   captureClassicDeliveryRepair,
 } from './classic-sdk-delivery-repair.js';
+function deliveryRepairOutput(run: Readonly<WorkflowRun>, repair: ClassicDeliveryRepair) {
+  return {
+    ...repair.reports,
+    deliveryPaths: classicDeliveryRepairInputs(run, repair),
+    ...(repair.addedDeliveryPaths
+      ? {
+          addedDeliveryPaths: repair.addedDeliveryPaths,
+          commit: repair.commit!,
+          ...(repair.hostingIdentity ? { hostingIdentity: repair.hostingIdentity } : {}),
+        }
+      : {}),
+  };
+}
 export function withClassicDeliveryRepair<
   T extends ClassicWorkflowApplication & {
     commandValidators: RuntimeCommandValidator[];
@@ -57,6 +70,7 @@ export function withClassicDeliveryRepair<
         context.projectRoot,
         sourceRun ?? run,
         (request.deliveryRepair as unknown as ClassicDeliveryRepair).reports,
+        (request.deliveryRepair as unknown as ClassicDeliveryRepair).addedDeliveryPaths,
       );
       const accepted = hashRuntimeValue(actual) === hashRuntimeValue(request.deliveryRepair);
       return {
@@ -83,10 +97,7 @@ export function withClassicDeliveryRepair<
         const repair = classicDeliveryRepairForAction(action);
         if (
           outcome.status !== 'succeeded' ||
-          !isDeepStrictEqual(outcome.output, {
-            ...repair.reports,
-            deliveryPaths: classicDeliveryRepairInputs(run, repair),
-          })
+          !isDeepStrictEqual(outcome.output, deliveryRepairOutput(run, repair))
         )
           return {
             accepted: false,
@@ -126,10 +137,7 @@ export function withClassicDeliveryRepair<
         const repair = classicDeliveryRepairForAction(action);
         return {
           status: 'succeeded' as const,
-          output: {
-            ...repair.reports,
-            deliveryPaths: classicDeliveryRepairInputs(run, repair),
-          },
+          output: deliveryRepairOutput(run, repair),
         };
       }
     },

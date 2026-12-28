@@ -80,7 +80,12 @@ export async function nativeArchiveCommand(
   const dryRun = takeFlag(args, '--dry-run');
   const recover = takeFlag(args, '--recover');
   const expectedPreflightHash = takeOption(args, '--expect-preflight');
+  const expectedHosting = takeOption(args, '--expected-hosting');
   const confirmed = takeFlag(args, '--confirmed');
+  if (expectedHosting !== undefined && (!confirmed || dryRun))
+    throw new NativeUsageError(
+      '--expected-hosting requires a confirmed Compat pull-request Archive',
+    );
   if (dryRun && confirmed)
     throw new NativeUsageError('--confirmed is only valid when executing Archive');
   const finishOption = takeOption(args, '--finish');
@@ -136,6 +141,8 @@ export async function nativeArchiveCommand(
   assertNoArguments(args);
   const commandRoot = await resolveNativeSdkCommandRoot(projectRoot, name);
   if (await readSdkChangeOwner(commandRoot, 'native', name)) {
+    if (expectedHosting !== undefined)
+      throw new NativeUsageError('--expected-hosting is Compat-only; SDK Git delivery is separate');
     return archiveNativeSdkChange({
       projectRoot: commandRoot,
       name,
@@ -200,12 +207,47 @@ export async function nativeArchiveCommand(
         `Recorded workspace finish is '${finishJournal.plan?.finish ?? finishJournal.result?.action}'; retry it without changing --finish`,
       );
     }
+    const needsHostingApproval =
+      !finishJournal.plan?.hostingIdentity &&
+      (finishJournal.plan?.finish ?? finishJournal.result?.action) === 'pull-request';
+    if (
+      !needsHostingApproval &&
+      expectedHosting !== undefined &&
+      expectedHosting !== finishJournal.plan?.hostingIdentity
+    )
+      throw new NativeUsageError('Native recovery cannot change the recorded hosting identity');
+    if (needsHostingApproval && !dryRun && !expectedHosting)
+      throw new NativeUsageError(
+        'Run archive --dry-run and approve the current destination with --confirmed --expected-hosting before recovering this legacy PR delivery',
+      );
+    const archived = needsHostingApproval
+      ? await readNativeWorkspaceFinishArchive(configured.paths, finishJournal)
+      : undefined;
+    let recoveryPlan = finishJournal.plan;
+    if (archived) {
+      const current = await prepareNativePortableWorkspaceFinish({
+        paths: configured.paths,
+        state: archived.state,
+        archiveDir: finishJournal.archiveDir!,
+        pullRequestFinish: configured.config.native.finish?.pull_request,
+      });
+      if (
+        current?.finish !== 'pull-request' ||
+        !current.hostingIdentity ||
+        (!dryRun && expectedHosting !== current.hostingIdentity)
+      )
+        throw new NativeUsageError(
+          'Native recovery hosting destination changed. Run archive --dry-run again for renewed approval',
+        );
+      recoveryPlan = current;
+    }
     if (dryRun) {
-      const prepared = finishJournal.plan
+      const prepared = recoveryPlan
         ? await prepareNativeWorkspaceFinishMessages({
             name,
-            plan: finishJournal.plan,
+            plan: recoveryPlan,
             journal: finishJournal,
+            legacyHostingApproval: recoveryPlan.hostingIdentity,
             commitMessage,
             mergeMessage,
           })
@@ -217,6 +259,16 @@ export async function nativeArchiveCommand(
           change: name,
           archived: true,
           workspaceFinishResult: finishJournal.result,
+          ...(needsHostingApproval && prepared
+            ? {
+                gitDelivery: {
+                  remote: prepared.remote,
+                  hostingIdentity: prepared.hostingIdentity,
+                  sourceBranch: prepared.changeBranch,
+                  targetBranch: prepared.targetBranch,
+                },
+              }
+            : {}),
           commitMessages: {
             commitMessage:
               commitMessage ?? prepared?.commitMessage ?? `chore(native): archive ${name}`,
@@ -231,6 +283,9 @@ export async function nativeArchiveCommand(
               '--confirmed',
             ]),
             ...messageOptions,
+            ...(needsHostingApproval && prepared?.hostingIdentity
+              ? ['--expected-hosting', prepared.hostingIdentity]
+              : []),
             ...(prepared?.mergeMessage && mergeMessage === undefined
               ? ['--merge-message', prepared.mergeMessage]
               : []),
@@ -248,7 +303,8 @@ export async function nativeArchiveCommand(
       );
     }
     assertNoArguments(args);
-    const archivedRecord = await readNativeWorkspaceFinishArchive(configured.paths, finishJournal);
+    const archivedRecord =
+      archived ?? (await readNativeWorkspaceFinishArchive(configured.paths, finishJournal));
     const cleanup = await nativePortableSupervisorCleanupBinding(
       configured.paths,
       archivedRecord.state,
@@ -270,6 +326,7 @@ export async function nativeArchiveCommand(
           name,
           plan: finishPlan,
           journal: finishJournal,
+          legacyHostingApproval: expectedHosting,
           commitMessage,
           mergeMessage,
         });
@@ -416,6 +473,19 @@ export async function nativeArchiveCommand(
         'The workspace finish decision is stale; read the current continuation',
       );
     }
+    const selectedFinish = finish ?? state?.workspace.finish;
+    if (
+      !dryRun &&
+      state &&
+      !finishJournal?.plan?.hostingIdentity &&
+      selectedFinish === 'pull-request' &&
+      (!confirmed || !expectedHosting)
+    )
+      throw new NativeUsageError(
+        'Native pull-request Archive requires --expected-hosting from a fresh dry-run; show the actual repository and obtain approval first',
+      );
+    if (expectedHosting !== undefined && state && selectedFinish !== 'pull-request')
+      throw new NativeUsageError('--expected-hosting requires pull-request finish');
     if (mergeMessage !== undefined && state && (finish ?? state.workspace.finish) !== 'merge') {
       throw new NativeUsageError('--merge-message requires a merge workspace finish');
     }
@@ -511,6 +581,7 @@ export async function nativeArchiveCommand(
               name,
               plan: previewFinishPlan,
               journal: finishJournal,
+              legacyHostingApproval: previewFinishPlan.hostingIdentity,
               commitMessage,
               mergeMessage,
             });
@@ -542,6 +613,16 @@ export async function nativeArchiveCommand(
           blockers: allBlockers,
           ...(workspaceFinishBlockers.length > 0 ? { workspaceFinishBlockers } : {}),
           workspaceFinish: state.workspace.finish,
+          ...(previewFinishPlan?.finish === 'pull-request'
+            ? {
+                gitDelivery: {
+                  remote: previewFinishPlan.remote,
+                  hostingIdentity: previewFinishPlan.hostingIdentity,
+                  sourceBranch: previewFinishPlan.changeBranch,
+                  targetBranch: previewFinishPlan.targetBranch,
+                },
+              }
+            : {}),
           commitMessages: previewFinishPlan
             ? {
                 commitMessage: previewFinishPlan.commitMessage,
@@ -555,9 +636,15 @@ export async function nativeArchiveCommand(
                   commandArgs: [...continuation.commandArgs, '--serial-first', name],
                 }
               : continuation,
-            previewFinishPlan?.mergeMessage && mergeMessage === undefined
-              ? [...messageOptions, '--merge-message', previewFinishPlan.mergeMessage]
-              : messageOptions,
+            [
+              ...messageOptions,
+              ...(previewFinishPlan?.mergeMessage && mergeMessage === undefined
+                ? ['--merge-message', previewFinishPlan.mergeMessage]
+                : []),
+              ...(previewFinishPlan?.finish === 'pull-request' && previewFinishPlan.hostingIdentity
+                ? ['--expected-hosting', previewFinishPlan.hostingIdentity]
+                : []),
+            ],
           ),
         },
         `Native Archive preview: ${allBlockers.length === 0 ? 'ready' : 'blocked'}\n`,
@@ -595,11 +682,20 @@ export async function nativeArchiveCommand(
           appliedSpecChanges,
           pullRequestFinish: configured.config.native.finish?.pull_request,
         });
+        if (
+          finishPlan?.finish === 'pull-request' &&
+          !finishJournal?.plan?.hostingIdentity &&
+          expectedHosting !== finishPlan.hostingIdentity
+        )
+          throw new Error(
+            'Native Git hosting destination changed since approval; run dry-run again for renewed approval',
+          );
         if (finishPlan)
           finishPlan = await prepareNativeWorkspaceFinishMessages({
             name,
             plan: finishPlan,
             journal: finishJournal,
+            legacyHostingApproval: expectedHosting,
             commitMessage,
             mergeMessage,
           });
@@ -710,11 +806,20 @@ export async function nativeArchiveCommand(
           archiveDir: result.archiveDir,
           pullRequestFinish: configured.config.native.finish?.pull_request,
         });
+        if (
+          finishPlan?.finish === 'pull-request' &&
+          !finishJournal?.plan?.hostingIdentity &&
+          (!expectedHosting || expectedHosting !== finishPlan.hostingIdentity)
+        )
+          throw new Error(
+            'Native Git hosting destination lacks its approved identity; renewed explicit authorization is required',
+          );
         if (finishPlan)
           finishPlan = await prepareNativeWorkspaceFinishMessages({
             name,
             plan: finishPlan,
             journal: finishJournal,
+            legacyHostingApproval: expectedHosting,
             commitMessage,
             mergeMessage,
           });

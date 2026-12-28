@@ -19,7 +19,7 @@ dependencies = [
 # The LangSmith suite marks tests with @pytest.mark.langsmith and logs rubric
 # scores + treatment comparison via langsmith.testing (requires the pytest extra).
 langsmith = [
-    "langsmith[pytest]>=0.3.4",
+    "langsmith[pytest]>=0.18.3",
     "langchain>=0.3",
     "langchain-openai>=0.2",
 ]
@@ -29,7 +29,7 @@ langfuse = [
 dev = [
     "ruff>=0.4",
     "pre-commit>=3.7",
-    "matplotlib>=3.8",
+    "resvg-py>=0.6.0",
 ]
 
 [tool.pytest.ini_options]
@@ -49,8 +49,7 @@ constraint-dependencies = [
     "certifi>=2026.10.19",
     "filelock>=4.3.0",
     "langgraph>=1.2.14",
-    "langgraph-sdk>=0.4.6",
+    "langgraph-sdk>=0.4.17",
     "opentelemetry-api>=1.45.2",
-    "pillow>=13.0.0",
     "virtualenv>=21.14.9",
 ]

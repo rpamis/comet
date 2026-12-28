@@ -72,6 +72,30 @@ describe('workflow contract normalization', () => {
     }
   });
 
+  it('roundtrips an explicit Git hosting provider and preserves extension fields', () => {
+    const source = [
+      'schema: comet.project.v1',
+      'default_workflow: native',
+      'workflows: [native]',
+      'native:',
+      '  artifact_root: docs',
+      'git:',
+      '  provider: gitlab',
+      '  extension: keep-me',
+      '',
+    ].join('\n');
+    const parsed = parseWorkflowProjectConfigDocument(source);
+    expect(parsed.config!.git).toEqual({ provider: 'gitlab' });
+    const merged = mergeWorkflowProjectConfigDocument(parsed.value, parsed.config!);
+    expect(merged.git).toMatchObject({ provider: 'gitlab' });
+    expect(merged.git).toMatchObject({
+      extension: 'keep-me',
+    });
+    expect(() => parseWorkflowProjectConfigDocument(source.replace('gitlab', 'unknown'))).toThrow(
+      'git.provider',
+    );
+  });
+
   it('normalizes the optional project memory policy with enabled defaults', () => {
     const withoutMemory = parseWorkflowProjectConfigDocument(
       [

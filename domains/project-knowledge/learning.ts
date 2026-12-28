@@ -431,7 +431,7 @@ export class ProjectKnowledgeLearningService {
     }
     const persisted: string[] = [];
     const proven: string[] = [];
-    for (const candidate of candidates.slice(0, 66)) {
+    for (const candidate of candidates) {
       try {
         const record = validateProjectKnowledgeRecordShape(candidate);
         const result = await this.provider.apply({ kind: 'upsert', record });
@@ -509,7 +509,7 @@ export class ProjectKnowledgeLearningService {
         ? experiencePolicyRecord(packet, this.projectRoot, this.language)
         : null;
     if (learnedPolicy !== null) candidates = [...candidates, learnedPolicy];
-    for (const candidate of candidates.slice(0, 67)) {
+    for (const candidate of candidates) {
       try {
         const record = validateProjectKnowledgeRecordShape({
           ...candidate,

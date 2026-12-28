@@ -3057,6 +3057,7 @@ export const DEMO_PROJECT_CONFIG = {
   defaultWorkflow: 'classic',
   workflows: ['classic', 'native'],
   ambientResume: true,
+  gitProvider: 'auto',
   changeWalkthrough: true,
   hookAllowPaths: ['docs/generated', 'reports'],
   knowledge: {

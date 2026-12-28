@@ -297,14 +297,13 @@ export class LocalProjectKnowledgeProvider implements ProjectKnowledgeProvider {
       };
     }
     if (request.kind === 'list') {
-      const records =
-        store?.list({
-          ...(request.projectId ? { projectId: request.projectId } : {}),
-          ...(request.type ? { type: request.type } : {}),
-          ...(request.state && request.state !== 'all' ? { state: request.state } : {}),
-          ...(request.authority ? { authority: request.authority } : {}),
-          ...(request.limit ? { limit: request.limit } : {}),
-        }) ?? [];
+      const page = store?.listPage({
+        ...(request.projectId ? { projectId: request.projectId } : {}),
+        ...(request.type ? { type: request.type } : {}),
+        ...(request.state && request.state !== 'all' ? { state: request.state } : {}),
+        ...(request.authority ? { authority: request.authority } : {}),
+        ...(request.limit ? { limit: request.limit } : {}),
+      }) ?? { records: [], truncated: false };
       const counts =
         store &&
         request.projectId &&
@@ -315,11 +314,9 @@ export class LocalProjectKnowledgeProvider implements ProjectKnowledgeProvider {
           : undefined;
       return {
         kind: 'list',
-        records: records.map(activeKnowledgeRecord),
+        records: page.records.map(activeKnowledgeRecord),
         ...(counts === undefined ? {} : { counts }),
-        truncated:
-          request.limit !== undefined &&
-          (counts === undefined ? records.length >= request.limit : counts.total > records.length),
+        truncated: page.truncated,
         diagnostics: store ? [] : [this.recordStoreError!],
       };
     }
@@ -396,19 +393,9 @@ export class LocalProjectKnowledgeProvider implements ProjectKnowledgeProvider {
         : await runWithHookReadCache(() =>
             this.searchWithRipgrep(request.query, [...refreshedSources]),
           );
-    const recordResults: ProjectKnowledgeResult[] = [];
-    let droppedRecords = false;
-    if (store) {
-      const candidates = store.searchRecords(request.query);
-      for (const [index, candidate] of candidates.entries()) {
-        if (!candidate.record || !store.canDeliverRecord(candidate.record)) continue;
-        recordResults.push(candidate);
-        if (recordResults.length >= 2) {
-          droppedRecords = candidates.length > index + 1;
-          break;
-        }
-      }
-    }
+    const candidates = store?.searchRecords(request.query) ?? [];
+    const recordResults = candidates.slice(0, 2);
+    let droppedRecords = candidates.length > recordResults.length;
     const channels = [recordResults, sections, exact];
     const currentBehavior =
       !historyRequested && /当前|现行|现在|最新|\bcurrent\b|\blatest\b/iu.test(request.query.task);

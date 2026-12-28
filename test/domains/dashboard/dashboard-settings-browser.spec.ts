@@ -129,13 +129,14 @@ for (const width of [1280, 390]) {
 }
 
 for (const language of ['zh', 'en'] as const) {
-  test(`saves and reloads the change walkthrough switch in ${language}`, async ({
+  test(`saves and reloads the change walkthrough switch and Git hosting provider in ${language}`, async ({
     page,
   }, testInfo) => {
     const { DEMO_PROJECT_CONFIG } = await import('../../../domains/dashboard/web/demo.js');
     let config = { ...DEMO_PROJECT_CONFIG, changeWalkthrough: true };
     const writes: boolean[] = [];
     const parallelLimits: number[] = [];
+    const providers: string[] = [];
     await page.setViewportSize({ width: language === 'zh' ? 1280 : 390, height: 900 });
     await page.addInitScript(
       (language) => localStorage.setItem('comet-dashboard-language', language),
@@ -175,6 +176,7 @@ for (const language of ['zh', 'en'] as const) {
           expect(input.expectedRevision).toBe(config.revision);
           writes.push(input.config.changeWalkthrough);
           parallelLimits.push(input.config.native.maxParallelChildren);
+          providers.push(input.config.gitProvider);
           config = { ...config, ...input.config, revision: `revision-${writes.length}` };
         }
         return route.fulfill({ json: config });
@@ -198,7 +200,31 @@ for (const language of ['zh', 'en'] as const) {
     await expect(timeout).toHaveValue('30');
     await timeout.fill('16');
     const switchName = language === 'zh' ? '切换变更说明' : 'Toggle change walkthrough';
-    for (const enabled of [false, true]) {
+    await expect(
+      dialog.getByText(
+        language === 'zh'
+          ? '开启后，Native 和 Classic 可在确认时选择 HTML 变更说明（增加 token 消耗）；关闭后仅提供摘要'
+          : 'When enabled, Native and Classic offer an HTML change walkthrough during confirmation (uses extra tokens). When disabled, only a summary is provided.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    const providerName = language === 'zh' ? 'Git 托管平台' : 'Git hosting provider';
+    const autoLabel = language === 'zh' ? '自动识别' : 'Auto-detect';
+    const providerRow = () =>
+      dialog.locator('.dashboard-memory-setting').filter({
+        has: page.getByRole('combobox', { name: providerName, exact: true }),
+      });
+    await expect(providerRow().getByText(autoLabel, { exact: true })).toBeVisible();
+    for (const [enabled, provider] of [
+      [false, 'GitLab'],
+      [true, 'GitCode'],
+    ] as const) {
+      const selector = dialog.getByRole('combobox', { name: providerName, exact: true });
+      await selector.scrollIntoViewIfNeeded();
+      await selector.click();
+      for (const option of [autoLabel, 'GitHub', 'GitLab', 'GitCode'])
+        await expect(page.getByRole('option', { name: option, exact: true })).toBeVisible();
+      await page.getByRole('option', { name: provider, exact: true }).click();
       const control = dialog.getByRole('switch', { name: switchName, exact: true });
       await control.scrollIntoViewIfNeeded();
       await expect(control).toBeChecked({ checked: !enabled });
@@ -210,14 +236,19 @@ for (const language of ['zh', 'en'] as const) {
         })
         .click();
       await expect.poll(() => writes.at(-1)).toBe(enabled);
+      await expect.poll(() => providers.at(-1)).toBe(provider.toLowerCase());
       await page.reload();
       dialog = await openConfig();
       await expect(dialog.getByRole('spinbutton', { name: timeoutName })).toHaveValue('16');
+      await expect(providerRow().getByText(provider, { exact: true })).toBeVisible();
       await expect(dialog.getByRole('switch', { name: switchName, exact: true })).toBeChecked({
         checked: enabled,
       });
     }
     expect(writes).toEqual([false, true]);
+    expect(providers).toEqual(['gitlab', 'gitcode']);
+    await providerRow().scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath(`git-provider-${language}.png`) });
     const limitName =
       language === 'zh'
         ? 'Native Supervisor 子任务并发上限'

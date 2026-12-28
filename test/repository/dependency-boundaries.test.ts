@@ -50,6 +50,9 @@ describe('resolved dependency boundaries', () => {
     ['minimatch', '11.0.10'],
     ['cross-spawn', '7.1.0'],
     ['dompurify', '3.5.0'],
+    ['hono', '4.13.26'],
+    ['es-toolkit', '1.53.1'],
+    ['parse5', '8.1.1'],
     ['vite', '8.2.6'],
     ['tar', '8.0.2'],
     ['semver', '7.8.6'],
@@ -90,6 +93,13 @@ describe('resolved dependency boundaries', () => {
       lock.package.filter((entry) => entry.name === name).map((entry) => entry.version),
       minimum,
     );
+  });
+
+  it.each(['orjson', 'pillow'])('keeps unpatched %s out of Python extras', (name) => {
+    const lock = parseToml(readRepositoryFile('eval/uv.lock')) as unknown as {
+      package: { name: string }[];
+    };
+    expect(lock.package.map((entry) => entry.name)).not.toContain(name);
   });
 
   it('resolves percent-encoded host references to the same JSON Schema', () => {
