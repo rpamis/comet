@@ -11,6 +11,7 @@ All notable changes to @rpamis/comet will be documented in this file.
 
 ### Fixed
 
+- **Classic archive delivery**: Review excluded paths before archiving and recover omitted committed paths, including submodule pointers, with fresh approval on the same Run. Delivery repair preserves the archived state file and does not repeat Git operations ([#667](https://github.com/rpamis/comet/issues/667)).
 - **Project knowledge**: Automatic modeling and `comet knowledge rebuild` now scan eligible modules beyond the first 512 source files, 64 modules and 30 top-level directories, even when the scan takes longer than 1.5 seconds. Queries also find matching modules beyond the first 500 stored records ([#665](https://github.com/rpamis/comet/issues/665)).
 - **Native PR recovery**: Pending deliveries created before hosting destinations were recorded can resume after a fresh preview and approval, without repeating a recorded push ([#654](https://github.com/rpamis/comet/issues/654)).
 - **Classic Dashboard**: Empty task headings no longer count as 0/0 groups in task progress ([#655](https://github.com/rpamis/comet/issues/655)).

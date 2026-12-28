@@ -23,7 +23,6 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { parseDocument } from 'yaml';
-import { readGitCommitPaths } from '../../platform/process/git.js';
 import {
   createPortableRunCheckpoint,
   hashRuntimeValue,
@@ -73,6 +72,7 @@ import {
 } from './classic-sdk-archive-manifest.js';
 import { readClassicSdkDeliveryCheckpoint } from './classic-sdk-delivery-checkpoint.js';
 import {
+  classicDeliveryCommitPaths,
   assertClassicSdkDeliveryFileInputs,
   assertClassicSdkDeliveryInputs,
 } from './classic-sdk-delivery-inputs.js';
@@ -405,6 +405,14 @@ const deliveryOutcomeValidator: RuntimeValidator = {
           reason: `Classic 当前分支 ${branch ?? '(detached HEAD)'} 与已批准目标 ${String(approved.targetBranch)} 不一致`,
         };
       }
+      const repair = outputs?.[`${profile}.delivery.check`] as
+        { commit?: string; hostingIdentity?: string } | undefined;
+      if (repair?.commit && repair.commit !== delivered.commit)
+        return {
+          accepted: false,
+          reason:
+            'Classic delivery repair approval belongs to a different commit; submit a new repair',
+        };
       if (approved.deliveryAction !== 'local') {
         if (
           typeof approved.remote !== 'string' ||
@@ -425,6 +433,7 @@ const deliveryOutcomeValidator: RuntimeValidator = {
           approved.deliveryAction,
           {
             readOnlyLegacyIdentity: approved.remoteIdentity as string,
+            approvedRepairHost: repair?.hostingIdentity,
           },
         );
       }
@@ -438,48 +447,7 @@ const deliveryOutcomeValidator: RuntimeValidator = {
           reason: `Classic 当前 HEAD ${head} 与交付提交 ${delivered.commit} 不一致`,
         };
       }
-      if (!/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u.test(approved.baseCommit)) {
-        return { accepted: false, reason: 'Classic 交付缺少有效的已批准基线 baseCommit' };
-      }
-      const commits = execFileSync(
-        'git',
-        ['rev-list', '--reverse', '--parents', `${approved.baseCommit}..${head}`, '--'],
-        { cwd: root, encoding: 'utf8' },
-      )
-        .trim()
-        .split('\n')
-        .filter(Boolean);
-      if (!commits.length) {
-        return {
-          accepted: false,
-          reason: `Classic 已批准基线 ${approved.baseCommit} 之后没有交付提交`,
-        };
-      }
-      let previousCommit = approved.baseCommit;
-      const changed = new Set<string>();
-      const commitPaths = readGitCommitPaths(
-        root,
-        commits.map((row) => row.split(/\s+/u)[0]),
-      );
-      for (const row of commits) {
-        const [commit, ...parents] = row.split(/\s+/u);
-        if (parents.length !== 1) {
-          return {
-            accepted: false,
-            reason: `Classic 交付范围包含非线性提交 ${commit}（父提交数 ${parents.length}）；只接受从已批准基线 ${approved.baseCommit} 连续产生的单父提交`,
-          };
-        }
-        if (parents[0] !== previousCommit) {
-          return {
-            accepted: false,
-            reason: `Classic 交付提交 ${commit} 的父提交 ${parents[0]} 不等于 ${previousCommit}；交付范围必须从已批准基线 ${approved.baseCommit} 连续开始`,
-          };
-        }
-        // 逐提交检查，避免先夹带未批准文件、再撤销的提交躲过最终 tree 对比。
-        const paths = commitPaths.get(commit)!;
-        for (const file of paths) changed.add(file);
-        previousCommit = commit;
-      }
+      const changed = classicDeliveryCommitPaths(root, approved.baseCommit, head);
       const files = execFileSync(
         'git',
         ['ls-tree', '-r', '--name-only', 'HEAD', '--', archive.archiveDirectory],
@@ -570,7 +538,7 @@ const deliveryOutcomeValidator: RuntimeValidator = {
           // the file instead of moving it, so require the archived copy whenever the
           // commit records the deletion. An untracked optional file never appears as
           // a deletion, so it stays unaffected.
-          if (moved && [...commitPaths.values()].some((paths) => paths.includes(moved)))
+          if (moved && changed.has(moved))
             throw new Error(
               `Classic archive commit deletes an optional input without committing the archived copy: ${ref}`,
             );
@@ -585,7 +553,7 @@ const deliveryOutcomeValidator: RuntimeValidator = {
       if (offendingPaths.length) {
         return {
           accepted: false,
-          reason: `Classic 交付提交范围包含未批准的路径：${offendingPaths.join(', ')}`,
+          reason: `Classic 交付提交范围包含未批准的路径：${offendingPaths.join(', ')}。核对归属后使用 comet state repair-delivery ${run.runId} --expected-revision ${run.revision} --checks <file> --delivery-path <path> 逐项补充并重新批准，不要重复归档或推送。`,
         };
       }
       const checkpointOnlyDirty =

@@ -44,7 +44,10 @@ interface ClassicSdkGitBinding {
   remoteIdentity: string;
   hostingIdentity: string | null;
 }
-function currentClassicSdkGitBinding(projectRoot: string, remote: string): ClassicSdkGitBinding {
+export function currentClassicSdkGitBinding(
+  projectRoot: string,
+  remote: string,
+): ClassicSdkGitBinding {
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/u.test(remote))
     throw new Error('Classic delivery remote must be a configured remote name');
   const fetch = remoteUrl(projectRoot, remote, false);
@@ -99,7 +102,7 @@ export function assertClassicSdkArchiveBinding(
   remote: string,
   summary: unknown,
   action: 'push' | 'pr',
-  options: { readOnlyLegacyIdentity?: string } = {},
+  options: { readOnlyLegacyIdentity?: string; approvedRepairHost?: string } = {},
 ): ClassicSdkGitBinding {
   const actual = currentClassicSdkGitBinding(projectRoot, remote);
   const approved = readClassicSdkArchiveBinding(summary);
@@ -108,7 +111,9 @@ export function assertClassicSdkArchiveBinding(
     // for its recorded public GitHub destination; never use this exception to authorize new writes.
     if (
       options.readOnlyLegacyIdentity === actual.remoteIdentity &&
-      (action === 'push' || actual.hostingIdentity?.startsWith('github:github.com/'))
+      (action === 'push' ||
+        actual.hostingIdentity?.startsWith('github:github.com/') ||
+        (actual.hostingIdentity && options.approvedRepairHost === actual.hostingIdentity))
     )
       return actual;
     throw new Error(

@@ -12,6 +12,7 @@ import { readClassicAgentCheckReports } from './classic-sdk-application.js';
 import { evaluateBranchBinding, isGitWorkTree, liveGitBranch } from './classic-branch-binding.js';
 import { assertClassicArchiveRetryable } from './classic-sdk-archive-manifest.js';
 import { withClassicDeliveryRepair } from './classic-sdk-delivery-repair-application.js';
+import { classicDeliveryRepairForAction } from './classic-sdk-delivery-repair-model.js';
 import {
   captureClassicDeliveryRepair,
   classicDeliveryRepairCheckpointHash,
@@ -70,12 +71,27 @@ export async function reviseClassicSdkWork(options: {
     | 'continue-work';
   expectedRevision: number;
   checksRef?: string;
+  addedDeliveryPaths?: string[];
 }): Promise<WorkflowRun> {
   const { projectRoot, change, name, expectedRevision } = options;
   const { run, state } = await inspectClassicSdkRun(projectRoot, change);
   const commandId = hashRuntimeValue({ runId: run.runId, name, expectedRevision });
   const previousCommand = run.commands?.find((command) => command.id === commandId);
-  if (previousCommand) return run;
+  if (previousCommand) {
+    if (name === 'repair-delivery') {
+      const action = run.actions.find((a) => a.id === previousCommand.actionId);
+      const previous = action && classicDeliveryRepairForAction(action).addedDeliveryPaths;
+      if (
+        JSON.stringify(previous ?? []) !==
+        JSON.stringify([...new Set(options.addedDeliveryPaths)].sort())
+      )
+        throw new RuntimeProtocolError(
+          'REVISION_CONFLICT',
+          '交付路径已变化，请使用当前 revision 重新提案',
+        );
+    }
+    return run;
+  }
   if (run.revision !== expectedRevision)
     throw new RuntimeProtocolError(
       'REVISION_CONFLICT',
@@ -116,6 +132,7 @@ export async function reviseClassicSdkWork(options: {
           options.checksRef
             ? await readClassicAgentCheckReports(projectRoot, options.checksRef)
             : undefined,
+          options.addedDeliveryPaths,
         )
       : null;
   const repairingDelivery =

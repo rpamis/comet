@@ -1,3 +1,4 @@
+import { readGitCommitPaths } from '../../platform/process/git.js';
 import { execFileSync } from 'node:child_process';
 import { acceptedClassicLegacyVerifyCheck } from './classic-sdk-run-upgrade.js';
 import { randomUUID } from 'node:crypto';
@@ -100,7 +101,6 @@ export async function collectClassicSdkDeliveryInputs(
 ): Promise<string[]> {
   if (!isGitWorkTree(root)) return [];
   const excluded = await excludedImplementationRoots(root);
-  const baseline = await initialPaths(root, run);
   if (deliveryPaths) {
     for (const ref of deliveryPaths) {
       normalizeWorkflowRelativePath(ref, 'Classic delivery path');
@@ -111,6 +111,7 @@ export async function collectClassicSdkDeliveryInputs(
     }
     return [...new Set(deliveryPaths)].sort();
   }
+  const baseline = await initialPaths(root, run);
   return changedPaths(root)
     .filter(
       (ref) =>
@@ -119,6 +120,32 @@ export async function collectClassicSdkDeliveryInputs(
         !baseline.has(ref),
     )
     .sort();
+}
+/** 提案列出实际清单和未入选的工作区路径，预检沿用用户看过的清单。 */
+export async function previewClassicSdkDeliveryInputs(
+  root: string,
+  run: Readonly<WorkflowRun>,
+  explicit?: string[],
+) {
+  const candidates = await collectClassicSdkDeliveryInputs(root);
+  const baseline = explicit ? undefined : await initialPaths(root, run);
+  const deliveryPaths = explicit
+    ? await collectClassicSdkDeliveryInputs(root, run, explicit)
+    : candidates.filter((ref) => !baseline!.has(ref));
+  const selected = new Set(deliveryPaths);
+  const excludedDeliveryPaths = candidates.filter((ref) => !selected.has(ref));
+  return {
+    deliveryPaths,
+    excludedDeliveryPaths,
+    ...(excludedDeliveryPaths.length
+      ? {
+          deliveryWarning:
+            '以下路径不在本次交付范围内：' +
+            excludedDeliveryPaths.join(', ') +
+            '。如需纳入，选择 reverify 并重新验证，提案时用 --delivery-path 逐项列出完整实现清单。',
+        }
+      : {}),
+  };
 }
 /** 交付核对路径、Git 提交与真实结果；实际内容由 Agent 审阅。 */
 export async function assertClassicSdkDeliveryInputs(
@@ -188,4 +215,46 @@ export async function assertClassicSdkDeliveryFileInputs(
     : '';
   if (dirty) throw new Error('Classic 交付路径尚有未提交修改：' + dirty);
   return new Set(refs);
+}
+
+/** 交付与修复共用从原基线连续产生的逐提交路径。 */
+export function classicDeliveryCommitPaths(root: string, baseCommit: string, head: string) {
+  if (!/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u.test(baseCommit)) {
+    throw new Error('Classic 交付缺少有效的已批准基线 baseCommit');
+  }
+  const commits = execFileSync(
+    'git',
+    ['rev-list', '--reverse', '--parents', `${baseCommit}..${head}`, '--'],
+    { cwd: root, encoding: 'utf8' },
+  )
+    .trim()
+    .split('\n')
+    .filter(Boolean);
+  if (!commits.length) {
+    throw new Error(`Classic 已批准基线 ${baseCommit} 之后没有交付提交`);
+  }
+  let previousCommit = baseCommit;
+  const changed = new Set<string>();
+  const commitPaths = readGitCommitPaths(
+    root,
+    commits.map((row) => row.split(/\s+/u)[0]),
+  );
+  for (const row of commits) {
+    const [commit, ...parents] = row.split(/\s+/u);
+    if (parents.length !== 1) {
+      throw new Error(
+        `Classic 交付范围包含非线性提交 ${commit}（父提交数 ${parents.length}）；只接受从已批准基线 ${baseCommit} 连续产生的单父提交`,
+      );
+    }
+    if (parents[0] !== previousCommit) {
+      throw new Error(
+        `Classic 交付提交 ${commit} 的父提交 ${parents[0]} 不等于 ${previousCommit}；交付范围必须从已批准基线 ${baseCommit} 连续开始`,
+      );
+    }
+    // 逐提交检查，避免先夹带未批准文件、再撤销的提交躲过最终 tree 对比。
+    const paths = commitPaths.get(commit)!;
+    for (const file of paths) changed.add(file);
+    previousCommit = commit;
+  }
+  return changed;
 }

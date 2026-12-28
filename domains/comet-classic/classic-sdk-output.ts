@@ -139,6 +139,10 @@ function classicSdkCurrentInput(run: WorkflowRun, action: RuntimeAction) {
           'inputAfter',
           'tier',
           'changedDuringExecution',
+          'deliveryPaths',
+          'addedDeliveryPaths',
+          'commit',
+          'hostingIdentity',
         ].includes(key),
       ),
     );
@@ -692,7 +696,8 @@ export function classicSdkContinuation(
       requiredInputs = [
         'delivery-summary: 当前目标、归档影响与交付摘要；push/pr 还须明确 remote/pr-base 并添加对应参数',
       ];
-      preparation = '核对真实验证结论和交付目标后提案；尚未获得归档、push 或 PR 授权。';
+      preparation =
+        '提案前核对实现文件和子模块指针。包含 change 开始前的改动时，用 --delivery-path 逐项列出完整实现清单。核对提案中未纳入的路径，批准前先纠正漏项。';
     } else if (action.stepId.endsWith('.archive.deliver')) {
       const profile = action.stepId.split('.')[0];
       const approved = run.actionContexts[action.id]?.results[`${profile}.archive.preflight`]

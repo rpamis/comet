@@ -42,11 +42,12 @@ export function readClassicSdkDeliveryCheckpoint(
   options: { projection?: boolean } = {},
 ): WorkflowRun | null {
   if (object(run.state).archived !== true) return null;
-  if (isClassicDeliveryRepairCheckpoint(value, run)) return null;
   const baseline = (
     options.projection ? readPortableRunCheckpointProjection : readPortableRunCheckpoint
   )(value, run.runId, { preserveSourceRevision: true });
   if (!baseline) return null;
+  // 修复命令已绑定原检查点。后续检查、批准及交付只更新权威 Run。
+  if (isClassicDeliveryRepairCheckpoint(value, run)) return baseline;
   const state = object(baseline.state);
   const delivery = baseline.actions.at(-1);
   const stepId = `${state.workflow}.archive.deliver`;

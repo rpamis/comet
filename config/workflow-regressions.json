@@ -2,6 +2,61 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "classic-archive-excluded-paths",
+      "behavior": "归档提案展示自动选择的实现路径和排除的已有改动。",
+      "sources": ["https://github.com/rpamis/comet/issues/667"],
+      "coverageLevel": "runtime",
+      "reproduction": "在两个已偏离主仓记录的子模块上继续工作，省略 --delivery-path 提案。",
+      "expected": "提案显示纳入与排除的路径、完整清单提示，预检沿用提案。",
+      "forbidden": "静默排除两个指针，或自动批准无关路径。",
+      "rootCause": "提案只接收显式清单，默认选择推迟到归档预检。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-sdk-delivery-scope.test.ts",
+          "namePattern": "^warns before archiving excluded pre-existing submodule pointers$",
+          "requiredNames": ["warns before archiving excluded pre-existing submodule pointers"]
+        }
+      ]
+    },
+    {
+      "id": "classic-repair-committed-paths",
+      "behavior": "已归档的 Classic Run 能在检查和重新批准后补充提交中的遗漏路径。",
+      "sources": ["https://github.com/rpamis/comet/issues/667"],
+      "coverageLevel": "public-cli",
+      "reproduction": "提交包含两个未获批准的子模块指针，用 state bundle 补充路径并提交原回执。",
+      "expected": "保留原实现范围，向用户展示新增路径和原提交，当前批准后完成同一 Run，归档仅一次。",
+      "forbidden": "接受越界、工作流元数据或未提交路径，沿用旧批准，重复归档或修改提交。",
+      "rootCause": "修复检查只能沿用原预检路径，无法提交补充授权。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-sdk-delivery-scope.test.ts",
+          "namePattern": "^repairs committed submodule paths only after fresh approval on the same Run$",
+          "requiredNames": [
+            "repairs committed submodule paths only after fresh approval on the same Run"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "classic-repair-immutable-checkpoint",
+      "behavior": "交付修复不改写归档提交中的状态文件。",
+      "sources": ["https://github.com/rpamis/comet/issues/667"],
+      "coverageLevel": "runtime",
+      "reproduction": "提交归档后启动修复、重检、批准并交付，逐步核对归档状态文件。",
+      "expected": "归档检查点保持不变，本机 Run 完成且工作区干净。",
+      "forbidden": "修复或批准后重写归档 YAML，丢失交付进度。",
+      "rootCause": "识别已绑定的修复检查点后仍走普通状态投影写入。",
+      "tests": [
+        {
+          "file": "test/domains/comet-classic/classic-sdk-delivery-scope.test.ts",
+          "namePattern": "^keeps the committed archive checkpoint unchanged throughout delivery repair$",
+          "requiredNames": [
+            "keeps the committed archive checkpoint unchanged throughout delivery repair"
+          ]
+        }
+      ]
+    },
+    {
       "id": "knowledge-search-available-records",
       "behavior": "失效的强制约束不能挤掉仍可交付的搜索结果。",
       "sources": ["https://github.com/rpamis/comet/issues/665"],
