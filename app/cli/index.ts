@@ -29,6 +29,11 @@ const ambientResumeOption = () =>
     '--ambient-resume <mode>',
     'Project only. Let agents check for unfinished work with the read-only resume probe. On writes managed instructions to AGENTS.md and, for Claude Code, CLAUDE.md. Committing them can affect teammates. Off removes only those blocks. Defaults to the saved setting or off.',
   ).choices(['on', 'off']);
+const claudeInstructionsOption = () =>
+  new Option(
+    '--claude-instructions <file>',
+    'Project only. Where Ambient Resume instructions go for Claude Code. claude_md also writes CLAUDE.md. agents_md writes only AGENTS.md, which Claude Code v2.1.277+ reads directly, and never creates CLAUDE.md. Defaults to the saved setting or claude_md.',
+  ).choices(['claude_md', 'agents_md']);
 
 program
   .name('comet')
@@ -46,6 +51,7 @@ program
   .option('--json', 'Output as JSON')
   .option('--platform <platform>', 'Platform target to initialize')
   .addOption(ambientResumeOption())
+  .addOption(claudeInstructionsOption())
   .option('--custom-platform', 'Allow a project-scoped custom Claude-compatible platform target')
   .addOption(
     new Option('--codegraph <action>', 'Project CodeGraph index action').choices(['init', 'skip']),
@@ -582,6 +588,7 @@ program
   .option('--json', 'Output as JSON')
   .option('--platform <platform>', 'Platform target to update')
   .addOption(ambientResumeOption())
+  .addOption(claudeInstructionsOption())
   .option('--custom-platform', 'Allow a project-scoped custom Claude-compatible platform target')
   .addOption(new Option('--language <lang>', 'Language for skills').choices(['en', 'zh']))
   .addOption(

@@ -156,6 +156,41 @@ describe('workflow contract normalization', () => {
     expect(merged.extension).toEqual({ keep: true });
   });
 
+  it('validates and preserves the Claude Code instruction file choice', () => {
+    const source = (value: string) =>
+      [
+        'schema: comet.project.v1',
+        'default_workflow: native',
+        'workflows: [native]',
+        ...(value ? [`claude_instructions: ${value}`] : []),
+        'native:',
+        '  artifact_root: docs',
+        '',
+      ].join('\n');
+
+    expect(parseWorkflowProjectConfigDocument(source('')).config).not.toHaveProperty(
+      'claude_instructions',
+    );
+    const parsed = parseWorkflowProjectConfigDocument(source('agents_md'));
+    expect(parsed.claude_instructions).toBe('agents_md');
+    expect(parsed.config?.claude_instructions).toBe('agents_md');
+    expect(
+      mergeWorkflowProjectConfigDocument(parsed.value, {
+        ...parsed.config!,
+        ambient_resume: false,
+      }).claude_instructions,
+    ).toBe('agents_md');
+    expect(
+      mergeWorkflowProjectConfigDocument(parsed.value, {
+        ...parsed.config!,
+        claude_instructions: 'claude_md',
+      }).claude_instructions,
+    ).toBe('claude_md');
+    expect(() => parseWorkflowProjectConfigDocument(source('CLAUDE.md'))).toThrow(
+      'claude_instructions must be claude_md or agents_md',
+    );
+  });
+
   it('normalizes and round-trips custom local project knowledge include patterns', () => {
     const parsed = parseWorkflowProjectConfigDocument(
       [

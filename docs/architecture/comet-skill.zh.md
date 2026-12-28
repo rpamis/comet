@@ -120,9 +120,15 @@ Build、Verify 和交付时使用 `comet workflow workspace . --delivery native/
 
 [工作区查询](../../domains/comet-entry/workflow-workspace.ts)通过 [Git 本地元数据](../../platform/paths/git-checkouts.ts)区分普通仓库、关联工作树和子模块，返回检出根、分支、共用 Git 目录和项目配置是否存在。共用 Git 目录相同的工作树属于同一仓库。查询不进入子仓的 Comet 流程，不选择、绑定、提交或交付代码。
 
-开启会在项目根目录创建或更新 `AGENTS.md`，规则位于 `<comet-ambient-resume>` 和 `</comet-ambient-resume>` 之间。选择 Claude Code 时还会同步 `CLAUDE.md`，已直接引用 `AGENTS.md` 或指向同一文件时避免重复。把这些规则提交到 Git 后，队友的 Agent 也可能读取并运行探针。关闭只清理这两个文件中的恢复规则，保留其他内容。若规则已提交，需要把清理后的变更也同步给团队。
+开启会在项目根目录创建或更新 `AGENTS.md`，规则位于 `<comet-ambient-resume>` 和 `</comet-ambient-resume>` 之间。选择 Claude Code 时默认还会同步 `CLAUDE.md`，已直接引用 `AGENTS.md` 或指向同一文件时避免重复。把这些规则提交到 Git 后，队友的 Agent 也可能读取并运行探针。关闭只清理这两个文件中的恢复规则，保留其他内容。若规则已提交，需要把清理后的变更也同步给团队。
 
-[初始化](../../app/commands/init.ts)和[更新](../../app/commands/update.ts)共用[恢复探针选项](../../app/commands/ambient-resume-prompt.ts)，把选择保存到 `.comet/config.yaml` 的 `ambient_resume`，并[同步项目指令](../../domains/skill/project-instructions.ts)。没有保存设置时默认关闭。使用 `--yes` 或 `--json` 时跳过询问，未指定选项则沿用项目设置。批量更新默认保留各自设置，显式指定时应用到所有选中项目。全局安装不写项目恢复规则。
+团队只在 `AGENTS.md` 维护规则时，交互开启恢复探针后选择只写 `AGENTS.md`，或指定 `--claude-instructions agents_md`。此后 Comet 不创建 `CLAUDE.md`，只移除已有 `CLAUDE.md` 中的受管块，开启和关闭恢复探针时都一样。移除后文件只剩空白时删除该文件，因为只要存在 `CLAUDE.md`，即使为空，Claude Code 也不会读取 `AGENTS.md`。`CLAUDE.md` 与 `AGENTS.md` 指向同一文件时不删除。Claude Code 直接读取 `AGENTS.md` 需要 v2.1.277 或更高版本。默认值 `claude_md` 保持同步两个文件。
+
+```bash
+comet update --current-project --claude-instructions agents_md
+```
+
+[初始化](../../app/commands/init.ts)和[更新](../../app/commands/update.ts)共用[恢复探针选项](../../app/commands/ambient-resume-prompt.ts)，把选择保存到 `.comet/config.yaml` 的 `ambient_resume` 和 `claude_instructions`，并[同步项目指令](../../domains/skill/project-instructions.ts)。没有保存设置时默认关闭。使用 `--yes` 或 `--json` 时跳过询问，未指定选项则沿用项目设置。批量更新默认保留各自设置，显式指定时应用到所有选中项目。全局安装不写项目恢复规则。
 
 ## 结构化 Skill 与 Run
 

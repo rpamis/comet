@@ -17,6 +17,7 @@ import type {
   ParsedWorkflowProjectConfigDocument,
   ProjectConfigLanguage,
   WorkflowClassicProjectConfig,
+  WorkflowClaudeInstructions,
   WorkflowHookProjectConfig,
   WorkflowKnowledgeProjectConfig,
   WorkflowKnowledgeLocalConfig,
@@ -75,6 +76,7 @@ type ProjectConfigCommentKey =
   | 'default_workflow'
   | 'workflows'
   | 'ambient_resume'
+  | 'claude_instructions'
   | 'change_walkthrough'
   | 'memory'
   | 'memory.retrieval'
@@ -118,6 +120,8 @@ const COMMENTS: Record<ProjectConfigCommentLanguage, Record<ProjectConfigComment
       '# Generate a standalone HTML change walkthrough for Native and Classic. Enabling it uses extra explanation tokens.\n# change_walkthrough: true | false (default: true)',
     ambient_resume:
       '# Enables automatic recovery through the read-only Ambient Resume probe for both Native and Classic. Set false to disable it.\n# ambient_resume: true | false',
+    claude_instructions:
+      "# Project instruction file Claude Code reads for Comet's Ambient Resume block. claude_md also writes CLAUDE.md; agents_md writes only AGENTS.md, which Claude Code v2.1.277 and later can read, and never creates CLAUDE.md.\n# claude_instructions: claude_md | agents_md (default: claude_md)",
     memory: '# Project policy for personal-memory retrieval.',
     'memory.retrieval':
       '# Allows personal memories to be injected into Agent context for this project.\n# retrieval: true | false',
@@ -179,6 +183,8 @@ const COMMENTS: Record<ProjectConfigCommentLanguage, Record<ProjectConfigComment
       '# 是否生成可直接打开的 HTML 变更说明，同时作用于 Native 和 Classic；开启会增加讲解内容的 token 消耗。\n# change_walkthrough: true | false（默认 true）',
     ambient_resume:
       '# 是否启用只读的环境感知恢复探针，同时作用于 Native 和 Classic；设为 false 可关闭自动工作流恢复。\n# ambient_resume: true | false',
+    claude_instructions:
+      '# Claude Code 从哪个项目规则文件读取 Comet 的恢复规则。claude_md 同时写入 CLAUDE.md；agents_md 只写入 AGENTS.md（Claude Code v2.1.277 及以上可直接读取），不会创建 CLAUDE.md。\n# claude_instructions: claude_md | agents_md（默认 claude_md）',
     memory: '# 当前项目的个人记忆注入策略。',
     'memory.retrieval':
       '# 是否允许当前项目把个人记忆自动注入 Agent 上下文。\n# 可选值：true | false',
@@ -937,6 +943,14 @@ function normalizeAmbientResume(value: unknown): boolean {
   return resolved;
 }
 
+function normalizeClaudeInstructions(value: unknown): WorkflowClaudeInstructions | undefined {
+  if (value === undefined) return undefined;
+  if (value !== 'claude_md' && value !== 'agents_md') {
+    throw new Error('claude_instructions must be claude_md or agents_md');
+  }
+  return value;
+}
+
 function normalizeWorkflowProjectConfig(
   root: Record<string, unknown>,
   hook: WorkflowHookProjectConfig | undefined,
@@ -945,6 +959,7 @@ function normalizeWorkflowProjectConfig(
   native: WorkflowNativeProjectConfig | undefined,
   classic: WorkflowClassicProjectConfig | undefined,
   ambientResume: boolean,
+  claudeInstructions: WorkflowClaudeInstructions | undefined,
   options: { allowPartialProject: boolean },
 ): WorkflowProjectConfig | null {
   const hasSchema = root.schema !== undefined;
@@ -981,6 +996,7 @@ function normalizeWorkflowProjectConfig(
     default_workflow: root.default_workflow,
     workflows,
     ambient_resume: ambientResume,
+    ...(claudeInstructions ? { claude_instructions: claudeInstructions } : {}),
     change_walkthrough: normalizeChangeWalkthrough(root.change_walkthrough),
     ...(root.task_context === undefined
       ? {}
@@ -1031,6 +1047,7 @@ export function parseWorkflowProjectConfigDocument(
   }
   const value = parsed as Record<string, unknown>;
   const ambientResume = normalizeAmbientResume(value.ambient_resume);
+  const claudeInstructions = normalizeClaudeInstructions(value.claude_instructions);
   const changeWalkthrough = normalizeChangeWalkthrough(value.change_walkthrough);
   const hook =
     value.hook === undefined ? undefined : normalizeWorkflowHookProjectConfig(value.hook);
@@ -1052,6 +1069,7 @@ export function parseWorkflowProjectConfigDocument(
     native,
     classic,
     ambientResume,
+    claudeInstructions,
     {
       allowPartialProject: options.allowPartialProject ?? false,
     },
@@ -1060,6 +1078,7 @@ export function parseWorkflowProjectConfigDocument(
     value,
     config,
     ambient_resume: ambientResume,
+    ...(claudeInstructions ? { claude_instructions: claudeInstructions } : {}),
     change_walkthrough: changeWalkthrough,
     memory,
     knowledge,
@@ -1098,6 +1117,7 @@ export function workflowProjectConfigManagedValue(
     default_workflow: config.default_workflow,
     workflows: config.workflows ?? [config.default_workflow],
     ambient_resume: config.ambient_resume,
+    ...(config.claude_instructions ? { claude_instructions: config.claude_instructions } : {}),
     change_walkthrough: config.change_walkthrough ?? true,
     ...(config.task_context ? { task_context: config.task_context } : {}),
     memory: config.memory ?? { ...DEFAULT_WORKFLOW_MEMORY_PROJECT_CONFIG },
@@ -1210,6 +1230,9 @@ export function mergeWorkflowProjectConfigDocument(
     default_workflow: validated.default_workflow,
     workflows: validated.workflows,
     ambient_resume: validated.ambient_resume,
+    ...(validated.claude_instructions
+      ? { claude_instructions: validated.claude_instructions }
+      : {}),
     change_walkthrough: validated.change_walkthrough ?? true,
   };
   if (validated.task_context)

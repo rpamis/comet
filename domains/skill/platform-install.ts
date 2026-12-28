@@ -25,6 +25,7 @@ import { resolveArtifactLanguage } from './languages.js';
 import type { LanguageConfig, SkillLanguageId } from './languages.js';
 import { readJsonObjectFile } from './json-object.js';
 import type { InitWorkflowSelection } from '../comet-entry/types.js';
+import type { WorkflowClaudeInstructions } from '../workflow-contract/types.js';
 import {
   assertClassicLayoutInitializationSafe,
   checkpointClassicLayoutInitialization,
@@ -2827,6 +2828,7 @@ async function mergeProjectConfig(
   completeProjectConfig = false,
   enableClassicWorkflow = completeProjectConfig,
   ambientResume?: boolean,
+  claudeInstructions?: WorkflowClaudeInstructions,
 ): Promise<void> {
   let existing: Record<string, string> = {};
   let parsedRoot: Record<string, unknown> = {};
@@ -2876,6 +2878,7 @@ async function mergeProjectConfig(
     root[f.key] = coerceConfigScalar(existing[f.key] ?? f.def);
   }
   if (ambientResume !== undefined) root.ambient_resume = ambientResume;
+  if (claudeInstructions !== undefined) root.claude_instructions = claudeInstructions;
 
   // Native settings are managed only when the project already has a Native block. This lets
   // update add new Native defaults without activating Native in Classic-only installations.

@@ -85,12 +85,16 @@ export interface WorkflowClassicProjectConfig {
   check_timeout_ms?: number;
 }
 
+/** Project instruction file that carries Comet's managed blocks for Claude Code. */
+export type WorkflowClaudeInstructions = 'claude_md' | 'agents_md';
+
 export interface WorkflowProjectConfig {
   task_context?: { timeout_ms: number };
   schema: 'comet.project.v1';
   default_workflow: CometProjectWorkflow;
   workflows?: CometProjectWorkflow[];
   ambient_resume: boolean;
+  claude_instructions?: WorkflowClaudeInstructions;
   change_walkthrough?: boolean;
   hook?: WorkflowHookProjectConfig;
   memory?: WorkflowMemoryProjectConfig;
@@ -101,7 +105,7 @@ export interface WorkflowProjectConfig {
 
 export interface WorkflowGlobalConfig extends Omit<
   WorkflowProjectConfig,
-  'schema' | 'change_walkthrough'
+  'schema' | 'change_walkthrough' | 'claude_instructions'
 > {
   schema: 'comet.global.v1';
 }
@@ -118,6 +122,7 @@ export interface ParsedWorkflowProjectConfigDocument {
   value: Record<string, unknown>;
   config: WorkflowProjectConfig | null;
   ambient_resume: boolean;
+  claude_instructions?: WorkflowClaudeInstructions;
   change_walkthrough: boolean;
   memory?: WorkflowMemoryProjectConfig;
   knowledge?: WorkflowKnowledgeProjectConfig;
