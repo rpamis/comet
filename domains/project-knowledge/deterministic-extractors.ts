@@ -18,9 +18,7 @@ import type {
 } from './records.js';
 
 const MAX_READ_BYTES = 64 * 1024;
-const MAX_EXTRACTION_MS = 1_500;
-const MAX_MODULES = 64;
-const MAX_SOURCE_FILES = 512;
+const SOURCE_READ_BATCH_SIZE = 32;
 const CODE_EXTENSIONS = new Set([
   '.ts',
   '.tsx',
@@ -63,12 +61,6 @@ const SKIPPED_PROJECT_FILE_EXTENSIONS = new Set([
   '.gz',
 ]);
 
-class ExtractionDeadlineExceeded extends Error {}
-
-function checkDeadline(deadline: number): void {
-  if (Date.now() > deadline) throw new ExtractionDeadlineExceeded();
-}
-
 export interface DeterministicProjectRecordExtractionOptions {
   readonly projectRoot: string;
   readonly changedPaths?: readonly string[];
@@ -99,10 +91,10 @@ interface ProjectModule {
   readonly id: string;
 }
 
-interface ParsedImport {
-  readonly importer: string;
-  readonly specifier: string;
-  readonly targetModule?: ProjectModule;
+interface ModuleEvidence {
+  readonly entrypoints: string[];
+  readonly outgoing: { importer: string; targetModule: ProjectModule }[];
+  readonly inbound: { importer: string; caller: string }[];
 }
 
 function source(sourcePath: string, anchor?: string): ProjectKnowledgeRecordSource {
@@ -135,19 +127,12 @@ function recordBase(
 
 async function realProjectFiles(
   root: string,
-  max = 200,
-  deadline = Number.POSITIVE_INFINITY,
+  max: number,
   includeFile: (file: string) => boolean = () => true,
-  allowPartialOnDeadline = false,
 ): Promise<string[]> {
   const result: string[] = [];
-  const deadlineReached = (): boolean => {
-    if (Date.now() <= deadline) return false;
-    if (allowPartialOnDeadline) return true;
-    throw new ExtractionDeadlineExceeded();
-  };
   const visit = async (directory: string): Promise<void> => {
-    if (deadlineReached() || result.length >= max) return;
+    if (result.length >= max) return;
     let entries;
     try {
       entries = await fs.readdir(directory, { withFileTypes: true });
@@ -155,13 +140,8 @@ async function realProjectFiles(
       return;
     }
     for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
-      if (deadlineReached()) return;
-      if (
-        result.length >= max ||
-        entry.name.startsWith('.') ||
-        SKIPPED_PROJECT_DIRECTORIES.has(entry.name)
-      )
-        continue;
+      if (result.length >= max) return;
+      if (entry.name.startsWith('.') || SKIPPED_PROJECT_DIRECTORIES.has(entry.name)) continue;
       const target = path.join(directory, entry.name);
       if (entry.isSymbolicLink()) continue;
       if (entry.isDirectory()) await visit(target);
@@ -184,10 +164,8 @@ function relative(root: string, file: string): string {
 async function firstExistingSource(
   root: string,
   candidates: readonly string[],
-  deadline = Number.POSITIVE_INFINITY,
 ): Promise<string | null> {
   for (const candidate of candidates) {
-    checkDeadline(deadline);
     try {
       const stat = await fs.lstat(path.join(root, ...candidate.split('/')));
       if (stat.isFile() && !stat.isSymbolicLink()) return candidate;
@@ -198,13 +176,8 @@ async function firstExistingSource(
   return null;
 }
 
-async function readText(
-  root: string,
-  relativePath: string,
-  deadline = Number.POSITIVE_INFINITY,
-): Promise<string | null> {
+async function readText(root: string, relativePath: string): Promise<string | null> {
   try {
-    checkDeadline(deadline);
     return (
       await readProtectedProjectFile(root, relativePath, MAX_READ_BYTES, { label: relativePath })
     ).bytes.toString('utf8');
@@ -213,8 +186,7 @@ async function readText(
   }
 }
 
-async function topLevelProjectDirectories(root: string, deadline: number): Promise<string[]> {
-  checkDeadline(deadline);
+async function topLevelProjectDirectories(root: string): Promise<string[]> {
   let entries;
   try {
     entries = await fs.readdir(root, { withFileTypes: true });
@@ -230,13 +202,11 @@ async function topLevelProjectDirectories(root: string, deadline: number): Promi
         !SKIPPED_PROJECT_DIRECTORIES.has(entry.name),
     )
     .map((entry) => entry.name)
-    .sort((left, right) => left.localeCompare(right))
-    .slice(0, 30);
+    .sort((left, right) => left.localeCompare(right));
 }
 
 async function projectMapRecord(
   root: string,
-  deadline: number,
   language: MemoryLanguage,
 ): Promise<ProjectKnowledgeRecordDraft | null> {
   const files = (await fs.readdir(root, { withFileTypes: true }))
@@ -259,11 +229,12 @@ async function projectMapRecord(
         !scripts.includes(name),
     )
     .slice(0, 12);
-  const config = await firstExistingSource(root, ['.comet/config.yaml'], deadline);
-  const directories = await topLevelProjectDirectories(root, deadline);
+  const config = await firstExistingSource(root, ['.comet/config.yaml']);
+  // Keep the overview within the record schema. Module discovery uses every directory.
+  const directories = (await topLevelProjectDirectories(root)).slice(0, 30);
   const representatives = await Promise.all(
     directories.map(async (directory) => {
-      const files = await realProjectFiles(path.join(root, directory), 1, deadline);
+      const files = await realProjectFiles(path.join(root, directory), 1);
       return files[0] ? relative(root, files[0]) : null;
     }),
   );
@@ -323,12 +294,9 @@ function moduleRecordId(modulePath: string, duplicateSlugs: ReadonlySet<string>)
 async function discoverProjectModules(
   root: string,
   directories: readonly string[],
-  deadline: number,
-  reportDiagnostic?: ProjectKnowledgeDiagnosticReporter,
 ): Promise<ProjectModule[]> {
   const paths: string[] = [];
   for (const moduleRoot of directories) {
-    checkDeadline(deadline);
     const absoluteRoot = path.join(root, moduleRoot);
     let entries;
     try {
@@ -354,16 +322,14 @@ async function discoverProjectModules(
     else paths.push(...children);
   }
   const unique = [...new Set(paths)].sort((left, right) => left.localeCompare(right));
-  if (unique.length > MAX_MODULES) {
-    reportDiagnostic?.({
-      code: 'project-model-module-limit',
-      message: `项目模型只分析前 ${MAX_MODULES} 个模块；其余模块当前未生成知识记录。`,
-    });
+  const slugs = new Set<string>();
+  const duplicateSlugs = new Set<string>();
+  for (const modulePath of unique) {
+    const slug = normalizedModuleSlug(modulePath);
+    if (slugs.has(slug)) duplicateSlugs.add(slug);
+    slugs.add(slug);
   }
-  const bounded = unique.slice(0, MAX_MODULES);
-  const slugs = bounded.map(normalizedModuleSlug);
-  const duplicateSlugs = new Set(slugs.filter((slug, index) => slugs.indexOf(slug) !== index));
-  return bounded.map((modulePath) => ({
+  return unique.map((modulePath) => ({
     modulePath,
     absolutePath: path.join(root, ...modulePath.split('/')),
     id: moduleRecordId(modulePath, duplicateSlugs),
@@ -373,23 +339,9 @@ async function discoverProjectModules(
 export async function discoverExpectedProjectModelRecordIds(
   options: Pick<DeterministicProjectRecordExtractionOptions, 'projectRoot' | 'reportDiagnostic'>,
 ): Promise<readonly string[]> {
-  const deadline = Date.now() + MAX_EXTRACTION_MS;
-  try {
-    const modules = await discoverProjectModules(
-      path.resolve(options.projectRoot),
-      await topLevelProjectDirectories(options.projectRoot, deadline),
-      deadline,
-      options.reportDiagnostic,
-    );
-    return ['generated-project-map', 'generated-build-test', ...modules.map((module) => module.id)];
-  } catch (error) {
-    if (!(error instanceof ExtractionDeadlineExceeded)) throw error;
-    options.reportDiagnostic?.({
-      code: 'project-model-timeout',
-      message: '项目模型发现超过 1.5 秒预算，当前仅补齐已确认的记录。',
-    });
-    return ['generated-project-map', 'generated-build-test'];
-  }
+  const root = path.resolve(options.projectRoot);
+  const modules = await discoverProjectModules(root, await topLevelProjectDirectories(root));
+  return ['generated-project-map', 'generated-build-test', ...modules.map((module) => module.id)];
 }
 
 function isEntrypoint(relativePath: string): boolean {
@@ -408,150 +360,93 @@ function extractImportSpecifiers(text: string): string[] {
 }
 
 function resolveImportedModule(
-  root: string,
-  importer: string,
+  file: string,
   specifier: string,
-  modules: readonly ProjectModule[],
+  modules: ReadonlyMap<string, ProjectModule>,
 ): ProjectModule | undefined {
   if (!specifier.startsWith('.')) return undefined;
-  const absolute = path.resolve(path.dirname(path.join(root, ...importer.split('/'))), specifier);
-  return modules.find(
-    (module) =>
-      absolute === module.absolutePath || absolute.startsWith(`${module.absolutePath}${path.sep}`),
-  );
+  let current = path.resolve(path.dirname(file), specifier);
+  while (true) {
+    const target = modules.get(current);
+    if (target) return target;
+    const parent = path.dirname(current);
+    if (parent === current) return undefined;
+    current = parent;
+  }
 }
 
 async function moduleRecords(
   root: string,
-  deadline: number,
   language: MemoryLanguage,
   preferredRecordIds: readonly string[] | undefined,
-  reportDiagnostic?: ProjectKnowledgeDiagnosticReporter,
   recordIds?: readonly string[],
 ): Promise<ProjectKnowledgeRecordDraft[]> {
-  const directories = await topLevelProjectDirectories(root, deadline);
+  const directories = await topLevelProjectDirectories(root);
   const testRoots = directories.filter((directory) =>
     /^(?:test|tests|__tests__)$/iu.test(directory),
   );
-  const modules = await discoverProjectModules(root, directories, deadline, reportDiagnostic);
+  const modules = await discoverProjectModules(root, directories);
   const preference = new Map((preferredRecordIds ?? []).map((id, index) => [id, index]));
   const scanOrder = [...modules].sort((left, right) => {
     const leftPreference = preference.get(left.id) ?? Number.POSITIVE_INFINITY;
     const rightPreference = preference.get(right.id) ?? Number.POSITIVE_INFINITY;
     return leftPreference - rightPreference || left.modulePath.localeCompare(right.modulePath);
   });
-  const discoveredCodeFiles: string[] = [];
-  const scannedModuleIds = new Set<string>();
-  let timedOut = false;
-  for (const module of scanOrder) {
-    if (recordIds !== undefined && !recordIds.includes(module.id)) continue;
-    if (discoveredCodeFiles.length > MAX_SOURCE_FILES) break;
-    if (Date.now() > deadline) {
-      timedOut = true;
-      break;
-    }
-    const files = await realProjectFiles(
-      module.absolutePath,
-      MAX_SOURCE_FILES + 1 - discoveredCodeFiles.length,
-      deadline,
-      (file) => CODE_EXTENSIONS.has(path.extname(file).toLocaleLowerCase()),
-      true,
-    );
-    scannedModuleIds.add(module.id);
-    discoveredCodeFiles.push(...files);
-    if (Date.now() > deadline) {
-      timedOut = true;
-      break;
-    }
+  const requested = recordIds && new Set(recordIds);
+  const byPath = new Map(modules.map((module) => [module.absolutePath, module]));
+  const evidence = new Map<string, ModuleEvidence>();
+  for (const module of modules) {
+    if (!requested || requested.has(module.id))
+      evidence.set(module.id, { entrypoints: [], outgoing: [], inbound: [] });
   }
-  const sourceLimitReached = discoveredCodeFiles.length > MAX_SOURCE_FILES;
-  if (sourceLimitReached) {
-    reportDiagnostic?.({
-      code: 'project-model-source-limit',
-      message: `项目模型只分析前 ${MAX_SOURCE_FILES} 个源码文件；其余源码当前未用于生成模块记录。`,
-    });
-  }
-  const codeFiles = discoveredCodeFiles
-    .slice(0, MAX_SOURCE_FILES)
-    .sort((left, right) => relative(root, left).localeCompare(relative(root, right)));
-  const imports: ParsedImport[] = [];
 
-  const sourceTexts = await Promise.all(
-    codeFiles.map(async (file) => {
-      if (Date.now() > deadline) return { file, text: null };
-      return { file, text: await readText(root, relative(root, file), deadline) };
-    }),
-  );
-  if (Date.now() > deadline) timedOut = true;
-  for (const { file, text } of sourceTexts) {
-    if (!TS_JS_EXTENSIONS.has(path.extname(file).toLocaleLowerCase())) continue;
-    const importer = relative(root, file);
-    if (text === null) continue;
-    for (const specifier of extractImportSpecifiers(text)) {
-      imports.push({
-        importer,
-        specifier,
-        targetModule: resolveImportedModule(root, importer, specifier, modules),
-      });
+  for (const module of scanOrder) {
+    const current = evidence.get(module.id);
+    if (!current) continue;
+    const files = await realProjectFiles(module.absolutePath, Number.POSITIVE_INFINITY, (file) =>
+      CODE_EXTENSIONS.has(path.extname(file).toLowerCase()),
+    );
+    const scripts: { file: string; importer: string }[] = [];
+    for (const file of files) {
+      const importer = relative(root, file);
+      if (isEntrypoint(importer)) current.entrypoints.push(importer);
+      if (TS_JS_EXTENSIONS.has(path.extname(file).toLowerCase())) scripts.push({ file, importer });
     }
-  }
-  if (timedOut) {
-    reportDiagnostic?.({
-      code: 'project-model-timeout',
-      message: '项目模型生成超过 1.5 秒预算，当前仅保留预算内已确认的记录。',
-    });
+    current.entrypoints.sort((a, b) => a.localeCompare(b)).splice(8);
+    scripts.sort((a, b) => a.importer.localeCompare(b.importer));
+    // Bound concurrent protected reads and release each batch of text before reading more.
+    for (let start = 0; start < scripts.length; start += SOURCE_READ_BATCH_SIZE) {
+      const batch = scripts.slice(start, start + SOURCE_READ_BATCH_SIZE);
+      const texts = await Promise.all(batch.map(({ importer }) => readText(root, importer)));
+      for (const [i, { file, importer }] of batch.entries()) {
+        const text = texts[i];
+        if (!text) continue;
+        for (const specifier of extractImportSpecifiers(text)) {
+          const targetModule = resolveImportedModule(file, specifier, byPath);
+          if (!targetModule || targetModule === module) continue;
+          current.outgoing.push({ importer, targetModule });
+          evidence.get(targetModule.id)?.inbound.push({ importer, caller: module.modulePath });
+        }
+      }
+    }
   }
 
   const records: ProjectKnowledgeRecordDraft[] = [];
-
   for (const module of modules) {
-    if (recordIds !== undefined && !recordIds.includes(module.id)) continue;
-    if (!scannedModuleIds.has(module.id)) continue;
-    if (
-      (timedOut || sourceLimitReached) &&
-      preferredRecordIds !== undefined &&
-      !preference.has(module.id)
-    )
-      continue;
-    const moduleFiles = codeFiles.filter(
-      (file) =>
-        file === module.absolutePath || file.startsWith(`${module.absolutePath}${path.sep}`),
-    );
-    const entrypoints = moduleFiles
-      .map((file) => relative(root, file))
-      .filter(isEntrypoint)
-      .sort((left, right) => left.localeCompare(right))
-      .slice(0, 8);
-    const outgoing = imports.filter(
-      (entry) =>
-        entry.importer.startsWith(`${module.modulePath}/`) &&
-        entry.targetModule !== undefined &&
-        entry.targetModule.modulePath !== module.modulePath,
-    );
+    const current = evidence.get(module.id);
+    if (!current) continue;
+    const { entrypoints, outgoing, inbound } = current;
     const dependencyModules = [
-      ...new Map(outgoing.map((entry) => [entry.targetModule!.id, entry.targetModule!])).values(),
+      ...new Map(outgoing.map((entry) => [entry.targetModule.id, entry.targetModule])).values(),
     ]
       .sort((left, right) => left.modulePath.localeCompare(right.modulePath))
       .slice(0, 8);
-    const inbound = imports.filter(
-      (entry) =>
-        entry.targetModule?.modulePath === module.modulePath &&
-        !entry.importer.startsWith(`${module.modulePath}/`),
-    );
-    const callerModules = [
-      ...new Set(
-        inbound.map(
-          (entry) =>
-            modules.find((candidate) => entry.importer.startsWith(`${candidate.modulePath}/`))
-              ?.modulePath ?? entry.importer,
-        ),
-      ),
-    ]
+    inbound.sort((a, b) => a.importer.localeCompare(b.importer));
+    const callerModules = [...new Set(inbound.map((entry) => entry.caller))]
       .sort((left, right) => left.localeCompare(right))
       .slice(0, 8);
     let testPath: string | undefined;
     for (const directory of testRoots) {
-      if (Date.now() > deadline) break;
       const candidate = directory + '/' + module.modulePath;
       const mirror = await inspectProtectedProjectPath(root, candidate, {
         label: candidate,
@@ -599,13 +494,7 @@ async function moduleRecords(
       });
     }
     if (testPath) {
-      const testFiles = await realProjectFiles(
-        path.join(root, ...testPath.split('/')),
-        4,
-        deadline,
-        () => true,
-        true,
-      );
+      const testFiles = await realProjectFiles(path.join(root, ...testPath.split('/')), 4);
       if (!testFiles.length) testPath = undefined;
       else
         conclusions.push({
@@ -618,7 +507,7 @@ async function moduleRecords(
     }
     if (!conclusions.length) continue;
     const relations: ProjectKnowledgeRecordRelation[] = dependencyModules.map((dependency) => {
-      const evidence = outgoing.find((entry) => entry.targetModule?.id === dependency.id)!;
+      const evidence = outgoing.find((entry) => entry.targetModule.id === dependency.id)!;
       return { type: 'depends-on', targetId: dependency.id, sources: [source(evidence.importer)] };
     });
     records.push(
@@ -669,11 +558,10 @@ async function packageManager(root: string, manifestText: string): Promise<strin
 
 async function buildTestRecord(
   root: string,
-  deadline: number,
   language: MemoryLanguage,
 ): Promise<ProjectKnowledgeRecordDraft | null> {
-  const manifestSource = await firstExistingSource(root, ['package.json'], deadline);
-  const manifestText = manifestSource ? await readText(root, manifestSource, deadline) : null;
+  const manifestSource = await firstExistingSource(root, ['package.json']);
+  const manifestText = manifestSource ? await readText(root, manifestSource) : null;
   const commands: string[] = [];
   if (manifestSource === 'package.json' && manifestText) {
     try {
@@ -729,37 +617,21 @@ async function extractDraftRecords(
   options: DeterministicProjectRecordExtractionOptions,
 ): Promise<readonly ProjectKnowledgeRecordDraft[]> {
   const root = path.resolve(options.projectRoot);
-  const deadline = Date.now() + MAX_EXTRACTION_MS;
   const language = options.language ?? 'zh-CN';
   const records: ProjectKnowledgeRecordDraft[] = [];
-  try {
-    const projectMap =
-      options.recordIds === undefined || options.recordIds.includes('generated-project-map')
-        ? await projectMapRecord(root, deadline, language)
-        : null;
-    if (projectMap) records.push(projectMap);
-    const buildTest =
-      options.recordIds === undefined || options.recordIds.includes('generated-build-test')
-        ? await buildTestRecord(root, deadline, language)
-        : null;
-    if (buildTest) records.push(buildTest);
-    records.push(
-      ...(await moduleRecords(
-        root,
-        deadline,
-        language,
-        options.preferredRecordIds,
-        options.reportDiagnostic,
-        options.recordIds,
-      )),
-    );
-  } catch (error) {
-    if (!(error instanceof ExtractionDeadlineExceeded)) throw error;
-    options.reportDiagnostic?.({
-      code: 'project-model-timeout',
-      message: '项目模型生成超过 1.5 秒预算，当前仅保留预算内已确认的记录。',
-    });
-  }
+  const projectMap =
+    options.recordIds === undefined || options.recordIds.includes('generated-project-map')
+      ? await projectMapRecord(root, language)
+      : null;
+  if (projectMap) records.push(projectMap);
+  const buildTest =
+    options.recordIds === undefined || options.recordIds.includes('generated-build-test')
+      ? await buildTestRecord(root, language)
+      : null;
+  if (buildTest) records.push(buildTest);
+  records.push(
+    ...(await moduleRecords(root, language, options.preferredRecordIds, options.recordIds)),
+  );
   return records;
 }
 

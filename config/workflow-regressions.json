@@ -2,6 +2,87 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "issue-665-source-scan",
+      "behavior": "重建扫描超过 512 个源码文件后仍保留后续模块的入口和依赖。",
+      "sources": ["https://github.com/rpamis/comet/issues/665"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在首个模块放 512 个普通 TS 文件，第二个模块放 main.ts，运行 knowledge rebuild 和 get。",
+      "expected": "重建包含后一个模块，能按 ID 读取入口，跨模块的调用和被调用记录完整。",
+      "forbidden": "只生成概览和构建记录、报告 project-model-source-limit 或缺少后置模块关系。",
+      "rootCause": "自动提取只读取前 512 个源码文件。",
+      "tests": [
+        {
+          "file": "test/app/project-knowledge-model-cli.test.ts",
+          "namePattern": "^rebuilds beyond 512 source files and keeps the late module queryable$",
+          "requiredNames": ["rebuilds beyond 512 source files and keeps the late module queryable"]
+        },
+        {
+          "file": "test/domains/project-knowledge/project-knowledge-learning.test.ts",
+          "namePattern": "^project knowledge learning keeps late modules and their dependencies with or without a preferred record$",
+          "requiredNames": [
+            "project knowledge learning keeps late modules and their dependencies with or without a preferred record"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "issue-665-slow-scan",
+      "behavior": "模块发现和提取在耗时超过 1.5 秒时仍生成有证据的记录。",
+      "sources": ["https://github.com/rpamis/comet/issues/665"],
+      "coverageLevel": "unit",
+      "reproduction": "在带 src/main.ts 的项目首次准备知识，每次读取时钟前进 1600 毫秒。",
+      "expected": "可读取已验证的 src 模块记录且无超时诊断。",
+      "forbidden": "报告 project-model-timeout 或跳过模块。",
+      "rootCause": "发现和提取阶段按固定截止时间提前返回。",
+      "tests": [
+        {
+          "file": "test/domains/project-knowledge/project-knowledge-learning.test.ts",
+          "namePattern": "^project knowledge learning finishes module discovery and extraction across slow filesystem operations$",
+          "requiredNames": [
+            "project knowledge learning finishes module discovery and extraction across slow filesystem operations"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "issue-665-module-discovery",
+      "behavior": "首次查询包含第 65 个模块和第 30 个顶层目录之后的模块。",
+      "sources": ["https://github.com/rpamis/comet/issues/665"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在 domains 下放 65 个含 main.ts 的模块，再增加 30 个目录和 z-last/index.ts，首次执行 knowledge list。",
+      "expected": "列表包含全部 66 条模块记录和两条基础记录。",
+      "forbidden": "缺少后续模块或报告 project-model-module-limit。",
+      "rootCause": "概览的目录采样被用于模块发现，模块列表和准备写入又分别截断至 64 和 66 条。",
+      "tests": [
+        {
+          "file": "test/app/project-knowledge-model-cli.test.ts",
+          "namePattern": "^prepares modules beyond the old directory and record limits on first lookup$",
+          "requiredNames": [
+            "prepares modules beyond the old directory and record limits on first lookup"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "issue-665-learning",
+      "behavior": "首次建模和验证事件学习保留所有模块及后续验证策略。",
+      "sources": ["https://github.com/rpamis/comet/issues/665"],
+      "coverageLevel": "unit",
+      "reproduction": "为 66 个模块和 package.json 初始化项目知识，再提供成功的验证事件。",
+      "expected": "全部模块写入并出现在事件提取结果中，保留验证策略。",
+      "forbidden": "第 65 个及之后的模块或验证策略被截断。",
+      "rootCause": "学习服务按 64 个模块推算候选上限，分别只取 66 和 67 条。",
+      "tests": [
+        {
+          "file": "test/domains/project-knowledge/project-knowledge-learning.test.ts",
+          "namePattern": "^project knowledge learning keeps all module records and the verification policy during learning$",
+          "requiredNames": [
+            "project knowledge learning keeps all module records and the verification policy during learning"
+          ]
+        }
+      ]
+    },
+    {
       "id": "doctor-sdk-router-runtime",
       "behavior": "Doctor 识别 SDK 分发后的受管 Router 和 Guard 脚本。",
       "sources": ["https://github.com/rpamis/comet/issues/658"],
