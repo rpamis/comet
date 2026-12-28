@@ -793,6 +793,49 @@ describe('comet init E2E', () => {
     ).toBe(true);
   });
 
+  it('asks Claude Code projects where to keep resume instructions', async () => {
+    mockExternalSuccess();
+    await fs.writeFile(path.join(tmpDir, 'AGENTS.md'), '# Team rules\n', 'utf8');
+    const { select, checkbox } = await import('@inquirer/prompts');
+    vi.mocked(select).mockResolvedValueOnce('on').mockResolvedValueOnce('agents_md');
+    vi.mocked(checkbox).mockResolvedValue([]);
+    const { initCommand } = await import('../../app/commands/init.js');
+    await captureTextOutput(() =>
+      initCommand(tmpDir, {
+        scope: 'project',
+        workflow: 'native',
+        language: 'en',
+        platform: 'claude',
+        codegraph: 'skip',
+      }),
+    );
+    expect(select).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: 'Where should Claude Code read the resume instructions?',
+        choices: [
+          {
+            name: 'AGENTS.md and CLAUDE.md — works with every Claude Code version; creates CLAUDE.md if missing',
+            value: 'claude_md',
+          },
+          {
+            name: 'AGENTS.md only — needs Claude Code v2.1.277+; never creates CLAUDE.md',
+            value: 'agents_md',
+          },
+        ],
+        default: 'claude_md',
+      }),
+    );
+    await expect(fs.access(path.join(tmpDir, 'CLAUDE.md'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+    expect(await fs.readFile(path.join(tmpDir, 'AGENTS.md'), 'utf8')).toContain(
+      '<comet-ambient-resume>',
+    );
+    expect(
+      parse(await fs.readFile(path.join(tmpDir, '.comet/config.yaml'), 'utf8')).claude_instructions,
+    ).toBe('agents_md');
+  });
+
   it('leaves Classic project instructions absent when Ambient Resume is off', async () => {
     mockExternalSuccess();
     const { initCommand } = await import('../../app/commands/init.js');

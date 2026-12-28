@@ -54,6 +54,7 @@ function toProjectConfig(config: WorkflowGlobalConfig): WorkflowProjectConfig {
 function toGlobalConfig(config: WorkflowProjectConfig): WorkflowGlobalConfig {
   const globalFields = { ...config };
   delete globalFields.change_walkthrough;
+  delete globalFields.claude_instructions;
   if (config.native?.pending_root_move) {
     throw new Error('Global Comet config cannot contain native.pending_root_move');
   }
@@ -174,6 +175,7 @@ export async function writeWorkflowGlobalConfig(
   );
   merged.schema = 'comet.global.v1';
   delete merged.change_walkthrough;
+  delete merged.claude_instructions;
   const language: ProjectConfigLanguage =
     config.native?.language === 'zh-CN' || config.classic?.language === 'zh-CN' ? 'zh-CN' : 'en';
   const output = renderStructuredProjectConfig(merged, language);
