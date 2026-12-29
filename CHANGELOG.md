@@ -2,6 +2,12 @@
 
 All notable changes to @rpamis/comet will be documented in this file.
 
+## What's Changed [0.6.2] - 2026-12-29
+
+### Fixed
+
+- **Native archive verification report**: Refresh the unchanged generated approval report after Archive so it shows the completed result without a stale user-confirmation blocker. Preserve the original approval text and leave manually edited reports intact ([#668](https://github.com/rpamis/comet/issues/668)).
+
 ## What's Changed [0.6.1] - 2026-12-28
 
 ### Added

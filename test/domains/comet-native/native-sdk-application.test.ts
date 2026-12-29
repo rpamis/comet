@@ -2935,6 +2935,13 @@ children:
       });
       const cleanupAction = run.actions.at(-1)!;
       const applied = run.outputs['archive.execute'].value as { archiveRef: string };
+      const archivedReport = await fs.readFile(
+        path.join(paths.archiveDir, applied.archiveRef, 'verification.md'),
+        'utf8',
+      );
+      expect(archivedReport).toContain('**Archived**');
+      expect(archivedReport).not.toContain('await-user');
+      expect(archivedReport).toContain('Final parent candidate passed independent verification.');
       const pendingCleanupState = inspectMergedArchive
         ? await fs.readFile(
             path.join(paths.archiveDir, applied.archiveRef, 'comet-state.yaml'),
@@ -3836,7 +3843,23 @@ children:
         path.join(paths.archiveDir, archiveRef, 'verification.md'),
         'utf8',
       );
-      expect(finalReport).toBe(approvedReport);
+      expect(finalReport).toContain('**Archived**');
+      expect(finalReport).not.toContain('await-user');
+      expect(finalReport).not.toContain('your confirmation is required');
+      expect(finalReport).toContain(
+        `generated_from_state_version: ${(run.state as NativePortableState).state_version}`,
+      );
+      const preserved = path.join(
+        resolveWorkspaceRuntimeRootSync(root),
+        'native/preserved-verification',
+        encodeURIComponent(run.runId),
+      );
+      const originals = await Promise.all(
+        (await fs.readdir(preserved)).map((name) =>
+          fs.readFile(path.join(preserved, name), 'utf8'),
+        ),
+      );
+      expect(originals).toContain(approvedReport);
       const finalReceipt = await inspectNativeSdkArchiveFinalization({
         paths,
         state: run.state as NativePortableState,

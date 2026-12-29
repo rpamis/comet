@@ -2,7 +2,7 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { inspectNativeSdkQuiescence } from './native-sdk-cancellation.js';
 import {
-  writeNativeSdkVerificationReport,
+  alignNativeSdkArchivedVerificationReport,
   nativeSdkPreservedReportsRef,
 } from './native-sdk-report.js';
 import {
@@ -423,10 +423,10 @@ function derivedArchiveReport(
     optionalView: true,
     preservedReportsRef: nativeSdkPreservedReportsRef(run.runId),
     write: (file: string) =>
-      writeNativeSdkVerificationReport({
+      alignNativeSdkArchivedVerificationReport({
         state: bound.state,
         paths: bound.paths,
-        runId: run.runId,
+        run,
         file,
       }),
   };

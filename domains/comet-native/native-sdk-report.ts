@@ -13,7 +13,10 @@ import { nativeProjectPaths } from './native-paths.js';
 import { parseNativePortableState } from './native-portable-state.js';
 import type { NativePortableState } from './native-portable-types.js';
 import type { NativeProjectPaths } from './native-types.js';
-import { renderNativeVerificationReport } from './native-verification-report-v2.js';
+import {
+  nativeVerificationReportStateVersion,
+  renderNativeVerificationReport,
+} from './native-verification-report-v2.js';
 export function nativeSdkPreservedReportsRef(runId: string): string {
   return 'native/preserved-verification/' + encodeURIComponent(runId);
 }
@@ -44,6 +47,7 @@ export async function writeNativeSdkVerificationReport(options: {
   runId: string;
   file: string;
   previousReportSha256?: unknown;
+  replaceExisting?: (original: Buffer) => boolean;
 }) {
   const { state, paths, file } = options;
   const ref = path.relative(paths.projectRoot, file).replaceAll('\\', '/');
@@ -53,6 +57,7 @@ export async function writeNativeSdkVerificationReport(options: {
     if (error.code === 'ENOENT') return null;
     throw error;
   });
+  if (original && options.replaceExisting && !options.replaceExisting(original.bytes)) return {};
   const rendered = renderNativeVerificationReport(state);
   if (original?.bytes.equals(Buffer.from(rendered))) return {};
   let preservedReportRef: string | undefined;
@@ -71,6 +76,77 @@ export async function writeNativeSdkVerificationReport(options: {
   }
   await atomicWriteText(file, rendered, { containedRoot: paths.projectRoot });
   return preservedReportRef ? { preservedReportRef } : {};
+}
+/** Align only the unchanged approval view; an edited report remains the user's document. */
+export async function alignNativeSdkArchivedVerificationReport(options: {
+  state: NativePortableState;
+  paths: NativeProjectPaths;
+  run: Readonly<WorkflowRun>;
+  file: string;
+}) {
+  const { state, paths, run, file } = options;
+  const confirmed = [...run.waits]
+    .reverse()
+    .find(
+      (wait) =>
+        wait.stepId === 'verify.confirm' &&
+        wait.status === 'resolved' &&
+        wait.decision?.choice === 'approved',
+    );
+  const approved = (
+    confirmed?.proposal as
+      | {
+          activation?: { report?: ReturnType<typeof nativeSdkVerificationReportMetadata> };
+        }
+      | undefined
+  )?.activation?.report;
+  return writeNativeSdkVerificationReport({
+    state,
+    paths,
+    runId: run.runId,
+    file,
+    replaceExisting: (original) => {
+      if (
+        !approved ||
+        approved.candidateId !== state.builder_handoff?.candidate_id ||
+        approved.iteration !== state.loop.iteration ||
+        approved.attempt !== state.loop.attempt ||
+        nativeVerificationReportStateVersion(original.toString('utf8')) !== approved.stateVersion
+      )
+        return false;
+      // The completed state retains the accepted evidence. Reconstruct only the earlier
+      // reading projection, and compare every byte instead of trusting the version header.
+      return [
+        'Verification passed; user acceptance is required before Archive.',
+        'The generic Skill bridge cannot prove an independent Verifier execution; user confirmation is required before Archive.',
+      ].some((reason) =>
+        original.equals(
+          Buffer.from(
+            renderNativeVerificationReport({
+              ...state,
+              phase: 'verify',
+              status: 'await-user',
+              archived: false,
+              state_version: approved.stateVersion,
+              blockers: [
+                {
+                  owner: 'user',
+                  reason: { text: reason, truncated: false },
+                  acceptance_ids: [],
+                  resolution_action: 'await-user',
+                },
+              ],
+              loop: {
+                ...state.loop,
+                stage: 'await-user',
+                next_action: 'confirm-skill-coordinated-pass',
+              },
+            }),
+          ),
+        ),
+      );
+    },
+  });
 }
 export async function refreshNativeSdkVerificationReport(
   projectRoot: string,

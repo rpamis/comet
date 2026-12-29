@@ -2,6 +2,29 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "issue-668-native-archive-verification-view",
+      "behavior": "已完成 Native Archive 的未人工编辑验证报告显示已归档，不再要求已解决的用户确认；保存原确认报告和审批收据，保留人工编辑或缺失报告的既有行为。",
+      "sources": ["https://github.com/rpamis/comet/issues/668"],
+      "coverageLevel": "runtime",
+      "reproduction": "在 SDK Run 中独立验收通过，确认前保留生成的 verification.md，批准后执行 Archive finalize；旧代码移动旧报告而不更新。",
+      "expected": "归档报告反映最终 state_version 和 Archived，无 await-user；原报告文本保存在原有备份目录，审批提案与收据不变；含人工编辑的报告原样保留。",
+      "forbidden": "归档已完成仍将已解决确认列为当前阻塞、覆盖人工报告、改写原审批或重复 Archive。",
+      "rootCause": "finalizeNativeSdkArchive 只写缺失报告，已有机器生成报告未经对齐就移动。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-sdk-application.test.ts",
+          "namePattern": "requires user confirmation before Archiving an independently verified Skill-coordinated pass \\(|archives the accepted structured result with a (?:edited|missing) report view|handles parent repair, delivery, and cleanup after Supervisor DAG restart \\(normal\\)",
+          "requiredNames": [
+            "Native SDK Workflow Application requires user confirmation before Archiving an independently verified Skill-coordinated pass (memory)",
+            "Native SDK Workflow Application requires user confirmation before Archiving an independently verified Skill-coordinated pass (sdk)",
+            "Native SDK v2 Archive simplification archives the accepted structured result with a edited report view",
+            "Native SDK v2 Archive simplification archives the accepted structured result with a missing report view",
+            "Native SDK Workflow Application handles parent repair, delivery, and cleanup after Supervisor DAG restart (normal)"
+          ]
+        }
+      ]
+    },
+    {
       "id": "classic-archive-excluded-paths",
       "behavior": "归档提案展示自动选择的实现路径和排除的已有改动。",
       "sources": ["https://github.com/rpamis/comet/issues/667"],

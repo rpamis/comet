@@ -757,7 +757,7 @@ export async function finalizeNativeSdkArchive(options: {
         if (!(await exists(activeDir)) || (await exists(target)))
           throw new Error('Native Archive layout contradicts its transaction');
         const report = path.join(activeDir, 'verification.md');
-        if (!(await exists(report))) {
+        if (options.derivedReport || !(await exists(report))) {
           try {
             if (options.derivedReport) await options.derivedReport.write(report);
             else await writeNativeVerificationReport({ file: report, state });
