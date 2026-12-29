@@ -21,6 +21,16 @@
             "Native SDK v2 Archive simplification archives the accepted structured result with a missing report view",
             "Native SDK Workflow Application handles parent repair, delivery, and cleanup after Supervisor DAG restart (normal)"
           ]
+        },
+        {
+          "file": "test/domains/comet-native/native-sdk-application.test.ts",
+          "namePattern": "refreshes the Chinese Supervisor report on automatic Archive after resuming verify\\.confirm|completes v3 Archive with a (?:generated|edited|missing) report when view rendering fails and preserves its receipt",
+          "requiredNames": [
+            "refreshes the Chinese Supervisor report on automatic Archive after resuming verify.confirm",
+            "completes v3 Archive with a generated report when view rendering fails and preserves its receipt",
+            "completes v3 Archive with a edited report when view rendering fails and preserves its receipt",
+            "completes v3 Archive with a missing report when view rendering fails and preserves its receipt"
+          ]
         }
       ]
     },
