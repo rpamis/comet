@@ -101,7 +101,10 @@ function acpTransport(
   launch: AcpLaunch,
   capabilities: AgentConnectionCapabilities,
 ): AgentTransport {
-  const active = new Map<string, { rpc: AgentRpc; session: Promise<string | undefined> }>();
+  const active = new Map<
+    string,
+    { rpc: AgentRpc; session: Promise<string | undefined>; stopping: boolean }
+  >();
   return withPromptCancellation({
     executionScopes: launch.platform ? ['platform'] : ['read-only'],
     async listModels(cwd) {
@@ -121,6 +124,7 @@ function acpTransport(
         await rpc.dispose();
       }
     },
+    supportsImages: capabilities.images === 'supported',
     supportsFollowUp: capabilities.multiTurn === 'supported',
     async send(context, text, emit, submit) {
       const {
@@ -128,7 +132,8 @@ function acpTransport(
         signal,
         platformSessionId,
       } = context;
-      if (executionScope !== (launch.platform ? 'platform' : 'read-only'))
+      const full = launch.platform && executionScope === 'full-access';
+      if (!full && executionScope !== (launch.platform ? 'platform' : 'read-only'))
         throw new Error('ACP execution scope does not match this connection.');
       const rpc = new AgentRpc(executable, await launch.args(cwd), {
         cwd,
@@ -137,12 +142,15 @@ function acpTransport(
         standard: true,
       });
       const prompting = deferred<string | undefined>();
-      active.set(context.turnId, { rpc, session: prompting.promise });
+      const current = { rpc, session: prompting.promise, stopping: false };
+      active.set(context.turnId, current);
       try {
         rpc.onMessage = ({ id }) => {
           if (id !== undefined) void rpc.refuse(id).catch(rpc.close);
         };
         const supported = await initialize(rpc);
+        if (context.images?.length && record(supported.promptCapabilities).image !== true)
+          throw new Error('ACP does not accept images.');
         const params = { cwd, mcpServers: [] };
         let sessionId: string;
         let opened: Record<string, unknown>;
@@ -169,10 +177,20 @@ function acpTransport(
         rpc.onMessage = (message) => {
           const params = record(message.params);
           if (message.id !== undefined) {
-            const reply =
-              message.method === 'session/request_permission' && params.sessionId === sessionId
-                ? rpc.respond(message.id, { outcome: { outcome: 'cancelled' } })
-                : rpc.refuse(message.id);
+            const permission =
+              message.method === 'session/request_permission' && params.sessionId === sessionId;
+            // Only approve a single operation, never persist a platform-wide rule.
+            const optionId =
+              permission && full && !current.stopping && !signal.aborted
+                ? asString(
+                    fields(params.options).find((option) => option.kind === 'allow_once')?.optionId,
+                  )
+                : undefined;
+            const reply = permission
+              ? rpc.respond(message.id, {
+                  outcome: optionId ? { outcome: 'selected', optionId } : { outcome: 'cancelled' },
+                })
+              : rpc.refuse(message.id);
             void reply.catch(rpc.close);
             return;
           }
@@ -202,7 +220,14 @@ function acpTransport(
           'session/prompt',
           {
             sessionId,
-            prompt: [{ type: 'text', text }],
+            prompt: [
+              { type: 'text', text },
+              ...(context.images ?? []).map((url) => ({
+                type: 'image',
+                mimeType: url.slice(5, url.indexOf(';')),
+                data: url.slice(url.indexOf(',') + 1),
+              })),
+            ],
           },
           null,
         );
@@ -230,6 +255,7 @@ function acpTransport(
     },
     async stop(context) {
       const current = active.get(context.turnId);
+      if (current) current.stopping = true;
       const sessionId = await current?.session;
       if (!current || !sessionId) throw new Error('ACP no longer owns the original prompt.');
       await current.rpc.notify('session/cancel', { sessionId });
@@ -287,6 +313,8 @@ export function probeAcp(
           model: { source: 'cli-default' },
           capabilities: {
             streaming: 'supported',
+            images:
+              record(supported?.promptCapabilities).image === true ? 'supported' : 'unsupported',
             multiTurn: supported && canResume(supported) ? 'supported' : 'unsupported',
             tools: 'supported',
             questions: 'unsupported',

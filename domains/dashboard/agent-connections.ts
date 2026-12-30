@@ -16,6 +16,7 @@ export interface DashboardAgentConnection extends AgentConnection {
   readonly label: string;
   readonly executionScopes: readonly AgentExecutionScope[];
   readonly supportsFollowUp?: boolean;
+  readonly supportsImages?: boolean;
   readonly supportsStop?: boolean;
   readonly supportsReconcile?: boolean;
 }
@@ -31,6 +32,7 @@ function readyConnection(details: AgentConnectionDetails): DashboardAgentConnect
     ...details.connection,
     label: details.name,
     executionScopes: details.executionScopes,
+    supportsImages: details.capabilities.images === 'supported',
     supportsFollowUp: details.capabilities.multiTurn === 'supported',
     supportsStop: details.capabilities.stop === 'supported',
     supportsReconcile: details.capabilities.recover === 'supported',
@@ -39,7 +41,10 @@ function readyConnection(details: AgentConnectionDetails): DashboardAgentConnect
 
 export function createDashboardAgentConnections(
   source?: DashboardAgentConnectionSource,
-  local: LocalAgentConnections = createLocalAgentConnections({ allowPlatformPermissions: true }),
+  local: LocalAgentConnections = createLocalAgentConnections({
+    allowPlatformPermissions: true,
+    allowFullAccess: true,
+  }),
 ) {
   const inspected = new Map<string, Map<string, DashboardAgentConnection>>();
   async function inspect(platformId: string, directory: string) {
@@ -97,6 +102,7 @@ export function createDashboardAgentConnections(
           label,
           executionScopes,
           supportsFollowUp,
+          supportsImages,
           supportsStop,
           supportsReconcile,
         }) => ({
@@ -106,6 +112,7 @@ export function createDashboardAgentConnections(
           label,
           executionScopes,
           supportsFollowUp,
+          supportsImages,
           supportsStop,
           supportsReconcile,
         }),

@@ -13,7 +13,7 @@ afterEach(async () => {
   await Promise.all(temporary.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
-async function peer(platformId: string, script: string) {
+async function peer(platformId: string, script: string, allowFullAccess = false) {
   const cwd = await mkdtemp(path.join(os.tmpdir(), 'comet-cli-peer-'));
   temporary.push(cwd);
   const executable = path.join(cwd, 'peer.cjs');
@@ -33,6 +33,7 @@ async function peer(platformId: string, script: string) {
   );
   const local = createLocalAgentConnections({
     allowPlatformPermissions: true,
+    allowFullAccess,
     executables: { [platformId]: { command: process.execPath, args: [executable] } },
   });
   const details = await local.inspect(platformId, { cwd });
@@ -191,6 +192,47 @@ it('resumes an ACP chat with the selected model, declines unapproved calls and i
   );
   expect(events.filter((e) => e.type === 'message')).toMatchObject([{ text: 'only live' }]);
   expect(events.at(-1)).toEqual({ type: 'terminal', status: 'completed' });
+});
+
+it('limits explicit ACP full access to allow_once for this session and prompt', async () => {
+  const { details, context, transport } = await peer(
+    'gemini',
+    `
+   const ok=result=>send({jsonrpc:'2.0',id,result});
+   if(method==='initialize')ok({protocolVersion:1,agentCapabilities:{promptCapabilities:{image:true}}});
+   if(method==='session/new')ok({sessionId:'mine'});
+   if(method==='session/prompt'){
+     globalThis.prompt=id;
+     if(params.prompt[1]?.mimeType!=='image/png'||params.prompt[1].data!=='AAAA') process.exit(8);
+     const once={kind:'allow_once',optionId:'one'};
+     const always={kind:'allow_always',optionId:'forever'};
+     for(const [id,sessionId,options] of [[500,'mine',[always,once]],[501,'mine',[always]],[502,'other',[once]]])
+       send({id,method:'session/request_permission',params:{sessionId,options}});
+   }
+   if(id===500||id===501||id===502){
+     send({method:'session/update',params:{sessionId:'mine',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:frame.result?.outcome?.optionId||frame.result?.outcome?.outcome||'refused'}}}});
+     if(id===502)send({id:globalThis.prompt,result:{stopReason:'end_turn'}});
+   }
+  `,
+    true,
+  );
+  expect(details.executionScopes).toEqual(['platform', 'full-access']);
+  for (const scope of ['platform', 'full-access'] as const) {
+    const results: string[] = [];
+    expect(transport!.supportsImages).toBe(true);
+    await transport!.send(
+      {
+        ...context,
+        images: ['data:image/png;base64,AAAA'],
+        binding: { ...context.binding, executionScope: scope },
+      },
+      'test',
+      (event) => {
+        if (event.type === 'message') results.push(event.text);
+      },
+    );
+    expect(results).toEqual([scope === 'platform' ? 'cancelled' : 'one', 'cancelled', 'refused']);
+  }
 });
 
 it('uses Claude streaming control messages, read-only tools and original session without duplicate text', async () => {

@@ -4,6 +4,15 @@ All notable changes to @rpamis/comet will be documented in this file.
 
 ## What's Changed [0.6.2] - 2026-12-29
 
+### Added
+
+- **Dashboard Agent chat**: Keep drafts in the current tab, search and pin chats, rename sessions, attach text files and supported images, copy highlighted code and open web links. Edit, resend or regenerate as a new turn, queue follow-ups or steer a running Codex turn.
+- **Agent permissions**: Explicitly confirm full access for a conversation to request an unrestricted Codex sandbox or automatically approve one-time ACP tool requests within the backend's limits.
+
+### Changed
+
+- **Dashboard**: Frosted panels, soft shadows and interactive highlights are now on by default in the browser, desktop app and plugins. You can turn off the glass effect in Appearance. The sidebar highlight follows navigation, workflow details fade in on selection, and counts animate from their previous values on refresh. Move across latency charts to inspect the nearest sample.
+
 ### Fixed
 
 - **Native archive verification report**: Archived reports now show the confirmed result without asking for approval again. Comet saves the original generated report, leaves manual edits intact and warns when the report still shows an earlier state ([#668](https://github.com/rpamis/comet/issues/668)).

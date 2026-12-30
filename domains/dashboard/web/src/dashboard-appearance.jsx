@@ -6,9 +6,10 @@ import React, {
   useLayoutEffect,
   useState,
 } from 'react';
-import { Button, Radio, Select, Slider } from 'antd';
+import { Button, Radio, Select, Slider, Switch } from 'antd';
 import { MoonOutlined, SunOutlined } from '@ant-design/icons';
 import './dashboard-appearance.css';
+import { useDashboardGlass } from './use-dashboard-glass.js';
 import { dashboardLanguageOptions, setDashboardLanguage, t } from './dashboard-i18n.js';
 import { useDashboardLanguage } from './dashboard-language.jsx';
 import {
@@ -20,7 +21,8 @@ import {
 
 export const DashboardAppearanceContext = createContext(null);
 
-export function useDashboardFontScale({ embedded = false, themeRoot = null } = {}) {
+export function useDashboardAppearance({ embedded = false, themeRoot = null, initialGlass } = {}) {
+  const { glass, updateGlass } = useDashboardGlass({ embedded, initialGlass });
   const [fontScale, setFontScale] = useState(() => (embedded ? 100 : readFontScale()));
   useLayoutEffect(() => {
     const root = embedded ? themeRoot : document.documentElement;
@@ -36,14 +38,13 @@ export function useDashboardFontScale({ embedded = false, themeRoot = null } = {
     return () => window.removeEventListener('storage', sync);
   }, [embedded]);
   const updateFontScale = useCallback((value) => setFontScale(normalizeFontScale(value)), []);
-  return { fontScale, updateFontScale, embedded };
+  return { fontScale, updateFontScale, embedded, glass, updateGlass };
 }
 
 export function DashboardAppearanceSettings() {
   const language = useDashboardLanguage();
-  const { fontScale, updateFontScale, embedded, theme, updateTheme } = useContext(
-    DashboardAppearanceContext,
-  );
+  const { fontScale, updateFontScale, embedded, theme, updateTheme, glass, updateGlass } =
+    useContext(DashboardAppearanceContext);
   return (
     <div className="dashboard-settings-stack dashboard-appearance-settings">
       <div className="dashboard-settings-section-head">
@@ -138,6 +139,20 @@ export function DashboardAppearanceSettings() {
             </Radio>
           ))}
         </Radio.Group>
+        {!embedded && (
+          <div className="dashboard-glass-option">
+            <div className="dashboard-appearance-field-copy">
+              <h4 id="dashboard-glass-label">{t('玻璃效果')}</h4>
+              <p id="dashboard-glass-description">{t('为面板和弹窗添加磨砂质感与动态高光。')}</p>
+            </div>
+            <Switch
+              aria-labelledby="dashboard-glass-label"
+              aria-describedby="dashboard-glass-description"
+              checked={glass}
+              onChange={updateGlass}
+            />
+          </div>
+        )}
       </section>
       <section className="dashboard-settings-panel" aria-labelledby="dashboard-font-size-label">
         <div className="dashboard-font-size-heading">

@@ -5456,9 +5456,13 @@ body {
   display: none !important;
 }
 
+.dashboard-sidebar {
+  --dashboard-nav-selection: #e7f2ff;
+}
+
 .dashboard-sidebar .ant-menu-light .ant-menu-item-selected {
   color: #225f9f !important;
-  background: #e7f2ff !important;
+  background: var(--dashboard-nav-selection) !important;
   box-shadow: none;
 }
 
@@ -7100,10 +7104,14 @@ body {
   border-bottom-color: #202a3a;
 }
 
+:root[data-theme='dark'] .dashboard-sidebar,
+:host[data-theme='dark'] .dashboard-sidebar {
+  --dashboard-nav-selection: #1b2d48;
+}
+
 :root[data-theme='dark'] .dashboard-sidebar .ant-menu-light .ant-menu-item-selected,
 :host[data-theme='dark'] .dashboard-sidebar .ant-menu-light .ant-menu-item-selected {
   color: #a8c4ff !important;
-  background: #1b2d48 !important;
 }
 
 :root[data-theme='dark'] .dashboard-tool-page-memory,

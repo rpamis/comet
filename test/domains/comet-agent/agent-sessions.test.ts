@@ -104,6 +104,35 @@ describe('bundled Agent session service', () => {
     return service;
   }
 
+  it('binds instructions and queued messages to the intended turn and authorization', async () => {
+    const steer = vi.fn(async () => {});
+    const service = open({ resolveTransport: () => ({ ...adapter.transport, steer }) });
+    service.setEnabled(true);
+    service.setDefaultConnection(original);
+    const { sessionId, turnId } = await service.send(first());
+    const other = open({ authorize: (op) => op === 'read' });
+    expect(() => other.updateSession(sessionId, { pinned: true })).toThrow();
+    await expect(other.steer(sessionId, turnId, 'no')).rejects.toMatchObject({ code: 'forbidden' });
+    await service.steer(sessionId, turnId, 'adjust');
+    expect(service.readEvents(sessionId).at(-1)?.data).toMatchObject({
+      text: 'adjust',
+      steering: true,
+    });
+    adapter.emitters.get(turnId)!({ type: 'terminal', status: 'completed' });
+    await expect(service.steer(sessionId, turnId, 'late')).rejects.toMatchObject({
+      code: 'inactive-turn',
+    });
+    expect(steer).toHaveBeenCalledTimes(1);
+    const next = { sessionId, text: 'next', previousTurnId: turnId, submissionId: 'queued' };
+    const sent = await service.send(next);
+    expect(await service.send(next)).toEqual(sent);
+    adapter.emitters.get(sent.turnId)!({ type: 'terminal', status: 'completed' });
+    await expect(service.send({ ...next, submissionId: 'stale' })).rejects.toMatchObject({
+      code: 'inactive-turn',
+    });
+    expect(adapter.sends).toHaveLength(2);
+  });
+
   it('protects a live turn from changes in another window until completion', async () => {
     const owner = enabled();
     const other = open();

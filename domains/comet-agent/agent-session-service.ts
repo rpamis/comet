@@ -4,6 +4,7 @@ import { realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type {
   AgentAnswer,
+  AgentAttachment,
   AgentConnection,
   AgentInteraction,
   AgentSessionBinding,
@@ -34,6 +35,8 @@ export interface AgentSessionService {
   setDefaultConnection(connection: AgentConnection | null): AgentSettings;
   listSessions(filter?: { projectRoot?: string; worktreeRoot?: string }): AgentSessionSnapshot[];
   getSession(sessionId: string): AgentSessionSnapshot;
+  updateSession(sessionId: string, change: { title: string } | { pinned: boolean }): void;
+  steer(sessionId: string, turnId: string, text: string): Promise<void>;
   setSessionArchived(sessionId: string, archived: boolean): void;
   deleteSession(sessionId: string): void;
   readEvents(sessionId: string, afterCursor?: number): AgentEvent[];
@@ -235,6 +238,8 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
       binding: session.binding,
       createdAt: session.createdAt,
       title: session.title,
+      lastActivityAt: session.lastActivityAt,
+      pinned: session.pinned,
       latestTurnId: session.latestTurnId,
       archived: session.archived,
       platformSessionId: session.platformSessionId,
@@ -410,10 +415,18 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
     turn: AgentTurn,
     execution: Execution,
     text: string,
+    attachments: readonly AgentAttachment[] = [],
   ): Promise<void> {
+    const images = attachments.flatMap((file) => ('url' in file ? [file.url] : []));
+    const files = attachments.filter((file) => 'text' in file);
+    const prompt = files.length
+      ? text + '\n\nAttached files (JSON):\n' + JSON.stringify(files)
+      : text;
     try {
-      await execution.transport.send(context(session, turn, execution), text, (event) =>
-        onEvent(turn.id, execution, event),
+      await execution.transport.send(
+        { ...context(session, turn, execution), ...(images.length ? { images } : {}) },
+        prompt,
+        (event) => onEvent(turn.id, execution, event),
       );
     } finally {
       loseExecution(turn.id, execution);
@@ -463,6 +476,17 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
     },
     getSession(sessionId) {
       return snapshot(requireSession(sessionId, 'read'));
+    },
+    updateSession(sessionId, change) {
+      store.transaction(() => {
+        const session = requireSession(sessionId, 'title' in change ? 'rename' : 'pin');
+        if ('title' in change) {
+          const title = change.title.trim();
+          if (!title || title.length > 120 || /[\r\n]/u.test(title))
+            throw new AgentSessionError('invalid-message', 'Invalid session title.');
+          store.saveSession({ ...session, title });
+        } else store.saveSession({ ...session, pinned: change.pinned });
+      });
     },
     setSessionArchived(sessionId, archived) {
       assertOpen();
@@ -530,6 +554,9 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
     async send(input) {
       assertEnabled();
       const text = input.text;
+      const attachments = input.attachments?.length
+        ? structuredClone(input.attachments)
+        : undefined;
       if (!text.trim())
         throw new AgentSessionError('invalid-message', 'Enter a message before sending.');
       const existing = 'sessionId' in input ? requireSession(input.sessionId, 'send') : undefined;
@@ -559,6 +586,7 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
           const originalSession = requireSession(receipt.sessionId, 'send');
           const original = originalSession.binding;
           const originalTurn = requireTurn(originalSession, receipt.turnId);
+          const sent = store.sentMessage(receipt);
           if (
             (existing && existing.id !== receipt.sessionId) ||
             original.projectRoot !== binding.projectRoot ||
@@ -570,7 +598,8 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
             original.connection.adapterId !== binding.connection.adapterId ||
             originalTurn.model !== input.model ||
             originalTurn.reasoningEffort !== input.reasoningEffort ||
-            store.sentText(receipt) !== text
+            sent?.text !== text ||
+            JSON.stringify(sent.attachments) !== JSON.stringify(attachments)
           ) {
             throw new AgentSessionError(
               'submission-conflict',
@@ -580,6 +609,8 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
           return { receipt };
         }
         const transport = transportFor(binding);
+        if (attachments?.some((file) => 'url' in file) && !transport.supportsImages)
+          throw new AgentSessionError('unsupported', 'This connection does not support images.');
         if (input.reasoningEffort !== undefined && (!input.model || !input.reasoningEffort.trim()))
           throw new AgentSessionError(
             'unsupported',
@@ -592,6 +623,11 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
           );
         const turnId = randomUUID();
         const current = existing && requireSession(existing.id, 'send');
+        if (input.previousTurnId !== undefined && current?.latestTurnId !== input.previousTurnId)
+          throw new AgentSessionError(
+            'inactive-turn',
+            'The previous turn changed. Review the queue.',
+          );
         if (current?.archived)
           throw new AgentSessionError(
             'archived-session',
@@ -614,7 +650,7 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
           );
         }
         const session: AgentSession = current
-          ? { ...current, binding, latestTurnId: turnId }
+          ? { ...current, binding, latestTurnId: turnId, lastActivityAt: new Date().toISOString() }
           : {
               id: randomUUID(),
               binding,
@@ -633,7 +669,11 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
         };
         store.saveSession(session);
         store.saveTurn(turn);
-        store.append(session.id, turn.id, { type: 'user-message', text });
+        store.append(session.id, turn.id, {
+          type: 'user-message',
+          text,
+          ...(attachments ? { attachments } : {}),
+        });
         const sent = { sessionId: session.id, turnId };
         if (input.submissionId) store.saveSendReceipt(input.submissionId, sent);
         return { receipt: sent, session, turn, transport, connectionId: store.attach(turnId) };
@@ -643,9 +683,35 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
         const execution = beginExecution(turn.id, transport, 'send', submitted.connectionId);
         notify(session.id);
         if (active.get(turn.id) === execution)
-          void drive(session, turn, execution, text).catch(() => {});
+          void drive(session, turn, execution, text, attachments).catch(() => {});
       }
       return submitted.receipt;
+    },
+    async steer(sessionId, turnId, text) {
+      assertEnabled();
+      const session = requireSession(sessionId, 'steer');
+      const turn = requireTurn(session, turnId);
+      const execution = active.get(turnId);
+      if (!text.trim()) throw new AgentSessionError('invalid-message', 'Enter an instruction.');
+      if (
+        !execution?.transport.steer ||
+        execution.mode !== 'send' ||
+        turn.status !== 'running' ||
+        session.latestTurnId !== turnId
+      )
+        throw new AgentSessionError('inactive-turn', 'This turn cannot receive instructions.');
+      try {
+        await execution.transport.steer(currentContext(sessionId, turnId, execution), text);
+      } catch {
+        throw new AgentSessionError(
+          'outcome-unknown',
+          'Instruction not confirmed. Check the original turn before retrying.',
+        );
+      }
+      if (store.session(sessionId)) {
+        store.append(sessionId, turnId, { type: 'user-message', text, steering: true });
+        notify(sessionId);
+      }
     },
     async reply(sessionId, turnId, requestId, answer) {
       const session = requireSession(sessionId, 'reply');

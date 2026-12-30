@@ -12,7 +12,7 @@ flowchart LR
     Session -->|会话、轮次、事件和活动连接| Store[调用方数据目录中的 SQLite]
     Session -->|原连接、目录、执行范围、模型与推理强度| Adapter[平台传输适配器]
     Adapter -->|公开事件、引用与回执| Session
-    Dashboard[Dashboard 聊天] -->|会话管理、发送、答复、停止和核对| Session
+    Dashboard[Dashboard 聊天] -->|会话管理、消息与附件、追加、答复、停止和核对| Session
     Session -->|会话快照与事件| Dashboard
 ```
 
@@ -24,7 +24,9 @@ flowchart LR
 4. 首次发送返回 `sessionId`、`turnId` 并保存原绑定。继续发送时提供 `sessionId` 和正文，通过原连接及平台会话引用续聊。续聊可以指定 `executionScope`，省略时沿用会话最近的范围。更改时服务重新检查调用方授权和连接能力，通过后才保存新范围。支持模型选择的连接允许每轮传入可选的 `model`，省略时由 CLI 决定。模型提供推理档位时可同时指定 `reasoningEffort`。服务按轮次保存模型 ID、推理强度和执行范围。使用同一 `submissionId` 重试时，模型、推理强度、执行范围、正文和原绑定须与该轮一致。默认连接变更适用于新会话。目录移走后仍可读取历史及原路径，再发送须能打开原目录。
 5. `getSession` 返回最近一轮与事件游标，`readEvents` 读取历史，`subscribe` 先推送游标后的记录，再推送新事件。订阅回调抛错时结束该订阅。按 `turnId` 和消息 ID 拼接增量，按 `turnId` 和工具 ID 更新工具活动。工具事件可携带命令、退出码和失败详情，旧记录缺少这些字段时显示详情不可用。只保存适配器为用户提供的消息、工具活动、选项与回执。适配器自行处理凭据和私有报文。
 
-会话管理只影响当前数据目录。调用方分别授权 `archive`、`restore` 和 `delete`。`setSessionArchived(id, true)` 保留会话、平台引用和全部事件，快照的 `archived` 标记供列表分组，旧记录默认未归档。归档后可阅读，调用 `setSessionArchived(id, false)` 恢复后才可续聊。`deleteSession(id)` 在同一事务中删除本地会话、轮次、消息事件和发送回执。两种操作都不会停止运行中的任务，仍有执行或观察连接时拒绝更改。它们不会删除项目文件或通过平台适配器删除远端会话。
+发送可包含 `attachments`。UTF-8 文件的文件名和文本作为 JSON 附在用户输入后，图片用数据 URL 传给支持图片的适配器。原消息与附件一起存入用户事件，发送回执重试核对原始附件。队列通过 `previousTurnId` 校验前一轮的身份。新消息更新 `lastActivityAt`。通过 `steer` 追加文字前会检查授权和活动轮次，只有平台确认才追加带 `steering` 的用户事件。
+
+会话管理只影响当前数据目录。调用 `updateSession` 时传入标题或置顶状态，分别检查 `rename` 和 `pin` 授权。调用方分别授权 `archive`、`restore` 和 `delete`。`setSessionArchived(id, true)` 保留会话、平台引用和全部事件，快照的 `archived` 标记供列表分组，旧记录默认未归档。归档后可阅读，调用 `setSessionArchived(id, false)` 恢复后才可续聊。`deleteSession(id)` 在同一事务中删除本地会话、轮次、消息事件和发送回执。两种操作都不会停止运行中的任务，仍有执行或观察连接时拒绝更改。它们不会删除项目文件或通过平台适配器删除远端会话。
 
 桌面版与浏览器共享数据目录时，服务在 SQLite 中登记每个执行或观察连接的轮次和进程，断开时移除。已退出进程的记录不会阻止后续操作。快照的 `attached` 表示仍有服务连接该轮次。即使本窗口显示状态未知，也不能删除或归档该会话、停用 Agent 或切换对应工作树的分支。
 

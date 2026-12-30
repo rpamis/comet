@@ -101,7 +101,11 @@ export async function buildZcodePlugin({ outputRoot, language = 'zh' } = {}) {
     define: { __COMET_VERSION__: JSON.stringify(version), 'process.env.NODE_ENV': '"production"' },
   });
   const template = await fs.readFile(path.join(templateRoot, 'web/panel.html'), 'utf8');
-  const css = await fs.readFile(path.join(templateRoot, 'web/panel.css'), 'utf8');
+  const tokens = await fs.readFile(
+    resolveRepositoryPath('domains/dashboard/web/src/dashboard-glass-tokens.css'),
+    'utf8',
+  );
+  const css = tokens + (await fs.readFile(path.join(templateRoot, 'web/panel.css'), 'utf8'));
   const html = renderDashboardMcpHtml(template, outputFiles[0].text, css);
   if (Buffer.byteLength(html) > 4 * 1024 * 1024)
     throw new Error('ZCode MCP App exceeds the 4 MiB HTML resource limit');

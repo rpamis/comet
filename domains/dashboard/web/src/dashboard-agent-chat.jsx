@@ -14,6 +14,13 @@ import {
   Spin,
 } from 'antd';
 import {
+  EditOutlined,
+  PushpinOutlined,
+  SearchOutlined,
+  PaperClipOutlined,
+  ReloadOutlined,
+  SendOutlined,
+  CloseOutlined,
   ArrowDownOutlined,
   BranchesOutlined,
   CheckOutlined,
@@ -30,8 +37,10 @@ import {
   UnorderedListOutlined,
 } from '@ant-design/icons';
 import { ComposerInput, SendButton, ThinkingBubble, CopyMessage } from './agent-conversation.jsx';
+import { useComposer, useMessageQueue, readFiles, writeDraft } from './agent-compose.js';
 import { SelectionToolbar } from './agent-selection-toolbar.jsx';
 import DOMPurify from 'dompurify';
+import hljs from 'highlight.js/lib/common';
 import { Marked } from 'marked';
 import {
   useAgentClient,
@@ -51,8 +60,27 @@ const markdown = new Marked({
     html({ text }) {
       return escapeText(text);
     },
-    link({ tokens }) {
-      return this.parser.parseInline(tokens);
+    link({ tokens, href }) {
+      const label = this.parser.parseInline(tokens);
+      if (!/^https?:\/\//i.test(href) || !URL.canParse(href)) return label;
+      const url = escapeText(new URL(href).href).replaceAll('"', '&quot;');
+      return '<a href="' + url + '" target="_blank" rel="noopener noreferrer">' + label + '</a>';
+    },
+    code({ text, lang }) {
+      const language = lang?.split(/\s+/)[0] || '';
+      const code =
+        language && hljs.getLanguage(language)
+          ? hljs.highlight(text, { language, ignoreIllegals: true }).value
+          : escapeText(text);
+      return (
+        '<div class="agent-code"><div class="agent-code-bar"><span>' +
+        escapeText(language) +
+        '</span><button type="button">' +
+        escapeText(t('复制代码')) +
+        '</button></div><pre><code>' +
+        code +
+        '</code></pre></div>'
+      );
     },
     image({ text }) {
       return escapeText(text);
@@ -65,6 +93,10 @@ const AgentMarkdown = memo(function AgentMarkdown({ text }) {
     ALLOWED_TAGS: [
       'p',
       'strong',
+      'span',
+      'div',
+      'button',
+      'a',
       'em',
       'del',
       'br',
@@ -88,9 +120,30 @@ const AgentMarkdown = memo(function AgentMarkdown({ text }) {
       'h5',
       'h6',
     ],
-    ALLOWED_ATTR: ['start'],
+    ALLOWED_ATTR: ['start', 'class', 'type', 'href', 'target', 'rel'],
   });
-  return <div className="dashboard-agent-markdown" dangerouslySetInnerHTML={{ __html: html }} />;
+  async function copyCode(event) {
+    const button = event.target.closest('.agent-code-bar button');
+    if (!button) return;
+    try {
+      await navigator.clipboard.writeText(
+        button.closest('.agent-code').querySelector('code').textContent,
+      );
+      button.textContent = t('消息已复制');
+    } catch {
+      button.textContent = t('复制失败');
+    }
+    setTimeout(() => {
+      button.textContent = t('复制代码');
+    }, 1600);
+  }
+  return (
+    <div
+      className="dashboard-agent-markdown"
+      onClick={copyCode}
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  );
 });
 
 const toolStatus = { running: '进行中', completed: '已完成', failed: '失败' };
@@ -211,7 +264,30 @@ function ToolActivity({ tools, sessionUrl }) {
   );
 }
 
-function TranscriptRow({ row, agentLabel, pendingRequest, sessionUrl }) {
+function Files({ files, remove }) {
+  if (!files?.length) return null;
+  return (
+    <div className="agent-files">
+      {files.map((file, index) => (
+        <span key={index}>
+          {file.url ? <img src={file.url} alt="" /> : <PaperClipOutlined />}
+          <span title={file.name}>{file.name}</span>
+          {remove && (
+            <Button
+              type="text"
+              size="small"
+              aria-label={t('移除') + ' ' + file.name}
+              icon={<CloseOutlined />}
+              onClick={() => remove(index)}
+            />
+          )}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function TranscriptRow({ row, agentLabel, pendingRequest, sessionUrl, source, onRepeat }) {
   if (row.type === 'user-message' || row.type === 'message') {
     const user = row.type === 'user-message';
     return (
@@ -221,13 +297,38 @@ function TranscriptRow({ row, agentLabel, pendingRequest, sessionUrl }) {
       >
         <div className="dashboard-agent-message-body">
           {user ? (
-            <div className="dashboard-agent-user-message">{row.text}</div>
+            <>
+              <Files files={row.attachments} />
+              <div className="dashboard-agent-user-message">{row.text}</div>
+            </>
           ) : (
             <AgentMarkdown text={row.text} />
           )}
         </div>
         <div className="dashboard-agent-message-actions">
           <CopyMessage text={row.text} />
+          {source && onRepeat && (
+            <>
+              {user && (
+                <Button
+                  type="text"
+                  size="small"
+                  aria-label={t('编辑消息')}
+                  title={t('编辑消息')}
+                  icon={<EditOutlined />}
+                  onClick={() => onRepeat(source, 'edit')}
+                />
+              )}
+              <Button
+                type="text"
+                size="small"
+                aria-label={user ? t('重新发送') : t('重新生成')}
+                title={user ? t('重新发送') : t('重新生成')}
+                icon={user ? <SendOutlined /> : <ReloadOutlined />}
+                onClick={() => onRepeat(source, user ? 'send' : 'generate')}
+              />
+            </>
+          )}
         </div>
       </article>
     );
@@ -423,7 +524,24 @@ function SessionSidebar({ children }) {
   );
 }
 
-function SessionList({ sessions, sessionId, onSelect, onNew, missingSession, onAction, busy }) {
+function SessionList({
+  sessions: all,
+  sessionId,
+  onSelect,
+  onNew,
+  missingSession,
+  onAction,
+  busy,
+}) {
+  const [query, setQuery] = useState('');
+  const term = query.trim().toLocaleLowerCase();
+  const sessions = all
+    .filter((s) => s.title.toLocaleLowerCase().includes(term))
+    .sort(
+      (a, b) =>
+        Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) ||
+        (b.lastActivityAt ?? b.createdAt).localeCompare(a.lastActivityAt ?? a.createdAt),
+    );
   const archived = sessions.filter((session) => session.archived);
   const selectedArchive = archived.some((session) => session.id === sessionId);
   const [expanded, setExpanded] = useState(false);
@@ -442,7 +560,11 @@ function SessionList({ sessions, sessionId, onSelect, onNew, missingSession, onA
           aria-current={session.id === sessionId ? 'true' : undefined}
           onClick={() => onSelect(session.id)}
         >
-          <MessageOutlined aria-hidden="true" />
+          {session.pinned ? (
+            <PushpinOutlined aria-hidden />
+          ) : (
+            <MessageOutlined aria-hidden="true" />
+          )}
           <span>{session.title}</span>
         </button>
         <Dropdown
@@ -452,6 +574,12 @@ function SessionList({ sessions, sessionId, onSelect, onNew, missingSession, onA
           menu={{
             onClick: ({ key }) => onAction(key, session),
             items: [
+              { key: 'rename', icon: <EditOutlined />, label: t('重命名会话') },
+              {
+                key: 'pin',
+                icon: <PushpinOutlined />,
+                label: session.pinned ? t('取消置顶') : t('置顶'),
+              },
               session.archived
                 ? { key: 'restore', icon: <UndoOutlined />, label: t('恢复会话') }
                 : {
@@ -490,9 +618,10 @@ function SessionList({ sessions, sessionId, onSelect, onNew, missingSession, onA
   const groups = new Map();
   for (const session of sessions) {
     if (session.archived) continue;
-    const date = new Date(session.createdAt);
-    const label =
-      date.toDateString() === today.toDateString()
+    const date = new Date(session.lastActivityAt ?? session.createdAt);
+    const label = session.pinned
+      ? t('置顶')
+      : date.toDateString() === today.toDateString()
         ? t('今天')
         : date.toDateString() === yesterday.toDateString()
           ? t('昨天')
@@ -516,6 +645,15 @@ function SessionList({ sessions, sessionId, onSelect, onNew, missingSession, onA
           {t('新建会话')}
         </Button>
       </div>
+      <Input
+        className="dashboard-agent-search"
+        prefix={<SearchOutlined />}
+        allowClear
+        placeholder={t('搜索会话标题')}
+        aria-label={t('搜索会话标题')}
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
       <div className="dashboard-agent-session-list">
         {sessions.length === 0 && !missingSession && <span>{t('暂无会话')}</span>}
         {[...groups].map(([date, records]) => (
@@ -529,7 +667,7 @@ function SessionList({ sessions, sessionId, onSelect, onNew, missingSession, onA
             <button
               type="button"
               className="dashboard-agent-archive-toggle"
-              aria-expanded={expanded}
+              aria-expanded={Boolean(expanded || term)}
               onClick={() => setExpanded(!expanded)}
             >
               <InboxOutlined aria-hidden="true" />
@@ -537,7 +675,7 @@ function SessionList({ sessions, sessionId, onSelect, onNew, missingSession, onA
               <span>{archived.length}</span>
               <DownOutlined aria-hidden="true" />
             </button>
-            {expanded && archived.map(row)}
+            {(expanded || term) && archived.map(row)}
           </div>
         )}
       </div>
@@ -768,6 +906,8 @@ function Conversation({
   closing,
   projectName,
   onSend,
+  draftId,
+  onSteer,
   onStop,
   onReply,
   onRestore,
@@ -784,14 +924,48 @@ function Conversation({
   const textField = useRef(null);
   const follow = useRef(true);
   const [showJump, setShowJump] = useState(false);
-  const [draft, setDraft] = useState('');
+  const composer = useComposer(storage, projectUrl, draftId);
+  const { text: draft, files, setDraft, queue, change, clearSent } = composer;
+  const chooser = useRef(null);
+  const [fileError, setFileError] = useState('');
+  const [reading, setReading] = useState(false);
+  const [repeat, setRepeat] = useState(null);
+  const images = capabilities?.supportsImages ?? connection?.supportsImages;
+  async function attach(list) {
+    if (!list.length || reading) return;
+    setReading(true);
+    setFileError('');
+    try {
+      const next = await readFiles(files, list, images);
+      change({ files: next });
+    } catch (failure) {
+      setFileError(
+        failure.message === 'images'
+          ? t('当前连接不支持图片')
+          : t('最多 8 个 UTF-8 文本或 PNG、JPEG、WebP 图片，共 4 MB。'),
+      );
+    } finally {
+      setReading(false);
+    }
+  }
+  const sources = useMemo(
+    () =>
+      new Map(
+        rows
+          .filter((row) => row.type === 'user-message' && !row.steering)
+          .map((row) => [row.turnId, row]),
+      ),
+    [rows],
+  );
   const [selectedModel, setSelectedModel] = useState();
   const [scope, setScope] = useState(null);
   const scopes = capabilities?.executionScopes ?? connection?.executionScopes ?? [];
-  const executionScope =
-    scope ?? binding?.executionScope ?? (scopes.includes('read-only') ? 'read-only' : scopes[0]);
   const active = turn?.status === 'running' || turn?.status === 'stopping';
   const unknown = turn?.status === 'unknown';
+  const executionScope =
+    (active || unknown ? binding?.executionScope : scope) ??
+    binding?.executionScope ??
+    (scopes.includes('read-only') ? 'read-only' : scopes[0]);
   const connectionId = binding?.connection.id ?? connection?.id;
   const savedModel = useMemo(
     () => readAgentModel(projectUrl, connectionId, storage),
@@ -821,6 +995,26 @@ function Conversation({
     !singleTurn &&
     !missingSession &&
     Boolean(snapshot ? canContinue : connection && workspace && executionScope);
+  const canStartOver =
+    singleTurn &&
+    connection &&
+    workspace?.cwd === binding?.cwd &&
+    !snapshot.archived &&
+    !busy &&
+    !loading &&
+    !disconnected &&
+    !closing;
+  const canRepeat = Boolean(canSend || canStartOver);
+  const canQueue =
+    turn?.status === 'running' &&
+    capabilities?.canQueue &&
+    !busy &&
+    !closing &&
+    !disconnected &&
+    !snapshot.archived;
+  const queued = useMessageQueue(composer, turn, canSend, onSend);
+  const ready = !reading && Boolean(draft.trim() || files.length);
+  const message = draft.trim() ? draft : files.map((f) => f.name).join(', ');
   const pending = capabilities?.canReply
     ? turn.interactions.filter(({ response }) => !response || response.status === 'answering')
     : [];
@@ -834,7 +1028,7 @@ function Conversation({
   };
   useLayoutEffect(() => {
     if (follow.current) scrollToLatest();
-  }, [rows, pending.length, loading, active, error]);
+  }, [rows, pending.length, loading, active, error, queue.length, files.length]);
 
   function quoteSelection(text, revise) {
     const quote = text
@@ -847,17 +1041,41 @@ function Conversation({
   }
 
   const [confirmPlatform, setConfirmPlatform] = useState(false);
+  const full = executionScope === 'full-access';
+  const needsFullConfirmation = full && binding?.executionScope !== 'full-access';
+  const accessWarning = scopes.includes('platform')
+    ? t('本会话将自动批准 ACP 的单次工具请求。后端限制仍然生效。')
+    : t('本会话可在沙箱外运行命令、访问网络和修改项目外的文件。');
 
   async function submit(event, confirmed = false) {
     event?.preventDefault();
-    if (!canSend || !draft.trim()) return;
-    if (!snapshot && executionScope === 'platform' && !confirmed) {
+    if (!ready) return;
+    if (canQueue) {
+      queued.enqueue({
+        text: message,
+        model: model || undefined,
+        scope: executionScope,
+        effort: reasoningEffort,
+      });
+      return;
+    }
+    if (!canSend || queue.length) return;
+    if ((needsFullConfirmation || (!snapshot && executionScope === 'platform')) && !confirmed) {
       setConfirmPlatform(true);
       return;
     }
     setConfirmPlatform(false);
-    if (await onSend(draft, model || undefined, executionScope, reasoningEffort, confirmed))
-      setDraft((value) => (value === draft ? '' : value));
+    if (
+      await onSend({
+        text: message,
+        model: model || undefined,
+        scope: executionScope,
+        effort: reasoningEffort,
+        confirmed,
+        files,
+      })
+    )
+      clearSent();
   }
 
   return (
@@ -871,11 +1089,66 @@ function Conversation({
         onOk={() => submit(undefined, true)}
         okText={t('确认发送')}
         cancelText={t('取消')}
-        title={t('使用本机 CLI 权限？')}
+        title={full ? t('完全访问') : t('使用本机 CLI 权限？')}
       >
         <strong>{agentLabel}</strong>
-        <p>{t('此会话沿用本机 CLI 权限，可能执行命令并修改项目以外的文件。')}</p>
+        <p>
+          {full ? accessWarning : t('此会话沿用本机 CLI 权限，可能执行命令并修改项目以外的文件。')}
+        </p>
       </Modal>
+      {repeat && (
+        <Modal
+          open
+          title={
+            repeat.action === 'edit'
+              ? t('编辑消息')
+              : repeat.action === 'generate'
+                ? t('重新生成')
+                : t('重新发送')
+          }
+          okText={t('确认发送')}
+          cancelText={t('取消')}
+          confirmLoading={busy}
+          okButtonProps={{ disabled: !canRepeat || !repeat.text.trim() || !!queue.length }}
+          onCancel={() => setRepeat(null)}
+          onOk={async () => {
+            if (
+              await onSend({
+                text: repeat.text,
+                model: model || undefined,
+                scope: executionScope,
+                effort: reasoningEffort,
+                confirmed: needsFullConfirmation || canStartOver,
+                files: repeat.attachments,
+                startOver: canStartOver,
+              })
+            )
+              setRepeat(null);
+          }}
+        >
+          <p>
+            {canStartOver
+              ? t('新建会话')
+              : t('将在当前会话中开启新一轮，保留原记录。工具可能再次执行。')}
+          </p>
+          {canStartOver && executionScope === 'platform' && (
+            <Alert
+              type="warning"
+              message={t('此会话沿用本机 CLI 权限，可能执行命令并修改项目以外的文件。')}
+            />
+          )}
+          {full && <Alert type="warning" message={accessWarning} />}
+          <Files files={repeat.attachments} />
+          <Input.TextArea
+            autoSize={{ minRows: 3, maxRows: 10 }}
+            aria-label={t('编辑消息')}
+            readOnly={repeat.action !== 'edit'}
+            value={repeat.text}
+            onChange={(e) => setRepeat({ ...repeat, text: e.target.value })}
+          />
+          {error && <Alert type="error" description={error} />}
+        </Modal>
+      )}
       <header className="dashboard-agent-chat-heading">
         <Button
           className="dashboard-agent-history-trigger"
@@ -933,6 +1206,12 @@ function Conversation({
             rows.map((row) => (
               <TranscriptRow
                 key={row.cursor}
+                source={row.steering ? null : sources.get(row.turnId)}
+                onRepeat={
+                  canRepeat && !queue.length
+                    ? (source, action) => setRepeat({ ...source, action })
+                    : null
+                }
                 sessionUrl={sessionUrl}
                 row={
                   row.type === 'interaction' && row.turnId === turn?.id
@@ -987,6 +1266,15 @@ function Conversation({
         )}
       </div>
       <div className="dashboard-agent-dock">
+        {turn?.status === 'failed' && canRepeat && !queue.length && sources.has(turn.id) && (
+          <Button
+            size="small"
+            type="link"
+            onClick={() => setRepeat({ ...sources.get(turn.id), action: 'send' })}
+          >
+            {t('重试')}
+          </Button>
+        )}
         {error && <Alert type="error" description={error} />}
         {disconnected && <Alert type="warning" message={t('事件流已断开，正在重连')} />}
         {unknown && !snapshot?.archived && (
@@ -1020,14 +1308,100 @@ function Conversation({
             </Button>
           </div>
         ) : (
-          <form className="dashboard-agent-composer" onSubmit={submit}>
+          <form
+            className="dashboard-agent-composer"
+            onSubmit={submit}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              void attach([...e.dataTransfer.files]);
+            }}
+            onPaste={(e) => {
+              if (e.clipboardData.files.length) {
+                e.preventDefault();
+                void attach([...e.clipboardData.files]);
+              }
+            }}
+          >
             <div className="dashboard-agent-composer-body">
-              <ComposerInput
-                textField={textField}
-                text={draft}
-                onChange={setDraft}
-                onSubmit={submit}
+              {composer.unsaved && <Alert type="warning" message={t('草稿未保存')} />}
+              {fileError && (
+                <Alert type="error" message={fileError} closable onClose={() => setFileError('')} />
+              )}
+              {!!queue.length && (
+                <div className="agent-queue">
+                  {queue.map((entry, i) => (
+                    <div key={entry.id}>
+                      <span>
+                        {i + 1}. {entry.text}
+                      </span>
+                      {!i && canSend && (
+                        <Button size="small" onClick={queued.sendNext} disabled={queued.sending}>
+                          {t('发送下一条')}
+                        </Button>
+                      )}
+                      <Button
+                        size="small"
+                        type="text"
+                        disabled={queued.sending}
+                        icon={<CloseOutlined />}
+                        aria-label={t('移除') + ' ' + entry.text}
+                        onClick={() => queued.remove(entry.id)}
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+              <Files
+                files={files}
+                remove={(i) => change({ files: files.filter((_, index) => index !== i) })}
               />
+              <div className="agent-input-line">
+                <input
+                  hidden
+                  type="file"
+                  multiple
+                  ref={chooser}
+                  onChange={(e) => {
+                    void attach([...e.target.files]);
+                    e.target.value = '';
+                  }}
+                />
+                <Button
+                  type="text"
+                  loading={reading}
+                  icon={<PaperClipOutlined />}
+                  aria-label={t('添加附件')}
+                  title={t('添加附件')}
+                  onClick={() => chooser.current.click()}
+                />
+                <ComposerInput
+                  textField={textField}
+                  text={draft}
+                  onChange={setDraft}
+                  onSubmit={submit}
+                />
+              </div>
+              {active && ready && (
+                <div className="agent-queue-actions">
+                  {canQueue && (
+                    <Button size="small" htmlType="submit">
+                      {t('加入队列')}
+                    </Button>
+                  )}
+                  {capabilities?.canSteer && !files.length && (
+                    <Button
+                      size="small"
+                      disabled={busy || closing || disconnected}
+                      onClick={async () => {
+                        if (await onSteer(draft)) clearSent();
+                      }}
+                    >
+                      {t('追加到当前轮次')}
+                    </Button>
+                  )}
+                </div>
+              )}
               <div className="dashboard-agent-compose-actions">
                 <div className="dashboard-agent-connection">
                   {snapshot ? (
@@ -1061,7 +1435,7 @@ function Conversation({
                       aria-label={t('执行范围')}
                       value={executionScope}
                       onChange={setScope}
-                      disabled={!canSend || scopes.length < 2}
+                      disabled={!canSend || scopes.length < 2 || !!queue.length}
                       popupMatchSelectWidth={200}
                       menuItemSelectedIcon={<CheckOutlined />}
                       classNames={{ popup: { root: 'dashboard-agent-model-menu' } }}
@@ -1070,9 +1444,11 @@ function Conversation({
                       options={(scopes.length ? scopes : [executionScope]).map((value) => ({
                         value,
                         label:
-                          value === 'platform'
-                            ? t('CLI 权限')
-                            : t(value === 'read-only' ? '只读' : '工作区写入'),
+                          value === 'full-access'
+                            ? t('完全访问')
+                            : value === 'platform'
+                              ? t('CLI 权限')
+                              : t(value === 'read-only' ? '只读' : '工作区写入'),
                       }))}
                     />
                   )}
@@ -1108,7 +1484,7 @@ function Conversation({
                       disabled={
                         active && capabilities?.canStop
                           ? busy || turn.status === 'stopping' || disconnected
-                          : !canSend || !draft.trim()
+                          : !(canQueue || (canSend && !queue.length)) || !ready
                       }
                     />
                   )}
@@ -1126,7 +1502,9 @@ function Conversation({
               branch={branch}
               onSwitch={onSwitch}
               onRefresh={onRefreshBranch}
-              disabled={active || unknown || busy || closing || loading || disconnected}
+              disabled={
+                active || unknown || busy || closing || loading || disconnected || !!queue.length
+              }
             />
           )}
       </div>
@@ -1136,7 +1514,7 @@ function Conversation({
 
 function AgentChatProject({ projectId, ...props }) {
   const { config, closing, projectName, sessionId, onSelect, onSettings, refreshToken } = props;
-  const { request: agentRequest, events: openEvents } = useAgentClient();
+  const { request: agentRequest, events: openEvents, storage } = useAgentClient();
   const projectUrl = `/api/dashboard/projects/${encodeURIComponent(projectId)}/agent`;
   const sessionUrl = sessionId && `${projectUrl}/sessions/${encodeURIComponent(sessionId)}`;
   const [project, setProject] = useState(null);
@@ -1145,6 +1523,7 @@ function AgentChatProject({ projectId, ...props }) {
   const [disconnectId, setDisconnectId] = useState(null);
   const [connectionId, setConnectionId] = useState(null);
   const [history, setHistory] = useState(false);
+  const [renaming, setRenaming] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -1198,6 +1577,7 @@ function AgentChatProject({ projectId, ...props }) {
       if (disposed) return;
       setLive(null);
       setEvents([]);
+      writeDraft(storage, projectUrl, sessionId, null);
       setProject(
         (previous) =>
           previous && {
@@ -1281,8 +1661,7 @@ function AgentChatProject({ projectId, ...props }) {
     setBusy(true);
     setError('');
     try {
-      await action();
-      return true;
+      return (await action()) ?? true;
     } catch (failure) {
       setError(failure.message);
       return false;
@@ -1291,11 +1670,17 @@ function AgentChatProject({ projectId, ...props }) {
     }
   }
 
-  function changeSession(action, session) {
+  function changeSession(action, session, title) {
     return perform(async () => {
       const result = await agentRequest(
         projectUrl + '/sessions/' + encodeURIComponent(session.id) + '/' + action,
-        action === 'delete' ? { confirm: true } : {},
+        action === 'delete'
+          ? { confirm: true }
+          : action === 'pin'
+            ? { pinned: !session.pinned }
+            : action === 'rename'
+              ? { title }
+              : {},
       );
       setProject((previous) => ({
         ...previous,
@@ -1304,8 +1689,9 @@ function AgentChatProject({ projectId, ...props }) {
             ? previous.sessions.filter((s) => s.id !== session.id)
             : previous.sessions.map((s) => (s.id === session.id ? result : s)),
       }));
+      if (action === 'delete') writeDraft(storage, projectUrl, session.id, null);
       if (session.id === sessionId) {
-        if (action === 'restore') setLive(result);
+        if (action !== 'delete' && action !== 'archive') setLive(result);
         else select(null, { replace: true });
       }
     });
@@ -1316,7 +1702,11 @@ function AgentChatProject({ projectId, ...props }) {
       sessions={sessions}
       busy={busy}
       onAction={(action, session) =>
-        action === 'delete' ? setDeleting(session) : changeSession(action, session)
+        action === 'delete'
+          ? setDeleting(session)
+          : action === 'rename'
+            ? setRenaming({ session, title: session.title })
+            : changeSession(action, session)
       }
       sessionId={sessionId}
       onSelect={(id) => {
@@ -1335,12 +1725,37 @@ function AgentChatProject({ projectId, ...props }) {
         <Drawer
           title={t('会话列表')}
           placement="left"
-          open={history && !deleting}
+          open={history && !deleting && !renaming}
           onClose={() => setHistory(false)}
           size={320}
         >
           {list}
         </Drawer>
+        {renaming && (
+          <Modal
+            open
+            centered
+            title={t('重命名会话')}
+            cancelText={t('取消')}
+            okText={t('保存')}
+            confirmLoading={busy}
+            okButtonProps={{ disabled: !renaming.title.trim() }}
+            onCancel={() => setRenaming(null)}
+            onOk={async () => {
+              if (await changeSession('rename', renaming.session, renaming.title.trim()))
+                setRenaming(null);
+            }}
+          >
+            <Input
+              autoFocus
+              aria-label={t('重命名会话')}
+              maxLength={120}
+              value={renaming.title}
+              onChange={(e) => setRenaming({ ...renaming, title: e.target.value })}
+            />
+            {error && <Alert type="error" description={error} />}
+          </Modal>
+        )}
         <Modal
           open={Boolean(deleting)}
           centered
@@ -1407,31 +1822,52 @@ function AgentChatProject({ projectId, ...props }) {
               }
             })
           }
-          onSend={(text, model, executionScope, reasoningEffort, confirmPlatformPermissions) =>
+          draftId={sessionId}
+          onSteer={(text) =>
+            perform(() => agentRequest(sessionUrl + '/steer', { turnId: snapshot.turn.id, text }))
+          }
+          onSend={({
+            text,
+            model,
+            scope: executionScope,
+            effort: reasoningEffort,
+            confirmed: confirmPlatformPermissions,
+            files,
+            id: submissionId,
+            previousTurnId,
+            startOver,
+          }) =>
             perform(async () => {
-              const input = sessionId
-                ? { sessionId, text, model, executionScope, reasoningEffort }
-                : {
-                    text,
-                    model,
-                    reasoningEffort,
-                    workspaceId: workspace?.id,
-                    connectionId: connection?.id,
-                    ...(confirmPlatformPermissions && { confirmPlatformPermissions }),
-                    executionScope,
-                  };
+              const input =
+                sessionId && !startOver
+                  ? { sessionId, text, model, executionScope, reasoningEffort }
+                  : {
+                      text,
+                      model,
+                      reasoningEffort,
+                      workspaceId: workspace?.id,
+                      connectionId: connection?.id,
+                      ...(executionScope === 'platform' &&
+                        confirmPlatformPermissions && { confirmPlatformPermissions }),
+                      executionScope,
+                    };
+              if (executionScope === 'full-access' && confirmPlatformPermissions)
+                input.confirmFullAccess = true;
+              if (files?.length) input.attachments = files;
+              if (previousTurnId) input.previousTurnId = previousTurnId;
               const signature = JSON.stringify(input);
               if (pendingSend.current?.signature !== signature)
                 pendingSend.current = { signature, id: crypto.randomUUID() };
               const result = await agentRequest(`${projectUrl}/send`, {
                 ...input,
-                submissionId: pendingSend.current.id,
+                submissionId: submissionId ?? pendingSend.current.id,
               });
-              if (!sessionId) {
+              if (!sessionId || startOver) {
                 setProject(await agentRequest(projectUrl));
                 select(result.sessionId, { replace: true });
               }
               pendingSend.current = null;
+              return result;
             })
           }
           onReply={(requestId, answer) =>

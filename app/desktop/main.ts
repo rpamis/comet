@@ -34,6 +34,7 @@ async function start() {
   await app.whenReady();
   const userData = app.getPath('userData');
   const preference = path.join(userData, 'last-project');
+  const glassPreference = path.join(userData, 'dashboard-glass');
   const fallback = path.join(userData, 'workspace');
   await mkdir(fallback, { recursive: true });
   let project = await readFile(preference, 'utf8').catch(() => fallback);
@@ -192,6 +193,21 @@ async function start() {
     checkSender(event);
     return openProject();
   });
+  // Desktop listens on a fresh port each launch, so localStorage alone
+  // cannot restore the previous window's appearance.
+  let saveGlass = Promise.resolve();
+  ipcMain.handle('comet:get-glass', async (event) => {
+    checkSender(event);
+    await saveGlass;
+    return (await readFile(glassPreference, 'utf8').catch(() => 'true')) !== 'false';
+  });
+  ipcMain.handle('comet:set-glass', (event, enabled: boolean) => {
+    checkSender(event);
+    if (typeof enabled !== 'boolean') throw new Error('Expected a boolean glass preference.');
+    const pending = saveGlass.then(() => writeFile(glassPreference, String(enabled)));
+    saveGlass = pending.catch((error: unknown) => console.error(error));
+    return pending;
+  });
   if (process.platform === 'win32' || linux) {
     ipcMain.handle('comet:window-action', (event, action: string) => {
       checkSender(event);
@@ -285,6 +301,7 @@ async function start() {
         await dashboard.stopActiveTurns();
         if (await dashboard.activeTurnCount()) throw new Error('An Agent turn is still active.');
       }
+      await saveGlass;
       closingService = true;
       await dashboard.close();
       readyToQuit = true;

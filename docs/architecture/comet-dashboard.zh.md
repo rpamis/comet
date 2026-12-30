@@ -5,6 +5,7 @@ Dashboard 是项目观测和管理入口。React 和 Ant Design 界面通过本�
 ```mermaid
 flowchart LR
     Desktop[Electron 主进程] -->|窗口、托盘与目录| UI[React / Ant Design]
+    UI <-->|玻璃效果偏好| Desktop
     Desktop -->|启动与退出| Server[本地 HTTP 服务]
     UI --> Server
     UI -->|演示模式下的聊天与 Agent 设置| DemoAgent[当前页面的示例会话和连接]
@@ -14,7 +15,8 @@ flowchart LR
     Server -->|当前项目的只读代码预览| GitView[工作树、暂存区和最近提交]
     Server --> Collect
     Server --> Commands[设置、分发与 Eval 管理入口]
-    Server -->|会话归档、恢复、删除与平台请求| Agent[Agent 会话服务]
+    UI -->|按项目和会话保留草稿与待发消息| Tab[当前标签页]
+    Server -->|会话管理、附件、追加指令与平台请求| Agent[Agent 会话服务]
     Agent --> Catalog[本机平台目录]
     Server -->|会话原工作区| Changes
     Transport -->|Codex 查询变更名称| Changes
@@ -107,13 +109,21 @@ Classic 和 Native 共用 [Git 侧栏](../../domains/dashboard/web/src/git-revie
 
 新会话跟随 Dashboard 顶部所选项目，模型查询和首条消息使用该项目标记为 `current` 的工作树。聊天输入框不再提供目录切换。已有会话固定原目录和连接。输入框根据连接支持的执行范围显示权限。Codex 新会话默认只读，发送前可选择工作区写入。续聊时显示最近一次发送的权限，可以在下一轮发送前调整。运行中的轮次不变。后续请求通过会话 ID 查找原绑定。Dashboard 校验会话归属后才允许订阅、答复、停止或核对。界面通过服务端发送事件（SSE）读取快照和增量，刷新只重新订阅。短时断线使用最后的事件游标续读，恢复连接时若原轮次仍未知且平台支持核对，就用原轮次引用核对。平台问题和工具许可使用原请求 ID 答复，已保存的原题与答案随历史一同显示。停用之前可等活动轮次结束，或在对应连接支持时停止后关闭。再次启用可访问原历史。
 
-会话列表按项目展示。桌面端悬停或聚焦会话时可打开操作菜单，窄屏在会话抽屉中操作。会话下的 `POST /archive`、`POST /restore` 和 `POST /delete` 校验项目归属并调用[会话服务](comet-agent.zh.md)。归档会话可在「已归档」中查看和恢复。删除前要求用户确认，请求必须携带 `confirm: true`。正在查看该会话的页面通过事件流收到更新。
+[输入框与队列](../../domains/dashboard/web/src/agent-compose.js)按项目和会话把草稿、附件和待发消息保存在当前标签页的 sessionStorage，新会话单独保存。刷新和切换会话可以恢复。关闭标签页后不保证保留，存储空间不足时界面提示未保存。演示使用页面内存。聊天支持选择或拖入 UTF-8 文本文件，也可以粘贴截图。连接支持图片时可添加 PNG、JPEG、WebP，每条消息最多 8 个附件，文件合计 4 MB，发送接口请求体上限 6 MB。附件会随聊天历史保存在本机并提交给所选平台，发送前请检查敏感内容。
+
+执行中按 Enter 或点击「加入队列」会排队。当前会话保持打开时，上一轮成功结束才自动发送下一条。失败、停止或重新打开会话后需手动发送下一条，结果未知时先核对。可移除待发项。支持追加的连接还可把文字立即发送给当前轮次。编辑重发、重试和重新生成都需要用户确认，会再次提交问题并保留原记录，可能重复运行工具。单轮连接需要新建会话。Markdown 允许打开 HTTP 和 HTTPS 链接，代码块可单独复制。
+
+首次选择「完全访问」发送时，界面说明影响，用户确认后才发送。服务端在新会话和提升权限时要求显式的 `confirmFullAccess: true`。确认仅适用于该会话，降级后再提升需重新确认。Codex 解除工作区沙箱限制。ACP 对当前会话的工具请求自动选择单次允许，后端限制仍然生效。详见[平台连接](comet-agent-platforms.zh.md)。
+
+会话列表按项目展示，可搜索标题，使用 `POST /rename` 重命名、`POST /pin` 置顶。置顶会话排在前面，其余按最近发送时间排序，旧记录使用创建时间。桌面端悬停或聚焦会话时可打开操作菜单，窄屏在会话抽屉中操作。会话下的 `POST /archive`、`POST /restore` 和 `POST /delete` 校验项目归属并调用[会话服务](comet-agent.zh.md)。归档会话可在「已归档」中查看和恢复。删除前要求用户确认，请求必须携带 `confirm: true`。正在查看该会话的页面通过事件流收到更新。
 
 聊天按轮次折叠工具活动，消息和待答复请求仍独立展示。命令失败后可展开并选择「查看项目变更」。[会话路由](../../domains/dashboard/agent-routes.ts) 通过 `GET /agent/sessions/:id/changes` 校验项目归属，再[只读查询](../../domains/dashboard/agent-workflow.ts)会话原工作树的 Native 和 Classic 变更名称，分别列出活跃和已归档变更。读取失败与空列表分开显示。
 
 消息提到 Comet change、项目变更或变更列表等关键词时，[连接层](../../domains/dashboard/agent-connections.ts) 也会把当轮查询结果提供给 Codex。查询不依赖本地命令执行服务，不附带提案正文或项目路径。工作流提案和确认由对应 Runtime 处理。
 
 ## 独立桌面应用
+
+[玻璃效果](../../domains/dashboard/web/src/use-dashboard-glass.js)默认开启，可在外观中关闭。浏览器和插件将选择保存在各自的本地存储中。桌面服务每次启动的端口可能不同，主进程通过预加载脚本提供读写开关的接口，将选择保存在应用用户目录的 `dashboard-glass` 文件中。官网内嵌演示保持原有外观。
 
 Comet Desktop 主进程管理窗口、托盘和原生目录选择器。工作台铺满窗口，顶栏空白处可拖动。Windows 和 Linux 共用 Dashboard 绘制的窗口按钮，悬浮底色限制在按钮圆角内，颜色跟随工作台主题。macOS 保留左上角的原生红黄绿按钮。拖动区域避开窗口按钮，即使侧栏收起或窗口变窄也为按钮留出空间。
 

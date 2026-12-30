@@ -198,7 +198,7 @@ export function projectAgentEvents(events) {
       const row = byId.get(key);
       if (row) row.response = data;
     } else if (data.type === 'user-message' || data.type === 'terminal') {
-      rows.push({ ...data, cursor });
+      rows.push({ ...data, cursor, turnId });
     }
   }
   return rows;

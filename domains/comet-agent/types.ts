@@ -1,5 +1,6 @@
 import type {
   AgentAnswer,
+  AgentAttachment,
   AgentConnection,
   AgentExecutionScope,
   AgentInteraction,
@@ -15,7 +16,17 @@ export interface AgentSettings {
 }
 
 export type AgentOperation =
-  'read' | 'send' | 'reply' | 'stop' | 'reconcile' | 'archive' | 'restore' | 'delete';
+  | 'read'
+  | 'rename'
+  | 'pin'
+  | 'steer'
+  | 'send'
+  | 'reply'
+  | 'stop'
+  | 'reconcile'
+  | 'archive'
+  | 'restore'
+  | 'delete';
 
 export interface AgentPluginOptions {
   readonly dataDir: string;
@@ -37,6 +48,8 @@ export type AgentSendInput = {
   readonly model?: string;
   readonly reasoningEffort?: string;
   readonly submissionId?: string;
+  readonly attachments?: readonly AgentAttachment[];
+  readonly previousTurnId?: string;
 } & (
   | (AgentWorkspace & { readonly connection?: AgentConnection })
   | { readonly sessionId: string; readonly executionScope?: AgentExecutionScope }
@@ -71,6 +84,8 @@ export interface AgentSession {
   readonly id: string;
   readonly binding: AgentSessionBinding;
   readonly createdAt: string;
+  readonly lastActivityAt?: string;
+  readonly pinned?: boolean;
   readonly title: string;
   readonly latestTurnId: string;
   readonly archived?: boolean;
@@ -87,7 +102,12 @@ export interface AgentSessionSnapshot extends AgentSession {
 
 export type AgentEventData =
   | AgentPublicEvent
-  | { readonly type: 'user-message'; readonly text: string }
+  | {
+      readonly type: 'user-message';
+      readonly text: string;
+      readonly attachments?: readonly AgentAttachment[];
+      readonly steering?: true;
+    }
   | { readonly type: 'turn-status'; readonly status: 'stopping' | 'unknown' | 'running' }
   | {
       readonly type: 'interaction-answer';

@@ -5,7 +5,7 @@ export interface AgentConnection {
   readonly adapterId: string;
 }
 
-export type AgentExecutionScope = 'read-only' | 'workspace-write' | 'platform';
+export type AgentExecutionScope = 'read-only' | 'workspace-write' | 'platform' | 'full-access';
 
 export interface AgentSessionBinding {
   readonly projectRoot: string;
@@ -73,7 +73,12 @@ export type AgentTransportEvent =
       readonly answer: AgentAnswer;
     };
 
+export type AgentAttachment = { readonly name: string } & (
+  { readonly text: string } | { readonly url: string }
+);
+
 export interface AgentTransportContext {
+  readonly images?: readonly string[];
   /** Optional read-only project facts supplied separately from the user's message. */
   readonly projectContext?: string;
   readonly sessionId: string;
@@ -97,6 +102,8 @@ export interface AgentTransport {
   listModels?(cwd: string): Promise<readonly AgentModelOption[]>;
   /** Omit when the platform only supports independent single turns. */
   readonly supportsFollowUp?: boolean;
+  readonly supportsImages?: boolean;
+  steer?(context: AgentTransportContext, text: string): Promise<void>;
   /** Send once, then emit public platform events until the turn ends or the stream is lost. */
   send(context: AgentTransportContext, text: string, emit: Emit): Promise<void>;
   /** Resolve when the platform acknowledges the answer to its original request. */

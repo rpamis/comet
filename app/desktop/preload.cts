@@ -11,6 +11,8 @@ ipcRenderer.on('comet:window-expanded', (_event, expanded: boolean) => {
 
 contextBridge.exposeInMainWorld('cometDesktop', {
   platform: process.platform,
+  getGlass: () => ipcRenderer.invoke('comet:get-glass'),
+  setGlass: (enabled: boolean) => ipcRenderer.invoke('comet:set-glass', enabled),
   ...((process.platform === 'win32' || process.platform === 'linux') && {
     windowAction: (action: 'minimize' | 'toggle-maximize' | 'close') =>
       ipcRenderer.invoke('comet:window-action', action),

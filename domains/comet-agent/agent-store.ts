@@ -152,14 +152,14 @@ export class AgentStore {
       .run(id, JSON.stringify(receipt));
   }
 
-  sentText({ sessionId, turnId }: AgentSendReceipt): string | undefined {
+  sentMessage({ sessionId, turnId }: AgentSendReceipt) {
     const row = this.open(false)
       ?.prepare(
         'SELECT value FROM events WHERE session_id = ? AND turn_id = ? ORDER BY cursor LIMIT 1',
       )
       .get(sessionId, turnId);
     const event = json<AgentEventData>(row);
-    return event?.type === 'user-message' ? event.text : undefined;
+    return event?.type === 'user-message' ? event : undefined;
   }
 
   cursor(sessionId: string): number {

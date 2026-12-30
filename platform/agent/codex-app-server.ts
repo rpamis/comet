@@ -189,6 +189,7 @@ export const codexAppServer: LocalAgentAdapter = {
         model: model ? { source: 'platform', id: model } : { source: 'cli-default' },
         capabilities: {
           streaming: 'supported',
+          images: 'supported',
           multiTurn: 'supported',
           tools: 'supported',
           questions: 'unsupported',
@@ -205,6 +206,19 @@ export const codexAppServer: LocalAgentAdapter = {
     return withPromptCancellation({
       executionScopes: codexAppServer.executionScopes,
       supportsFollowUp: true,
+      supportsImages: true,
+      async steer(context, text) {
+        const current = active.get(context.turnId);
+        const refs = await current?.turn;
+        if (!current || !refs || context.signal.aborted)
+          throw new Error('Codex turn is not active.');
+        const result = await current.rpc.request('turn/steer', {
+          threadId: refs.threadId,
+          expectedTurnId: refs.turnId,
+          input: [{ type: 'text', text, text_elements: [] }],
+        });
+        if (record(result).turnId !== refs.turnId) throw new Error('Unexpected Codex turn.');
+      },
       async listModels(cwd) {
         const rpc = new AgentRpc(executable, launchArgs, {
           cwd,
@@ -224,6 +238,7 @@ export const codexAppServer: LocalAgentAdapter = {
           platformSessionId,
         } = context;
         const write = executionScope === 'workspace-write';
+        const full = executionScope === 'full-access';
         const rpc = new AgentRpc(executable, launchArgs, { cwd, signal });
         const reference = deferred<TurnReference | undefined>();
         active.set(context.turnId, { rpc, turn: reference.promise });
@@ -243,7 +258,7 @@ export const codexAppServer: LocalAgentAdapter = {
           const mcpServers = Object.fromEntries(servers.map((name) => [name, { enabled: false }]));
           const threadParams = {
             approvalPolicy,
-            sandbox: executionScope,
+            sandbox: full ? 'danger-full-access' : executionScope,
             cwd,
             model: context.model,
             config: {
@@ -272,7 +287,11 @@ export const codexAppServer: LocalAgentAdapter = {
             : await rpc.request('thread/start', threadParams);
           const sandbox = record(record(threadResult).sandbox);
           if (
-            write ? sandbox.type !== 'workspaceWrite' : sandbox.type && sandbox.type !== 'readOnly'
+            full
+              ? sandbox.type !== 'dangerFullAccess'
+              : write
+                ? sandbox.type !== 'workspaceWrite'
+                : sandbox.type && sandbox.type !== 'readOnly'
           ) {
             emit({
               type: 'terminal',
@@ -299,17 +318,20 @@ export const codexAppServer: LocalAgentAdapter = {
             effort: context.reasoningEffort,
             cwd,
             approvalPolicy,
-            sandboxPolicy: write
-              ? {
-                  type: 'workspaceWrite',
-                  writableRoots: [],
-                  networkAccess: false,
-                  excludeTmpdirEnvVar: true,
-                  excludeSlashTmp: true,
-                }
-              : { type: 'readOnly' },
+            sandboxPolicy: full
+              ? { type: 'dangerFullAccess' }
+              : write
+                ? {
+                    type: 'workspaceWrite',
+                    writableRoots: [],
+                    networkAccess: false,
+                    excludeTmpdirEnvVar: true,
+                    excludeSlashTmp: true,
+                  }
+                : { type: 'readOnly' },
             input: [
               { type: 'text', text, text_elements: [] },
+              ...(context.images ?? []).map((url) => ({ type: 'image', url })),
               ...(context.projectContext
                 ? [{ type: 'text', text: '\n\n' + context.projectContext, text_elements: [] }]
                 : []),

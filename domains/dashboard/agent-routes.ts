@@ -6,6 +6,7 @@ import { inspectGitWorktree } from '../../platform/paths/git-worktree.js';
 import { resolveWorkspaceRuntimeDataRoot } from '../../platform/paths/workspace-runtime.js';
 import {
   AgentSessionError,
+  type AgentAttachment,
   createAgentPlugin,
   type AgentSessionService,
   type AgentSessionSnapshot,
@@ -34,6 +35,45 @@ function requiredString(input: Record<string, unknown>, field: string): string {
   return value;
 }
 
+function readAttachments(value: unknown): AgentAttachment[] | undefined {
+  if (value === undefined) return;
+  const invalid = () =>
+    new DashboardAgentRequestError(
+      400,
+      'Use up to 8 UTF-8 text or PNG, JPEG, WebP files (4 MB total).',
+    );
+  if (!Array.isArray(value) || value.length > 8) throw invalid();
+  let size = 0;
+  const files = value.map((item): AgentAttachment => {
+    if (!item || typeof item !== 'object') throw invalid();
+    const { name, text, url } = item;
+    if (typeof name !== 'string' || !name.trim() || name.length > 255 || /[/\\\p{Cc}]/u.test(name))
+      throw invalid();
+    if (typeof text === 'string' && url === undefined && !text.includes('\0')) {
+      size += Buffer.byteLength(text);
+      return { name, text };
+    }
+    if (typeof url !== 'string') throw invalid();
+    const match = /^data:image\/(png|jpeg|webp);base64,([a-zA-Z0-9+/]+={0,2})$/u.exec(url);
+    if (!match || text !== undefined) throw invalid();
+    const bytes = Buffer.from(match[2], 'base64');
+    const prefix = bytes.subarray(0, 12).toString('hex');
+    if (
+      bytes.toString('base64') !== match[2] ||
+      !(match[1] === 'png'
+        ? prefix.startsWith('89504e470d0a1a0a')
+        : match[1] === 'jpeg'
+          ? prefix.startsWith('ffd8ff')
+          : prefix.startsWith('52494646') && prefix.endsWith('57454250'))
+    )
+      throw invalid();
+    size += bytes.length;
+    return { name, url };
+  });
+  if (size > 4 * 1024 * 1024) throw invalid();
+  return files;
+}
+
 export interface DashboardAgentOptions {
   readonly dataDir?: string;
   readonly connections?: DashboardAgentConnectionSource;
@@ -57,6 +97,8 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
     id,
     title,
     createdAt,
+    pinned,
+    lastActivityAt,
     archived,
     binding,
     turn,
@@ -69,11 +111,16 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
       id,
       title,
       createdAt,
+      pinned,
+      lastActivityAt,
       archived,
       binding,
       capabilities: {
         executionScopes: transport?.executionScopes ?? [],
         canReply,
+        supportsImages: Boolean(transport?.supportsImages),
+        canQueue: supportsScope && Boolean(transport?.supportsFollowUp),
+        canSteer: supportsScope && Boolean(transport?.steer) && turn.status === 'running',
         canStop: supportsScope && Boolean(transport?.stop),
         canReconcile:
           supportsScope &&
@@ -269,6 +316,7 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
 
   async function send(projectRoot: string, body: Record<string, unknown>) {
     const text = requiredString(body, 'text');
+    const attachments = readAttachments(body.attachments);
     const reasoningEffort =
       body.reasoningEffort === undefined ? undefined : requiredString(body, 'reasoningEffort');
     const model = body.model === undefined ? undefined : requiredString(body, 'model');
@@ -281,17 +329,30 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
       executionScope !== undefined &&
       executionScope !== 'read-only' &&
       executionScope !== 'workspace-write' &&
+      executionScope !== 'full-access' &&
       executionScope !== 'platform'
     )
       throw new DashboardAgentRequestError(400, 'Agent execution scope is unavailable.');
     if (body.sessionId !== undefined) {
       const id = requiredString(body, 'sessionId');
       const session = projectSession(projectRoot, id);
-      if (executionScope === 'platform' && session.binding.executionScope !== 'platform')
+      if (
+        executionScope === 'full-access' &&
+        session.binding.executionScope !== 'full-access' &&
+        body.confirmFullAccess !== true
+      )
+        throw new DashboardAgentRequestError(400, 'Confirm full access for this session.');
+      if (
+        executionScope === 'platform' &&
+        !['platform', 'full-access'].includes(session.binding.executionScope)
+      )
         throw new DashboardAgentRequestError(400, 'Start a new session to use CLI permissions.');
       return service().send({
         sessionId: id,
         text,
+        attachments,
+        previousTurnId:
+          body.previousTurnId === undefined ? undefined : requiredString(body, 'previousTurnId'),
         model,
         reasoningEffort,
         submissionId,
@@ -300,6 +361,8 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
     }
     if (!settings().enabled)
       throw new AgentSessionError('disabled', 'Enable Agent to start or continue a turn.');
+    if (executionScope === 'full-access' && body.confirmFullAccess !== true)
+      throw new DashboardAgentRequestError(400, 'Confirm full access for this session.');
     if (executionScope === 'platform' && body.confirmPlatformPermissions !== true)
       throw new DashboardAgentRequestError(
         400,
@@ -321,6 +384,7 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
       model,
       reasoningEffort,
       text,
+      attachments,
       submissionId,
     });
   }
@@ -362,8 +426,14 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
     body: Record<string, unknown>,
   ) {
     projectSession(projectRoot, id);
-    if (operation === 'archive' || operation === 'restore') {
-      service().setSessionArchived(id, operation === 'archive');
+    if (['archive', 'restore', 'pin', 'rename'].includes(operation)) {
+      if (operation === 'pin') {
+        if (typeof body.pinned !== 'boolean')
+          throw new DashboardAgentRequestError(400, 'Invalid pin state.');
+        service().updateSession(id, { pinned: body.pinned });
+      } else if (operation === 'rename')
+        service().updateSession(id, { title: requiredString(body, 'title') });
+      else service().setSessionArchived(id, operation === 'archive');
       const session = publicSession(service().getSession(id));
       for (const [stream, sessionId] of streams)
         if (sessionId === id) stream.write(`event: snapshot\ndata: ${JSON.stringify(session)}\n\n`);
@@ -378,6 +448,7 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
       return;
     }
     const turnId = requiredString(body, 'turnId');
+    if (operation === 'steer') return service().steer(id, turnId, requiredString(body, 'text'));
     if (operation === 'stop') return service().stop(id, turnId);
     if (operation === 'reconcile') return publicSession(await service().reconcile(id, turnId));
     const requestId = requiredString(body, 'requestId');

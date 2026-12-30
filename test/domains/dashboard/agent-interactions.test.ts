@@ -127,6 +127,39 @@ describe('Dashboard Agent interactions', () => {
     return { input, ...sent.body };
   }
 
+  it('sends validated files once and keeps session preferences after restart', async () => {
+    await start();
+    const { input } = await chat();
+    const attachments = [{ name: 'test.ts', text: 'const foo = 1;' }];
+    const message = { ...input, submissionId: 'files', attachments };
+    const result = await request(agent + '/send', message);
+    expect(result.status).toBe(202);
+    expect(sends.at(-1)).toContain('const foo = 1;');
+    expect((await request(agent + '/send', message)).body).toEqual(result.body);
+    expect(
+      (
+        await request(agent + '/send', {
+          ...message,
+          attachments: [{ name: 'test.ts', text: 'different' }],
+        })
+      ).status,
+    ).toBe(409);
+    for (const file of [
+      { name: 'x', url: 'file:///private' },
+      { name: 'x', url: 'https://example.org' },
+      { name: '../foo', text: 'bar' },
+    ])
+      expect((await request(agent + '/send', { ...input, attachments: [file] })).status).toBe(400);
+    expect(sends).toHaveLength(2);
+    const path = agent + '/sessions/' + result.body.sessionId + '/';
+    expect((await request(path + 'rename', { title: '  ' })).status).toBe(400);
+    expect((await request(path + 'rename', { title: 'Files' })).body.title).toBe('Files');
+    expect((await request(path + 'pin', { pinned: true })).body.pinned).toBe(true);
+    await server.close();
+    await start();
+    expect((await request(agent)).body.sessions[0]).toMatchObject({ title: 'Files', pinned: true });
+  });
+
   async function workflow() {
     const packageRoot = path.join(root, 'fixed-app');
     await mkdir(packageRoot);
@@ -200,6 +233,14 @@ describe('Dashboard Agent interactions', () => {
       (await request(agent + '/send', { ...input, confirmPlatformPermissions: true })).status,
     ).toBe(400);
     expect(sends).toEqual([]);
+    const full = { ...input, executionScope: 'full-access', confirmPlatformPermissions: true };
+    expect((await request(agent + '/send', full)).body.error).toContain('Confirm full access');
+    expect((await request(agent + '/send', { ...full, confirmFullAccess: true })).status).toBe(400);
+    const { sessionId } = await chat();
+    expect((await request(agent + '/send', { ...full, sessionId })).body.error).toContain(
+      'Confirm full access',
+    );
+    expect(sends).toHaveLength(1);
   });
 
   it('switches only free local branches and preserves conflicting changes and active turns', async () => {

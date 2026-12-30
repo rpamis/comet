@@ -122,6 +122,8 @@ export interface LocalAgentConnections {
 export interface LocalAgentConnectionsOptions {
   /** Expose connections governed by the local CLI's own permissions. Callers must authorize the platform scope. */
   readonly allowPlatformPermissions?: boolean;
+  /** Opt in to explicit full access. This does not change default execution scopes. */
+  readonly allowFullAccess?: boolean;
   /** Trusted composition code can nominate an installed executable and a fixed argument prefix. */
   readonly executables?: Readonly<Record<string, AgentExecutable>>;
 }
@@ -209,6 +211,13 @@ export function createLocalAgentConnections(
   const available = (adapter: LocalAgentAdapter) =>
     adapter.executionScopes.length > 0 &&
     (options.allowPlatformPermissions || !adapter.executionScopes.includes('platform'));
+  function scopes(adapter: LocalAgentAdapter): readonly AgentExecutionScope[] {
+    return options.allowFullAccess &&
+      (adapter === codexAppServer ||
+        (adapter.protocol.endsWith('-acp') && adapter.executionScopes.includes('platform')))
+      ? [...adapter.executionScopes, 'full-access']
+      : adapter.executionScopes;
+  }
   const entries = agentPlatforms.map(({ platformId, name, candidate }) => ({
     platformId,
     name,
@@ -336,7 +345,7 @@ export function createLocalAgentConnections(
           ...installation,
           ...info,
           version,
-          executionScopes: adapter.executionScopes,
+          executionScopes: scopes(adapter),
           status: observation.verified ? 'verified' : 'protocol-ready',
           connection: localReference(platformId, adapter),
         };
@@ -385,7 +394,10 @@ export function createLocalAgentConnections(
       );
       const wrapped: AgentTransport = {
         ...transport,
+        executionScopes: scopes(adapter),
         async send(context, text, emit) {
+          if (!scopes(adapter).includes(context.binding.executionScope))
+            throw new Error('Agent execution scope is unavailable.');
           const cwd = context.binding.cwd;
           const observation = inspectedWorkspaces.get(connection.platformId)?.get(cwd);
           let receivedText = false;

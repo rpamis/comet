@@ -128,7 +128,7 @@ import { AgentClientContext, liveAgentClient, useDashboardAgent } from './dashbo
 import {
   DashboardAppearanceContext,
   DashboardAppearanceSettings,
-  useDashboardFontScale,
+  useDashboardAppearance,
 } from './dashboard-appearance.jsx';
 import { DashboardVersion, DashboardUpdateModal, useDashboardUpdate } from './dashboard-update.jsx';
 import { WorkflowPhaseTrack } from './phase-progress-indicator.jsx';
@@ -172,6 +172,7 @@ import {
 } from './dashboard-data.js';
 import './styles.css';
 import './dashboard-settings.css';
+import './dashboard-glass.css';
 import { localizedDemo } from './demo-locale.js';
 
 const DashboardAgentChat = lazy(async () => ({
@@ -492,6 +493,7 @@ function splitProjectKnowledgeLines(value) {
 export function App({
   forceDemo = false,
   demoPluginPages = null,
+  initialGlass,
   embedded = false,
   themeRoot = null,
   portalContainer = null,
@@ -505,7 +507,7 @@ export function App({
   const language = useDashboardLanguage();
   const antdLocale = useDashboardAntDesignLocale();
   const { theme, updateTheme } = useTheme({ embedded, themeRoot });
-  const appearance = useDashboardFontScale({ embedded, themeRoot });
+  const appearance = useDashboardAppearance({ embedded, themeRoot, initialGlass });
   const scaledFontTokens = useMemo(() => {
     if (appearance.fontScale === 100) return {};
     const original = antdTheme.getDesignToken({
@@ -2903,6 +2905,7 @@ function Dashboard({
           {classicWarning ? <ClassicWarning error={snapshot.classicError} /> : null}
           <DashboardWorkspaceRegion
             label={t('变更工作区')}
+            detailKey={selected && !detailPending ? dashboardChangeKey(selected) : null}
             leftClassName="dashboard-workspace-left-inner-scroll"
             stableFrame
             left={
@@ -5041,7 +5044,10 @@ const dashboardRoot = document.getElementById('root');
 const embeddedDashboardBuild = globalThis.__COMET_DASHBOARD_EMBED__ === true;
 if (dashboardRoot && !embeddedDashboardBuild && !globalThis.__COMET_DASHBOARD_MCP__) {
   const loadLanguage = setDashboardLanguage(readDashboardLanguage(), { persist: false });
-  void Promise.resolve(loadLanguage).then(() => createRoot(dashboardRoot).render(<App />));
+  const loadGlass = window.cometDesktop?.getGlass?.().catch(() => undefined);
+  void Promise.all([loadLanguage, loadGlass]).then(([, initialGlass]) =>
+    createRoot(dashboardRoot).render(<App initialGlass={initialGlass} />),
+  );
 }
 function AntSidebar({
   embedded = false,
@@ -5682,6 +5688,7 @@ function DashboardSettingsPage({
   readOnly = false,
 }) {
   useDashboardLanguage();
+  const sectionMotion = useDashboardMotion(section, 'tab');
   const installedPlugins = new Set(
     pages.filter((item) => !item.pending).map((item) => item.pluginId),
   );
@@ -5724,6 +5731,7 @@ function DashboardSettingsPage({
         </aside>
         <section
           className={`dashboard-settings-main${sectionReadOnly ? ' is-read-only' : ''}`}
+          ref={sectionMotion}
           aria-live="polite"
           aria-disabled={sectionReadOnly || undefined}
         >

@@ -1,3 +1,4 @@
+.dashboard-workbench,
 .any-workspace,
 .dashboard-eval-page,
 .dashboard-eval-drawer,
@@ -81,5 +82,100 @@
     > button:hover
     > .anticon:last-child {
     transform: none;
+  }
+}
+
+/* 过渡只移动底色，菜单文字、图标和焦点始终留在原位。 */
+@media (min-width: 1024px) and (prefers-reduced-motion: no-preference) {
+  @supports (anchor-name: --dashboard-current) and (anchor-scope: --dashboard-current) {
+    .dashboard-sidebar-navigation {
+      position: relative;
+      isolation: isolate;
+      anchor-scope: --dashboard-current;
+    }
+    .dashboard-sidebar-navigation .ant-menu-item-selected {
+      anchor-name: --dashboard-current;
+    }
+    .dashboard-sidebar-navigation:has(.ant-menu-item-selected)::after {
+      content: '';
+      position: absolute;
+      z-index: -1;
+      pointer-events: none;
+      position-anchor: --dashboard-current;
+      top: calc(anchor(top) + 2px);
+      left: calc(anchor(left) + 2px);
+      width: calc(anchor-size(width) - 4px);
+      height: calc(anchor-size(height) - 4px);
+      border-radius: 6px;
+      background: var(--dashboard-nav-selection);
+      transition: top 220ms var(--dashboard-motion-ease);
+    }
+  }
+}
+
+@keyframes dashboard-panel-arrive {
+  from {
+    opacity: 0.55;
+    translate: 0 5px;
+  }
+}
+@keyframes dashboard-metric-arrive {
+  from {
+    opacity: 0.42;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dashboard-overview-summary-card,
+  .usage-summary-stat {
+    animation: dashboard-metric-arrive 280ms var(--dashboard-motion-ease) backwards;
+  }
+  :is(.dashboard-overview-summary-card, .usage-summary-stat):nth-child(2) {
+    animation-delay: 24ms;
+  }
+  :is(.dashboard-overview-summary-card, .usage-summary-stat):nth-child(3) {
+    animation-delay: 48ms;
+  }
+  :is(.dashboard-overview-summary-card, .usage-summary-stat):nth-child(4) {
+    animation-delay: 72ms;
+  }
+  :is(.dashboard-overview-summary-card, .usage-summary-stat):nth-child(5) {
+    animation-delay: 96ms;
+  }
+  .usage-summary-stat:nth-child(6) {
+    animation-delay: 120ms;
+  }
+
+  .dashboard-workspace-region,
+  .usage-analysis-grid {
+    animation: dashboard-panel-arrive 300ms var(--dashboard-motion-ease) 80ms backwards;
+  }
+  .dashboard-agent-chat,
+  .dashboard-observability-controls {
+    animation: dashboard-panel-arrive 260ms var(--dashboard-motion-ease);
+  }
+
+  .dashboard-summary-icon {
+    transition: scale 200ms var(--dashboard-motion-ease);
+  }
+  .dashboard-summary-card:focus-visible .dashboard-summary-icon {
+    scale: 1.08;
+  }
+  @media (hover: hover) {
+    .dashboard-summary-card:hover .dashboard-summary-icon {
+      scale: 1.08;
+    }
+  }
+  .dashboard-workbench
+    :is(.dashboard-summary-card, .comet-header-actions .ant-btn, .dashboard-sidebar-settings) {
+    transition:
+      scale 180ms var(--dashboard-motion-ease),
+      background-color 140ms ease,
+      border-color 140ms ease,
+      box-shadow 180ms ease;
+    &:active:not(:disabled) {
+      scale: 0.98;
+      transition-duration: 80ms;
+    }
   }
 }

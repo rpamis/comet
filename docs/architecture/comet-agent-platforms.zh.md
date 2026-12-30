@@ -21,12 +21,19 @@ flowchart LR
     Session -->|resolveTransport| Catalog
     Catalog --> Adapter[可用的 AgentTransport]
     Server -->|listModels 查询模型和推理档位| Adapter
-    Adapter --> Codex[Codex app-server]
+    Adapter -->|沙箱、图片与轮内追加| Codex[Codex app-server]
     Adapter --> Claude[Claude Stream JSON]
-    Adapter --> ACP[ACP v1]
+    Adapter -->|会话授权与协商的图片输入| ACP[ACP v1]
     Adapter --> Pi[Pi 与 Oh My Pi RPC]
     Adapter --> ZCode[ZCode 单轮计划]
 ```
+
+## 完全访问与消息输入
+
+本机连接目录默认不提供 `full-access`。Dashboard 开启 `allowFullAccess`。调用方仍需授权具体执行范围。该选项不改变新会话默认值。
+
+- Codex 在启动或恢复线程时请求 `danger-full-access`，检查服务端返回的 `dangerFullAccess` 后再发起同范围的轮次。不匹配时不提交问题。该范围允许在项目外写文件和联网，不更改系统账号权限。追加文字走 `turn/steer` 并指定原线程及 `expectedTurnId`。图片作为 `image` 输入。见 [Codex app-server](https://developers.openai.com/codex/app-server)。
+- [ACP 适配器](../../platform/agent/acp.ts)只在当前会话的 `session/request_permission` 请求提供 `allow_once` 时自动回复对应选项，不选择永久允许，也不改变后端沙箱、账号或配置。普通 CLI 权限仍取消这些请求。图片需在握手中声明 `promptCapabilities.image`。见 [ACP 工具授权](https://agentclientprotocol.com/protocol/v1/tool-calls)。
 
 ## Windows 历史实测
 

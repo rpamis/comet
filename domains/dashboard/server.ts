@@ -491,7 +491,7 @@ async function handleRequest(
     }
     if (isAgentProject && project.availability === 'available') {
       const match =
-        /^\/agent\/sessions\/([^/]+)\/(events|reply|stop|reconcile|changes|archive|restore|delete)$/u.exec(
+        /^\/agent\/sessions\/([^/]+)\/(events|reply|stop|steer|reconcile|changes|archive|restore|delete|rename|pin)$/u.exec(
           subpath,
         );
       if (subpath === '/agent/platforms' && req.method === 'GET') {
@@ -528,7 +528,7 @@ async function handleRequest(
       } else if (subpath === '/agent/send' && req.method === 'POST') {
         const result = await agent.send(
           project.path,
-          asObject(await readJsonBody(req), 'Agent message'),
+          asObject(await readJsonBody(req, 6 * 1024 * 1024), 'Agent message'),
         );
         respondJson(res, req.method, 202, result);
       } else if (match && match[2] === 'events' && req.method === 'GET') {
@@ -891,9 +891,12 @@ async function handlePluginRequest(
 
 const MAX_PLUGIN_BODY_BYTES = 128 * 1024;
 
-async function readJsonBody(req: http.IncomingMessage): Promise<unknown> {
+async function readJsonBody(
+  req: http.IncomingMessage,
+  limit = MAX_PLUGIN_BODY_BYTES,
+): Promise<unknown> {
   const contentLength = Number(req.headers['content-length'] ?? 0);
-  if (Number.isFinite(contentLength) && contentLength > MAX_PLUGIN_BODY_BYTES) {
+  if (Number.isFinite(contentLength) && contentLength > limit) {
     throw new DashboardPluginHostError('Plugin request body is too large', 413);
   }
   const chunks: Buffer[] = [];
@@ -901,7 +904,7 @@ async function readJsonBody(req: http.IncomingMessage): Promise<unknown> {
   for await (const chunk of req) {
     const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     size += buffer.length;
-    if (size > MAX_PLUGIN_BODY_BYTES) {
+    if (size > limit) {
       throw new DashboardPluginHostError('Plugin request body is too large', 413);
     }
     chunks.push(buffer);

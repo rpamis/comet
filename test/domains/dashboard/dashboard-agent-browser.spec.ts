@@ -464,6 +464,14 @@ test('Agent settings, live chat, receipts, refresh and narrow history use the se
         window.getSelection()!.removeAllRanges();
         window.getSelection()!.addRange(range);
       });
+    await editor.fill('保留追问草稿');
+    await page.reload();
+    await expect(editor).toHaveValue('保留追问草稿');
+    await page.getByRole('button', { name: '新建会话', exact: true }).click();
+    await expect(editor).toHaveValue('');
+    await editor.fill('新会话独立草稿');
+    await page.getByRole('button', { name: '查看当前项目配置。', exact: true }).click();
+    await expect(editor).toHaveValue('保留追问草稿');
     await editor.fill('已写的内容');
     await selectReply();
     const actions = page.getByRole('toolbar', { name: '划词操作' });
@@ -802,5 +810,167 @@ test('Agent demo exposes chat and settings without making Dashboard API requests
   await page.reload();
   await chat.click();
   await expect(page.locator('.dashboard-agent-session-row')).toHaveCount(2);
+  await page.getByRole('button', { name: '会话操作：认证限流还差哪些测试？' }).click();
+  await page.getByRole('menuitem', { name: '置顶' }).click();
+  await expect(page.locator('.dashboard-agent-session-row').first()).toContainText(
+    '认证限流还差哪些测试？',
+  );
   expect(requests).toEqual([]);
+});
+
+test('Agent confirms access, steers and queues, renders code, and keeps attachments on edits', async ({
+  page,
+  request,
+}, testInfo) => {
+  test.setTimeout(75000);
+  const root = await mkdtemp(path.join(os.tmpdir(), 'comet-agent-chat-test-'));
+  const projectPath = path.join(root, 'project');
+  const home = os.homedir;
+  const data = process.env.COMET_DATA_DIR;
+  os.homedir = () => path.join(root, 'home');
+  process.env.COMET_DATA_DIR = path.join(root, 'runtime');
+  await mkdir(projectPath);
+  await writeProjectConfig(projectPath, defaultProjectConfig('docs'));
+  const fixture = {
+    ...connection,
+    supportsImages: true,
+    executionScopes: ['read-only', 'full-access'] as const,
+  };
+  const sent: string[] = [];
+  const instructions: string[] = [];
+  const finish = Promise.withResolvers<void>();
+  const transport: AgentTransport = {
+    ...fixture,
+    async steer(_, text) {
+      instructions.push(text);
+    },
+    async send(ctx, text, emit) {
+      sent.push(text);
+      expect(ctx.binding.executionScope).toBe('full-access');
+      emit({ type: 'references', platformSessionId: 'fixture' });
+      if (sent.length === 1) {
+        expect(ctx.images?.[0]).toMatch(/^data:image\/png/);
+        await finish.promise;
+      }
+      emit({
+        type: 'message',
+        messageId: 'code',
+        text: '~~~js\nconst x = 42;\n~~~\n\n[Docs](https://example.org/help) [X](javascript:alert) <script>no()</script>',
+      });
+      emit({ type: 'terminal', status: sent.length === 3 ? 'failed' : 'completed' });
+    },
+  };
+  const server = await startDashboardServer({
+    projectPath,
+    port: 0,
+    pluginHost: createDefaultDashboardPluginHostFactory({ homeDirectory: os.homedir() }),
+    webRoot: path.resolve('dist/domains/dashboard/web'),
+    agent: {
+      dataDir: path.join(root, 'agent'),
+      connections: { list: () => [fixture], resolveTransport: () => transport },
+    },
+  });
+  try {
+    const base = 'http://127.0.0.1:' + server.port;
+    expect((await request.post(base + API, { data: { enabled: true } })).ok()).toBe(true);
+    await page.setViewportSize({ width: 1444, height: 901 });
+    await page.goto(base);
+    await page.getByRole('menuitem', { name: '聊天', exact: true }).click();
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    const input = page.getByRole('textbox', { name: '给 Agent 发消息' });
+    await input.fill('检查文件');
+    await page.locator('.agent-input-line input[type=file]').setInputFiles({
+      name: 'test.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('sample-data'),
+    });
+    await expect(page.getByText('test.txt', { exact: true })).toBeVisible();
+    await input.evaluate(async (el) => {
+      const dt = new DataTransfer();
+      const canvas = document.createElement('canvas');
+      const png = await new Promise<Blob>((resolve) => canvas.toBlob((blob) => resolve(blob!)));
+      dt.items.add(new File([png], 'shot.png', { type: 'image/png' }));
+      el.dispatchEvent(
+        new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }),
+      );
+    });
+    await expect(page.getByText('shot.png', { exact: true })).toBeVisible();
+    await page.getByRole('combobox', { name: '执行范围' }).click();
+    await page.getByRole('option', { name: '完全访问' }).click();
+    await input.press('Enter');
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('沙箱外');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    expect(sent).toEqual([]);
+    await input.press('Enter');
+    await button('确认发送').click();
+    await expect(page.locator('.dashboard-agent-message.user img')).toHaveCount(1);
+    expect(sent[0]).toContain('sample-data');
+    await input.fill('当前补充');
+    await button('追加到当前轮次').click();
+    await expect(input).toHaveValue('');
+    expect(instructions).toEqual(['当前补充']);
+    for (const text of ['跟进一', '跟进二', '暂停项', '去掉']) {
+      await input.fill(text);
+      await input.press('Enter');
+    }
+    await button('移除 去掉').click();
+    expect(sent.length).toBe(1);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({ path: testInfo.outputPath('queue-mobile.png') });
+    finish.resolve();
+    await expect(page.locator('.dashboard-agent-status')).toHaveText('失败');
+    expect(sent.slice(1)).toEqual(['跟进一', '跟进二']);
+    await button('移除 暂停项').click();
+    await page.getByRole('button', { name: /重\s*试/ }).click();
+    await expect(dialog.getByRole('textbox')).toHaveValue('跟进二');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    const answer = page.locator('.dashboard-agent-message.assistant').first();
+    await expect(answer.locator('a')).toHaveCount(1);
+    await expect(answer.locator('script')).toHaveCount(0);
+    await expect(answer.locator('.hljs-keyword')).toHaveText('const');
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await button('复制代码').first().click();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('const x = 42;');
+    await page.screenshot({ path: testInfo.outputPath('code-mobile.png') });
+    await page.setViewportSize({ width: 1444, height: 901 });
+    await page.locator('.dashboard-agent-message.user').first().hover();
+    await button('编辑消息').first().click();
+    await dialog.getByRole('textbox').fill('修改后的问题');
+    await button('确认发送').click();
+    await expect(page.locator('.dashboard-agent-user-message').last()).toHaveText('修改后的问题');
+    expect(sent[3]).toContain('sample-data');
+    await page.locator('.dashboard-agent-message.assistant').last().hover();
+    await button('重新生成').last().click();
+    await button('确认发送').click();
+    await expect.poll(() => sent.length).toBe(5);
+    expect(sent[4]).toBe(sent[3]);
+    await button('会话操作：检查文件').click();
+    await page.getByRole('menuitem', { name: '重命名会话' }).click();
+    await dialog.getByRole('textbox').fill('回归测试');
+    await dialog.getByRole('button', { name: /保\s*存/ }).click();
+    await button('会话操作：回归测试').click();
+    await page.getByRole('menuitem', { name: '置顶' }).click();
+    await expect(page.locator('.dashboard-agent-session-group').first()).toContainText('置顶');
+    const search = page.getByRole('textbox', { name: '搜索会话标题' });
+    await search.fill('不会匹配');
+    await expect(button('回归测试')).toHaveCount(0);
+    await search.fill('回归');
+    await expect(button('回归测试')).toBeVisible();
+    await page.reload();
+    await expect(page.locator('.dashboard-agent-session-group').first()).toContainText('置顶');
+    await expect(input).toHaveValue('');
+    await expect(page.locator('.dashboard-agent-message.user img')).toHaveCount(3);
+    expect(sent.length).toBe(5);
+  } finally {
+    finish.resolve();
+    await page.close();
+    await server.close();
+    os.homedir = home;
+    if (data === undefined) delete process.env.COMET_DATA_DIR;
+    else process.env.COMET_DATA_DIR = data;
+    await rm(root, { recursive: true, force: true });
+  }
 });

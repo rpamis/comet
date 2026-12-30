@@ -10,6 +10,7 @@ type Capability = 'supported' | 'unsupported' | 'unknown';
 
 export interface AgentConnectionCapabilities {
   readonly streaming: Capability;
+  readonly images?: Capability;
   readonly multiTurn: Capability;
   readonly tools: Capability;
   readonly questions: Capability;

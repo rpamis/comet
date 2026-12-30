@@ -153,6 +153,23 @@ it('integrates native window controls into the desktop workbench without a menu 
   expect(contents.send).toHaveBeenLastCalledWith('comet:window-expanded', true);
 });
 
+it('stores the glass preference in the desktop profile only for the trusted renderer', async () => {
+  const { ipc, contents } = await start();
+  const getGlass = ipc.mock.calls.find(([channel]) => channel === 'comet:get-glass')![1];
+  const setGlass = ipc.mock.calls.find(([channel]) => channel === 'comet:set-glass')![1];
+  const sender = { sender: contents, senderFrame: contents.mainFrame };
+  const other = { ...sender, senderFrame: { url: contents.mainFrame.url } };
+  await expect(getGlass(sender)).resolves.toBe(true);
+  await expect(getGlass(other)).rejects.toThrow('Unexpected');
+  expect(() => setGlass(other, false)).toThrow('Unexpected');
+  expect(() => setGlass(sender, 'false')).toThrow('boolean');
+  await setGlass(sender, false);
+  await expect(readFile(path.join(profile, 'dashboard-glass'), 'utf8')).resolves.toBe('false');
+  await expect(getGlass(sender)).resolves.toBe(false);
+  await Promise.all([setGlass(sender, true), setGlass(sender, false), setGlass(sender, true)]);
+  await expect(getGlass(sender)).resolves.toBe(true);
+});
+
 it.each([
   ['Windows', 'win32'],
   ['Linux', 'linux'],

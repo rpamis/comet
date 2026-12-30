@@ -311,6 +311,47 @@ it('uses ACP capabilities, suppresses history replay and observes cancellation o
   expect(events.at(-1)).toEqual({ type: 'terminal', status: 'stopped' });
 });
 
+it('requests full Codex access only on opt-in and refuses a mismatched sandbox before prompting', async () => {
+  const { catalog, cwd, executable } = await setup(
+    'codex',
+    `
+    if(method==='initialize')reply({});
+    if(method==='account/read')reply({account:{type:'apiKey'}});
+    if(method==='config/read')reply({config:{}});
+    if(method==='thread/start'||method==='thread/resume'){
+      if(params.sandbox!=='danger-full-access')process.exit(6);
+      reply({thread:{id:params.threadId||'approved'},sandbox:{type:params.threadId==='blocked'?'workspaceWrite':'dangerFullAccess'}});
+    }
+    if(method==='turn/start'){
+      if(params.sandboxPolicy.type!=='dangerFullAccess'||params.threadId==='blocked')process.exit(7);
+      reply({turn:{id:'turn',status:'completed'}});
+    }
+  `,
+  );
+  expect((await catalog.inspect('codex', { cwd })).executionScopes).not.toContain('full-access');
+  const full = createLocalAgentConnections({
+    allowFullAccess: true,
+    executables: { codex: executable },
+  });
+  const details = await full.inspect('codex', { cwd });
+  expect(details.executionScopes).toContain('full-access');
+  for (const id of [undefined, 'approved', 'blocked']) {
+    const turn = context(cwd, details.connection!, id);
+    const events: AgentTransportEvent[] = [];
+    await full
+      .resolveTransport(details.connection!)!
+      .send(
+        { ...turn, binding: { ...turn.binding, executionScope: 'full-access' } },
+        'test',
+        (event) => events.push(event),
+      );
+    expect(events.at(-1)).toMatchObject({
+      type: 'terminal',
+      status: id === 'blocked' ? 'failed' : 'completed',
+    });
+  }
+});
+
 it('waits for the original Codex turn to start before interrupting it', async () => {
   const { catalog, cwd } = await setup(
     'codex',
@@ -320,11 +361,16 @@ it('waits for the original Codex turn to start before interrupting it', async ()
     if (method === 'config/read') reply({ config: {} });
     if (method === 'thread/start') reply({ thread: { id: 'thread' } });
     if (method === 'turn/start') {
+      globalThis.image=params.input[1]?.url;
       reply({ turn: { id: 'turn', status: 'inProgress' } });
       setTimeout(() => {
         globalThis.turnActive = true;
         event('turn/started', { threadId: 'thread', turn: { id: 'turn', status: 'inProgress' } });
       }, 100);
+    }
+    if (method === 'turn/steer') {
+      if (globalThis.turnActive && params.threadId==='thread' && params.expectedTurnId==='turn' && params.input[0].text==='refine' && globalThis.image==='data:image/png;base64,AAAA') reply({turnId:'turn'});
+      else reply({});
     }
     if (method === 'turn/interrupt') {
       if (!globalThis.turnActive || params.threadId !== 'thread' || params.turnId !== 'turn') {
@@ -342,11 +388,16 @@ it('waits for the original Codex turn to start before interrupting it', async ()
   const turn = context(cwd, connection!);
   const referenced = Promise.withResolvers<void>();
   const events: AgentTransportEvent[] = [];
-  const sent = transport.send(turn, 'hello', (event) => {
-    events.push(event);
-    if (event.type === 'references' && event.platformTurnId) referenced.resolve();
-  });
+  const sent = transport.send(
+    { ...turn, images: ['data:image/png;base64,AAAA'] },
+    'hello',
+    (event) => {
+      events.push(event);
+      if (event.type === 'references' && event.platformTurnId) referenced.resolve();
+    },
+  );
   await referenced.promise;
+  await transport.steer!(turn, 'refine');
   await transport.stop!(turn);
   await sent;
   expect(events.at(-1)).toEqual({ type: 'terminal', status: 'stopped' });

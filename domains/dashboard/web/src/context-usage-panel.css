@@ -301,17 +301,17 @@
     r 160ms var(--usage-motion-ease),
     stroke-width 160ms ease;
 }
+.usage-chart-highlight,
+.usage-chart-value {
+  pointer-events: none;
+  animation: usage-chart-reveal 200ms ease-out 280ms both;
+  transition: transform 140ms var(--usage-motion-ease);
+}
 .usage-chart-highlight {
   stroke: var(--color-accent);
   stroke-opacity: 0.16;
   stroke-width: 18;
   stroke-linecap: round;
-  animation: usage-chart-reveal 250ms ease-out 600ms both;
-  transition: transform 180ms var(--usage-motion-ease);
-}
-.usage-chart-value {
-  animation: usage-chart-reveal 250ms ease-out 600ms both;
-  transition: transform 180ms var(--usage-motion-ease);
 }
 .usage-chart-value rect {
   fill: var(--color-fg);
@@ -767,7 +767,7 @@
   .usage-mini-latency.has-braid > svg {
     display: block;
   }
-  .dashboard-context-usage * {
+  .dashboard-context-usage-page .dashboard-context-usage * {
     animation: none !important;
     transition: none !important;
   }

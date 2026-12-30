@@ -37,7 +37,11 @@ export function createDemoAgentClient(platforms) {
       platformId,
       adapterId,
       label: name,
-      executionScopes: ['read-only', 'workspace-write'],
+      supportsImages: platformId === 'codex',
+      executionScopes:
+        platformId === 'codex'
+          ? ['read-only', 'workspace-write', 'full-access']
+          : ['read-only', 'workspace-write'],
     };
     connections.push(connection);
     return connection;
@@ -74,11 +78,16 @@ export function createDemoAgentClient(platforms) {
         title: text.trim().split('\n')[0],
         createdAt: new Date().toISOString(),
         binding: { connection, worktreeRoot: workspace.cwd, cwd: workspace.cwd },
-        capabilities: { canFollowUp: true, executionScopes: connection.executionScopes },
+        capabilities: {
+          canFollowUp: true,
+          supportsImages: connection.supportsImages,
+          executionScopes: connection.executionScopes,
+        },
       };
       sessions.unshift(session);
       transcripts.set(session.id, []);
     }
+    session.lastActivityAt = new Date().toISOString();
     const history = transcripts.get(session.id);
     const turnId = input.submissionId;
     session.binding.executionScope = executionScope;
@@ -88,7 +97,7 @@ export function createDemoAgentClient(platforms) {
       history.push(event);
       if (stream?.id === session.id) stream.onmessage(message(event));
     };
-    append({ type: 'user-message', text, sample: input.sample });
+    append({ type: 'user-message', text, attachments: input.attachments, sample: input.sample });
     if (command)
       append({
         type: 'tool',
@@ -165,7 +174,7 @@ export function createDemoAgentClient(platforms) {
         '这是演示回复。消息只保留在当前页面，刷新后会重置。你可以打开示例会话，查看项目摘要和工具活动。',
       );
     const match = url.match(
-      /^\/api\/dashboard\/projects\/demo\/agent\/sessions\/([^/]+)\/(archive|restore|delete)$/,
+      /^\/api\/dashboard\/projects\/demo\/agent\/sessions\/([^/]+)\/(archive|restore|delete|rename|pin)$/,
     );
     if (match) {
       const [, id, action] = match;
@@ -176,7 +185,11 @@ export function createDemoAgentClient(platforms) {
         sessions.splice(sessions.indexOf(session), 1);
         return;
       }
-      session.archived = action === 'archive';
+      if (action === 'rename') {
+        session.title = body.title;
+        session.sample = false;
+      } else if (action === 'pin') session.pinned = body.pinned;
+      else session.archived = action === 'archive';
       return structuredClone(publicSession(session));
     }
     throw new Error('Unknown demo request');
