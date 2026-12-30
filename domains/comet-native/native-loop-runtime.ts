@@ -1,3 +1,4 @@
+import { assertNativeRequiredChecks } from './native-portable-acceptance.js';
 import { randomUUID } from 'node:crypto';
 import {
   assertNativeBuilderAcceptanceComplete,
@@ -47,6 +48,7 @@ export interface NativeBuilderCandidateInput {
   acceptanceReview?: NativeBuilderAcceptanceReview[];
   checks?: Array<{
     name: string;
+    operation?: string;
     result: NativeBuilderCheckSummary['result'];
     note?: string | null;
     acceptanceIds?: string[];
@@ -410,6 +412,7 @@ export function applyNativeVerifierEnvelope(options: {
   if (options.timing) verification.timing = options.timing;
 
   if (response.result.verdict === 'pass') {
+    assertNativeRequiredChecks(state.acceptance, options.reportedChecks ?? []);
     const withHistory = appendNativePortableHistory(
       { ...state, acceptance, verification } as NativePortableState,
       historyEntry({

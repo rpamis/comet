@@ -29,10 +29,15 @@ import {
 } from '../../../domains/engine/runtime.js';
 import { createNativeSdkStateStore } from '../../../domains/comet-native/native-sdk-state-store.js';
 import {
+  nativeSdkArchivePreflightExecutor,
+  nativeSdkArchiveApplyExecutor,
+} from '../../../domains/comet-native/native-sdk-archive.js';
+import {
   registerSdkChangeOwner,
   COMET_CHANGE_OWNER_SCHEMA,
 } from '../../../domains/workflow-contract/change-runtime-owner.js';
 import { refreshNativeSdkVerificationReport } from '../../../domains/comet-native/native-sdk-report.js';
+import { renderNativeVerificationReport } from '../../../domains/comet-native/native-verification-report-v2.js';
 import { upgradeNativeRun } from '../../../domains/comet-native/native-sdk-run-upgrade.js';
 import { runNativeCli } from '../../../domains/comet-native/native-cli.js';
 import { fixtureAcceptanceReview } from '../../helpers/native-builder-acceptance-review.js';
@@ -47,6 +52,7 @@ type FixtureCommand = {
 };
 type Report = {
   name: string;
+  operation?: string;
   result: 'passed' | 'failed' | 'not-run' | 'unknown' | 'timeout';
   note: string;
   acceptanceIds?: string[];
@@ -126,6 +132,7 @@ async function candidate(
     prepareProject?: (root: string) => Promise<void>;
     builderOverrides?: Record<string, unknown>;
     omitBuilderReview?: boolean;
+    requiredCheck?: string;
     documentWrites?: 'allow' | 'revert';
   } = {},
 ) {
@@ -231,7 +238,21 @@ Run focused Native checks.
     runtime,
     run,
     root,
-    await collectNativeSdkShapeProposal({ paths, state: initialState }),
+    await collectNativeSdkShapeProposal({
+      paths,
+      state: initialState,
+      ...(options.requiredCheck === undefined
+        ? {}
+        : {
+            acceptance: [
+              {
+                source: 'brief.md',
+                text: 'The selected value is available.',
+                requiredCheck: options.requiredCheck,
+              },
+            ],
+          }),
+    }),
     'SIMULATED-shape-Agent',
     'shape-proposal',
   );
@@ -267,6 +288,9 @@ Run focused Native checks.
       addressedAcceptanceIds: ['A1'],
       ...(options.omitBuilderReview ? {} : { acceptanceReview: fixtureAcceptanceReview(['A1']) }),
       checks: observations.map(({ name, result, note }) => ({
+        ...(options.requiredCheck
+          ? { operation: 'Read application and generated files with Node' }
+          : {}),
         name,
         result,
         note,
@@ -310,7 +334,18 @@ async function verify(
       verifierExecutionRef: session,
       ...(timing ? { timing } : {}),
       checks: checks.map(
-        ({ name, result, note, acceptanceIds, reason, usage, buildCheckIndex, scope }) => ({
+        ({
+          name,
+          result,
+          note,
+          acceptanceIds,
+          reason,
+          usage,
+          buildCheckIndex,
+          scope,
+          operation,
+        }) => ({
+          ...(operation === undefined ? {} : { operation }),
           name,
           result,
           note,
@@ -327,6 +362,14 @@ async function verify(
           iteration: state.loop.iteration,
           attempt: state.loop.attempt,
           verdict,
+          ...(state.acceptance.some((item) => item.requiredCheck)
+            ? {
+                requestReview: {
+                  result: 'aligned',
+                  reason: 'Checked the request and applicable project instructions.',
+                },
+              }
+            : {}),
           acceptance: [
             {
               id: 'A1',
@@ -354,6 +397,138 @@ async function approve(f: Fixture, run: WorkflowRun, id = 'SIMULATED-USER-result
     decisionId: id,
   });
 }
+
+it('requires both an operation and an observation for execution evidence', async () => {
+  const f = await candidate({ requiredCheck: 'keyboard', executeChecks: false });
+  const check: Report = {
+    name: 'keyboard',
+    result: 'passed',
+    acceptanceIds: ['A1'],
+    note: 'Focus reached the submit button.',
+    operation: 'Press Tab in the form',
+  };
+  for (const [index, invalid] of [
+    { operation: undefined },
+    { operation: '  ' },
+    { note: '' },
+    { note: '  ' },
+    { operation: 'x'.repeat(17000) },
+    { note: 'x'.repeat(17000) },
+  ].entries()) {
+    await expect(
+      verify(
+        f,
+        await f.runtime.inspect(f.run.runId),
+        'pass',
+        [{ ...check, ...invalid }],
+        'incomplete-' + index,
+      ),
+    ).rejects.toThrow(/operation|note/u);
+  }
+  const accepted = await verify(f, await f.runtime.inspect(f.run.runId), 'pass', [check]);
+  expect((accepted.state as NativePortableState).verification?.reported_checks?.[0]).toMatchObject({
+    operation: { text: check.operation },
+    note: { text: check.note },
+  });
+  const reportText = renderNativeVerificationReport(accepted.state as NativePortableState);
+  expect(reportText).toContain('Press Tab in the form');
+  expect(reportText).toContain('Focus reached the submit button.');
+});
+
+it('requires the confirmed check on the same Verify action before Archive', async () => {
+  const name = 'Read actual application and generated types';
+  const f = await candidate({ requiredCheck: name, executeChecks: false });
+  const linked: Report = {
+    name,
+    result: 'passed',
+    note: 'SIMULATED report',
+    operation: 'Read application and generated files with Node',
+    acceptanceIds: ['A1'],
+  };
+  for (const [index, checks] of [
+    [],
+    [{ ...linked, name: 'mock' }],
+    [{ ...linked, acceptanceIds: [] }],
+    [{ ...linked, scope: 'out-of-scope' as const }],
+  ].entries()) {
+    await expect(
+      verify(f, await f.runtime.inspect(f.run.runId), 'pass', checks, 'missing-' + index),
+    ).rejects.toThrow(/A1.*Read actual application/u);
+    const pending = await f.runtime.inspect(f.run.runId);
+    expect(pending.state).toEqual(f.run.state);
+    expect(pending.actions.at(-1)).toMatchObject({
+      id: f.run.actions.at(-1)!.id,
+      status: 'running',
+    });
+  }
+  const [actual] = observe(f.root, f.plans);
+  const accepted = await verify(f, await f.runtime.inspect(f.run.runId), 'pass', [
+    {
+      ...actual!,
+      operation: 'Read application and generated files with Node',
+      acceptanceIds: ['A1'],
+    },
+  ]);
+  await archive(f, accepted);
+});
+
+it('rechecks the approved candidate and its reused report before Native Archive writes', async () => {
+  const f = await candidate({ requiredCheck: 'Read actual application and generated types' });
+  const [actual] = f.observations;
+  await expect(
+    verify(
+      f,
+      f.run,
+      'pass',
+      [
+        {
+          ...actual!,
+          operation: 'Different command',
+          usage: 'reused',
+          buildCheckIndex: 0,
+          acceptanceIds: ['A1'],
+        },
+      ],
+      'altered-operation',
+    ),
+  ).rejects.toThrow(/reused/u);
+  const passed = await verify(f, await f.runtime.inspect(f.run.runId), 'pass', [
+    {
+      ...actual!,
+      operation: 'Read application and generated files with Node',
+      usage: 'reused',
+      buildCheckIndex: 0,
+      acceptanceIds: ['A1'],
+    },
+  ]);
+  const confirmed = await approve(f, passed);
+  const context = { projectRoot: f.root, requestId: 'negative-archive-probe' };
+  const stale = structuredClone(confirmed);
+  (stale.state as NativePortableState).verification!.candidate_id = 'other-candidate';
+  await expect(
+    nativeSdkArchivePreflightExecutor.execute(stale.actions.at(-1)!, context, stale),
+  ).rejects.toThrow(/verification candidate must match the builder handoff/u);
+  const unlinked = structuredClone(confirmed);
+  (unlinked.state as NativePortableState).verification!.reported_checks![0].acceptance_ids = [];
+  await expect(
+    nativeSdkArchivePreflightExecutor.execute(unlinked.actions.at(-1)!, context, unlinked),
+  ).rejects.toThrow(/A1.*Read actual/u);
+  const prepared = await f.runtime.execute({
+    runId: confirmed.runId,
+    actionId: confirmed.actions.at(-1)!.id,
+    executorId: nativeSdkArchivePreflightExecutor.id,
+    context,
+  });
+  const missing = structuredClone(prepared);
+  (missing.state as NativePortableState).verification!.reported_checks = [];
+  await expect(
+    nativeSdkArchiveApplyExecutor.execute(missing.actions.at(-1)!, context, missing),
+  ).rejects.toThrow(/A1.*Read actual/u);
+  await expect(fs.access(path.join(f.paths.specsDir, 'workflow/spec.md'))).rejects.toMatchObject({
+    code: 'ENOENT',
+  });
+  expect((await f.runtime.inspect(prepared.runId)).actions.at(-1)?.status).toBe('pending');
+});
 
 it('shows current acceptance evidence to the independent Native Verifier and on cold status', async () => {
   const f = await candidate({

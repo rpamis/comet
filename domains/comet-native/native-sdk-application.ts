@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { fileExists } from '../../platform/fs/file-system.js';
 import { inspectProtectedProjectPath } from '../workflow-contract/protected-project-path.js';
 import { nativeSupervisorContractRef } from './native-children-contract.js';
 import { nativeProjectPaths } from './native-paths.js';
@@ -47,7 +48,11 @@ import {
   submitNativeBuilderCandidate,
 } from './native-loop-runtime.js';
 import { withNativeMutation } from './native-mutation.js';
-import type { NativePortableAcceptanceInput } from './native-portable-acceptance.js';
+import {
+  nativeRequiredCheck,
+  type NativePortableAcceptanceInput,
+  type NativePortableAcceptanceCriterion,
+} from './native-portable-acceptance.js';
 import {
   assertNativePortableDocuments,
   discoverNativePortableSpecChanges,
@@ -61,7 +66,6 @@ import {
 } from './native-portable-state.js';
 import { toNativePortableText } from './native-portable-text.js';
 import type {
-  NativePortableAcceptanceState,
   NativePortableSpecChange,
   NativePortableState,
   NativeSupervisorCoordinationMode,
@@ -88,7 +92,10 @@ import {
   nativeSdkRemoveValidator,
 } from './native-sdk-remove.js';
 import { nativeSdkVerificationReportMetadata } from './native-sdk-report.js';
-import { nativeSdkRequiresIndependentReview } from './native-sdk-review.js';
+import {
+  assertNativeSdkRequestReview,
+  nativeSdkRequiresIndependentReview,
+} from './native-sdk-review.js';
 import {
   nativeSdkImplementationRevisionCommandValidator,
   nativeSdkImplementationRevisionExecutor,
@@ -154,8 +161,9 @@ export function nativeSdkApplicationForRun(
   return application;
 }
 interface NativeShapeProposal {
+  projectInstructions?: string[];
   specChanges: NativePortableSpecChange[];
-  acceptance: Array<Pick<NativePortableAcceptanceState, 'id' | 'source' | 'text'>>;
+  acceptance: NativePortableAcceptanceCriterion[];
   children: {
     contract: NativeChildrenContract;
   } | null;
@@ -277,7 +285,12 @@ export async function collectNativeSdkShapeProposal(options: {
             throw new Error(
               'Native acceptance must reference this change brief or a declared specification',
             );
-          return { id: `A${index + 1}`, source, text: entry.text.trim() };
+          return {
+            id: `A${index + 1}`,
+            source,
+            text: entry.text.trim(),
+            ...nativeRequiredCheck(entry.requiredCheck),
+          };
         });
   if (!acceptance.length)
     throw new Error('Native Shape requires at least one acceptance criterion');
@@ -286,9 +299,16 @@ export async function collectNativeSdkShapeProposal(options: {
     acceptanceIds: acceptance.map(({ id }) => id),
     validation: nativeChildrenAcceptanceValidation({ ...state, acceptance }),
   });
+  // Bind the review obligation to Shape even when the Agent missed every mandatory check.
+  const projectInstructions = [];
+  for (const file of ['AGENTS.md', 'CLAUDE.md']) {
+    if (await fileExists(path.join(options.paths.projectRoot, file)))
+      projectInstructions.push(file);
+  }
   return {
+    ...(projectInstructions.length ? { projectInstructions } : {}),
     specChanges,
-    acceptance: acceptance.map(({ id, source, text }) => ({ id, source, text })),
+    acceptance,
     children: children ? { contract: children.contract } : null,
   };
 }
@@ -656,18 +676,8 @@ function verifierResultState(
     timing: parseNativeVerificationTiming(output.timing),
     maxVerifyFailures: maxVerifyFailures as number,
   });
-  if (
-    typeof (
-      run.input as {
-        task?: unknown;
-      }
-    ).task === 'string' &&
-    applied.response.result.verdict === 'pass' &&
-    applied.response.result.requestReview?.result !== 'aligned'
-  )
-    throw new Error(
-      'Native pass requires requestReview aligned with the original task and authorized changes; report fail or blocked for conflicts or unresolved requirements',
-    );
+  if (applied.response.result.verdict === 'pass')
+    assertNativeSdkRequestReview(run, state.acceptance, applied.response.result.requestReview);
   return { state: applied.state };
 }
 /** 失败收据结束原领取，不产生验收结论；后继 Verifier 仍须独立。 */
@@ -917,7 +927,7 @@ function confirmSdkShape(run: WorkflowRun, state: NativePortableState) {
   const proposal = proposalFrom(shape.outcome!.output);
   const confirmed = confirmNativePortableAcceptance({
     state,
-    acceptance: state.acceptance.map(({ id, source, text }) => ({ id, source, text })),
+    acceptance: proposal.acceptance,
   });
   return proposal.children
     ? {
@@ -1531,7 +1541,11 @@ function createNativeWorkflowApplication(): NativeWorkflowApplication {
                     }
                   ).candidateCommit,
                   builderSessionId: action.claim.sessionId,
-                  acceptance: supervisorAcceptanceScope(proposal.children.contract, input.child),
+                  acceptance: supervisorAcceptanceScope(
+                    proposal.children.contract,
+                    input.child,
+                    state.acceptance,
+                  ),
                   ...{
                     checks:
                       (
@@ -1886,10 +1900,11 @@ function createNativeWorkflowApplication(): NativeWorkflowApplication {
                     integrationBranch: integration.integrationBranch,
                     integrationWorktree: integration.integrationWorktree,
                     integrationCommit: output.integrationCommit,
-                    acceptance: state.acceptance.map(({ id, source, text }) => ({
+                    acceptance: state.acceptance.map(({ id, source, text, requiredCheck }) => ({
                       id,
                       source,
                       text,
+                      ...(requiredCheck ? { requiredCheck } : {}),
                     })),
                   },
                 },

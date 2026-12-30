@@ -7,6 +7,8 @@ import { runNativeCli } from '../../../domains/comet-native/native-cli.js';
 import * as gitWorktree from '../../../platform/paths/git-worktree.js';
 import { defineNativeWorkflowApplication } from '../../../domains/comet-native/native-sdk-application.js';
 import { nativeSdkSupervisorIntegrateExecutor } from '../../../domains/comet-native/native-sdk-supervisor-integrate.js';
+import { nativeSdkSupervisorDeliverExecutor } from '../../../domains/comet-native/native-sdk-supervisor-deliver.js';
+import type { NativePortableState } from '../../../domains/comet-native/native-portable-types.js';
 import { inspectNativeSdkRun } from '../../../domains/comet-native/native-runtime-ownership.js';
 
 async function supervisorBuilderFixture(
@@ -631,6 +633,7 @@ it.each(['complete', 'target-drift', 'dirty-child', 'wrong-child-branch'] as con
             {
               source: 'brief.md',
               text: 'The integrated result retains both outputs.',
+              ...(variant === 'complete' ? { requiredCheck: 'integrated outputs' } : {}),
             },
           ],
         },
@@ -982,6 +985,40 @@ it.each(['complete', 'target-drift', 'dirty-child', 'wrong-child-branch'] as con
     });
     expect(currentAction.outcome).toEqual(originalAction.outcome);
     expect(currentAction.rejectedOutcomes).toHaveLength(1);
+    if (variant === 'complete') {
+      expect(task.task.acceptance[2].requiredCheck).toBe('integrated outputs');
+      const target = git(root, 'rev-parse', 'main');
+      await fs.writeFile(resultFile, JSON.stringify(completeResult));
+      const missing = await invoke(
+        'next',
+        name,
+        '--session',
+        'parent-agent',
+        '--action',
+        task.task.actionId,
+        '--result',
+        resultFile,
+        '--accept-on-pass',
+        'SIMULATED delegated acceptance.',
+      );
+      expect(missing.exitCode).not.toBe(0);
+      expect(missing.stdout).toMatch(/A3.*integrated outputs/u);
+      expect(git(root, 'rev-parse', 'main')).toBe(target);
+      expect((await inspectNativeSdkRun(root, name)).state).toEqual(before.state);
+      completeResult.output.response.result.requestReview = {
+        result: 'aligned',
+        reason: 'Verified both outputs against the integration requirements and project rules.',
+      };
+      completeResult.output.checks = [
+        {
+          name: 'integrated outputs',
+          result: 'passed',
+          acceptanceIds: ['A3'],
+          operation: 'Read api.txt and ui.txt in the integration worktree.',
+          note: 'Both contain their respective output.',
+        },
+      ];
+    }
     await fs.writeFile(resultFile, JSON.stringify(completeResult));
     const expectedDelivery = git(worktree, 'rev-parse', 'HEAD');
     const childRoots = ['api', 'ui'].map((child) =>
@@ -1043,6 +1080,19 @@ it.each(['complete', 'target-drift', 'dirty-child', 'wrong-child-branch'] as con
       expect(await fs.stat(worktree)).toBeDefined();
       return;
     }
+    const deliver = nativeSdkSupervisorDeliverExecutor.execute;
+    const delivery = vi
+      .spyOn(nativeSdkSupervisorDeliverExecutor, 'execute')
+      .mockImplementationOnce(async function (action, context, run) {
+        const target = git(root, 'rev-parse', 'main');
+        const missing = structuredClone(run!);
+        (missing.state as unknown as NativePortableState).verification!.reported_checks = [];
+        await expect(deliver.call(this, action, context, missing)).rejects.toThrow(
+          /A3.*integrated outputs/u,
+        );
+        expect(git(root, 'rev-parse', 'main')).toBe(target);
+        return deliver.call(this, action, context, run);
+      });
     const accepted = await cli(
       'next',
       name,
@@ -1056,6 +1106,8 @@ it.each(['complete', 'target-drift', 'dirty-child', 'wrong-child-branch'] as con
       'Fixture user delegated acceptance and Archive after all criteria pass.',
     );
     expect(accepted.status, JSON.stringify(accepted)).toBe('completed');
+    expect(delivery).toHaveBeenCalledTimes(1);
+    delivery.mockRestore();
     const final = await inspectNativeSdkRun(root, name);
     expect(final.run.runId).toBe(runId);
     expect(final.run.status).toBe('completed');

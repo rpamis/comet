@@ -1,4 +1,7 @@
 import path from 'node:path';
+import type { NativeBuilderCheckSummary, NativePortableState } from './native-portable-types.js';
+import { toNativePortableText } from './native-portable-text.js';
+import { redactNativeCredentialText } from './native-redaction.js';
 
 import {
   deriveBriefAcceptanceCriteria,
@@ -10,6 +13,72 @@ import {
 export interface NativePortableAcceptanceInput {
   source: string;
   text: string;
+  /** Exact report name agreed at Shape. This value is never executed. */
+  requiredCheck?: string;
+}
+
+export function nativeRequiredCheck(value: unknown): { requiredCheck?: string } {
+  if (value === undefined) return {};
+  if (
+    typeof value !== 'string' ||
+    !value.trim() ||
+    value !== value.trim() ||
+    /[\r\n]/u.test(value)
+  ) {
+    throw new Error(
+      'Native acceptance requiredCheck must be a nonempty, trimmed single-line check name.',
+    );
+  }
+  if (toNativePortableText(value).truncated || redactNativeCredentialText(value) !== value)
+    throw new Error(
+      'Use a short requiredCheck name without credentials so it can match the reported name.',
+    );
+  return { requiredCheck: value };
+}
+
+export function hasNativeRequiredCheck(
+  criterion: { id: string; requiredCheck?: string },
+  reports: readonly NativeBuilderCheckSummary[],
+) {
+  return reports.some(
+    (check) =>
+      check.name.text === criterion.requiredCheck &&
+      !check.name.truncated &&
+      check.result === 'passed' &&
+      check.operation?.text.trim() &&
+      !check.operation.truncated &&
+      check.note?.text.trim() &&
+      !check.note.truncated &&
+      check.scope !== 'out-of-scope' &&
+      check.usage !== 'invalidated' &&
+      check.acceptance_ids?.includes(criterion.id),
+  );
+}
+
+export function assertNativeRequiredChecks(
+  criteria: readonly { id: string; requiredCheck?: string }[],
+  reports: readonly NativeBuilderCheckSummary[],
+) {
+  const missing = criteria.filter(
+    (item) => item.requiredCheck && !hasNativeRequiredCheck(item, reports),
+  );
+  if (missing.length) {
+    throw new Error(
+      'Missing required Native checks: ' +
+        missing.map((item) => item.id + ' — ' + item.requiredCheck).join(', ') +
+        '. Match checks[].name and acceptanceIds. Include the command or manual action in operation and the observed outcome in note, with a report reference if available. Review existing evidence first. Resubmit the complete Verify report or report blocked. Do not replay one-time operations.',
+    );
+  }
+}
+
+export function assertNativeDeliveryChecks(state: NativePortableState) {
+  const verified = state.verification;
+  assertNativeRequiredChecks(
+    state.acceptance,
+    verified?.verdict === 'pass' && verified.candidate_id === state.builder_handoff?.candidate_id
+      ? (verified.reported_checks ?? [])
+      : [],
+  );
 }
 
 export interface NativePortableAcceptanceCriterion extends NativePortableAcceptanceInput {

@@ -2,6 +2,144 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "native-project-review-673",
+      "behavior": "即使 Shape 未提取必跑项，已登记项目指引的验收也要独立核对规则和引用指南。",
+      "sources": ["https://github.com/rpamis/comet/issues/673"],
+      "coverageLevel": "public-cli",
+      "reproduction": "根目录 AGENTS.md 引用的指南要求键盘验证，Shape 未登记该检查，Verifier 省略复核或报告冲突但声称通过。",
+      "expected": "拒绝通过并保留原领取，接受如实报告的阻塞。",
+      "forbidden": "缺少复核、已报告冲突或仍有疑问时自动归档。",
+      "rootCause": "原先只有 Run 包含原始任务时才要求 requestReview，未独立记录项目指引。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-agent-checks.test.ts",
+          "namePattern": "requires a project review even when Shape missed the guide and declared no checks",
+          "requiredNames": [
+            "requires a project review even when Shape missed the guide and declared no checks"
+          ]
+        },
+        {
+          "file": "test/domains/comet-native/native-agent-checks.test.ts",
+          "namePattern": "allows review-only acceptance after checking which project rules apply",
+          "requiredNames": [
+            "allows review-only acceptance after checking which project rules apply"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "native-required-check-details-673",
+      "behavior": "必跑项需要完整操作和观察结果，复用时保留原操作。",
+      "sources": ["https://github.com/rpamis/comet/issues/673"],
+      "coverageLevel": "runtime",
+      "reproduction": "提交名称和验收 ID 正确的成功记录，但缺少实际操作、观察结果或复用时替换了命令。",
+      "expected": "拒绝缺失、空白、截断和被改写的执行依据，允许补交完整手工操作记录和复用原命令报告。",
+      "forbidden": "仅凭同名成功记录通过，或复用时改写操作。",
+      "rootCause": "此前只匹配名称、结果和验收 ID，未保存操作或要求观察依据。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-sdk-verification-inputs.test.ts",
+          "namePattern": "requires both an operation and an observation for execution evidence",
+          "requiredNames": ["requires both an operation and an observation for execution evidence"]
+        },
+        {
+          "file": "test/domains/comet-native/native-sdk-verification-inputs.test.ts",
+          "namePattern": "rechecks the approved candidate and its reused report before Native Archive writes",
+          "requiredNames": [
+            "rechecks the approved candidate and its reused report before Native Archive writes"
+          ]
+        },
+        {
+          "file": "test/domains/comet-native/native-sdk-supervisor-acceptance.test.ts",
+          "namePattern": "requires the confirmed check for the covered Supervisor child criterion",
+          "requiredNames": [
+            "requires the confirmed check for the covered Supervisor child criterion"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "native-required-checks-673",
+      "behavior": "已确认的必跑检查需要同名、同验收项的有效记录",
+      "sources": ["https://github.com/rpamis/comet/issues/673"],
+      "coverageLevel": "public-cli",
+      "reproduction": "Shape 指定联调检查，Builder 和 Verifier 提交空检查或与联调无关的记录并声称通过。",
+      "expected": "提示缺少的检查和验收 ID，沿用原 Verify 任务补交成功结果后允许归档。",
+      "forbidden": "仅凭理由、Mock、无关联或范围外检查进入确认或自动归档。",
+      "rootCause": "Shape 未保留必跑要求，Verify 仅判断已上报的检查是否全部成功。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-agent-checks.test.ts",
+          "namePattern": "blocks automatic Archive until the confirmed check is supplied through the Native bundle",
+          "requiredNames": [
+            "blocks automatic Archive until the confirmed check is supplied through the Native bundle"
+          ]
+        },
+        {
+          "file": "test/domains/comet-native/native-sdk-verification-inputs.test.ts",
+          "namePattern": "requires the confirmed check on the same Verify action before Archive",
+          "requiredNames": ["requires the confirmed check on the same Verify action before Archive"]
+        }
+      ]
+    },
+    {
+      "id": "native-required-archive-673",
+      "behavior": "归档写入前复核当前候选的必跑检查",
+      "sources": ["https://github.com/rpamis/comet/issues/673"],
+      "coverageLevel": "runtime",
+      "reproduction": "对真实通过的候选复用 Builder 报告，在隔离的归档输入副本中替换候选、取消关联或移除报告。",
+      "expected": "预检拒绝旧候选和缺少关联的记录，写入前再次拒绝缺证报告，目标 Spec 保持未写入。",
+      "forbidden": "依赖先前的通过结论写入目标 Spec。",
+      "rootCause": "归档原有候选绑定未核对必跑项的检查记录。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-sdk-verification-inputs.test.ts",
+          "namePattern": "rechecks the approved candidate and its reused report before Native Archive writes",
+          "requiredNames": [
+            "rechecks the approved candidate and its reused report before Native Archive writes"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "native-required-child-673",
+      "behavior": "Supervisor 子任务按覆盖范围校验必跑检查",
+      "sources": ["https://github.com/rpamis/comet/issues/673"],
+      "coverageLevel": "runtime",
+      "reproduction": "Child 覆盖 A1 和 A2，A2 需要 probe，但报告仅关联 A1。",
+      "expected": "拒绝错误关联，沿用原 Child 领取补充 A2 的 probe 后通过。",
+      "forbidden": "将 A1 的检查作为 A2 的必跑记录。",
+      "rootCause": "原子任务校验只验证已上报结果和验收覆盖。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-sdk-supervisor-acceptance.test.ts",
+          "namePattern": "requires the confirmed check for the covered Supervisor child criterion",
+          "requiredNames": [
+            "requires the confirmed check for the covered Supervisor child criterion"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "native-required-delivery-673",
+      "behavior": "Supervisor 父级独立复核集成候选的必跑项",
+      "sources": ["https://github.com/rpamis/comet/issues/673"],
+      "coverageLevel": "public-cli",
+      "reproduction": "集成两个 Child 后父级填写全部通过但遗漏 A3 报告，另在交付输入副本中移除已通过的报告。",
+      "expected": "两次均保留目标分支，完整报告可沿原流程交付并归档。",
+      "forbidden": "仅凭 Child 的结果或先前通过结论合入主分支。",
+      "rootCause": "父级验收及交付未核对集成候选的必跑记录。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-supervisor-current-delivery-boundaries.test.ts",
+          "namePattern": "preserves real Supervisor delivery and all cleanup targets through the current public CLI: complete",
+          "requiredNames": [
+            "preserves real Supervisor delivery and all cleanup targets through the current public CLI: complete"
+          ]
+        }
+      ]
+    },
+    {
       "id": "native-cancelled-portable-history-670",
       "behavior": "已取消的 Shape 和 Build 副本不占用活跃候选",
       "sources": ["https://github.com/rpamis/comet/issues/670"],

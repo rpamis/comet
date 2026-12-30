@@ -1,3 +1,4 @@
+import { assertNativeDeliveryChecks } from './native-portable-acceptance.js';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { inspectNativeSdkQuiescence } from './native-sdk-cancellation.js';
@@ -100,6 +101,7 @@ async function archivePreflightBinding(
     !confirmed
   )
     throw new Error('Native Archive preflight lacks a confirmed SDK result');
+  assertNativeDeliveryChecks(state);
   const config = await readProjectConfig(projectRoot);
   if (!config || config.native.artifact_root !== input.artifactRootRef)
     throw new Error('Native artifact root changed after Run creation');
@@ -238,6 +240,7 @@ async function archiveApplyBinding(
     preflight.stateVersion !== state.state_version
   )
     throw new Error('Native SDK Archive apply lacks a successful preflight for its current step');
+  assertNativeDeliveryChecks(state);
   const config = await readProjectConfig(projectRoot);
   if (!config || config.native.artifact_root !== input.artifactRootRef)
     throw new Error('Native artifact root changed after Run creation');

@@ -67,6 +67,7 @@ export interface NativePortableLoopState {
 
 export interface NativePortableAcceptanceState {
   id: string;
+  requiredCheck?: string;
   source: string;
   text: string;
   result: NativePortableAcceptanceResult;
@@ -74,6 +75,7 @@ export interface NativePortableAcceptanceState {
 }
 
 export interface NativeBuilderCheckSummary {
+  operation?: NativePortableText;
   usage?: 'new' | 'reused' | 'rerun' | 'invalidated';
   build_check_index?: number;
   scope?: 'in-scope' | 'out-of-scope';

@@ -210,10 +210,16 @@ export function createNativeSupervisorState(options: {
     finalVerification: { status: 'pending', summary: null },
   };
 }
-export function supervisorAcceptanceScope(contract: NativeChildrenContract, name: string) {
+export function supervisorAcceptanceScope(
+  contract: NativeChildrenContract,
+  name: string,
+  criteria: readonly { id: string; requiredCheck?: string }[] = [],
+) {
   const child = contract.children.find((entry) => entry.name === name)!;
+  const required = new Map(criteria.map((item) => [item.id, item.requiredCheck]));
   return child.covers.length > 0
     ? child.covers.map((id) => ({
+        ...(required.get(id) ? { requiredCheck: required.get(id)! } : {}),
         id,
         source: contract.acceptance_index?.[id]?.source ?? 'brief.md',
         text: contract.acceptance_index?.[id]?.text ?? id,
