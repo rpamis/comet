@@ -5,6 +5,7 @@ export {
   NativeWorkspaceIsolationRequiredError,
 } from './native-runtime-errors.js';
 import { listNativeSdkHistoryPartitions } from './native-sdk-history-discovery.js';
+import { inspectNativeManagedCheckpoint } from './native-managed-checkpoint.js';
 import { promises as fs } from 'fs';
 import {
   runWithHookReadCache,
@@ -382,7 +383,8 @@ async function inspectActiveNativeChangesOwnedByWorkspace(
     ) {
       const state = parseNativePortableState(document);
       if (state.name !== name) throw new Error('Native change directory/name mismatch: ' + name);
-      if (state.archived) return null;
+      if (state.archived || (await inspectNativeManagedCheckpoint(paths, name))?.cancelled)
+        return null;
       workspace ??= inspectGitWorktree(paths.projectRoot);
       if (
         (state.workspace.change_branch !== null &&

@@ -2,6 +2,104 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "native-cancelled-portable-history-670",
+      "behavior": "已取消的 Shape 和 Build 副本不占用活跃候选",
+      "sources": ["https://github.com/rpamis/comet/issues/670"],
+      "coverageLevel": "runtime",
+      "reproduction": "用 CLI 取消并提交 Build 和 Shape，分别在 linked worktree 读取状态和预检。",
+      "expected": "只在历史中显示已取消 Run，查询不恢复本地归属。",
+      "forbidden": "推断旧 Build、报告多项活跃或后台恢复 Run。",
+      "rootCause": "缺少本地 owner 时仅按可移植状态的 archived 判断。",
+      "tests": [
+        {
+          "file": "test/domains/comet-entry/native-child-hook.test.ts",
+          "namePattern": "excludes cancelled Shape and Build checkpoints without restoring inherited Runs",
+          "requiredNames": [
+            "excludes cancelled Shape and Build checkpoints without restoring inherited Runs"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "native-claimed-child-builder-670",
+      "behavior": "子工作树预检归属当前已领取的 Child Builder",
+      "sources": ["https://github.com/rpamis/comet/issues/670"],
+      "coverageLevel": "public-cli",
+      "reproduction": "父级确认两个依赖任务并领取首个 Builder，子工作树继承两项已取消需求。",
+      "expected": "从父、子目录调用正式 Router 均放行，决策归属正确的父 Run 和 Child。",
+      "forbidden": "按历史候选拦截，允许父级、其他会话、已完成 Builder 或 Verifier 写入。",
+      "rootCause": "Router 只查询子工作树自身的选择和候选。",
+      "tests": [
+        {
+          "file": "test/domains/comet-entry/native-child-hook.test.ts",
+          "namePattern": "routes inherited history to the claimed Child and rejects other writers",
+          "requiredNames": [
+            "routes inherited history to the claimed Child and rejects other writers"
+          ]
+        },
+        {
+          "file": "test/domains/comet-entry/native-child-hook.test.ts",
+          "namePattern": "finds a linked planning Run instead of inferring an inherited Build",
+          "requiredNames": ["finds a linked planning Run instead of inferring an inherited Build"]
+        }
+      ]
+    },
+    {
+      "id": "native-child-worktree-binding-670",
+      "behavior": "空基线也须校验 Child 领取与工作树绑定",
+      "sources": ["https://github.com/rpamis/comet/issues/670"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在空白基线上创建 Child，领取前预检，领取后将分支切换到另一工作树。",
+      "expected": "仅在真实登记工作树和分支上允许当前 Builder 写入。",
+      "forbidden": "未领取、分支转移或原目录游离时放行。",
+      "rootCause": "没有本地候选时直接按无任务放行。",
+      "tests": [
+        {
+          "file": "test/domains/comet-entry/native-child-hook.test.ts",
+          "namePattern": "requires a live Builder on an empty baseline and rejects a moved branch",
+          "requiredNames": [
+            "requires a live Builder on an empty baseline and rejects a moved branch"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "native-unowned-build-670",
+      "behavior": "保留在途副本并拒绝用其授权写入",
+      "sources": ["https://github.com/rpamis/comet/issues/670"],
+      "coverageLevel": "runtime",
+      "reproduction": "同一基线包含已取消 Shape、在途 Build，随后篡改取消检查点。",
+      "expected": "未恢复的 Build 提示诊断，损坏的检查点报告校验错误。",
+      "forbidden": "把在途或未知状态当作已取消，或按异地 Build 放行。",
+      "rootCause": "可移植阶段被当成本地执行授权，缺少检查点校验。",
+      "tests": [
+        {
+          "file": "test/domains/comet-entry/native-child-hook.test.ts",
+          "namePattern": "keeps live copied Runs visible without granting a foreign Build write",
+          "requiredNames": ["keeps live copied Runs visible without granting a foreign Build write"]
+        }
+      ]
+    },
+    {
+      "id": "native-fixed-application-history-670",
+      "behavior": "固定应用跨工作树副本提供正确的历史和恢复指引",
+      "sources": ["https://github.com/rpamis/comet/issues/670"],
+      "coverageLevel": "public-cli",
+      "reproduction": "Git 工作树继承取消前后的固定应用，并在原地更换数据目录冷恢复。",
+      "expected": "在途副本指向原工作区，已取消副本只读识别，原地可恢复。",
+      "forbidden": "推荐在异地执行必然失败的修复，或接管原应用。",
+      "rootCause": "诊断未区分应用检查点绑定的工作区。",
+      "tests": [
+        {
+          "file": "test/domains/comet-entry/native-child-hook.test.ts",
+          "namePattern": "recognizes cancelled fixed applications and directs recovery to the original workspace",
+          "requiredNames": [
+            "recognizes cancelled fixed applications and directs recovery to the original workspace"
+          ]
+        }
+      ]
+    },
+    {
       "id": "dashboard-agent-draft-isolation",
       "behavior": "Dashboard Agent 切换会话或刷新后恢复各自未发送的草稿",
       "sources": ["report:dashboard-agent-chat-draft-loss"],

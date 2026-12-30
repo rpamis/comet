@@ -22,6 +22,7 @@ import {
   inspectNativeUnownedHookTargets,
   listActiveNativeHookChanges,
   resolveActiveNativeHookChange,
+  resolveNativeChildHook,
 } from '../comet-native/native-hook-guard.js';
 import { memoizedHookRead } from '../../platform/process/hook-read-cache.js';
 import { readWorkflowProjectConfig } from '../workflow-contract/project-config-reader.js';
@@ -220,6 +221,22 @@ export async function resolveHookWorkflowOwner(
     };
   }
 
+  if (enabled.includes('native')) {
+    const binding = await resolveNativeChildHook(projectRoot);
+    if (binding) {
+      if (binding.reason || current.status === 'selected')
+        return {
+          status: 'stale',
+          code: 'change-state-unreadable',
+          reason:
+            binding.reason ?? 'Native Supervisor Child worktree has a conflicting local selection',
+        };
+      return {
+        status: 'owned',
+        owner: { workflow: 'native', name: binding.child, phase: 'build' },
+      };
+    }
+  }
   if (current.status === 'none') return { status: 'none' };
   if (current.status === 'selected') {
     const selection = current.selection;
@@ -481,8 +498,28 @@ export async function inspectCometHook(
 
   try {
     const current = await readHookCurrentSelection(projectRoot);
+    const config = await readCachedProjectConfig(projectRoot);
+    if (enabledWorkflows(config).includes('native')) {
+      const binding = await resolveNativeChildHook(projectRoot);
+      if (binding) {
+        if (current.status === 'selected')
+          return {
+            allowed: false,
+            reason: 'Native Supervisor Child worktree has a conflicting local selection',
+          };
+        for (const target of projectRequest.targets) {
+          for (const root of workflowArtifactRoots(projectRoot, config)) {
+            if (await isCometHookTargetWithin(root, path.resolve(projectRoot, target)))
+              return {
+                allowed: false,
+                reason: 'Native Supervisor Child Builder cannot edit workflow artifacts',
+              };
+          }
+        }
+        return await dependencies.inspectNative(projectRoot, projectRequest, binding.child);
+      }
+    }
     if (current.status === 'none') {
-      const config = await readCachedProjectConfig(projectRoot);
       const protectedRoots = workflowArtifactRoots(projectRoot, config);
       for (const target of projectRequest.targets) {
         const absolute = path.resolve(projectRoot, target);
@@ -534,7 +571,6 @@ export async function inspectCometHook(
     }
     // With no selected change, ordinary documentation does not require historical Run recovery.
     if (current.status === 'missing') {
-      const config = await readCachedProjectConfig(projectRoot);
       const reserved = [
         path.join(projectRoot, '.git'),
         ...workflowArtifactRoots(projectRoot, config),

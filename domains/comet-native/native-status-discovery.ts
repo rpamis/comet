@@ -27,7 +27,7 @@ import {
 import {
   hasNativeManagedRunMarker,
   NativeSdkRunRecoveryRequiredError,
-  hasNativePortableRunCheckpoint,
+  inspectNativeManagedCheckpoint,
   findNativeSdkArchivedStateFile,
   inspectNativeSdkSupervisorArchive,
 } from './native-sdk-state-store.js';
@@ -91,6 +91,7 @@ interface NativeStatusCandidate {
   inspectionError: string | null;
   missingRunHistory?: boolean;
   recoverableRun?: boolean;
+  foreignRoot?: string;
   record?: NativeStatusRecord;
   finishJournal?: NativeWorkspaceFinishJournal | null;
 }
@@ -710,20 +711,32 @@ async function inspectCandidate(
         status: 'blocked',
         disposition: 'blocked',
         action: 'none',
-        commandArgs: candidate.recoverableRun
-          ? ['comet', 'native', 'next', candidate.name]
-          : candidate.missingRunHistory
-            ? ['comet', 'native', 'doctor', candidate.name]
-            : ['comet', 'native', 'doctor', candidate.name, '--repair'],
+        commandArgs: candidate.foreignRoot
+          ? [
+              'comet',
+              'native',
+              'doctor',
+              candidate.name,
+              '--project-root',
+              candidate.foreignRoot,
+              '--json',
+            ]
+          : candidate.recoverableRun
+            ? ['comet', 'native', 'next', candidate.name]
+            : candidate.missingRunHistory
+              ? ['comet', 'native', 'doctor', candidate.name]
+              : ['comet', 'native', 'doctor', candidate.name, '--repair'],
         requiredInputs: [],
         // Doctor repairs the workspace it runs in. When the broken copy lives in
         // another worktree, name it so the command runs there instead of looping
         // between a healthy primary and the same blocked status.
-        message: candidate.recoverableRun
-          ? `This change can continue from its saved state with comet native next ${candidate.name} in ${candidate.source.paths.projectRoot}.`
-          : candidate.missingRunHistory
-            ? `Run history is missing in ${candidate.source.paths.projectRoot}; inspect with Doctor and preserve the change files. Do not replay an unknown Action.`
-            : `Run the repair command in the workspace holding this change: ${candidate.source.paths.projectRoot}`,
+        message: candidate.foreignRoot
+          ? candidate.inspectionError
+          : candidate.recoverableRun
+            ? `This change can continue from its saved state with comet native next ${candidate.name} in ${candidate.source.paths.projectRoot}.`
+            : candidate.missingRunHistory
+              ? `Run history is missing in ${candidate.source.paths.projectRoot}; inspect with Doctor and preserve the change files. Do not replay an unknown Action.`
+              : `Run the repair command in the workspace holding this change: ${candidate.source.paths.projectRoot}`,
         runnerAction: { kind: 'none', candidateId: null, iteration: 0, attempt: 0 },
       },
     };
@@ -845,19 +858,20 @@ export async function inspectDiscoveredNativeStatus(options: {
       ).runtime.inspect(options.name);
       throw new NativeSdkRunRecoveryRequiredError(source.projectRoot, options.name);
     }
-    const marked = await hasNativeManagedRunMarker(
-      nativePortableStateFile(source.paths, options.name),
-    ).catch((error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT') return false;
-      throw error;
-    });
-    if (marked) {
-      if (
-        await hasNativePortableRunCheckpoint(
-          nativePortableStateFile(source.paths, options.name),
-          options.name,
-        )
-      ) {
+    const checkpoint = await inspectNativeManagedCheckpoint(source.paths, options.name);
+    if (checkpoint) {
+      if (checkpoint.cancelled && checkpoint.run)
+        return projectNativeSdkStatus(
+          { ...options, projectRoot: source.projectRoot },
+          {
+            run: checkpoint.run,
+            state: checkpoint.state,
+            artifactRootRef: source.paths.artifactRootRef,
+            application: null,
+          },
+        );
+      if (checkpoint.foreignRoot) throw new Error(checkpoint.reason);
+      if (checkpoint.run) {
         await (
           await loadOwnedNativeSdkRuntime(source.projectRoot, options.name, { readOnly: true })
         ).runtime.inspect(options.name);
@@ -979,32 +993,35 @@ async function listDiscoveredNativeStatusPageWithinScope(options: {
       .filter((candidate) => !sdkNames.has(candidate.name))
       .map(async (candidate) => {
         if (candidate.kind !== 'portable') return candidate;
-        const marked = await hasNativeManagedRunMarker(
-          nativePortableStateFile(candidate.source.paths, candidate.name),
-        ).catch((error: NodeJS.ErrnoException) => {
-          if (error.code === 'ENOENT') return false;
-          throw error;
-        });
-        const recoverable = marked
-          ? (await hasNativePortableRunCheckpoint(
-              nativePortableStateFile(candidate.source.paths, candidate.name),
-              candidate.name,
-            )) ||
-            (await inspectPristineNativeSdkChange(candidate.source.paths, candidate.name)) !== null
-          : false;
-        return marked
-          ? {
-              ...candidate,
-              missingRunHistory: true,
-              recoverableRun: recoverable,
-              inspectionError: recoverable
-                ? `Native change ${candidate.name} can continue from its saved state with comet native next ${candidate.name}`
-                : `Native change ${candidate.name} has a portable state file but lost its local Run history`,
-            }
-          : candidate;
+        const checkpoint = await inspectNativeManagedCheckpoint(
+          candidate.source.paths,
+          candidate.name,
+        );
+        if (!checkpoint) return candidate;
+        if (checkpoint.cancelled) return null;
+        if (checkpoint.foreignRoot)
+          return {
+            ...candidate,
+            foreignRoot: checkpoint.foreignRoot,
+            inspectionError: checkpoint.reason,
+          };
+        const recoverable =
+          Boolean(checkpoint.run) ||
+          (await inspectPristineNativeSdkChange(candidate.source.paths, candidate.name)) !== null;
+        return {
+          ...candidate,
+          missingRunHistory: true,
+          recoverableRun: recoverable,
+          inspectionError: recoverable
+            ? `Native change ${candidate.name} can continue from its saved state with comet native next ${candidate.name}`
+            : `Native change ${candidate.name} has a portable state file but lost its local Run history`,
+        };
       }),
   );
-  const candidates = [...unownedCandidates, ...sdkCandidates].sort((left, right) =>
+  const candidates = [
+    ...unownedCandidates.filter((candidate) => candidate !== null),
+    ...sdkCandidates,
+  ].sort((left, right) =>
     `${left.name}\0${left.kind === 'sdk' ? left.projectRoot : left.source.projectRoot}`.localeCompare(
       `${right.name}\0${right.kind === 'sdk' ? right.projectRoot : right.source.projectRoot}`,
     ),

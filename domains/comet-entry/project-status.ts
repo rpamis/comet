@@ -32,9 +32,12 @@ import {
   inspectNativeSdkClosedHistory,
   listNativeSdkHistoryNames,
 } from '../comet-native/native-sdk-history-discovery.js';
-import { inspectNativeSdkStatus } from '../comet-native/native-sdk-status.js';
+import {
+  inspectNativeSdkStatus,
+  projectNativeSdkStatus,
+} from '../comet-native/native-sdk-status.js';
 import { inspectRuntimeExecution } from '../engine/runtime-inspection.js';
-import { hasNativeManagedRunMarker } from '../comet-native/native-sdk-state-store.js';
+import { inspectNativeManagedCheckpoint } from '../comet-native/native-sdk-state-store.js';
 import {
   inspectSelectedWorkflowApplicationStatus,
   inspectWorkflowApplicationRun,
@@ -163,7 +166,7 @@ async function listConfiguredNativeStatus(
     'native',
     visible.filter((name) => history.get(name)?.status !== 'rejected'),
   );
-  return inspectChanges(visible, async (name) => {
+  const changes = await inspectChanges(visible, async (name) => {
     try {
       const partition = history.get(name);
       if (partition?.status === 'rejected') throw partition.reason;
@@ -176,16 +179,20 @@ async function listConfiguredNativeStatus(
           name,
           readOnly: true,
         });
-      const managed = await hasNativeManagedRunMarker(
-        path.join(paths.changesDir, name, 'comet-state.yaml'),
-      ).catch((error: NodeJS.ErrnoException) => {
-        if (error.code === 'ENOENT') return false;
-        throw error;
-      });
-      if (managed)
-        throw new Error(
-          `Native SDK Run ${name} needs recovery; run comet native doctor ${name} --json`,
+      const checkpoint = await inspectNativeManagedCheckpoint(paths, name);
+      if (checkpoint?.cancelled && checkpoint.run) {
+        if (!includeHistory) return null;
+        return await projectNativeSdkStatus(
+          { projectRoot: paths.projectRoot, name },
+          {
+            state: checkpoint.state,
+            run: checkpoint.run,
+            artifactRootRef: paths.artifactRootRef,
+            application: null,
+          },
         );
+      }
+      if (checkpoint) throw new Error(checkpoint.reason);
       return (await isNativePortableChange(paths, name))
         ? await inspectNativePortableStatus({ paths, name })
         : await inspectNativeStatus(paths, name, options);
@@ -209,6 +216,7 @@ async function listConfiguredNativeStatus(
       };
     }
   });
+  return changes.filter((change) => change !== null);
 }
 
 /** 读取同一权威 SDK Run，供项目总览和 Doctor 复用；不恢复或写回投影。 */

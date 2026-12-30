@@ -33,11 +33,7 @@ import { projectNativeSdkStatus } from './native-sdk-status.js';
 import { settleNativeSdkCancellation } from './native-sdk-cancellation-cleanup.js';
 import { settleNativeSdkCompletion } from './native-sdk-completion-cleanup.js';
 import { closeNativeSdkHistory } from './native-sdk-history.js';
-import {
-  isNativePortableChange,
-  readNativePortableChange,
-  nativePortableStateFile,
-} from './native-portable-storage.js';
+import { isNativePortableChange, readNativePortableChange } from './native-portable-storage.js';
 import { nativePortableContinuation } from './native-portable-continuation.js';
 import { nativePortableStateSummary } from './native-portable-summary.js';
 import { migrateNativeLegacyChangeToPortable } from './native-portable-migration-runtime.js';
@@ -66,6 +62,7 @@ import type { NativeProjectPaths } from './native-types.js';
 import { listNativeArchivedStatusRecords } from './native-archived-status.js';
 import {
   findNativeSdkArchivedStateFile,
+  inspectNativeManagedCheckpoint,
   hasNativeManagedRunMarker,
   inspectNativeSdkSupervisorArchive,
 } from './native-sdk-state-store.js';
@@ -368,13 +365,39 @@ export async function nativeDoctorCommand(
         commandArgs: ['comet', 'native', 'doctor', name, '--repair', '--confirmed'],
       },
     });
-  if (!owner && !repair) {
-    try {
-      if (await hasNativeManagedRunMarker(nativePortableStateFile(paths, name)))
-        return missingSdkRun();
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  if (!owner && !transactions.length && !finishJournals.length) {
+    const checkpoint = await inspectNativeManagedCheckpoint(paths, name);
+    if (checkpoint?.foreignRoot) {
+      if (checkpoint.cancelled)
+        return success('doctor', {
+          healthy: true,
+          repaired: false,
+          runtimeFormat: 'sdk',
+          change: name,
+          run: { runId: name, status: 'cancelled' },
+          projectRoot: checkpoint.foreignRoot,
+        });
+      return success('doctor', {
+        healthy: false,
+        repaired: false,
+        runtimeFormat: 'sdk',
+        change: name,
+        recovery: {
+          code: 'runtime-recovery-required',
+          reason: checkpoint.reason,
+          commandArgs: [
+            'comet',
+            'native',
+            'doctor',
+            name,
+            '--project-root',
+            checkpoint.foreignRoot,
+            '--json',
+          ],
+        },
+      });
     }
+    if (checkpoint && !repair) return missingSdkRun();
   }
   if (!owner && (transactions.length || finishJournals.length))
     return success('doctor', {
