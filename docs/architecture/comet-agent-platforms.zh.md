@@ -23,17 +23,25 @@ flowchart LR
     Server -->|listModels 查询模型和推理档位| Adapter
     Adapter -->|沙箱、图片与轮内追加| Codex[Codex app-server]
     Adapter --> Claude[Claude Stream JSON]
-    Adapter -->|会话授权与协商的图片输入| ACP[ACP v1]
+    Adapter -->|会话设置、授权与协商的图片输入| ACP[ACP v1]
     Adapter --> Pi[Pi 与 Oh My Pi RPC]
     Adapter --> ZCode[ZCode 单轮计划]
 ```
+
+## ACP 会话设置
+
+[ACP 适配器](../../platform/agent/acp.ts)在新会话使用 `session/new`，在续聊时以原平台会话 ID 调用 `session/resume` 或 `session/load`。查询仅读取选项，拒绝工具请求，不发送消息。查询新会话选项可能在 CLI 留下空会话。
+
+[设置解析与切换](../../platform/agent/acp-options.ts)优先使用 [configOptions](https://agentclientprotocol.com/protocol/v1/session-config-options) 返回的下拉选项、分组和布尔开关。模型和推理强度仍用独立控件。没有原生模式选项时，兼容 [modes](https://agentclientprotocol.com/protocol/v1/session-modes)。发送前先选择模型和推理强度，再按实际会话返回的选项核对用户选择，按需调用 `session/set_config_option` 或 `session/set_mode`。后端拒绝或未确认时停止本轮，不提交消息。多项设置按顺序生效，后续失败时之前的修改可能已在平台保存。处理当前会话的 `config_option_update` 和 `current_mode_update` 时同步当前值。
+
+原生设置可能改变后端执行工具的方式。Comet 不根据选项名称推断权限，也不会因选择「完全访问」自动切换后端模式。
 
 ## 完全访问与消息输入
 
 本机连接目录默认不提供 `full-access`。Dashboard 开启 `allowFullAccess`。调用方仍需授权具体执行范围。该选项不改变新会话默认值。
 
 - Codex 在启动或恢复线程时请求 `danger-full-access`，检查服务端返回的 `dangerFullAccess` 后再发起同范围的轮次。不匹配时不提交问题。该范围允许在项目外写文件和联网，不更改系统账号权限。追加文字走 `turn/steer` 并指定原线程及 `expectedTurnId`。图片作为 `image` 输入。见 [Codex app-server](https://developers.openai.com/codex/app-server)。
-- [ACP 适配器](../../platform/agent/acp.ts)只在当前会话的 `session/request_permission` 请求提供 `allow_once` 时自动回复对应选项，不选择永久允许，也不改变后端沙箱、账号或配置。普通 CLI 权限仍取消这些请求。图片需在握手中声明 `promptCapabilities.image`。见 [ACP 工具授权](https://agentclientprotocol.com/protocol/v1/tool-calls)。
+- [ACP 适配器](../../platform/agent/acp.ts)只在当前会话的 `session/request_permission` 请求提供 `allow_once` 时自动回复对应选项，不选择永久允许，「完全访问」本身不改变后端沙箱、账号或配置。普通 CLI 权限仍取消这些请求。图片需在握手中声明 `promptCapabilities.image`。见 [ACP 工具授权](https://agentclientprotocol.com/protocol/v1/tool-calls)。
 
 ## Windows 历史实测
 

@@ -1,4 +1,7 @@
 {
+  "ACP 会话设置": "Pengaturan sesi ACP",
+  "当前后端没有提供可选设置。": "Backend ini tidak menyediakan pengaturan sesi.",
+  "发送时应用所选设置。后端可能自动执行工具或修改文件。": "Pengaturan diterapkan saat pesan dikirim. Backend dapat menjalankan alat atau mengubah file secara otomatis.",
   "重命名会话": "Ganti nama obrolan",
   "取消置顶": "Lepas sematan",
   "置顶": "Sematkan",

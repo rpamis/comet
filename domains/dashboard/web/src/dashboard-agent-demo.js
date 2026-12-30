@@ -37,11 +37,14 @@ export function createDemoAgentClient(platforms) {
       platformId,
       adapterId,
       label: name,
+      supportsConfigOptions: adapterId.endsWith('-acp'),
       supportsImages: platformId === 'codex',
       executionScopes:
         platformId === 'codex'
           ? ['read-only', 'workspace-write', 'full-access']
-          : ['read-only', 'workspace-write'],
+          : adapterId.endsWith('-acp')
+            ? ['platform', 'full-access']
+            : ['read-only', 'workspace-write'],
     };
     connections.push(connection);
     return connection;
@@ -81,6 +84,7 @@ export function createDemoAgentClient(platforms) {
         capabilities: {
           canFollowUp: true,
           supportsImages: connection.supportsImages,
+          supportsConfigOptions: connection.supportsConfigOptions,
           executionScopes: connection.executionScopes,
         },
       };
@@ -92,6 +96,11 @@ export function createDemoAgentClient(platforms) {
     const turnId = input.submissionId;
     session.binding.executionScope = executionScope;
     session.turn = { id: turnId, status: 'completed', model, reasoningEffort, interactions: [] };
+    if (session.capabilities.supportsConfigOptions) {
+      session.turn.configValues = input.configValues;
+      const value = input.configValues?.find((item) => item.id === 'mode')?.value ?? 'Plan';
+      session.turn.activeConfig = [{ id: 'mode', value, label: value }];
+    }
     const append = (data) => {
       const event = { sessionId: session.id, turnId, cursor: history.length + 1, data };
       history.push(event);
@@ -161,6 +170,21 @@ export function createDemoAgentClient(platforms) {
     if (url === projectUrl + '/branches/switch') {
       workspace.branch = body.branch;
       return { branch: workspace.branch };
+    }
+    if (url === projectUrl + '/config-options') {
+      const currentValue =
+        sessions.find((item) => item.id === body.sessionId)?.turn.activeConfig?.[0]?.value ??
+        'Plan';
+      return {
+        options: [
+          {
+            id: 'mode',
+            label: 'Mode',
+            currentValue,
+            options: ['Plan', 'Agent'].map((id) => ({ id, label: id })),
+          },
+        ],
+      };
     }
     if (url === projectUrl + '/models') {
       const connection = body.sessionId

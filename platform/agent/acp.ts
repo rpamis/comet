@@ -1,3 +1,4 @@
+import { sessionConfiguration, sessionOptions } from './acp-options.js';
 import { withPromptCancellation } from './prompt-cancellation.js';
 import { runExternalCommandAsync } from '../process/external-command.js';
 import { getCurrentVersion } from '../version/version.js';
@@ -15,7 +16,7 @@ async function initialize(rpc: AgentRpc) {
   const response = record(
     await rpc.request('initialize', {
       protocolVersion: 1,
-      clientCapabilities: {},
+      clientCapabilities: { session: { configOptions: { boolean: {} } } },
       clientInfo: { name: 'comet', title: 'Comet Agent', version: getCurrentVersion() },
     }),
   );
@@ -25,6 +26,33 @@ async function initialize(rpc: AgentRpc) {
 
 function canResume(caps: Record<string, unknown>) {
   return caps.loadSession === true || record(caps.sessionCapabilities).resume != null;
+}
+
+async function openSession(
+  rpc: AgentRpc,
+  supported: Record<string, unknown>,
+  cwd: string,
+  platformSessionId?: string,
+) {
+  const params = { cwd, mcpServers: [] };
+  let sessionId: string;
+  let opened: Record<string, unknown>;
+  if (platformSessionId) {
+    if (!canResume(supported)) throw new Error('Agent cannot load the original ACP session.');
+    const method =
+      record(supported.sessionCapabilities).resume != null ? 'session/resume' : 'session/load';
+    opened = record(await rpc.request(method, { ...params, sessionId: platformSessionId }));
+    if (opened.sessionId !== undefined && opened.sessionId !== platformSessionId)
+      throw new Error('ACP returned a different session.');
+    sessionId = platformSessionId;
+  } else {
+    opened = record(await rpc.request('session/new', params));
+    const newSessionId = asString(opened.sessionId);
+    if (!newSessionId) throw new Error('Agent returned no ACP session ID.');
+    sessionId = newSessionId;
+  }
+
+  return { sessionId, opened };
 }
 
 function selection(session: Record<string, unknown>, category: string) {
@@ -69,13 +97,16 @@ async function selectOptions(
     throw new Error('Unavailable ACP model.');
   if (choice.id) {
     if (choice.current !== model) {
-      session = record(
-        await rpc.request('session/set_config_option', {
-          sessionId,
-          configId: choice.id,
-          value: model,
-        }),
-      );
+      session = {
+        ...session,
+        ...record(
+          await rpc.request('session/set_config_option', {
+            sessionId,
+            configId: choice.id,
+            value: model,
+          }),
+        ),
+      };
       if (selection(session, 'model').current !== model)
         throw new Error('ACP did not confirm the model.');
     }
@@ -93,7 +124,9 @@ async function selectOptions(
     );
     if (selection(updated, 'thought_level').current !== effort)
       throw new Error('ACP did not confirm reasoning effort.');
+    session = { ...session, ...updated };
   }
+  return session;
 }
 
 function acpTransport(
@@ -105,24 +138,31 @@ function acpTransport(
     string,
     { rpc: AgentRpc; session: Promise<string | undefined>; stopping: boolean }
   >();
+  async function inspectSession(cwd: string, platformSessionId?: string) {
+    const rpc = new AgentRpc(executable, await launch.args(cwd), {
+      cwd,
+      signal: AbortSignal.timeout(20000),
+      env: launch.env,
+      standard: true,
+    });
+    try {
+      rpc.onMessage = ({ id }) => {
+        if (id !== undefined) void rpc.refuse(id).catch(rpc.close);
+      };
+      const { opened } = await openSession(rpc, await initialize(rpc), cwd, platformSessionId);
+      return opened;
+    } finally {
+      await rpc.dispose();
+    }
+  }
   return withPromptCancellation({
     executionScopes: launch.platform ? ['platform'] : ['read-only'],
+    listConfigOptions: launch.platform
+      ? async (cwd, platformSessionId) =>
+          sessionOptions(await inspectSession(cwd, platformSessionId))
+      : undefined,
     async listModels(cwd) {
-      const rpc = new AgentRpc(executable, await launch.args(cwd), {
-        cwd,
-        signal: AbortSignal.timeout(20000),
-        env: launch.env,
-        standard: true,
-      });
-      try {
-        rpc.onMessage = ({ id }) => {
-          if (id !== undefined) void rpc.refuse(id).catch(rpc.close);
-        };
-        await initialize(rpc);
-        return modelOptions(record(await rpc.request('session/new', { cwd, mcpServers: [] })));
-      } finally {
-        await rpc.dispose();
-      }
+      return modelOptions(await inspectSession(cwd));
     },
     supportsImages: capabilities.images === 'supported',
     supportsFollowUp: capabilities.multiTurn === 'supported',
@@ -132,6 +172,8 @@ function acpTransport(
         signal,
         platformSessionId,
       } = context;
+      if (!launch.platform && context.configValues?.length)
+        throw new Error('ACP session options require a platform connection.');
       const full = launch.platform && executionScope === 'full-access';
       if (!full && executionScope !== (launch.platform ? 'platform' : 'read-only'))
         throw new Error('ACP execution scope does not match this connection.');
@@ -151,28 +193,35 @@ function acpTransport(
         const supported = await initialize(rpc);
         if (context.images?.length && record(supported.promptCapabilities).image !== true)
           throw new Error('ACP does not accept images.');
-        const params = { cwd, mcpServers: [] };
-        let sessionId: string;
-        let opened: Record<string, unknown>;
-        if (platformSessionId) {
-          if (!canResume(supported)) throw new Error('Agent cannot load the original ACP session.');
-          const method =
-            record(supported.sessionCapabilities).resume != null
-              ? 'session/resume'
-              : 'session/load';
-          opened = record(await rpc.request(method, { ...params, sessionId: platformSessionId }));
-          if (opened.sessionId !== undefined && opened.sessionId !== platformSessionId)
-            throw new Error('ACP returned a different session.');
-          sessionId = platformSessionId;
-        } else {
-          opened = record(await rpc.request('session/new', params));
-          const newSessionId = asString(opened.sessionId);
-          if (!newSessionId) throw new Error('Agent returned no ACP session ID.');
-          sessionId = newSessionId;
+        const { sessionId, opened } = await openSession(rpc, supported, cwd, platformSessionId);
+        const selected = context.model
+          ? await selectOptions(rpc, sessionId, opened, context.model, context.reasoningEffort)
+          : opened;
+        const config = sessionConfiguration(rpc, sessionId, selected, emit);
+        rpc.onMessage = ({ id, method, params }) => {
+          if (id !== undefined) void rpc.refuse(id).catch(rpc.close);
+          else if (method === 'session/update') config.update(record(params));
+        };
+        if (context.configValues?.length) {
+          const confirmed = await config.apply(context.configValues);
+          const model = selection(config.session, 'model');
+          const thought = selection(config.session, 'thought_level');
+          if (
+            !confirmed ||
+            (context.model && selection(selected, 'model').id && model.current !== context.model) ||
+            (context.reasoningEffort && thought.current !== context.reasoningEffort)
+          ) {
+            emit({
+              type: 'terminal',
+              status: 'failed',
+              message:
+                'ACP did not confirm the selected session options. Check the options and retry.',
+            });
+            return;
+          }
         }
-        if (context.model)
-          await selectOptions(rpc, sessionId, opened, context.model, context.reasoningEffort);
         emit({ type: 'references', platformSessionId: sessionId });
+        config.publish();
 
         rpc.onMessage = (message) => {
           const params = record(message.params);
@@ -195,6 +244,7 @@ function acpTransport(
             return;
           }
           if (message.method !== 'session/update' || params.sessionId !== sessionId) return;
+          config.update(params);
           const update = record(params.update);
           const toolId = asString(update.toolCallId);
           if (

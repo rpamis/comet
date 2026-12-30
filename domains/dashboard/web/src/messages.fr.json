@@ -1,4 +1,7 @@
 {
+  "ACP 会话设置": "Paramètres de session ACP",
+  "当前后端没有提供可选设置。": "Ce service ne propose aucun paramètre de session.",
+  "发送时应用所选设置。后端可能自动执行工具或修改文件。": "Les paramètres s’appliquent à l’envoi. Le service peut exécuter des outils ou modifier des fichiers automatiquement.",
   "重命名会话": "Renommer la discussion",
   "取消置顶": "Désépingler",
   "置顶": "Épingler",

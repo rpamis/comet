@@ -1,4 +1,7 @@
 {
+  "ACP 会话设置": "Ajustes de sesión ACP",
+  "当前后端没有提供可选设置。": "Este proveedor no ofrece ajustes de sesión.",
+  "发送时应用所选设置。后端可能自动执行工具或修改文件。": "Los ajustes se aplican al enviar. El proveedor puede ejecutar herramientas o modificar archivos automáticamente.",
   "重命名会话": "Renombrar chat",
   "取消置顶": "Desfijar",
   "置顶": "Fijar",

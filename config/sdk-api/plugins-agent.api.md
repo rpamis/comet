@@ -19,6 +19,29 @@ export type AgentAttachment = {
     readonly url: string;
 });
 
+// @public (undocumented)
+export interface AgentConfigOption extends AgentOption {
+    // (undocumented)
+    readonly category?: string;
+    // (undocumented)
+    readonly currentValue: string | boolean;
+    // (undocumented)
+    readonly description?: string;
+    // (undocumented)
+    readonly options?: readonly (AgentOption & {
+        readonly description?: string;
+        readonly group?: string;
+    })[];
+}
+
+// @public (undocumented)
+export interface AgentConfigValue {
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly value: string | boolean;
+}
+
 // @public
 export interface AgentConnection {
     // (undocumented)
@@ -205,6 +228,11 @@ export interface AgentPluginOptions {
 
 // @public (undocumented)
 export type AgentPublicEvent = {
+    readonly type: 'session-config';
+    readonly values: readonly (AgentConfigValue & {
+        readonly label: string;
+    })[];
+} | {
     readonly type: 'message';
     readonly messageId: string;
     readonly text: string;
@@ -229,6 +257,7 @@ export type AgentPublicEvent = {
 export type AgentSendInput = {
     readonly text: string;
     readonly model?: string;
+    readonly configValues?: readonly AgentConfigValue[];
     readonly reasoningEffort?: string;
     readonly submissionId?: string;
     readonly attachments?: readonly AgentAttachment[];
@@ -364,6 +393,7 @@ export type AgentTerminalStatus = 'completed' | 'failed' | 'stopped';
 export interface AgentTransport {
     // (undocumented)
     readonly executionScopes: readonly AgentExecutionScope[];
+    listConfigOptions?(cwd: string, platformSessionId?: string): Promise<readonly AgentConfigOption[]>;
     listModels?(cwd: string): Promise<readonly AgentModelOption[]>;
     reconcile?(context: AgentTransportContext, emit: Emit): Promise<'active' | 'unknown'>;
     reply?(context: AgentTransportContext, requestId: string, answer: AgentAnswer): Promise<void>;
@@ -380,6 +410,8 @@ export interface AgentTransport {
 export interface AgentTransportContext {
     // (undocumented)
     readonly binding: AgentSessionBinding;
+    // (undocumented)
+    readonly configValues?: readonly AgentConfigValue[];
     // (undocumented)
     readonly images?: readonly string[];
     readonly model?: string;
@@ -410,6 +442,12 @@ export type AgentTransportEvent = AgentPublicEvent | {
 
 // @public (undocumented)
 export interface AgentTurn {
+    // (undocumented)
+    readonly activeConfig?: readonly (AgentConfigValue & {
+        readonly label: string;
+    })[];
+    // (undocumented)
+    readonly configValues?: readonly AgentConfigValue[];
     // (undocumented)
     readonly executionScope?: AgentExecutionScope;
     // (undocumented)

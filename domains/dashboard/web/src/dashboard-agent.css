@@ -922,6 +922,29 @@
   box-shadow: none;
   border: none;
 }
+.dashboard-agent-composer .agent-config-trigger {
+  max-width: 100%;
+  align-self: flex-start;
+  margin-block: 4px;
+}
+.agent-config-trigger > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-config-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-block: 16px;
+  overflow-wrap: anywhere;
+}
+.agent-config-field > span {
+  color: var(--ant-color-text-secondary);
+}
+.agent-config-field .ant-switch {
+  align-self: flex-start;
+}
 .dashboard-agent-compose-actions,
 .dashboard-agent-composer-actions {
   display: flex;

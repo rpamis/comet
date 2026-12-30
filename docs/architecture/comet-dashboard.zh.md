@@ -21,7 +21,7 @@ flowchart LR
     Server -->|会话原工作区| Changes
     Transport -->|Codex 查询变更名称| Changes
     Agent --> Transport[已配置的传输连接]
-    Server -->|查询所选连接的模型与推理档位| Transport
+    Server -->|查询模型、推理档位与 ACP 会话设置| Transport
     UI -->|首次使用 CLI 权限时确认| Server
     Server -->|确认后切换本地分支| GitBranch[当前工作树的 Git 分支]
     Server --> Update[更新状态和发布说明]
@@ -101,7 +101,9 @@ Classic 和 Native 共用 [Git 侧栏](../../domains/dashboard/web/src/git-revie
 
 「设置 → Agent」在本机保存开关和新会话的默认连接。默认关闭，开启后聊天位于主侧栏首项。`startDashboardServer` 默认使用内置平台连接目录。设置页列出全部 39 个平台。启用后可在当前项目中检查指定平台的版本、认证、模型来源与能力。目录优先显示已有聊天适配器的条目。检查结果给出登录或默认模型提示。需要本机 CLI 权限的连接会在新会话首次发送时说明影响，用户取消后保留草稿。服务端要求 `executionScope: platform` 的新会话提供 `confirmPlatformPermissions: true`，确认不会更改已有会话的权限。其他调用方仍可以注入自己的连接来源。
 
-打开模型菜单时，Dashboard 通过项目下的 `POST /agent/models` 按顶部当前项目的工作目录和所选连接查询模型。已有会话只传会话 ID，由服务端读取原绑定。查询不会创建会话或发送消息。
+打开模型菜单时，Dashboard 通过项目下的 `POST /agent/models` 按顶部当前项目的工作目录和所选连接查询模型。已有会话只传会话 ID，由服务端读取原绑定。查询不创建 Comet 聊天或发送消息，部分 CLI 可能创建空会话。
+
+[ACP 会话设置](../../domains/dashboard/web/src/agent-session-options.jsx)在用户打开时通过项目下的 `POST /agent/config-options` 查询原生设置。新会话使用所选连接和当前工作树，已有会话只查询原平台会话。用户确认后，下一次发送附带 `configValues` 和 `confirmConfig: true`。续聊沿用已确认且仍匹配后端状态的选项，新会话不继承。选择「沿用 CLI 配置」后停止传入覆盖值，平台已保存的设置可能仍然生效。原生设置和「完全访问」分别确认，见 [ACP 会话设置](comet-agent-platforms.zh.md#acp-会话设置)。
 
 输入框下方显示当前项目的本地分支。[聊天界面](../../domains/dashboard/web/src/dashboard-agent-chat.jsx) 打开菜单时从 `GET /agent/branches` 读取本地分支和占用状态。用户确认后，[Agent 路由](../../domains/dashboard/agent-routes.ts) 在 `POST /agent/branches/switch` 核对原分支、目标分支和活动轮次，再在服务端选定的项目目录执行 `git switch`。切换影响整个工作树，保留会话绑定，发生冲突时不会强制覆盖。
 

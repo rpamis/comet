@@ -2,6 +2,7 @@ import type {
   AgentAnswer,
   AgentAttachment,
   AgentConnection,
+  AgentConfigValue,
   AgentExecutionScope,
   AgentInteraction,
   AgentPublicEvent,
@@ -46,6 +47,7 @@ export interface AgentWorkspace {
 export type AgentSendInput = {
   readonly text: string;
   readonly model?: string;
+  readonly configValues?: readonly AgentConfigValue[];
   readonly reasoningEffort?: string;
   readonly submissionId?: string;
   readonly attachments?: readonly AgentAttachment[];
@@ -72,11 +74,13 @@ export interface AgentTurn {
   readonly id: string;
   readonly executionScope?: AgentExecutionScope;
   readonly model?: string;
+  readonly configValues?: readonly AgentConfigValue[];
   readonly reasoningEffort?: string;
   readonly sessionId: string;
   readonly status: AgentTurnStatus;
   readonly platformTurnId?: string;
   readonly stopRequested?: true;
+  readonly activeConfig?: readonly (AgentConfigValue & { readonly label: string })[];
   readonly interactions: readonly AgentInteractionState[];
 }
 

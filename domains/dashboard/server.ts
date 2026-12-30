@@ -518,12 +518,19 @@ async function handleRequest(
           asObject(await readJsonBody(req), 'Agent branch'),
         );
         respondJson(res, req.method, 200, result);
-      } else if (subpath === '/agent/models' && req.method === 'POST') {
+      } else if (
+        (subpath === '/agent/models' || subpath === '/agent/config-options') &&
+        req.method === 'POST'
+      ) {
         respondJson(
           res,
           req.method,
           200,
-          await agent.models(project.path, asObject(await readJsonBody(req), 'Agent models')),
+          await agent.selections(
+            project.path,
+            asObject(await readJsonBody(req), 'Agent selections'),
+            subpath === '/agent/models' ? 'models' : 'config-options',
+          ),
         );
       } else if (subpath === '/agent/send' && req.method === 'POST') {
         const result = await agent.send(

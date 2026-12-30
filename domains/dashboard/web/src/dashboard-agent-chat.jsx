@@ -36,6 +36,7 @@ import {
   PlusOutlined,
   UnorderedListOutlined,
 } from '@ant-design/icons';
+import { AgentSessionOptions } from './agent-session-options.jsx';
 import { ComposerInput, SendButton, ThinkingBubble, CopyMessage } from './agent-conversation.jsx';
 import { useComposer, useMessageQueue, readFiles, writeDraft } from './agent-compose.js';
 import { SelectionToolbar } from './agent-selection-toolbar.jsx';
@@ -967,6 +968,15 @@ function Conversation({
     binding?.executionScope ??
     (scopes.includes('read-only') ? 'read-only' : scopes[0]);
   const connectionId = binding?.connection.id ?? connection?.id;
+  const [sessionOptions, setSessionOptions] = useState();
+  const optionKey = JSON.stringify([projectUrl, connectionId, workspace?.id, turn?.id]);
+  const configValues =
+    sessionOptions?.key === optionKey
+      ? sessionOptions.values
+      : (turn?.configValues ?? []).flatMap((item) => {
+          const current = turn.activeConfig?.find((row) => row.id === item.id);
+          return turn.activeConfig && current?.value !== item.value ? [] : [current ?? item];
+        });
   const savedModel = useMemo(
     () => readAgentModel(projectUrl, connectionId, storage),
     [projectUrl, connectionId, storage],
@@ -1012,7 +1022,9 @@ function Conversation({
     !closing &&
     !disconnected &&
     !snapshot.archived;
-  const queued = useMessageQueue(composer, turn, canSend, onSend);
+  const queued = useMessageQueue(composer, turn, canSend, (item) =>
+    onSend({ ...item, configValues }),
+  );
   const ready = !reading && Boolean(draft.trim() || files.length);
   const message = draft.trim() ? draft : files.map((f) => f.name).join(', ');
   const pending = capabilities?.canReply
@@ -1070,6 +1082,7 @@ function Conversation({
         text: message,
         model: model || undefined,
         scope: executionScope,
+        configValues,
         effort: reasoningEffort,
         confirmed,
         files,
@@ -1117,6 +1130,7 @@ function Conversation({
                 text: repeat.text,
                 model: model || undefined,
                 scope: executionScope,
+                configValues: canStartOver ? undefined : configValues,
                 effort: reasoningEffort,
                 confirmed: needsFullConfirmation || canStartOver,
                 files: repeat.attachments,
@@ -1402,6 +1416,22 @@ function Conversation({
                   )}
                 </div>
               )}
+              {(capabilities?.supportsConfigOptions ?? connection?.supportsConfigOptions) &&
+                (snapshot || (connection && workspace)) && (
+                  <AgentSessionOptions
+                    key={optionKey}
+                    projectUrl={projectUrl}
+                    target={
+                      snapshot
+                        ? { sessionId: snapshot.id }
+                        : { connectionId: connection.id, workspaceId: workspace.id }
+                    }
+                    disabled={!canSend || !!queue.length}
+                    selected={configValues}
+                    active={turn?.activeConfig}
+                    onChange={(values) => setSessionOptions({ key: optionKey, values })}
+                  />
+                )}
               <div className="dashboard-agent-compose-actions">
                 <div className="dashboard-agent-connection">
                   {snapshot ? (
@@ -1420,6 +1450,7 @@ function Conversation({
                       value={connection?.id}
                       onChange={(id) => {
                         setSelectedModel(undefined);
+                        setSessionOptions(undefined);
                         setScope(null);
                         onConnection(id);
                       }}
@@ -1830,6 +1861,7 @@ function AgentChatProject({ projectId, ...props }) {
             text,
             model,
             scope: executionScope,
+            configValues,
             effort: reasoningEffort,
             confirmed: confirmPlatformPermissions,
             files,
@@ -1853,6 +1885,10 @@ function AgentChatProject({ projectId, ...props }) {
                     };
               if (executionScope === 'full-access' && confirmPlatformPermissions)
                 input.confirmFullAccess = true;
+              if (configValues?.length) {
+                input.configValues = configValues.map(({ id, value }) => ({ id, value }));
+                input.confirmConfig = true;
+              }
               if (files?.length) input.attachments = files;
               if (previousTurnId) input.previousTurnId = previousTurnId;
               const signature = JSON.stringify(input);

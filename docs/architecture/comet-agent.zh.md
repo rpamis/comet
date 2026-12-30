@@ -1,6 +1,6 @@
 # Comet Agent 会话
 
-Comet 随包提供可选的 Agent 会话插件。调用方选择数据目录，提供已配置连接的适配器以及每项会话操作的授权规则。设置默认关闭。导入 SDK、创建服务或启用设置时，均无需启动平台进程。查询模型或发送消息时按所选连接解析传输适配器。
+Comet 随包提供可选的 Agent 会话插件。调用方选择数据目录，提供已配置连接的适配器以及每项会话操作的授权规则。设置默认关闭。导入 SDK、创建服务或启用设置时，均无需启动平台进程。查询模型、读取会话设置或发送消息时按所选连接解析传输适配器。
 
 ```mermaid
 flowchart LR
@@ -10,7 +10,7 @@ flowchart LR
     Catalog --> Install[平台安装注册表]
     Catalog -->|按 CLI 协议选择| Adapter
     Session -->|会话、轮次、事件和活动连接| Store[调用方数据目录中的 SQLite]
-    Session -->|原连接、目录、执行范围、模型与推理强度| Adapter[平台传输适配器]
+    Session -->|原连接、目录、执行范围、模型与会话设置| Adapter[平台传输适配器]
     Adapter -->|公开事件、引用与回执| Session
     Dashboard[Dashboard 聊天] -->|会话管理、消息与附件、追加、答复、停止和核对| Session
     Session -->|会话快照与事件| Dashboard
@@ -23,6 +23,8 @@ flowchart LR
 3. 首次 `send` 指定项目根、worktree 根、工作目录、执行范围和正文，亦可显式选择连接。服务解析实际目录，工作目录须位于所选 worktree。`authorize(operation, binding)` 核对调用方可用的项目、worktree、工作目录、连接与执行范围，也控制读取、答复、停止和核对。调用方负责确认所选 worktree 属于该项目。适配器只声明它能实际落实的 `executionScopes`，并在执行时落实所选目录与范围。`platform` 表示沿用本机 CLI 的权限，可能执行命令和修改工作树之外的文件。本机连接目录默认不开放此范围。启用 `allowPlatformPermissions` 时，调用方必须在授权规则中明确区分本机权限与只读、工作区写入。
 4. 首次发送返回 `sessionId`、`turnId` 并保存原绑定。继续发送时提供 `sessionId` 和正文，通过原连接及平台会话引用续聊。续聊可以指定 `executionScope`，省略时沿用会话最近的范围。更改时服务重新检查调用方授权和连接能力，通过后才保存新范围。支持模型选择的连接允许每轮传入可选的 `model`，省略时由 CLI 决定。模型提供推理档位时可同时指定 `reasoningEffort`。服务按轮次保存模型 ID、推理强度和执行范围。使用同一 `submissionId` 重试时，模型、推理强度、执行范围、正文和原绑定须与该轮一致。默认连接变更适用于新会话。目录移走后仍可读取历史及原路径，再发送须能打开原目录。
 5. `getSession` 返回最近一轮与事件游标，`readEvents` 读取历史，`subscribe` 先推送游标后的记录，再推送新事件。订阅回调抛错时结束该订阅。按 `turnId` 和消息 ID 拼接增量，按 `turnId` 和工具 ID 更新工具活动。工具事件可携带命令、退出码和失败详情，旧记录缺少这些字段时显示详情不可用。只保存适配器为用户提供的消息、工具活动、选项与回执。适配器自行处理凭据和私有报文。
+
+支持原生会话设置的连接提供 `listConfigOptions(cwd, platformSessionId?)`。调用方先向用户展示选项和影响，确认后才向 `send` 传入 `configValues`。每项包含后端选项 ID 和字符串或布尔值。重试同一 `submissionId` 时须保持选项内容和顺序不变。[会话服务](../../domains/comet-agent/agent-session-service.ts)分别保存该轮请求的 `configValues` 和平台通过 `session-config` 事件报告的 `activeConfig`。执行范围仍由调用方单独授权。
 
 发送可包含 `attachments`。UTF-8 文件的文件名和文本作为 JSON 附在用户输入后，图片用数据 URL 传给支持图片的适配器。原消息与附件一起存入用户事件，发送回执重试核对原始附件。队列通过 `previousTurnId` 校验前一轮的身份。新消息更新 `lastActivityAt`。通过 `steer` 追加文字前会检查授权和活动轮次，只有平台确认才追加带 `steering` 的用户事件。
 

@@ -7,6 +7,7 @@ import { resolveWorkspaceRuntimeDataRoot } from '../../platform/paths/workspace-
 import {
   AgentSessionError,
   type AgentAttachment,
+  type AgentConfigValue,
   createAgentPlugin,
   type AgentSessionService,
   type AgentSessionSnapshot,
@@ -33,6 +34,25 @@ function requiredString(input: Record<string, unknown>, field: string): string {
   if (typeof value !== 'string' || !value.trim())
     throw new DashboardAgentRequestError(400, `Invalid Agent ${field}`);
   return value;
+}
+
+function readConfigValues(body: Record<string, unknown>): AgentConfigValue[] | undefined {
+  if (body.configValues === undefined) return;
+  if (!Array.isArray(body.configValues) || body.confirmConfig !== true)
+    throw new DashboardAgentRequestError(400, 'Confirm the selected Agent session options.');
+  const ids = new Set<string>();
+  const values = body.configValues.map((item) => {
+    if (!item || typeof item !== 'object')
+      throw new DashboardAgentRequestError(400, 'Invalid Agent session option.');
+    const id = requiredString(item, 'id');
+    if (ids.has(id)) throw new DashboardAgentRequestError(400, 'Duplicate Agent session option.');
+    ids.add(id);
+    return {
+      id,
+      value: typeof item.value === 'boolean' ? item.value : requiredString(item, 'value'),
+    };
+  });
+  return values.length ? values : undefined;
 }
 
 function readAttachments(value: unknown): AgentAttachment[] | undefined {
@@ -119,6 +139,7 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
         executionScopes: transport?.executionScopes ?? [],
         canReply,
         supportsImages: Boolean(transport?.supportsImages),
+        supportsConfigOptions: Boolean(transport?.listConfigOptions),
         canQueue: supportsScope && Boolean(transport?.supportsFollowUp),
         canSteer: supportsScope && Boolean(transport?.steer) && turn.status === 'running',
         canStop: supportsScope && Boolean(transport?.stop),
@@ -130,6 +151,8 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
       turn: {
         id: turn.id,
         model: turn.model,
+        configValues: turn.configValues,
+        activeConfig: turn.activeConfig,
         reasoningEffort: turn.reasoningEffort,
         status: turn.status,
         interactions: turn.interactions,
@@ -298,25 +321,43 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
     return { branch };
   }
 
-  async function models(projectRoot: string, body: Record<string, unknown>) {
+  async function selections(
+    projectRoot: string,
+    body: Record<string, unknown>,
+    kind: 'models' | 'config-options',
+  ) {
     if (!settings().enabled)
-      throw new AgentSessionError('disabled', 'Enable Agent to list models.');
-    const binding =
+      throw new AgentSessionError('disabled', 'Enable Agent to query connection options.');
+    const session =
       body.sessionId !== undefined
-        ? projectSession(projectRoot, requiredString(body, 'sessionId')).binding
-        : null;
+        ? projectSession(projectRoot, requiredString(body, 'sessionId'))
+        : undefined;
+    const binding = session?.binding;
     const connection =
       binding?.connection ?? (await connections()).find(({ id }) => id === body.connectionId);
     if (!connection) throw new DashboardAgentRequestError(409, 'Agent connection is unavailable.');
     const cwd = binding?.cwd ?? workspaceFor(projectRoot, body.workspaceId).projectRoot;
     const transport = connectionSource.resolveTransport(connection);
     if (!transport) throw new DashboardAgentRequestError(409, 'Agent connection is unavailable.');
+    if (kind === 'config-options') {
+      if (!transport.listConfigOptions) return { options: [] };
+      if (
+        session &&
+        (session.archived ||
+          isActive(session) ||
+          session.turn.status === 'unknown' ||
+          !session.platformSessionId)
+      )
+        throw new DashboardAgentRequestError(409, 'This session cannot be inspected now.');
+      return { options: await transport.listConfigOptions(cwd, session?.platformSessionId) };
+    }
     return { models: (await transport.listModels?.(cwd)) ?? [] };
   }
 
   async function send(projectRoot: string, body: Record<string, unknown>) {
     const text = requiredString(body, 'text');
     const attachments = readAttachments(body.attachments);
+    const configValues = readConfigValues(body);
     const reasoningEffort =
       body.reasoningEffort === undefined ? undefined : requiredString(body, 'reasoningEffort');
     const model = body.model === undefined ? undefined : requiredString(body, 'model');
@@ -351,6 +392,7 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
         sessionId: id,
         text,
         attachments,
+        configValues,
         previousTurnId:
           body.previousTurnId === undefined ? undefined : requiredString(body, 'previousTurnId'),
         model,
@@ -385,6 +427,7 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
       reasoningEffort,
       text,
       attachments,
+      configValues,
       submissionId,
     });
   }
@@ -477,7 +520,7 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
       return connectionSource.inspect(platformId, workspace.projectRoot);
     },
     updateSettings,
-    models,
+    selections,
     branches,
     switchBranch,
     listProject,

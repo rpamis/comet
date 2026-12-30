@@ -974,3 +974,130 @@ test('Agent confirms access, steers and queues, renders code, and keeps attachme
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('ACP session options use the original connection and stay separate from full access', async ({
+  page,
+  request,
+}, testInfo) => {
+  test.setTimeout(75000);
+  const root = await mkdtemp(path.join(os.tmpdir(), 'comet-agent-chat-test-'));
+  const projectPath = path.join(root, 'project');
+  const home = os.homedir;
+  const data = process.env.COMET_DATA_DIR;
+  os.homedir = () => path.join(root, 'home');
+  process.env.COMET_DATA_DIR = path.join(root, 'runtime');
+  await mkdir(projectPath);
+  await writeProjectConfig(projectPath, defaultProjectConfig('docs'));
+  const fixture = {
+    ...connection,
+    platformId: 'gemini',
+    adapterId: 'gemini-acp',
+    label: 'Gemini',
+    supportsConfigOptions: true,
+    executionScopes: ['platform', 'full-access'] as const,
+  };
+  const seen: (string | undefined)[] = [];
+  const sent: unknown[] = [];
+  const transport: AgentTransport = {
+    ...fixture,
+    async listConfigOptions(_, id) {
+      seen.push(id);
+      return [
+        {
+          id: 'mode',
+          label: 'Mode',
+          currentValue: id ? 'agent' : 'plan',
+          options: [
+            { id: 'plan', label: 'Plan', group: 'Standard' },
+            { id: 'agent', label: 'Agent', description: 'Can edit files', group: 'Standard' },
+          ],
+        },
+        { id: 'auto', label: 'Auto approve', currentValue: false },
+      ];
+    },
+    async send(context, _, emit) {
+      sent.push([context.binding.executionScope, context.configValues]);
+      emit({ type: 'references', platformSessionId: 'original' });
+      emit({
+        type: 'session-config',
+        values: [
+          { id: 'mode', value: 'agent', label: 'Agent' },
+          { id: 'auto', value: false, label: 'Auto approve' },
+        ],
+      });
+      emit({ type: 'message', messageId: '1', text: 'done' });
+      emit({ type: 'terminal', status: 'completed' });
+    },
+  };
+  const server = await startDashboardServer({
+    projectPath,
+    port: 0,
+    pluginHost: createDefaultDashboardPluginHostFactory({ homeDirectory: os.homedir() }),
+    webRoot: path.resolve('dist/domains/dashboard/web'),
+    agent: {
+      dataDir: path.join(root, 'agent'),
+      connections: { list: () => [fixture], resolveTransport: () => transport },
+    },
+  });
+  try {
+    const base = 'http://127.0.0.1:' + server.port;
+    expect((await request.post(base + API, { data: { enabled: true } })).ok()).toBe(true);
+    await page.setViewportSize({ width: 1444, height: 901 });
+    await page.goto(base);
+    await page.getByRole('menuitem', { name: '聊天', exact: true }).click();
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    const input = page.getByRole('textbox', { name: '给 Agent 发消息' });
+
+    const settings = page.getByRole('button', { name: /ACP 会话设置/ });
+    const dialog = page.getByRole('dialog');
+    await expect(settings).toBeEnabled();
+    expect(seen).toEqual([]);
+    await settings.click();
+    await dialog.getByRole('switch', { name: 'Auto approve' }).click();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await settings.click();
+    await expect(dialog.getByRole('switch', { name: 'Auto approve' })).not.toBeChecked();
+    await dialog.getByRole('combobox', { name: 'Mode' }).click();
+    await page.getByRole('option', { name: 'Agent', exact: true }).click();
+    await expect(dialog).toContainText('Can edit files');
+    await expect(page.locator('.ant-select-dropdown:visible')).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath('acp-options.png') });
+    await button('确认保存').click();
+    await expect(settings).toContainText('Agent');
+    await expect(dialog).toHaveCount(0);
+    expect(sent).toEqual([]);
+    await input.fill('hello');
+    await input.press('Enter');
+    await expect(dialog).toContainText('本机 CLI 权限');
+    await button('确认发送').click();
+    await expect(settings).toContainText('Auto approve');
+    expect(sent).toEqual([['platform', [{ id: 'mode', value: 'agent' }]]]);
+    await page.reload();
+    await expect(settings).toContainText('Agent');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await settings.click();
+    await expect(dialog).toContainText('Can edit files');
+    expect(seen).toEqual([undefined, undefined, 'original']);
+    await page.screenshot({ path: testInfo.outputPath('acp-options-mobile.png') });
+    await button('沿用 CLI 配置').click();
+    await button('确认保存').click();
+    await expect(dialog).toHaveCount(0);
+    await input.fill('follow up');
+    await input.press('Enter');
+    await expect.poll(() => sent.length).toBe(2);
+    expect(sent[1]).toEqual(['platform', undefined]);
+    expect(
+      await page
+        .locator('.dashboard-agent-composer')
+        .evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+  } finally {
+    await page.close();
+    await server.close();
+    os.homedir = home;
+    if (data === undefined) delete process.env.COMET_DATA_DIR;
+    else process.env.COMET_DATA_DIR = data;
+    await rm(root, { recursive: true, force: true });
+  }
+});

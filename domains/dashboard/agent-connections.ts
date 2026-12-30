@@ -17,6 +17,7 @@ export interface DashboardAgentConnection extends AgentConnection {
   readonly executionScopes: readonly AgentExecutionScope[];
   readonly supportsFollowUp?: boolean;
   readonly supportsImages?: boolean;
+  readonly supportsConfigOptions?: boolean;
   readonly supportsStop?: boolean;
   readonly supportsReconcile?: boolean;
 }
@@ -32,6 +33,7 @@ function readyConnection(details: AgentConnectionDetails): DashboardAgentConnect
     ...details.connection,
     label: details.name,
     executionScopes: details.executionScopes,
+    supportsConfigOptions: details.connection.adapterId.endsWith('-acp'),
     supportsImages: details.capabilities.images === 'supported',
     supportsFollowUp: details.capabilities.multiTurn === 'supported',
     supportsStop: details.capabilities.stop === 'supported',
@@ -103,6 +105,7 @@ export function createDashboardAgentConnections(
           executionScopes,
           supportsFollowUp,
           supportsImages,
+          supportsConfigOptions,
           supportsStop,
           supportsReconcile,
         }) => ({
@@ -113,6 +116,7 @@ export function createDashboardAgentConnections(
           executionScopes,
           supportsFollowUp,
           supportsImages,
+          supportsConfigOptions,
           supportsStop,
           supportsReconcile,
         }),

@@ -194,6 +194,134 @@ it('resumes an ACP chat with the selected model, declines unapproved calls and i
   expect(events.at(-1)).toEqual({ type: 'terminal', status: 'completed' });
 });
 
+it('discovers native ACP choices, applies only requested options and reports live changes', async () => {
+  const { context, cwd, transport } = await peer(
+    'gemini',
+    `
+ const result=result=>send({id,result});
+ const modes={currentModeId:'legacy',availableModes:[{id:'legacy'}]};
+ const options=()=>[
+ {id:'access',category:'mode',name:'Access',type:'select',currentValue:globalThis.access??'plan',options:[{group:'basic',name:'Built-in',options:[{value:'plan',name:'Plan'},{value:'go',name:'Agent',description:'Can edit'}]}]},
+ {id:'auto',type:'boolean',name:'Auto approve',currentValue:globalThis.auto??true},
+ {id:'brain',category:'model',type:'select',currentValue:'one',options:[{value:'one'}]}];
+ if(method==='initialize'&&params.clientCapabilities.session.configOptions.boolean)result({protocolVersion:1,agentCapabilities:{loadSession:true}});
+ if(method==='session/new')result({sessionId:'new',configOptions:options(),modes});
+ if(method==='session/load'&&params.sessionId==='original')result({configOptions:options(),modes});
+ if(method==='session/set_config_option'){
+ if(params.sessionId!=='original'||(params.configId==='auto'&&params.type!=='boolean'))process.exit(2);
+ globalThis[params.configId]=params.value;
+ result({configOptions:options()});
+ }
+ if(method==='session/prompt'){
+ require('node:fs').writeFileSync('submitted','yes');
+ if(params.sessionId!=='original'||globalThis.auto!==false||globalThis.access!=='go')process.exit(3);
+ globalThis.access='plan';
+ for(const sessionId of ['foreign','original'])send({method:'session/update',params:{sessionId,update:{sessionUpdate:'config_option_update',configOptions:options()}}});
+ result({stopReason:'end_turn'});
+ }`,
+  );
+  const available = await transport!.listConfigOptions!(cwd);
+  expect(available).toMatchObject([
+    {
+      id: 'access',
+      label: 'Access',
+      options: [{ id: 'plan' }, { id: 'go', group: 'Built-in', description: 'Can edit' }],
+    },
+    { id: 'auto', currentValue: true },
+  ]);
+  expect(await transport!.listConfigOptions!(cwd, 'original')).toEqual(available);
+  expect(await readdir(cwd)).not.toContain('submitted');
+  const events: AgentTransportEvent[] = [];
+  await transport!.send(
+    {
+      ...context,
+      platformSessionId: 'original',
+      configValues: [
+        { id: 'access', value: 'go' },
+        { id: 'auto', value: false },
+      ],
+    },
+    'hello',
+    (event) => events.push(event),
+  );
+  expect(events.filter((event) => event.type === 'session-config')).toMatchObject([
+    {
+      values: [
+        { id: 'access', value: 'go', label: 'Agent' },
+        { id: 'auto', value: false },
+      ],
+    },
+    {
+      values: [
+        { id: 'access', value: 'plan', label: 'Plan' },
+        { id: 'auto', value: false },
+      ],
+    },
+  ]);
+  expect(events.at(-1)).toEqual({ type: 'terminal', status: 'completed' });
+});
+
+it('uses legacy ACP modes with model changes and tracks current_mode_update', async () => {
+  const { context, cwd, transport } = await peer(
+    'gemini',
+    `
+ const result=result=>send({id,result});
+ const model=currentValue=>({id:'llm',type:'select',category:'model',options:[{value:'x'},{value:'y'}],currentValue});
+ if(method==='initialize')result({protocolVersion:1,agentCapabilities:{}});
+ if(method==='session/new')result({sessionId:'a',configOptions:[model('x')],modes:{currentModeId:'plan',availableModes:[{id:'plan',name:'Plan'},{id:'edit',name:'Edit'}]}});
+ if(method==='session/set_config_option'&&params.configId==='llm')result({configOptions:[model(params.value)]});
+ if(method==='session/set_mode'&&params.sessionId==='a'&&params.modeId==='edit'){globalThis.edit=true;result({})}
+ if(method==='session/prompt'&&globalThis.edit){
+ send({method:'session/update',params:{sessionId:'a',update:{sessionUpdate:'current_mode_update',currentModeId:'plan'}}});
+ result({stopReason:'end_turn'});
+ }`,
+  );
+  expect(await transport!.listConfigOptions!(cwd)).toMatchObject([
+    { id: 'mode', currentValue: 'plan' },
+  ]);
+  const events: AgentTransportEvent[] = [];
+  await transport!.send(
+    { ...context, model: 'y', configValues: [{ id: 'mode', value: 'edit' }] },
+    'hello',
+    (event) => events.push(event),
+  );
+  expect(events.filter((event) => event.type === 'session-config')).toMatchObject([
+    { values: [{ value: 'edit' }] },
+    { values: [{ value: 'plan' }] },
+  ]);
+  expect(events.at(-1)).toEqual({ type: 'terminal', status: 'completed' });
+});
+
+it('never prompts when a native option is missing, invalid or not confirmed', async () => {
+  const { context, cwd, transport } = await peer(
+    'gemini',
+    `
+ const result=result=>send({id,result});
+ const configOptions=[{id:'access',type:'select',currentValue:'plan',options:[{value:'plan'},{value:'agent'}]}];
+ if(method==='initialize')result({protocolVersion:1,agentCapabilities:{}});
+ if(method==='session/new')result({sessionId:'s',configOptions});
+ if(method==='session/set_config_option'){
+ require('node:fs').writeFileSync('set-'+params.value,'yes');
+ result({configOptions});
+ }
+ if(method==='session/prompt'){require('node:fs').writeFileSync('submitted','yes');result({stopReason:'end_turn'})}`,
+  );
+  for (const option of [
+    { id: 'other', value: 'x' },
+    { id: 'access', value: 'yolo' },
+    { id: 'access', value: 'agent' },
+  ]) {
+    const events: AgentTransportEvent[] = [];
+    await transport!.send({ ...context, configValues: [option] }, 'hello', (event) =>
+      events.push(event),
+    );
+    expect(events.at(-1)).toMatchObject({ type: 'terminal', status: 'failed' });
+  }
+  expect(
+    (await readdir(cwd)).filter((file) => file.startsWith('set-') || file === 'submitted'),
+  ).toEqual(['set-agent']);
+});
+
 it('limits explicit ACP full access to allow_once for this session and prompt', async () => {
   const { details, context, transport } = await peer(
     'gemini',

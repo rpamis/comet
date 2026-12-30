@@ -22,6 +22,8 @@ export type {
   AgentAnswer,
   AgentAttachment,
   AgentConnection,
+  AgentConfigOption,
+  AgentConfigValue,
   AgentExecutionScope,
   AgentInteraction,
   AgentModelOption,

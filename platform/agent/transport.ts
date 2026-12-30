@@ -22,6 +22,21 @@ export interface AgentOption {
   readonly label: string;
 }
 
+export interface AgentConfigValue {
+  readonly id: string;
+  readonly value: string | boolean;
+}
+
+export interface AgentConfigOption extends AgentOption {
+  readonly description?: string;
+  readonly category?: string;
+  readonly currentValue: string | boolean;
+  readonly options?: readonly (AgentOption & {
+    readonly description?: string;
+    readonly group?: string;
+  })[];
+}
+
 export interface AgentModelOption extends AgentOption {
   readonly supportedReasoningEfforts?: readonly string[];
   readonly defaultReasoningEffort?: string;
@@ -47,6 +62,10 @@ export type AgentInteraction = {
 export type AgentTerminalStatus = 'completed' | 'failed' | 'stopped';
 
 export type AgentPublicEvent =
+  | {
+      readonly type: 'session-config';
+      readonly values: readonly (AgentConfigValue & { readonly label: string })[];
+    }
   | { readonly type: 'message'; readonly messageId: string; readonly text: string }
   | {
       readonly type: 'tool';
@@ -79,6 +98,7 @@ export type AgentAttachment = { readonly name: string } & (
 
 export interface AgentTransportContext {
   readonly images?: readonly string[];
+  readonly configValues?: readonly AgentConfigValue[];
   /** Optional read-only project facts supplied separately from the user's message. */
   readonly projectContext?: string;
   readonly sessionId: string;
@@ -98,6 +118,11 @@ type Emit = (event: AgentTransportEvent) => void;
 /** Trusted platform port. Implementations enforce the selected cwd and execution scope. */
 export interface AgentTransport {
   readonly executionScopes: readonly AgentExecutionScope[];
+  /** Query native options for a new or existing session without submitting a prompt. */
+  listConfigOptions?(
+    cwd: string,
+    platformSessionId?: string,
+  ): Promise<readonly AgentConfigOption[]>;
   /** Return selectable models for the current account and workspace, without starting a turn. */
   listModels?(cwd: string): Promise<readonly AgentModelOption[]>;
   /** Omit when the platform only supports independent single turns. */

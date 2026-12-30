@@ -302,6 +302,7 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
       sessionId: session.id,
       turnId: turn.id,
       model: turn.model,
+      configValues: turn.configValues,
       reasoningEffort: turn.reasoningEffort,
       binding: structuredClone(session.binding),
       platformSessionId: session.platformSessionId,
@@ -334,6 +335,9 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
     if (active.get(turnId) !== execution) return;
     const turn = store.turn(turnId)!;
     switch (event.type) {
+      case 'session-config':
+        record({ ...turn, activeConfig: event.values }, event);
+        break;
       case 'references': {
         const session = store.session(turn.sessionId)!;
         if (
@@ -554,6 +558,9 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
     async send(input) {
       assertEnabled();
       const text = input.text;
+      const configValues = input.configValues?.length
+        ? structuredClone(input.configValues)
+        : undefined;
       const attachments = input.attachments?.length
         ? structuredClone(input.attachments)
         : undefined;
@@ -597,6 +604,7 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
             original.connection.platformId !== binding.connection.platformId ||
             original.connection.adapterId !== binding.connection.adapterId ||
             originalTurn.model !== input.model ||
+            JSON.stringify(originalTurn.configValues) !== JSON.stringify(configValues) ||
             originalTurn.reasoningEffort !== input.reasoningEffort ||
             sent?.text !== text ||
             JSON.stringify(sent.attachments) !== JSON.stringify(attachments)
@@ -609,6 +617,11 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
           return { receipt };
         }
         const transport = transportFor(binding);
+        if (configValues && !transport.listConfigOptions)
+          throw new AgentSessionError(
+            'unsupported',
+            'This connection does not support session configuration.',
+          );
         if (attachments?.some((file) => 'url' in file) && !transport.supportsImages)
           throw new AgentSessionError('unsupported', 'This connection does not support images.');
         if (input.reasoningEffort !== undefined && (!input.model || !input.reasoningEffort.trim()))
@@ -662,6 +675,7 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
           id: turnId,
           executionScope: binding.executionScope,
           model: input.model,
+          configValues,
           reasoningEffort: input.reasoningEffort,
           sessionId: session.id,
           status: 'running',

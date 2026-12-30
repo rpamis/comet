@@ -1,4 +1,7 @@
 {
+  "ACP 会话设置": "Impostazioni sessione ACP",
+  "当前后端没有提供可选设置。": "Questo backend non offre impostazioni di sessione.",
+  "发送时应用所选设置。后端可能自动执行工具或修改文件。": "Le impostazioni si applicano all’invio. Il backend può eseguire strumenti o modificare file automaticamente.",
   "重命名会话": "Rinomina chat",
   "取消置顶": "Rimuovi dai preferiti",
   "置顶": "Fissa",

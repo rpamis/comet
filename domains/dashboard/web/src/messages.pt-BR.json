@@ -1,4 +1,7 @@
 {
+  "ACP 会话设置": "Configurações da sessão ACP",
+  "当前后端没有提供可选设置。": "Este backend não oferece configurações de sessão.",
+  "发送时应用所选设置。后端可能自动执行工具或修改文件。": "As configurações são aplicadas ao enviar. O backend pode executar ferramentas ou alterar arquivos automaticamente.",
   "重命名会话": "Renomear conversa",
   "取消置顶": "Desafixar",
   "置顶": "Fixar",

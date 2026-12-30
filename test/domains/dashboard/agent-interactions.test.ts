@@ -66,7 +66,7 @@ describe('Dashboard Agent interactions', () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  async function start(usingFixture = true) {
+  async function start(usingFixture = true, overrides: Partial<AgentTransport> = {}) {
     const transport: AgentTransport = {
       executionScopes: ['read-only'],
       async send(context, message, emit) {
@@ -84,6 +84,7 @@ describe('Dashboard Agent interactions', () => {
       async reply(_context, id) {
         platformReplies.push(id);
       },
+      ...overrides,
     };
     server = await startDashboardServer({
       projectPath: project,
@@ -311,6 +312,64 @@ describe('Dashboard Agent interactions', () => {
       ).status,
     ).toBe(409);
     expect(sends).toEqual([]);
+  });
+
+  it('confirms typed session options separately and binds discovery and retries to the original session', async () => {
+    const listConfigOptions = vi.fn(async () => [
+      { id: 'auto', label: 'Auto', currentValue: true },
+    ]);
+    const values = [{ id: 'auto', value: false }];
+    const received: unknown[] = [];
+    await start(true, {
+      listConfigOptions,
+      supportsFollowUp: true,
+      async send(context, _, emit) {
+        received.push(context.configValues);
+        emit({ type: 'references', platformSessionId: 'native' });
+        emit({ type: 'session-config', values: [{ ...values[0], label: 'Auto' }] });
+        emit({ type: 'terminal', status: 'completed' });
+      },
+    });
+    const url = agent + '/config-options';
+    expect((await request(url, { connectionId: 'fixture' })).status).not.toBe(200);
+    expect(listConfigOptions).not.toHaveBeenCalled();
+    await request('/api/dashboard/agent', { enabled: true });
+    const { body } = await request(agent);
+    const target = { connectionId: 'fixture', workspaceId: body.workspaces[0].id };
+    expect((await request(url, target)).body.options).toEqual([
+      { id: 'auto', label: 'Auto', currentValue: true },
+    ]);
+    expect(listConfigOptions).toHaveBeenCalledWith(project, undefined);
+    const input = {
+      ...target,
+      text: 'hello',
+      executionScope: 'read-only',
+      submissionId: 'setup',
+      configValues: values,
+      confirmConfig: true,
+    };
+    for (const invalid of [
+      { confirmConfig: false },
+      { configValues: [...values, ...values] },
+      { configValues: [{ id: 'auto', value: 1 }] },
+    ])
+      expect((await request(agent + '/send', { ...input, ...invalid })).status).toBe(400);
+    expect(received).toEqual([]);
+    const sent = await request(agent + '/send', input);
+    expect(sent.status).toBe(202);
+    const { sessionId } = sent.body;
+    expect((await request(url, { sessionId, connectionId: 'other' })).status).toBe(200);
+    expect(listConfigOptions).toHaveBeenLastCalledWith(project, 'native');
+    expect((await request(agent)).body.sessions[0].turn).toMatchObject({
+      configValues: values,
+      activeConfig: [{ id: 'auto', value: false, label: 'Auto' }],
+    });
+    expect(await request(agent + '/send', input)).toEqual(sent);
+    expect(
+      (await request(agent + '/send', { ...input, configValues: [{ id: 'auto', value: true }] }))
+        .status,
+    ).toBe(409);
+    expect(received).toEqual([values]);
   });
 
   it('returns a previous send receipt after restart without relaunching the platform', async () => {
