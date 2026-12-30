@@ -16,6 +16,7 @@ All notable changes to @rpamis/comet will be documented in this file.
 
 ### Fixed
 
+- **Native Supervisor Skill**: Bilingual dispatch instructions now follow Runtime's configured parallel-child capacity rather than imposing a fixed two-child limit; single-session progression and dependency checks remain unchanged ([#674](https://github.com/rpamis/comet/issues/674)).
 - **Native Supervisor worktrees**: Hook checks now identify the claimed Child Builder from the parent Run and its registered worktree. Cancelled checkpoints no longer block writes or grant Build permissions. Fixed applications direct recovery to their original workspace ([#670](https://github.com/rpamis/comet/issues/670)).
 - **Native archive verification report**: Archived reports now show the confirmed result without asking for approval again. Comet saves the original generated report, leaves manual edits intact and warns when the report still shows an earlier state ([#668](https://github.com/rpamis/comet/issues/668)).
 

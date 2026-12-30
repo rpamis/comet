@@ -113,7 +113,7 @@ Batch 中需要以文本提问的题目集中到一条消息。保留 `Q1`、`Q2
 
 当最终 Shape 包含两个或更多 Child 时，在 Decisions 中记录 Supervisor Change 和各 Child，先按 continuation 执行 `prepare-shape-confirmation`，由 Runtime 绑定完整 Shape 和子任务方案。展示保存的完整摘要、拆分方案及 A、B 两种方式后，用户可一次回复明确确认方案并选择推进方式，再执行对应的 `--confirmed` 完整备选命令。不得把普通“确认”视为已选择，也不得把仅选择方式视为确认方案。仍可先选择方式再准备确认；仅先选择方式时，用户仍需再次明确确认完整 Shape。正式产物或子任务变化后重新准备并确认，不沿用旧授权。
 
-Runtime 把已选择的推进方式写入 `comet-state.yaml` 的 `coordination_mode`；完整 Shape 与推进方式都得到明确确认后，Runtime 才进入 Build，为 Supervisor Change 创建独立的集成分支和 worktree，并基于集成分支的当前提交，为每个子任务生成包含角色、worktree、基线提交和 `runId` 的任务包。推进方式不写入 `children.yaml`，也不改变 Runtime 的 `readyChildren`、`runId`、验收或集成规则。Skill 只启动 `readyChildren` 中列出的当前可执行子任务；选择 A 时最多同时启动两个不依赖其他子任务的任务，选择 B 时按顺序执行。每个子任务都必须属于 Supervisor Change 已确认的需求范围；出现会改变用户可见结果的新决定时，回到 Supervisor Change 的 Shape。
+Runtime 把已选择的推进方式写入 `comet-state.yaml` 的 `coordination_mode`；完整 Shape 与推进方式都得到明确确认后，Runtime 才进入 Build，为 Supervisor Change 创建独立的集成分支和 worktree，并基于集成分支的当前提交，为每个子任务生成包含角色、worktree、基线提交和 `runId` 的任务包。推进方式不写入 `children.yaml`，也不改变 Runtime 的 `readyChildren`、`runId`、验收或集成规则。Skill 只启动 `readyChildren` 中列出的当前可执行子任务；选择 A 时，在平台可用容量内按 Runtime 当前允许启动的子任务并发派发（`native.max_parallel_children` 默认 2，可在项目配置中调整），尚未满足依赖的任务继续等待；选择 B 时按顺序执行。每个子任务都必须属于 Supervisor Change 已确认的需求范围；出现会改变用户可见结果的新决定时，回到 Supervisor Change 的 Shape。
 
 恢复 `/comet-native` 时以 Runtime 已保存的 `coordination_mode` 为准，不重复创建已有子任务或 worktree，也不再询问推进方式。`multi-session` 继续按[派发方式](commands.md#supervisor-派发方式)处理，`single-session` 由当前会话按顺序推进。原来的 Codex 独立会话或 Claude Code Agent Team 已经不存在时，先重新读取 Runtime 状态；不得根据旧会话或旧团队的状态推断子任务已经完成，也不得自动改为单会话推进。
 

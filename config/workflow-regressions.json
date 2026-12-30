@@ -2,6 +2,25 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "issue-674-native-supervisor-skill-capacity",
+      "behavior": "Native Supervisor 中英文派发指令遵循 Runtime 配置的并发上限和平台容量，单会话仍串行。",
+      "sources": ["https://github.com/rpamis/comet/issues/674"],
+      "coverageLevel": "unit",
+      "reproduction": "0.6.1 及 062 的中英文 clarification.md 将方式 A 固定为最多两个子任务，而 CLI 配置 4 时可准备四个。",
+      "expected": "两种语言引用 native.max_parallel_children，按 Runtime 当前允许启动的子任务和平台容量派发，方式 B 串行。",
+      "forbidden": "Skill 固定多会话上限为 2，或将单会话改为并发。",
+      "rootCause": "#553 已调整 Runtime 但澄清参考中的中英文固定上限未同步。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-skill.test.ts",
+          "namePattern": "keeps bilingual Supervisor dispatch aligned with Runtime capacity",
+          "requiredNames": [
+            "Comet Native Skills keeps bilingual Supervisor dispatch aligned with Runtime capacity"
+          ]
+        }
+      ]
+    },
+    {
       "id": "native-project-review-673",
       "behavior": "即使 Shape 未提取必跑项，已登记项目指引的验收也要独立核对规则和引用指南。",
       "sources": ["https://github.com/rpamis/comet/issues/673"],

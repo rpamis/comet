@@ -766,6 +766,24 @@ describe('Comet Native Skills', () => {
     },
   );
 
+  it('keeps bilingual Supervisor dispatch aligned with Runtime capacity', async () => {
+    const zh = section(await read('zh', 'reference/clarification.md'), 'supervisor-拆分与确认');
+    const en = section(
+      await read('en', 'reference/clarification.md'),
+      'supervisor-decomposition-and-confirmation',
+    );
+    for (const instructions of [zh, en]) {
+      expect(instructions).toContain('`readyChildren`');
+      expect(instructions).toContain('`native.max_parallel_children`');
+    }
+    expect(zh).not.toContain('最多同时启动两个');
+    expect(en).not.toContain('at most two children');
+    expect(zh).toContain('平台可用容量');
+    expect(en).toContain('available platform capacity');
+    expect(zh).toContain('选择 B 时按顺序执行');
+    expect(en).toContain('mode B runs them sequentially');
+  });
+
   it('presents both Supervisor modes as intact three-column choices with an explicit decision boundary', async () => {
     const clarification = await read('zh', 'reference/clarification.md');
     const supervisor = section(clarification, 'supervisor-拆分与确认');
