@@ -1,4 +1,7 @@
 {
+  "立即更新": "Mettre à jour",
+  "下载完成后将打开安装程序并退出 Comet Desktop。": "Une fois le téléchargement terminé, Comet Desktop ouvrira le programme d’installation et se fermera.",
+  "请退出应用，用下载的 AppImage 替换旧文件。": "Quittez l’application et remplacez l’ancien fichier AppImage par celui que vous avez téléchargé.",
   "ACP 会话设置": "Paramètres de session ACP",
   "当前后端没有提供可选设置。": "Ce service ne propose aucun paramètre de session.",
   "发送时应用所选设置。后端可能自动执行工具或修改文件。": "Les paramètres s’appliquent à l’envoi. Le service peut exécuter des outils ou modifier des fichiers automatiquement.",

@@ -2,6 +2,77 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "desktop-startup-update-card",
+      "behavior": "启动时检查桌面正式版，在右下角提示新版本",
+      "sources": ["report:desktop-update-062"],
+      "coverageLevel": "unit",
+      "reproduction": "0.6.1 和 062（9c83d6d44）中，模拟打包环境并准备新版响应，启动主进程后未发出检查请求。",
+      "expected": "启动只检查一次，保留可关闭的提示状态，页面重载后可读取。",
+      "forbidden": "启动自动下载安装包，或初次加载漏掉提醒。",
+      "rootCause": "桌面端隐藏 npm 入口，主进程没有独立的版本状态。",
+      "tests": [
+        {
+          "file": "test/app/desktop-main.test.ts",
+          "namePattern": "^checks Desktop on startup and retains the update card until dismissed without downloading$",
+          "requiredNames": [
+            "checks Desktop on startup and retains the update card until dismissed without downloading"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "desktop-menu-update-check",
+      "behavior": "从托盘和 Windows 任务栏检查桌面版本",
+      "sources": ["report:desktop-update-062"],
+      "coverageLevel": "unit",
+      "reproduction": "0.6.1 和 062（9c83d6d44）中，右键菜单没有检查更新命令。",
+      "expected": "两种菜单都能恢复原窗口并检查，手动检查可见结果。",
+      "forbidden": "新开重复窗口或不显示检查结果。",
+      "rootCause": "托盘未注册更新动作，任务栏没有对应任务和二次启动处理。",
+      "tests": [
+        {
+          "file": "test/app/desktop-main.test.ts",
+          "namePattern": "^checks Desktop from the tray and Windows taskbar and restores the existing window$",
+          "requiredNames": [
+            "checks Desktop from the tray and Windows taskbar and restores the existing window"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "desktop-confirmed-installer",
+      "behavior": "桌面端确认更新后下载并打开匹配的安装程序",
+      "sources": ["report:desktop-update-062"],
+      "coverageLevel": "unit",
+      "reproduction": "0.6.1 和 062（9c83d6d44）中，在可信桌面页面请求更新，预加载和主进程没有安装入口。",
+      "expected": "只接受当前主页面确认的版本，校验下载后打开一次并正常退出。",
+      "forbidden": "错误版本、未受信页面、损坏文件或取消退出时启动安装程序。",
+      "rootCause": "桌面服务禁用项目更新接口，Electron 没有独立的安装流程。",
+      "tests": [
+        {
+          "file": "test/app/desktop-main.test.ts",
+          "namePattern": "^downloads and opens only the confirmed Desktop installer from the trusted window once$",
+          "requiredNames": [
+            "downloads and opens only the confirmed Desktop installer from the trusted window once"
+          ]
+        },
+        {
+          "file": "test/app/desktop-main.test.ts",
+          "namePattern": "^never launches a corrupt Desktop download or quits when the installer cannot open$",
+          "requiredNames": [
+            "never launches a corrupt Desktop download or quits when the installer cannot open"
+          ]
+        },
+        {
+          "file": "test/app/desktop-main.test.ts",
+          "namePattern": "^keeps Agent turns and the Desktop window when quitting for an update is cancelled$",
+          "requiredNames": [
+            "keeps Agent turns and the Desktop window when quitting for an update is cancelled"
+          ]
+        }
+      ]
+    },
+    {
       "id": "issue-674-native-supervisor-skill-capacity",
       "behavior": "Native Supervisor 中英文派发指令遵循 Runtime 配置的并发上限和平台容量，单会话仍串行。",
       "sources": ["https://github.com/rpamis/comet/issues/674"],

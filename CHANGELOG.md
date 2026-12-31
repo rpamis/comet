@@ -6,6 +6,7 @@ All notable changes to @rpamis/comet will be documented in this file.
 
 ### Added
 
+- **Comet Desktop updates**: Check for new releases at startup, from the sidebar, the tray or the Windows taskbar. A notification lets you download and open the matching installer, or locate the new AppImage for manual replacement.
 - **Native acceptance checks**: Confirm named checks during Shape. Verifiers review applicable project instructions for omissions and report the command or manual action and observed outcome for each required check. Supply missing evidence on the same candidate. Native rechecks the reports before Archive and Supervisor delivery ([#673](https://github.com/rpamis/comet/issues/673)).
 - **Dashboard Agent chat**: Keep drafts in the current tab, search and pin chats, rename sessions, attach text files and supported images, copy highlighted code and open web links. Edit, resend or regenerate as a new turn, queue follow-ups or steer a running Codex turn.
 - **Agent permissions**: Explicitly confirm full access for a conversation to request an unrestricted Codex sandbox or automatically approve one-time ACP tool requests within the backend's limits. Choose native ACP modes and other session settings offered by the connected CLI. Chat checks the selections before sending a message.

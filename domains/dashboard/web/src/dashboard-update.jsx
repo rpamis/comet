@@ -129,7 +129,8 @@ export function DashboardVersion({ update, onClick }) {
     <button
       type="button"
       className="dashboard-version"
-      aria-label={t('Comet 版本与更新')}
+      aria-label={update.desktop ? t('检查新版本') : t('Comet 版本与更新')}
+      title={update.desktop ? t('检查新版本') : undefined}
       onClick={onClick}
     >
       {update.info ? (
@@ -137,10 +138,12 @@ export function DashboardVersion({ update, onClick }) {
       ) : (
         <span className="dashboard-version-number">Comet</span>
       )}
-      {update.job?.status === 'running' ? (
+      {update.job?.status === 'running' || update.busy ? (
         <SyncOutlined spin />
       ) : update.info?.hasUpdate ? (
         <span className="dashboard-version-new">new</span>
+      ) : update.desktop ? (
+        <ReloadOutlined />
       ) : null}
     </button>
   );

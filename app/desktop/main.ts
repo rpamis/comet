@@ -15,9 +15,13 @@ import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchDesktopDashboard } from './service-client.js';
+import { desktopUpdates } from './update.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const linux = process.platform === 'linux';
+const updateSwitch = '--check-for-updates';
+if (process.platform === 'win32' && app.isPackaged)
+  app.setAppUserModelId('com.rpamis.comet.desktop');
 const requestedProfile = app.commandLine.getSwitchValue('user-data-dir');
 if (requestedProfile) app.setPath('userData', path.resolve(requestedProfile));
 
@@ -193,6 +197,30 @@ async function start() {
     checkSender(event);
     return openProject();
   });
+  const updates = app.isPackaged
+    ? desktopUpdates(
+        (state) => window?.webContents.send('comet:update-state', state),
+        (file) => quit(file),
+      )
+    : undefined;
+  if (updates) {
+    ipcMain.handle('comet:get-update', (event) => {
+      checkSender(event);
+      return updates.get();
+    });
+    ipcMain.handle('comet:check-update', (event) => {
+      checkSender(event);
+      return updates.check(true);
+    });
+    ipcMain.handle('comet:dismiss-update', (event) => {
+      checkSender(event);
+      updates.dismiss();
+    });
+    ipcMain.handle('comet:install-update', (event, version: string) => {
+      checkSender(event);
+      return updates.install(version);
+    });
+  }
   // Desktop listens on a fresh port each launch, so localStorage alone
   // cannot restore the previous window's appearance.
   let saveGlass = Promise.resolve();
@@ -226,6 +254,19 @@ async function start() {
     });
   }
 
+  const zh = app.getLocale().startsWith('zh');
+  const updateLabel = zh ? '检查更新' : 'Check for Updates';
+  const updateMenu = updates
+    ? [
+        {
+          label: updateLabel,
+          click: () => {
+            showWindow();
+            void updates.check(true);
+          },
+        },
+      ]
+    : [];
   const file: MenuItemConstructorOptions = {
     label: 'File',
     submenu: [
@@ -237,6 +278,7 @@ async function start() {
         },
       },
       { label: 'Show Dashboard', click: showWindow },
+      ...updateMenu,
       { type: 'separator' },
       { role: 'close' },
       ...(process.platform === 'darwin' ? [] : [{ role: 'quit' as const }]),
@@ -251,7 +293,18 @@ async function start() {
     ]),
   );
 
-  const zh = app.getLocale().startsWith('zh');
+  if (updates && process.platform === 'win32') {
+    app.setUserTasks([
+      {
+        program: process.execPath,
+        arguments: updateSwitch,
+        title: updateLabel,
+        description: updateLabel,
+        iconPath: process.execPath,
+        iconIndex: 0,
+      },
+    ]);
+  }
   try {
     tray = new Tray(icon.resize({ width: mac ? 18 : 32 }));
     tray.setToolTip('Comet Desktop');
@@ -263,6 +316,7 @@ async function start() {
           label: zh ? '打开项目文件夹…' : 'Open Project Folder…',
           click: () => void openProject().catch(reportError),
         },
+        ...updateMenu,
         { type: 'separator' },
         { label: zh ? '退出 Comet Desktop' : 'Quit Comet Desktop', click: () => app.quit() },
       ]),
@@ -277,13 +331,19 @@ async function start() {
     // The launcher or Dock can reopen the window while this instance owns its sessions.
   });
   app.on('activate', showWindow);
-  app.on('second-instance', showWindow);
+  app.on('second-instance', (_event, argv) => {
+    showWindow();
+    if (argv?.includes(updateSwitch)) void updates?.check(true);
+  });
   app.on('before-quit', (event) => {
     if (readyToQuit) return;
     event.preventDefault();
-    if (quitInProgress) return;
+    void quit().catch(reportError);
+  });
+  async function quit(installer?: string) {
+    if (quitInProgress || readyToQuit) return false;
     quitInProgress = true;
-    void (async () => {
+    try {
       const active = await dashboard.activeTurnCount();
       if (active > 0) {
         const owner = showWindow();
@@ -297,27 +357,28 @@ async function start() {
           cancelId: 0,
           noLink: true,
         });
-        if (response === 0) return;
+        if (response === 0) return false;
         await dashboard.stopActiveTurns();
         if (await dashboard.activeTurnCount()) throw new Error('An Agent turn is still active.');
       }
       await saveGlass;
+      if (installer) {
+        const error = await shell.openPath(installer);
+        if (error) throw new Error(error);
+      }
       closingService = true;
-      await dashboard.close();
+      try {
+        await dashboard.close();
+      } catch (error) {
+        reportError(error);
+      }
       readyToQuit = true;
       app.quit();
-    })()
-      .catch((error: unknown) => {
-        reportError(error);
-        if (closingService) {
-          readyToQuit = true;
-          app.quit();
-        }
-      })
-      .finally(() => {
-        quitInProgress = false;
-      });
-  });
+      return true;
+    } finally {
+      quitInProgress = false;
+    }
+  }
   void dashboard.exited
     .then(() => {
       if (closingService || readyToQuit) return;
@@ -328,6 +389,7 @@ async function start() {
     .catch(reportError);
 
   showWindow();
+  void updates?.check(process.argv.includes(updateSwitch));
   if (app.isPackaged) {
     void dashboard.installCli().catch((error: unknown) => {
       if (!closingService && !readyToQuit) {

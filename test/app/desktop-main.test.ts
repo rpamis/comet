@@ -26,6 +26,9 @@ async function start(primary = true, platform = process.platform, trayAvailable 
     whenReady: async () => {},
     quit: vi.fn(),
     getLocale: () => 'zh-CN',
+    getVersion: () => '0.6.1',
+    setAppUserModelId: vi.fn(),
+    setUserTasks: vi.fn(),
   });
   const runtime = Object.create(process);
   Object.defineProperty(runtime, 'platform', { value: platform });
@@ -93,6 +96,22 @@ async function start(primary = true, platform = process.platform, trayAvailable 
   const createFromPath = vi.fn(() => icon);
   const dialog = { showOpenDialog: vi.fn(), showMessageBox: vi.fn(), showErrorBox: vi.fn() };
   const external = vi.fn(async () => {});
+  const openPath = vi.fn(async (_file: string) => '');
+  const fetchRelease = vi.fn(async () =>
+    Response.json({
+      tag_name: platform === 'win32' ? '0.6.2' : '0.6.1',
+      draft: false,
+      prerelease: false,
+      assets: [
+        {
+          name: 'Comet-Desktop-0.6.2-windows-' + process.arch + '.exe',
+          state: 'uploaded',
+          size: 3,
+          digest: 'sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+        },
+      ],
+    }),
+  );
   const session = {
     webRequest: { onBeforeSendHeaders: vi.fn() },
     setPermissionRequestHandler: vi.fn(),
@@ -105,7 +124,8 @@ async function start(primary = true, platform = process.platform, trayAvailable 
     nativeImage: { createFromPath },
     dialog,
     ipcMain: { handle: ipc },
-    shell: { openExternal: external },
+    shell: { openExternal: external, openPath },
+    net: { fetch: fetchRelease },
     Menu: { buildFromTemplate: (items: unknown) => items, setApplicationMenu: vi.fn() },
     session: { defaultSession: session },
   }));
@@ -120,6 +140,8 @@ async function start(primary = true, platform = process.platform, trayAvailable 
     ipc,
     dialog,
     external,
+    openPath,
+    fetchRelease,
     session,
     dashboard,
     launch,
@@ -130,6 +152,112 @@ async function start(primary = true, platform = process.platform, trayAvailable 
     createFromPath,
   };
 }
+
+it('checks Desktop on startup and retains the update card until dismissed without downloading', async () => {
+  const { ipc, contents, fetchRelease, openPath } = await start(true, 'win32');
+  expect(fetchRelease).toHaveBeenCalledWith(
+    'https://api.github.com/repos/rpamis/comet/releases/latest',
+    expect.anything(),
+  );
+  const get = ipc.mock.calls.find(([channel]) => channel === 'comet:get-update')![1];
+  const dismiss = ipc.mock.calls.find(([channel]) => channel === 'comet:dismiss-update')![1];
+  const sender = { sender: contents, senderFrame: contents.mainFrame };
+  await vi.waitFor(() =>
+    expect(get(sender)).toMatchObject({
+      currentVersion: '0.6.1',
+      latestVersion: '0.6.2',
+      status: 'available',
+      visible: true,
+    }),
+  );
+  expect(fetchRelease).toHaveBeenCalledOnce();
+  expect(openPath).not.toHaveBeenCalled();
+  dismiss(sender);
+  expect(get(sender)).toMatchObject({ visible: false, status: 'available' });
+});
+
+it('checks Desktop from the tray and Windows taskbar and restores the existing window', async () => {
+  const { tray, owner, app, fetchRelease, contents } = await start(true, 'win32');
+  const item = tray.setContextMenu.mock.calls[0][0].find(
+    (entry: { label: string }) => entry.label === '检查更新',
+  );
+  expect(item).toBeDefined();
+  fetchRelease.mockResolvedValueOnce(
+    Response.json({ tag_name: '0.6.1', draft: false, prerelease: false, assets: [] }),
+  );
+  item.click();
+  await vi.waitFor(() =>
+    expect(contents.send).toHaveBeenCalledWith(
+      'comet:update-state',
+      expect.objectContaining({ status: 'current', visible: true }),
+    ),
+  );
+  const [task] = app.setUserTasks.mock.calls[0][0];
+  expect(task.title).toBe('检查更新');
+  app.emit('second-instance', {}, [process.execPath, task.arguments]);
+  expect(owner.focus).toHaveBeenCalledTimes(2);
+  expect(fetchRelease).toHaveBeenCalledTimes(3);
+});
+
+it('downloads and opens only the confirmed Desktop installer from the trusted window once', async () => {
+  const { ipc, contents, fetchRelease, openPath, dashboard, app } = await start(true, 'win32');
+  const install = ipc.mock.calls.find(([channel]) => channel === 'comet:install-update')?.[1];
+  expect(install).toBeTypeOf('function');
+  const sender = { sender: contents, senderFrame: contents.mainFrame };
+  expect(() =>
+    install({ ...sender, senderFrame: { url: contents.mainFrame.url } }, '0.6.2'),
+  ).toThrow('Unexpected');
+  await install(sender, '0.6.3');
+  expect(fetchRelease).toHaveBeenCalledOnce();
+  fetchRelease.mockResolvedValueOnce(new Response('abc'));
+  await Promise.all([install(sender, '0.6.2'), install(sender, '0.6.2')]);
+  await vi.waitFor(() => expect(openPath).toHaveBeenCalledOnce());
+  const file = openPath.mock.calls[0][0];
+  expect(path.basename(file)).toBe('Comet-Desktop-0.6.2-windows-' + process.arch + '.exe');
+  expect(await readFile(file, 'utf8')).toBe('abc');
+  expect(fetchRelease).toHaveBeenLastCalledWith(
+    'https://github.com/rpamis/comet/releases/download/0.6.2/' + path.basename(file),
+    expect.anything(),
+  );
+  await vi.waitFor(() => expect(app.quit).toHaveBeenCalledOnce());
+  expect(dashboard.close).toHaveBeenCalledOnce();
+});
+
+it('never launches a corrupt Desktop download or quits when the installer cannot open', async () => {
+  const { ipc, contents, fetchRelease, openPath, dashboard, app } = await start(true, 'win32');
+  const install = ipc.mock.calls.find(([channel]) => channel === 'comet:install-update')![1];
+  const sender = { sender: contents, senderFrame: contents.mainFrame };
+  fetchRelease.mockResolvedValueOnce(new Response('bad'));
+  await install(sender, '0.6.2');
+  expect(openPath).not.toHaveBeenCalled();
+  expect(contents.send).toHaveBeenLastCalledWith(
+    'comet:update-state',
+    expect.objectContaining({ status: 'failed', visible: true }),
+  );
+  fetchRelease.mockResolvedValueOnce(new Response('abc'));
+  openPath.mockResolvedValueOnce('No handler');
+  await install(sender, '0.6.2');
+  expect(openPath).toHaveBeenCalledOnce();
+  expect(dashboard.close).not.toHaveBeenCalled();
+  expect(app.quit).not.toHaveBeenCalled();
+});
+
+it('keeps Agent turns and the Desktop window when quitting for an update is cancelled', async () => {
+  const { ipc, contents, fetchRelease, openPath, dashboard, app, dialog } = await start(
+    true,
+    'win32',
+  );
+  const install = ipc.mock.calls.find(([channel]) => channel === 'comet:install-update')![1];
+  dashboard.activeTurnCount.mockResolvedValueOnce(1);
+  dialog.showMessageBox.mockResolvedValueOnce({ response: 0 });
+  fetchRelease.mockResolvedValueOnce(new Response('abc'));
+  await install({ sender: contents, senderFrame: contents.mainFrame }, '0.6.2');
+  expect(dialog.showMessageBox).toHaveBeenCalledOnce();
+  expect(openPath).not.toHaveBeenCalled();
+  expect(dashboard.stopActiveTurns).not.toHaveBeenCalled();
+  expect(dashboard.close).not.toHaveBeenCalled();
+  expect(app.quit).not.toHaveBeenCalled();
+});
 
 it('integrates native window controls into the desktop workbench without a menu row', async () => {
   const { BrowserWindow, owner, contents } = await start(true, 'win32');

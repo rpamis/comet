@@ -1,4 +1,7 @@
 {
+  "立即更新": "Update now",
+  "下载完成后将打开安装程序并退出 Comet Desktop。": "Comet Desktop will open the installer and quit after the download.",
+  "请退出应用，用下载的 AppImage 替换旧文件。": "Quit the app and replace the old AppImage with the downloaded file.",
   "ACP 会话设置": "ACP session settings",
   "当前后端没有提供可选设置。": "This backend offers no session settings.",
   "发送时应用所选设置。后端可能自动执行工具或修改文件。": "Settings apply when you send. The backend may run tools or change files automatically.",

@@ -131,6 +131,7 @@ import {
   useDashboardAppearance,
 } from './dashboard-appearance.jsx';
 import { DashboardVersion, DashboardUpdateModal, useDashboardUpdate } from './dashboard-update.jsx';
+import { DesktopUpdateCard, useDesktopUpdate } from './desktop-update.jsx';
 import { WorkflowPhaseTrack } from './phase-progress-indicator.jsx';
 import {
   classicChangeStatusPresentation,
@@ -657,6 +658,7 @@ function DashboardApp({
   );
   const desktop = !embedded && !useDemo ? window.cometDesktop : undefined;
   const cometUpdate = useDashboardUpdate(!embedded && !useDemo && !desktop);
+  const desktopUpdate = useDesktopUpdate(desktop?.updates);
   const [updateOpen, setUpdateOpen] = useState(false);
   const [storedSnapshot, setSnapshot] = useState(null);
   const [activeProjectId, setActiveProjectId] = useState(null);
@@ -2024,8 +2026,12 @@ function DashboardApp({
     >
       <AntSidebar
         embedded={embedded}
-        update={useDemo || desktop ? null : cometUpdate}
+        update={useDemo ? null : desktop ? desktopUpdate : cometUpdate}
         onUpdateSelect={() => {
+          if (desktop) {
+            void desktop.updates.check();
+            return;
+          }
           setSettingsOpen(false);
           setUpdateOpen(true);
         }}
@@ -2474,7 +2480,8 @@ function DashboardApp({
             }}
           />
         )}
-        {!embedded && !useDemo && (
+        {desktopUpdate && <DesktopUpdateCard update={desktopUpdate} actions={desktop.updates} />}
+        {!embedded && !useDemo && !desktop && (
           <DashboardUpdateModal
             open={updateOpen}
             update={cometUpdate}
