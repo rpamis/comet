@@ -40,6 +40,19 @@ export interface AgentSessionService {
   setSessionArchived(sessionId: string, archived: boolean): void;
   deleteSession(sessionId: string): void;
   readEvents(sessionId: string, afterCursor?: number): AgentEvent[];
+  readHistory(
+    sessionId: string,
+    before?: number,
+  ): {
+    events: AgentEvent[];
+    hasMore: boolean;
+    commands?: Extract<AgentEventData, { type: 'commands' }>['commands'];
+  };
+  sessionStorage(sessionId: string): { events: number; eventBytes: number; indexBytes: number };
+  readTranscript(
+    sessionId: string,
+    search?: { query: string; before: number; limit: number },
+  ): { cursor: number; text: string; type: 'message' | 'user-message'; steering?: boolean }[];
   subscribe(
     sessionId: string,
     afterCursor: number,
@@ -205,7 +218,7 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
   }
 
   function transportFor(binding: AgentSessionBinding): AgentTransport {
-    const transport = options.resolveTransport(publicConnection(binding.connection));
+    const transport = options.resolveTransport(publicConnection(binding.connection), binding.cwd);
     if (!transport)
       throw new AgentSessionError(
         'connection-unavailable',
@@ -506,6 +519,31 @@ export function createAgentSessionService(options: AgentPluginOptions): AgentSes
         store.deleteSession(sessionId);
       });
       removeObservers(sessionId);
+    },
+    readHistory(sessionId, before = Number.MAX_SAFE_INTEGER) {
+      requireSession(sessionId, 'read');
+      if (!Number.isSafeInteger(before) || before < 1)
+        throw new AgentSessionError('invalid-message', 'Invalid history cursor.');
+      return store.history(sessionId, before);
+    },
+    sessionStorage(sessionId) {
+      requireSession(sessionId, 'read');
+      return store.sessionStorage(sessionId);
+    },
+    readTranscript(sessionId, search) {
+      requireSession(sessionId, 'read');
+      if (search) {
+        if (
+          !search.query.trim() ||
+          !Number.isSafeInteger(search.before) ||
+          search.before < 1 ||
+          !Number.isSafeInteger(search.limit) ||
+          search.limit < 1
+        )
+          throw new AgentSessionError('invalid-message', 'Invalid search options.');
+        return store.search(sessionId, search.query, search.before, search.limit);
+      }
+      return store.transcript(sessionId);
     },
     readEvents(sessionId, afterCursor = 0) {
       requireSession(sessionId, 'read');

@@ -17,7 +17,7 @@ flowchart LR
     Shape[用户确认验收项与必跑检查] --> Build[Agent 提交候选和检查记录]
     Build --> Review{复核请求与适用的项目规则}
     Review -->|遗漏或冲突| Block[说明缺口并阻止通过]
-    Review -->|符合要求| Verify{验收报告覆盖必跑项}
+    Review -->|符合要求| Verify{范围内完整报告覆盖必跑项}
     Verify -->|缺证| Report[核实原记录并补交完整报告]
     Report --> Verify
     Verify -->|普通任务验收通过且已授权| Archive[写入前复核]
@@ -26,7 +26,7 @@ flowchart LR
     Deliver --> Archive
 ```
 
-[验收规则](../../domains/comet-native/native-portable-acceptance.ts)按已确认的名称和验收 ID 匹配当前候选的 Verifier 报告。`operation` 写实际命令或手工操作，`note` 写实际观察结果，有日志或报告时附引用。两项都要有完整、非空的内容。假设联调对应 A2，报告可写为 `{"name":"staging-order","acceptanceIds":["A2"],"result":"passed","operation":"在测试环境提交一笔订单","note":"订单详情显示已创建，见 staging.log"}`。仅有文字理由、其他检查、范围外或失效记录不能满足此项。复用 Builder 报告时须保留原操作和结果。报告缺项时用原领取信息在同一 Verify 任务补交完整报告，不消耗实现修复轮次。没有执行条件时如实报告阻塞。
+[验收规则](../../domains/comet-native/native-portable-acceptance.ts)按已确认的名称和验收 ID 匹配当前候选的 Verifier 报告。`operation` 写实际命令或手工操作，`note` 写实际观察结果，有日志或报告时附引用。两项都要有完整、非空的内容。假设联调对应 A2，报告可写为 `{"name":"staging-order","acceptanceIds":["A2"],"result":"passed","operation":"在测试环境提交一笔订单","note":"订单详情显示已创建，见 staging.log"}`。仅有文字理由、其他检查、范围外或失效记录不能满足此项。复用 Builder 报告时须保留原操作、结果和来源范围。省略范围继承原记录，不能把范围外检查改为范围内。截断预览不进入提交模板，也不能作为复用依据。归档前再次核对复用来源。报告缺项时用原领取信息在同一 Verify 任务补交完整报告，不消耗实现修复轮次。没有执行条件时如实报告阻塞。
 
 [普通验收和父级验收](../../domains/comet-native/native-loop-runtime.ts)核对完整候选，[子任务验收](../../domains/comet-native/native-sdk-supervisor-child.ts)只核对分配给该 Child 的验收项。[归档](../../domains/comet-native/native-sdk-archive.ts)和[父级交付](../../domains/comet-native/native-sdk-supervisor-deliver.ts)在写入前复核已保存的报告。外部构建是否仍然适用由 Verifier 判断。
 

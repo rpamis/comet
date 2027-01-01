@@ -1,4 +1,4 @@
-import { nativeRequiredCheck } from './native-portable-acceptance.js';
+import { matchesNativeBuilderEvidence, nativeRequiredCheck } from './native-portable-acceptance.js';
 import { promises as fs } from 'node:fs';
 import { toNativePortableText } from './native-portable-text.js';
 import {
@@ -451,6 +451,10 @@ export function parseNativeReportedChecks(
     toNativePortableText(redactNativeCredentialText(stringValue(input, label)));
   return arrayValue(value, 'Native reported checks', (entry, index) => {
     const check = record(entry, `Native reported checks[${index}]`);
+    if (check.truncated === true)
+      throw new Error(
+        'Provide the complete operation and observed result instead of the truncated check preview.',
+      );
     const parsed = parseBuilderCheck(
       {
         name: reportedText(check.name, 'Reported check name'),
@@ -498,19 +502,11 @@ export function parseNativeReportedChecks(
               'Report a reused Builder check only once. Link all applicable acceptanceIds in the same row.',
             );
           reused.add(parsed.build_check_index);
+          if (source.scope === 'out-of-scope' && parsed.scope === 'in-scope')
+            throw new Error('A reused check cannot promote out-of-scope Builder evidence.');
+          if (source.scope && !parsed.scope) parsed.scope = source.scope;
         }
-        if (
-          parsed.usage === 'reused' &&
-          (source.result !== parsed.result ||
-            source.operation?.text !== parsed.operation?.text ||
-            source.operation?.truncated ||
-            parsed.operation?.truncated ||
-            source.note?.text !== parsed.note?.text ||
-            source.name.truncated ||
-            source.note?.truncated ||
-            parsed.name.truncated ||
-            parsed.note?.truncated)
-        )
+        if (parsed.usage === 'reused' && !matchesNativeBuilderEvidence(source, parsed))
           throw new Error(
             'A reused check must preserve the original result and complete evidence.',
           );

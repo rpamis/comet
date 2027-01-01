@@ -91,7 +91,7 @@ export function ThinkingBubble({ label }) {
         <i />
         <i />
       </span>
-      <span className="dashboard-agent-sr">{label}</span>
+      <span className="agent-wait-label">{label}</span>
     </div>
   );
 }

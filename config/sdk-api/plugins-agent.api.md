@@ -146,10 +146,13 @@ export interface AgentEvent {
     readonly cursor: number;
     // (undocumented)
     readonly data: AgentEventData;
+    readonly recordedAt?: number;
     // (undocumented)
     readonly sessionId: string;
     // (undocumented)
     readonly turnId: string;
+    // (undocumented)
+    readonly turnSettings?: Pick<AgentTurn, 'model' | 'reasoningEffort' | 'executionScope'>;
 }
 
 // @public (undocumented)
@@ -169,7 +172,21 @@ export type AgentEventData = AgentPublicEvent | {
 };
 
 // @public (undocumented)
-export type AgentExecutionScope = 'read-only' | 'workspace-write' | 'platform' | 'full-access';
+export type AgentExecutionScope = 'read-only' | 'workspace-write' | 'on-request' | 'auto-review' | 'platform' | 'full-access';
+
+// @public (undocumented)
+export interface AgentFileChange {
+    // (undocumented)
+    readonly diff?: string;
+    // (undocumented)
+    readonly newText?: string;
+    // (undocumented)
+    readonly oldText?: string;
+    // (undocumented)
+    readonly path: string;
+    // (undocumented)
+    readonly truncated?: boolean;
+}
 
 // @public (undocumented)
 export type AgentInteraction = {
@@ -216,6 +233,7 @@ export interface AgentOption {
     readonly id: string;
     // (undocumented)
     readonly label: string;
+    readonly persistent?: boolean;
 }
 
 // @public (undocumented)
@@ -223,11 +241,40 @@ export interface AgentPluginOptions {
     readonly authorize: (operation: AgentOperation, binding: AgentSessionBinding) => boolean;
     // (undocumented)
     readonly dataDir: string;
-    readonly resolveTransport: (connection: AgentConnection) => AgentTransport | undefined;
+    readonly resolveTransport: (connection: AgentConnection, cwd?: string) => AgentTransport | undefined;
 }
 
 // @public (undocumented)
 export type AgentPublicEvent = {
+    readonly type: 'plan';
+    readonly planId?: string;
+    readonly entries: readonly {
+        readonly content: string;
+        readonly status: 'pending' | 'in_progress' | 'completed';
+        readonly priority?: string;
+    }[];
+} | {
+    readonly type: 'commands';
+    readonly commands: readonly {
+        readonly name: string;
+        readonly description?: string;
+        readonly hint?: string;
+    }[];
+} | {
+    readonly type: 'resource';
+    readonly resource: AgentResource;
+} | {
+    readonly type: 'usage';
+    readonly contextTokens: number;
+    readonly contextWindow?: number;
+    readonly totalTokens?: number;
+} | {
+    readonly type: 'context-compacted';
+} | {
+    readonly type: 'turn-diff';
+    readonly diff: string;
+    readonly truncated: boolean;
+} | {
     readonly type: 'session-config';
     readonly values: readonly (AgentConfigValue & {
         readonly label: string;
@@ -240,6 +287,18 @@ export type AgentPublicEvent = {
     readonly type: 'tool';
     readonly toolId: string;
     readonly command?: string;
+    readonly kind?: string;
+    readonly cwd?: string;
+    readonly input?: string;
+    readonly output?: string;
+    readonly locations?: readonly {
+        readonly path: string;
+        readonly line?: number;
+    }[];
+    readonly changes?: readonly AgentFileChange[];
+    readonly resources?: readonly AgentResource[];
+    readonly pending?: boolean;
+    readonly truncated?: boolean;
     readonly exitCode?: number;
     readonly status: 'running' | 'completed' | 'failed';
     readonly title?: string;
@@ -250,8 +309,25 @@ export type AgentPublicEvent = {
 } | {
     readonly type: 'terminal';
     readonly status: AgentTerminalStatus;
+    readonly reason?: string;
     readonly message?: string;
 };
+
+// @public (undocumented)
+export interface AgentResource {
+    // (undocumented)
+    readonly image?: string;
+    // (undocumented)
+    readonly mimeType?: string;
+    // (undocumented)
+    readonly name: string;
+    // (undocumented)
+    readonly text?: string;
+    // (undocumented)
+    readonly truncated?: boolean;
+    // (undocumented)
+    readonly uri?: string;
+}
 
 // @public (undocumented)
 export type AgentSendInput = {
@@ -340,11 +416,36 @@ export interface AgentSessionService {
     // (undocumented)
     readEvents(sessionId: string, afterCursor?: number): AgentEvent[];
     // (undocumented)
+    readHistory(sessionId: string, before?: number): {
+        events: AgentEvent[];
+        hasMore: boolean;
+        commands?: Extract<AgentEventData, {
+            type: 'commands';
+        }>['commands'];
+    };
+    // (undocumented)
+    readTranscript(sessionId: string, search?: {
+        query: string;
+        before: number;
+        limit: number;
+    }): {
+        cursor: number;
+        text: string;
+        type: 'message' | 'user-message';
+        steering?: boolean;
+    }[];
+    // (undocumented)
     reconcile(sessionId: string, turnId: string): Promise<AgentSessionSnapshot>;
     // (undocumented)
     reply(sessionId: string, turnId: string, requestId: string, answer: AgentAnswer): Promise<void>;
     // (undocumented)
     send(input: AgentSendInput): Promise<AgentSendReceipt>;
+    // (undocumented)
+    sessionStorage(sessionId: string): {
+        events: number;
+        eventBytes: number;
+        indexBytes: number;
+    };
     // (undocumented)
     setDefaultConnection(connection: AgentConnection | null): AgentSettings;
     // (undocumented)
@@ -501,6 +602,8 @@ export interface LocalAgentConnections {
 
 // @public (undocumented)
 export interface LocalAgentConnectionsOptions {
+    readonly allowAcpApprovals?: boolean;
+    readonly allowCodexApprovals?: boolean;
     readonly allowFullAccess?: boolean;
     readonly allowPlatformPermissions?: boolean;
     readonly executables?: Readonly<Record<string, AgentExecutable>>;

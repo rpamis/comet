@@ -46,7 +46,7 @@ export function desktopUpdates(
           status: 'available',
           visible: true,
           latestVersion: installer.version,
-          portable: installer.name.endsWith('.AppImage'),
+          portable: installer.portable,
         });
       } else {
         publish({ ...state, status: 'current' });
@@ -69,7 +69,7 @@ export function desktopUpdates(
     const selected = installer;
     publish({ ...state, status: 'downloading', visible: true, percent: 0 });
     try {
-      const file = await downloadDesktopInstaller(
+      const { file, discard } = await downloadDesktopInstaller(
         selected,
         app.getPath(state.portable ? 'downloads' : 'temp'),
         request,
@@ -78,7 +78,14 @@ export function desktopUpdates(
       if (state.portable) {
         shell.showItemInFolder(file);
         publish({ ...state, status: 'downloaded', visible: true });
-      } else if (!(await quitForInstall(file))) {
+      } else {
+        let launched = false;
+        try {
+          launched = await quitForInstall(file);
+        } finally {
+          if (!launched) await discard();
+        }
+        if (launched) return;
         publish({ ...state, status: 'available', visible: true });
       }
     } catch (error) {

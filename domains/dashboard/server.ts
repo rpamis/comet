@@ -491,7 +491,7 @@ async function handleRequest(
     }
     if (isAgentProject && project.availability === 'available') {
       const match =
-        /^\/agent\/sessions\/([^/]+)\/(events|reply|stop|steer|reconcile|changes|archive|restore|delete|rename|pin)$/u.exec(
+        /^\/agent\/sessions\/([^/]+)\/(events|history|transcript|storage|reply|stop|steer|reconcile|changes|archive|restore|delete|rename|pin)$/u.exec(
           subpath,
         );
       if (subpath === '/agent/platforms' && req.method === 'GET') {
@@ -506,10 +506,38 @@ async function handleRequest(
             asObject(await readJsonBody(req), 'Agent platform'),
           ),
         );
+      } else if (match?.[2] === 'history' && req.method === 'GET') {
+        const before = url.searchParams.get('before');
+        respondJson(
+          res,
+          req.method,
+          200,
+          agent.history(project.path, match[1], before === null ? undefined : Number(before)),
+        );
+      } else if (match?.[2] === 'storage' && req.method === 'GET') {
+        respondJson(res, req.method, 200, agent.storage(project.path, match[1]));
+      } else if (match?.[2] === 'transcript' && req.method === 'GET') {
+        respondJson(res, req.method, 200, agent.transcript(project.path, match[1]));
       } else if (match?.[2] === 'changes' && req.method === 'GET') {
         respondJson(res, req.method, 200, await agent.changes(project.path, match[1]));
       } else if (subpath === '/agent' && req.method === 'GET') {
         respondJson(res, req.method, 200, agent.listProject(project.path));
+      } else if (subpath === '/agent/query' && req.method === 'POST') {
+        const body = asObject(await readJsonBody(req), 'Comet query');
+        respondJson(res, req.method, 200, await agent.query(project.path, body));
+      } else if (
+        (subpath === '/agent/paths' || subpath === '/agent/search') &&
+        req.method === 'POST'
+      ) {
+        const body = asObject(await readJsonBody(req), 'Agent query');
+        respondJson(
+          res,
+          req.method,
+          200,
+          subpath === '/agent/paths'
+            ? await agent.paths(project.path, body)
+            : agent.search(project.path, body),
+        );
       } else if (subpath === '/agent/branches' && req.method === 'GET') {
         respondJson(res, req.method, 200, { branches: await agent.branches(project.path) });
       } else if (subpath === '/agent/branches/switch' && req.method === 'POST') {
@@ -539,11 +567,11 @@ async function handleRequest(
         );
         respondJson(res, req.method, 202, result);
       } else if (match && match[2] === 'events' && req.method === 'GET') {
-        agent.subscribe(project.path, match[1], req, res);
+        agent.subscribe(project.path, match[1], req, res, url.searchParams.get('recent') === '1');
       } else if (
         match &&
         match[2] !== 'events' &&
-        match[2] !== 'changes' &&
+        !['changes', 'history', 'transcript', 'storage'].includes(match[2]) &&
         req.method === 'POST'
       ) {
         const result = await agent.interact(

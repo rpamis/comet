@@ -2274,6 +2274,15 @@ function DashboardApp({
                   refreshToken={agentRefreshToken}
                   sessionId={navigation.projectId === activeProjectId ? navigation.sessionId : null}
                   onSettings={openAgentSettings}
+                  onWorkflows={!useDemo && !embedded ? () => setAttentionOpen(true) : undefined}
+                  onGit={
+                    snapshot?.git
+                      ? () => {
+                          handleSummaryAction('git');
+                          if (!useDemo) void refresh();
+                        }
+                      : undefined
+                  }
                   onSelect={(sessionId, options) =>
                     navigateDashboard(
                       { view: 'chat', projectId: activeProjectId, sessionId },

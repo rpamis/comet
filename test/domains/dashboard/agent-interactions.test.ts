@@ -4,6 +4,8 @@ import os from 'node:os';
 import { runGitCommand } from '../../../platform/process/git.js';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createLocalAgentConnections } from '../../../platform/agent/local-connections.js';
+import { createDashboardAgent } from '../../../domains/dashboard/agent-routes.js';
 import { startDashboardServer } from '../../../domains/dashboard/server.js';
 import { createRuntime } from '../../../domains/engine/runtime.js';
 import { inspectNativeSdkRun } from '../../../domains/comet-native/native-runtime-ownership.js';
@@ -128,6 +130,222 @@ describe('Dashboard Agent interactions', () => {
     return { input, ...sent.body };
   }
 
+  it('keeps Dashboard drafts and existing sessions bound to the inspected project capabilities', async () => {
+    const other = path.join(root, 'other');
+    await mkdir(other);
+    await writeProjectConfig(other, defaultProjectConfig('docs'));
+    const script = path.join(root, 'workspace.cjs');
+    await writeFile(
+      script,
+      `
+if(process.argv.includes('--version')){console.log('1.2.3');process.exit(0)}
+const supported=require('node:path').basename(process.cwd())==='project';
+require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
+const {id,method,params}=JSON.parse(line);
+const reply=result=>console.log(JSON.stringify({id,result,jsonrpc:'2.0'}));
+if(method==='initialize')reply({protocolVersion:1,agentCapabilities:{loadSession:supported,promptCapabilities:{image:supported}}});
+if(method==='session/new')reply({sessionId:'S'});
+if(method==='session/load' && supported && params.sessionId==='S')reply({});
+if(method==='session/prompt')reply({stopReason:params.prompt[1]?.type==='image'?'end_turn':'cancelled'});
+});`,
+    );
+    const localConnections = createLocalAgentConnections({
+      allowPlatformPermissions: true,
+      executables: { gemini: { command: process.execPath, args: [script] } },
+    });
+    const dashboard = createDashboardAgent({
+      localConnections,
+      dataDir: path.join(root, 'local-agent'),
+    });
+    try {
+      await dashboard.updateSettings({ enabled: true });
+      const inspect = (dir: string) =>
+        dashboard.inspectPlatform(dir, {
+          platformId: 'gemini',
+          workspaceId: dashboard.listProject(dir).workspaces[0].id,
+        });
+      const details = await inspect(project);
+      const prompt = {
+        text: 'image',
+        attachments: [{ name: 'test.png', url: 'data:image/png;base64,iVBORw0KGgo=' }],
+      };
+      const startInput = {
+        ...prompt,
+        executionScope: 'platform',
+        confirmPlatformPermissions: true,
+        connectionId: details.connection!.id,
+      };
+      const { sessionId } = await dashboard.send(project, {
+        ...startInput,
+        workspaceId: dashboard.listProject(project).workspaces[0].id,
+      });
+      const completed = () =>
+        expect(dashboard.listProject(project).sessions[0].turn.status).toBe('completed');
+      await vi.waitFor(completed, { timeout: 10000 });
+      await inspect(other);
+      const original = dashboard.listProject(project);
+      const second = dashboard.listProject(other);
+      expect(original.connections?.[0]).toMatchObject({
+        supportsImages: true,
+        supportsFollowUp: true,
+      });
+      expect(original.sessions[0].capabilities).toMatchObject({
+        supportsImages: true,
+        canFollowUp: true,
+      });
+      expect(second.connections?.[0]).toMatchObject({
+        supportsImages: false,
+        supportsFollowUp: false,
+      });
+      await expect(
+        dashboard.send(other, { ...startInput, workspaceId: second.workspaces[0].id }),
+      ).rejects.toMatchObject({ code: 'unsupported' });
+      expect(dashboard.listProject(other).sessions).toEqual([]);
+      await dashboard.send(project, { sessionId, ...prompt });
+      await vi.waitFor(completed, { timeout: 10000 });
+    } finally {
+      dashboard.close();
+    }
+  });
+
+  it('requires both Codex references for recovery after interruption', async () => {
+    await start(true, {
+      async send(_, text, emit) {
+        sends.push(text);
+        emit({
+          type: 'references',
+          platformSessionId: 'thread',
+          ...(text === 'both' && { platformTurnId: 'turn' }),
+        });
+      },
+      async reconcile() {
+        return 'unknown';
+      },
+    });
+    const partial = await chat('partial', 'partial');
+    const both = await chat('both', 'both');
+    const { body } = await request(agent);
+    const get = (id: string) => body.sessions.find((s: { id: string }) => s.id === id);
+    expect(get(partial.sessionId)).toMatchObject({
+      turn: { status: 'unknown' },
+      capabilities: { canReconcile: false },
+    });
+    expect(get(both.sessionId).capabilities.canReconcile).toBe(true);
+    expect(sends).toEqual(['partial', 'both']);
+  });
+
+  it('runs only built-in Comet queries in the selected worktree without starting a turn', async () => {
+    await start();
+    vi.stubEnv('HOME', path.join(root, 'home'));
+    vi.stubEnv('USERPROFILE', path.join(root, 'home'));
+    const url = agent + '/query';
+    expect((await request(url, { query: 'status', workspaceId: 'unknown' })).status).toBe(409);
+    await request('/api/dashboard/agent', { enabled: true });
+    const { workspaces } = (await request(agent)).body;
+    const workspaceId = workspaces[0].id;
+    for (const body of [
+      { query: 'doctor --repair', workspaceId },
+      { query: 'status', args: ['--repair'], workspaceId },
+      { query: 'status', cwd: root, workspaceId },
+      { query: 'status', sessionId: 'other', workspaceId },
+    ]) {
+      expect((await request(url, body)).status).toBe(400);
+    }
+    expect((await request(url, { query: 'status', sessionId: 'other' })).status).toBe(404);
+    expect((await request(url, { query: 'status', workspaceId: 'unknown' })).status).toBe(409);
+    const status = await request(url, { query: 'status', workspaceId });
+    expect(status.body).toMatchObject({ ok: true, output: expect.stringContaining(project) });
+    expect((await request(agent)).body.sessions).toHaveLength(0);
+    expect(sends).toHaveLength(0);
+    const { sessionId } = await chat('checking', 'continue');
+    const classic = await request(url, { query: 'classic', sessionId });
+    expect(classic.body).toMatchObject({
+      ok: false,
+      output: expect.stringMatching(/no current change|未选择/i),
+    });
+    const { runId, run } = await prepareDashboardAgentNativeWait(project);
+    const progress = await request(url, { query: 'status', sessionId });
+    expect(progress.body).toMatchObject({ ok: true, output: expect.stringContaining(runId) });
+    expect((await inspectNativeSdkRun(project, runId, { readOnly: true })).run).toEqual(run);
+    const mismatch = await request(url, { query: 'classic', sessionId });
+    expect(mismatch.body).toMatchObject({
+      ok: false,
+      output: expect.stringContaining('belongs to Native, not Classic'),
+    });
+    expect(sends).toEqual(['continue']);
+  });
+
+  it('pages whole turns and searches older messages without duplicating a cursor', async () => {
+    await start(true, {
+      supportsFollowUp: true,
+      async send(_context, text, emit) {
+        emit({ type: 'references', platformSessionId: 'original-thread' });
+        emit({ type: 'message', messageId: 'answer', text: 'reply ' + text });
+        emit({ type: 'terminal', status: 'completed' });
+      },
+    });
+    const { sessionId } = await chat('turn-0', 'item 0');
+    const url = agent + '/sessions/' + sessionId;
+    for (let i = 1; i < 26; i++) {
+      const result = await request(agent + '/send', {
+        sessionId,
+        submissionId: 'turn-' + i,
+        text: 'item ' + i,
+      });
+      expect(result.status, JSON.stringify(result.body)).toBe(202);
+    }
+    const recent = (await request(url + '/history')).body;
+    expect(recent.hasMore).toBe(true);
+    expect(recent.events[0]).toMatchObject({
+      data: { type: 'user-message', text: 'item 6' },
+      recordedAt: expect.any(Number),
+      turnSettings: { executionScope: 'read-only' },
+    });
+    const older = (await request(url + '/history?before=' + recent.events[0].cursor)).body;
+    expect(older.hasMore).toBe(false);
+    expect(older.events.at(-1).data.type).toBe('terminal');
+    const transcript = (await request(url + '/transcript')).body;
+    expect(transcript).toHaveLength(52);
+    expect(transcript[0].text).toBe('item 0');
+    const first = (await request(agent + '/search', { query: 'item' })).body;
+    expect(first.matches).toHaveLength(50);
+    expect(first.truncated).toBe(true);
+    const last = (
+      await request(agent + '/search', { query: 'item', before: first.matches.at(-1).cursor })
+    ).body;
+    expect(last.truncated).toBe(false);
+    expect([...first.matches, ...last.matches].map((m) => m.cursor)).toEqual(
+      transcript.map((m: { cursor: number }) => m.cursor).reverse(),
+    );
+    expect((await request(url + '/storage')).body).toMatchObject({
+      eventBytes: expect.any(Number),
+      indexBytes: expect.any(Number),
+    });
+    for (const route of ['/history', '/transcript', '/storage'])
+      expect((await request(agent + '/sessions/other' + route)).status).toBe(404);
+  });
+
+  it('limits message search and tracked path references to the selected workspace', async () => {
+    runGitCommand(project, ['init', '-b', 'main']);
+    await writeFile(path.join(project, 'one.ts'), 'file-content-not-in-search');
+    runGitCommand(project, ['add', 'one.ts']);
+    await start(true, {
+      async send(_ctx, _text, emit) {
+        emit({ type: 'message', messageId: 'first', text: 'Cross' });
+        emit({ type: 'message', messageId: 'first', text: '-chunk answer' });
+        emit({ type: 'terminal', status: 'completed' });
+      },
+    });
+    expect((await request(agent + '/search', { query: 'hi' })).status).toBe(409);
+    const { sessionId } = await chat('text-search', 'Review this file');
+    expect((await request(agent + '/paths', { sessionId })).body.paths).toEqual(['one.ts']);
+    expect((await request(agent + '/paths', { sessionId: 'other' })).status).toBe(404);
+    expect((await request(agent + '/search', { query: 'cross-chunk' })).body.matches).toEqual([
+      { sessionId, title: 'Review this file', cursor: 2, excerpt: 'Cross-chunk answer' },
+    ]);
+    expect((await request(agent + '/search', { query: 'file-content' })).body.matches).toEqual([]);
+  });
+
   it('sends validated files once and keeps session preferences after restart', async () => {
     await start();
     const { input } = await chat();
@@ -234,10 +452,17 @@ describe('Dashboard Agent interactions', () => {
       (await request(agent + '/send', { ...input, confirmPlatformPermissions: true })).status,
     ).toBe(400);
     expect(sends).toEqual([]);
+    const review = { ...input, executionScope: 'auto-review', confirmFullAccess: true };
+    expect((await request(agent + '/send', review)).body.error).toContain(
+      'Confirm Codex auto review',
+    );
     const full = { ...input, executionScope: 'full-access', confirmPlatformPermissions: true };
     expect((await request(agent + '/send', full)).body.error).toContain('Confirm full access');
     expect((await request(agent + '/send', { ...full, confirmFullAccess: true })).status).toBe(400);
     const { sessionId } = await chat();
+    expect((await request(agent + '/send', { ...review, sessionId })).body.error).toContain(
+      'Confirm Codex auto review',
+    );
     expect((await request(agent + '/send', { ...full, sessionId })).body.error).toContain(
       'Confirm full access',
     );

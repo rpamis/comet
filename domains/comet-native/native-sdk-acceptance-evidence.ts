@@ -54,7 +54,9 @@ export function nativeSdkAcceptanceEvidenceChildren(
 }
 
 export function nativeSdkReportedCheckView(check: NativeBuilderCheckSummary) {
+  const truncated = check.name.truncated || check.operation?.truncated || check.note?.truncated;
   return {
+    ...(truncated ? { truncated: true } : {}),
     name: check.name.text,
     ...(check.operation ? { operation: check.operation.text } : {}),
     result: check.result,

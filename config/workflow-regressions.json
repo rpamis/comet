@@ -2,6 +2,466 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "agent-acp-model-after-effort",
+      "behavior": "提交前核对 ACP 最终模型与推理强度。",
+      "sources": ["report:comet-062-rc-review"],
+      "coverageLevel": "unit",
+      "reproduction": "选择 smart/high，推理强度回包改成 quick/high，未另外设置模式。",
+      "expected": "停止本轮并说明选项未确认。",
+      "forbidden": "向 quick 提交用户消息。",
+      "rootCause": "仅在传入额外会话选项时复查模型。",
+      "tests": [
+        {
+          "file": "test/platform/agent/cli-protocols.test.ts",
+          "namePattern": "^blocks an ACP prompt when reasoning selection changes the requested model$",
+          "requiredNames": [
+            "blocks an ACP prompt when reasoning selection changes the requested model"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "agent-acp-mode-update",
+      "behavior": "同步 ACP 新旧模式字段。",
+      "sources": ["report:comet-062-rc-review"],
+      "coverageLevel": "unit",
+      "reproduction": "同时提供模式列表和配置选项，从 edit 通知切换到 plan。",
+      "expected": "已提供的模式值同步到对应设置。",
+      "forbidden": "继续显示 edit 或采用其他会话的更新。",
+      "rootCause": "仅刷新旧字段，界面读取优先级更高的新字段。",
+      "tests": [
+        {
+          "file": "test/platform/agent/cli-protocols.test.ts",
+          "namePattern": "^updates the advertised ACP mode from matching legacy mode notifications$",
+          "requiredNames": [
+            "updates the advertised ACP mode from matching legacy mode notifications"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "agent-acp-tool-images",
+      "behavior": "保留工具同时返回的文字和内嵌图片。",
+      "sources": ["report:comet-062-rc-review"],
+      "coverageLevel": "unit",
+      "reproduction": "原始输出含图片，展示内容含文字或同一图片。",
+      "expected": "保留说明和不同图片，同一图片展示一次。",
+      "forbidden": "文字吞掉原始图片或重复展示。",
+      "rootCause": "内容数组覆盖原始输出资源。",
+      "tests": [
+        {
+          "file": "test/platform/agent/cli-protocols.test.ts",
+          "namePattern": "^retains raw ACP tool images alongside text and deduplicates repeated resources$",
+          "requiredNames": [
+            "retains raw ACP tool images alongside text and deduplicates repeated resources"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "agent-workspace-capabilities",
+      "behavior": "隔离同一平台在不同工作目录的图片和续聊能力。",
+      "sources": ["report:comet-062-rc-review"],
+      "coverageLevel": "unit",
+      "reproduction": "依次检查支持与不支持图片及续聊的两个目录，再解析原连接。",
+      "expected": "解析和发送按原工作目录取得能力。",
+      "forbidden": "后检查的目录影响其他项目的会话。",
+      "rootCause": "平台使用全局能力和连接缓存，解析时未传工作目录。",
+      "tests": [
+        {
+          "file": "test/platform/agent/local-connections.test.ts",
+          "namePattern": "^keeps ACP capabilities separate across workspaces for the same connection$",
+          "requiredNames": [
+            "keeps ACP capabilities separate across workspaces for the same connection"
+          ]
+        },
+        {
+          "file": "test/domains/comet-agent/agent-sessions.test.ts",
+          "namePattern": "^bundled Agent session service resolves sends and follow-ups using the session working directory$",
+          "requiredNames": [
+            "bundled Agent session service resolves sends and follow-ups using the session working directory"
+          ]
+        },
+        {
+          "file": "test/domains/dashboard/agent-interactions.test.ts",
+          "namePattern": "^Dashboard Agent interactions keeps Dashboard drafts and existing sessions bound to the inspected project capabilities$",
+          "requiredNames": [
+            "Dashboard Agent interactions keeps Dashboard drafts and existing sessions bound to the inspected project capabilities"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "agent-codex-partial-recovery",
+      "behavior": "Codex 缺少轮次引用时提供新草稿恢复。",
+      "sources": ["report:comet-062-rc-review"],
+      "coverageLevel": "unit",
+      "reproduction": "收到线程引用后在轮次回执前断线。",
+      "expected": "仅在线程与轮次引用完整时显示核对。",
+      "forbidden": "循环提供无法完成的核对操作或自动重发。",
+      "rootCause": "可核对判断只要求任一引用存在。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/agent-interactions.test.ts",
+          "namePattern": "^Dashboard Agent interactions requires both Codex references for recovery after interruption$",
+          "requiredNames": [
+            "Dashboard Agent interactions requires both Codex references for recovery after interruption"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-e2e-cli-artifact",
+      "behavior": "Dashboard 浏览器检查使用当前候选的完整 CLI。",
+      "sources": ["report:comet-062-rc-review"],
+      "coverageLevel": "unit",
+      "reproduction": "干净目录只构建 Dashboard 后从聊天执行 /comet status。",
+      "expected": "在 E2E 之前恢复构建产物，查询返回当前项目。",
+      "forbidden": "CLI 入口缺失导致浏览器测试失败。",
+      "rootCause": "前端构建不生成 CLI，CI 未取回构建产物。",
+      "tests": [
+        {
+          "file": "test/repository/ci-workflows.test.ts",
+          "namePattern": "^CI workflows restores the CLI build before running Dashboard browser tests$",
+          "requiredNames": [
+            "CI workflows restores the CLI build before running Dashboard browser tests"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "native-reuse-explicit-in-scope",
+      "behavior": "复用已标明范围的 Builder 检查时保留原始范围。",
+      "sources": ["report:comet-062-rc-review"],
+      "coverageLevel": "unit",
+      "reproduction": "Verifier 复用 in-scope 检查并省略 scope。",
+      "expected": "验收证据中保留原范围，未知保持未知。",
+      "forbidden": "丢失原范围或把范围外提升为范围内。",
+      "rootCause": "复用解析只处理范围外标记。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-agent-checks.test.ts",
+          "namePattern": "^inherits explicit Builder scope when the Verifier omits it$",
+          "requiredNames": ["inherits explicit Builder scope when the Verifier omits it"]
+        }
+      ]
+    },
+    {
+      "id": "desktop-unused-installer",
+      "behavior": "用户取消更新退出时清理未启动的临时安装包。",
+      "sources": ["report:comet-062-rc-review"],
+      "coverageLevel": "unit",
+      "reproduction": "模拟下载完成后因 Agent 活动选择继续运行。",
+      "expected": "保留会话且移除本次未启动的临时目录。",
+      "forbidden": "遗留安装包或停止会话。",
+      "rootCause": "取消安装时仅恢复界面状态。",
+      "tests": [
+        {
+          "file": "test/app/desktop-main.test.ts",
+          "namePattern": "^keeps Agent turns and the Desktop window when quitting for an update is cancelled$",
+          "requiredNames": [
+            "keeps Agent turns and the Desktop window when quitting for an update is cancelled"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "agent-tool-preview-redaction",
+      "behavior": "工具输出和文件差异在写入与回放时遮蔽凭据。",
+      "sources": ["report:comet-062-agent-release-review"],
+      "coverageLevel": "unit",
+      "reproduction": "在 062 将虚构的授权头和 Cookie 作为 JSON 文本放入工具输出和差异，重开历史仍能读到标记。",
+      "expected": "保留普通文本，新记录不写入标记，旧记录读取时过滤。",
+      "forbidden": "明文从历史、回放或差异中返回。",
+      "rootCause": "对象键和字符串使用不同过滤规则，事件存储没有统一保护。",
+      "tests": [
+        {
+          "file": "test/domains/comet-agent/agent-sessions.test.ts",
+          "namePattern": "^bundled Agent session service masks credential previews before storage and when replaying legacy Agent tools$",
+          "requiredNames": [
+            "bundled Agent session service masks credential previews before storage and when replaying legacy Agent tools"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "In a temporary project, a simulated ACP tool returned a JSON cookie. The history HTTP response contained the test marker before filtering and omitted it after filtering."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "agent-codex-json-diff",
+      "behavior": "Codex 轮次差异中的 JSON 字段和命令诊断统一脱敏。",
+      "sources": ["report:comet-062-agent-release-review"],
+      "coverageLevel": "unit",
+      "reproduction": "模拟 062 的 turn/diff/updated 事件，在 JSON password 字段和失败输出中写入测试标记。",
+      "expected": "只保留当前轮次的脱敏差异和可用诊断。",
+      "forbidden": "因字段带引号保留标记，或混入其他轮次。",
+      "rootCause": "Codex 差异独立的正则没有处理带引号的 JSON 键。",
+      "tests": [
+        {
+          "file": "test/platform/agent/local-connections.test.ts",
+          "namePattern": "^publishes redacted Codex command details and failure diagnostics for the original turn$",
+          "requiredNames": [
+            "publishes redacted Codex command details and failure diagnostics for the original turn"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "agent-commands-history",
+      "behavior": "刷新长会话时恢复最近一次平台指令，尊重主动清空。",
+      "sources": ["report:comet-062-agent-release-review"],
+      "coverageLevel": "unit",
+      "reproduction": "062 首轮发布 /review，后续 21 轮不发指令，刷新后即使加载旧页也找不到该指令。",
+      "expected": "首页独立恢复最近列表，新空列表覆盖旧列表。",
+      "forbidden": "只按最近 20 轮取指令、加载旧页覆盖当前列表或重放历史命令。",
+      "rootCause": "原投影只保留当前页的指令事件，旧页只返回正文行。",
+      "tests": [
+        {
+          "file": "test/domains/comet-agent/agent-sessions.test.ts",
+          "namePattern": "^bundled Agent session service restores platform commands beyond twenty turns and honors an explicit reset$",
+          "requiredNames": [
+            "bundled Agent session service restores platform commands beyond twenty turns and honors an explicit reset"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "dashboard-agent-browser.spec.ts checks /review after reloading a 22-turn session. A separate browser check also loads the older page."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "agent-message-search-index",
+      "behavior": "长会话复用增量消息索引，删除会话同步清理。",
+      "sources": ["report:comet-062-agent-release-review"],
+      "coverageLevel": "unit",
+      "reproduction": "062 用 50 个会话共 10 万条事件连续搜索未命中的词，每次重建完整正文。",
+      "expected": "仅索引正文，跨分片匹配，按游标分页，删除会话后清除相应索引。",
+      "forbidden": "把工具输出计入搜索、跨工具拼接、遗漏后续分片或留下已删除的正文。",
+      "rootCause": "原路由每次查询都同步重新读取和拼接全部会话事件。",
+      "tests": [
+        {
+          "file": "test/domains/comet-agent/agent-sessions.test.ts",
+          "namePattern": "^bundled Agent session service indexes complete messages across chunks and drops the index on delete$",
+          "requiredNames": [
+            "bundled Agent session service indexes complete messages across chunks and drops the index on delete"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "dashboard-agent-browser.spec.ts verifies search, local storage estimates and the existing delete confirmation."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-agent-bubble-dimensions",
+      "behavior": "聊天中用户和 Agent 的正文气泡使用相同的宽度上限、圆角、内边距和行高。",
+      "sources": ["report:comet-062-agent-bubble-width"],
+      "coverageLevel": "unit",
+      "reproduction": "在 0.6.1 样式和 062 中展示相同长文。760px 阅读区中用户气泡宽约 517px，回复宽 760px。390px 窗口下两者分别约 315px 和 358px。",
+      "expected": "双方按内容收缩，桌面最大宽度为阅读区的 68%，760px 及以下为 88%。相同纯文本的换行和高度一致。",
+      "forbidden": "回复占满阅读区，或使用单独的内边距、圆角、行高和宽度上限。",
+      "rootCause": "只有用户消息容器限制最大宽度，回复正文另有尺寸规则。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/web-source.test.ts",
+          "namePattern": "^dashboard web source contracts shares user bubble dimensions with Agent replies on desktop and mobile$",
+          "requiredNames": [
+            "dashboard web source contracts shares user bubble dimensions with Agent replies on desktop and mobile"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-agent-browser.spec.ts checks identical text in user and Agent bubbles at 1440px and 390px in “Agent and user bubbles wrap identical text at the same width”."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-agent-reply-surface",
+      "behavior": "区分聊天中的 Agent 回复、等待状态与用户消息。",
+      "sources": ["report:comet-062-agent-chat-appearance"],
+      "coverageLevel": "unit",
+      "reproduction": "0.6.1 的回复底色与工作区接近，062 聊天改动后回复正文没有独立底色。切换浅色与深色查看用户提问、回复和等待状态。",
+      "expected": "回复和等待状态同色，均与用户气泡、页面背景可区分。",
+      "forbidden": "回复透明、与提问同色或等待状态与回复无法对应。",
+      "rootCause": "回复和等待气泡没有共享专用底色。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/web-source.test.ts",
+          "namePattern": "^dashboard web source contracts distinguishes Agent replies and waiting bubbles from user messages$",
+          "requiredNames": [
+            "dashboard web source contracts distinguishes Agent replies and waiting bubbles from user messages"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-agent-browser.spec.ts checks distinct user and Agent surfaces, matching waiting state and the 390px reading layout."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-agent-product-marks",
+      "behavior": "在会话和设置中识别 Gemini、IBM Bob 和 Amazon Q 的产品图标。",
+      "sources": ["report:comet-062-agent-chat-appearance"],
+      "coverageLevel": "unit",
+      "reproduction": "0.6.1 和 062 的平台目录中，Gemini 使用 CLI 终端标志，Bob 和 Amazon Q 使用公司标志。",
+      "expected": "使用 Gemini 彩色四角星、Bob 机器人和 Amazon Q 产品标志。",
+      "forbidden": "用终端或母公司标志代替对应产品图标。",
+      "rootCause": "平台 ID 映射到的本地文件使用了不同的标志版本。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/web-source.test.ts",
+          "namePattern": "^dashboard web source contracts uses product marks for Gemini, Bob and Amazon Q in the Agent catalog$",
+          "requiredNames": [
+            "dashboard web source contracts uses product marks for Gemini, Bob and Amazon Q in the Agent catalog"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "test/domains/dashboard/dashboard-agent-browser.spec.ts checks 39 loaded platform images and the product title in an active Gemini conversation."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-agent-chronological-stream",
+      "behavior": "按平台事件顺序显示被工具活动隔开的回复",
+      "sources": ["report:comet-062-agent-timeline"],
+      "coverageLevel": "unit",
+      "reproduction": "062（822a90eaf）中，同一轮交替收到相同消息 ID 的文本和不同工具的调用与更新。",
+      "expected": "只合并相邻文本，调用更新原位显示，后续工具活动保留发生位置。",
+      "forbidden": "把工具之后的回复拼到工具之前，或重复展示同一工具的结果。",
+      "rootCause": "时间线只按轮次和消息 ID 拼接所有同名片段，忽略了中间的工具活动。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/agent-tool-activity.test.ts",
+          "namePattern": "^preserves message boundaries around tools and updates the original activity in place$",
+          "requiredNames": [
+            "preserves message boundaries around tools and updates the original activity in place"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "native-reused-check-scope",
+      "behavior": "复用 Builder 记录时继承范围",
+      "sources": ["report:comet-062-release-review"],
+      "coverageLevel": "runtime",
+      "reproduction": "062（822a90eaf）中，复用范围外成功记录，Verify 省略范围或声明范围内。",
+      "expected": "保留来源范围，阻止不合格记录通过 Verify、Supervisor 和归档复核。",
+      "forbidden": "用省略或改写范围的方式满足必跑检查。",
+      "rootCause": "解析复用记录时只读取新提交的范围。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-agent-checks.test.ts",
+          "namePattern": "^rejects out-of-scope Builder evidence reused without a scope in Verify$",
+          "requiredNames": [
+            "rejects out-of-scope Builder evidence reused without a scope in Verify"
+          ]
+        },
+        {
+          "file": "test/domains/comet-native/native-sdk-supervisor-acceptance.test.ts",
+          "namePattern": "^requires the confirmed check for the covered Supervisor child criterion$",
+          "requiredNames": [
+            "requires the confirmed check for the covered Supervisor child criterion"
+          ]
+        },
+        {
+          "file": "test/domains/comet-native/native-sdk-verification-inputs.test.ts",
+          "namePattern": "^rechecks the approved candidate and its reused report before Native Archive writes$",
+          "requiredNames": [
+            "rechecks the approved candidate and its reused report before Native Archive writes"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "native-truncated-check-template",
+      "behavior": "截断报告只供查看",
+      "sources": ["report:comet-062-release-review"],
+      "coverageLevel": "runtime",
+      "reproduction": "062（822a90eaf）中，Builder 提交过长观察，Verifier 直接使用预填报告。",
+      "expected": "保留截断提示，从预填报告排除，补交完整证据后才能继续。",
+      "forbidden": "预览被当成完整检查自动归档。",
+      "rootCause": "投影丢失截断标记，模板直接复用预览。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-agent-checks.test.ts",
+          "namePattern": "^keeps truncated Builder evidence from passing Verify through the prefilled template$",
+          "requiredNames": [
+            "keeps truncated Builder evidence from passing Verify through the prefilled template"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "agent-acp-refresh-restored-capabilities",
+      "behavior": "恢复会话后更新 ACP 图片和续聊能力",
+      "sources": ["report:comet-062-release-review"],
+      "coverageLevel": "unit",
+      "reproduction": "062（822a90eaf）中，重启先读取历史，再检查声明支持图片、不支持续聊的 ACP 连接。",
+      "expected": "后续操作按最新握手能力处理。",
+      "forbidden": "沿用初始能力，错误拒绝图片或开放续聊。",
+      "rootCause": "历史读取创建的传输缓存未随检查结果刷新。",
+      "tests": [
+        {
+          "file": "test/platform/agent/local-connections.test.ts",
+          "namePattern": "^refreshes ACP image and follow-up support after restoring a chat before inspection$",
+          "requiredNames": [
+            "refreshes ACP image and follow-up support after restoring a chat before inspection"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "agent-codex-steer-timeout",
+      "behavior": "追加回执超时保留原 Codex 轮次",
+      "sources": ["report:comet-062-release-review"],
+      "coverageLevel": "unit",
+      "reproduction": "062（822a90eaf）中，追加回执延迟至 15 秒以后，原轮次随后完成。",
+      "expected": "仅追加请求报超时，保留原轮次终态。",
+      "forbidden": "关闭进程、中断原轮次或迟到的回执确认新请求。",
+      "rootCause": "追加与普通 RPC 共用超时关闭行为。",
+      "tests": [
+        {
+          "file": "test/platform/agent/local-connections.test.ts",
+          "namePattern": "^preserves the running Codex turn if a steering reply takes longer than 15 seconds$",
+          "requiredNames": [
+            "preserves the running Codex turn if a steering reply takes longer than 15 seconds"
+          ]
+        }
+      ]
+    },
+    {
       "id": "desktop-startup-update-card",
       "behavior": "启动时检查桌面正式版，在右下角提示新版本",
       "sources": ["report:desktop-update-062"],

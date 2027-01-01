@@ -34,7 +34,10 @@ export interface AgentPluginOptions {
   /** The caller authorizes the canonical project, worktree, cwd, connection, and execution scope. */
   readonly authorize: (operation: AgentOperation, binding: AgentSessionBinding) => boolean;
   /** Resolve the original connection's adapter. Return undefined for an unavailable connection. */
-  readonly resolveTransport: (connection: AgentConnection) => AgentTransport | undefined;
+  readonly resolveTransport: (
+    connection: AgentConnection,
+    cwd?: string,
+  ) => AgentTransport | undefined;
 }
 
 export interface AgentWorkspace {
@@ -121,6 +124,9 @@ export type AgentEventData =
     };
 
 export interface AgentEvent {
+  /** Absent for history recorded before event timestamps were introduced. */
+  readonly recordedAt?: number;
+  readonly turnSettings?: Pick<AgentTurn, 'model' | 'reasoningEffort' | 'executionScope'>;
   readonly cursor: number;
   readonly sessionId: string;
   readonly turnId: string;

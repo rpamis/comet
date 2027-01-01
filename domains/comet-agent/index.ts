@@ -26,6 +26,8 @@ export type {
   AgentConfigValue,
   AgentExecutionScope,
   AgentInteraction,
+  AgentResource,
+  AgentFileChange,
   AgentModelOption,
   AgentOption,
   AgentPublicEvent,

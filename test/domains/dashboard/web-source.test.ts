@@ -274,6 +274,73 @@ describe('dashboard web source contracts', () => {
     expect(displays.get('.dashboard-agent-platform-fields')).toBe('grid');
   });
 
+  it('distinguishes Agent replies and waiting bubbles from user messages', async () => {
+    const sheet = postcss.parse(
+      await fs.readFile('domains/dashboard/web/src/dashboard-agent.css', 'utf8'),
+    );
+    const surfaces = new Map<string, string>();
+    sheet.walkDecls(/^background(-color)?$/, (decl) => {
+      if (decl.parent?.type !== 'rule') return;
+      for (const selector of decl.parent.selectors) surfaces.set(selector, decl.value);
+    });
+    const user = surfaces.get('.dashboard-agent-message.user .dashboard-agent-message-body');
+    const agent = surfaces.get('.dashboard-agent-message.assistant .dashboard-agent-message-body');
+    expect(agent).toBeTruthy();
+    expect(agent).not.toBe(user);
+    expect(agent).not.toBe('transparent');
+    expect(surfaces.get('.dashboard-agent-thinking-bubble')).toBe(agent);
+  });
+
+  it('shares user bubble dimensions with Agent replies on desktop and mobile', async () => {
+    const sheet = postcss.parse(
+      await fs.readFile('domains/dashboard/web/src/dashboard-agent.css', 'utf8'),
+    );
+    const limits: string[] = [];
+    const body = new Map<string, string>();
+    sheet.walkRules((rule) => {
+      if (!rule.selector.startsWith('.dashboard-agent-message')) return;
+      rule.walkDecls(
+        /^(?:width|max-width|inline-size|max-inline-size|line-height|padding|border-radius)$/,
+        (decl) => {
+          if (rule.selector === '.dashboard-agent-message' && decl.prop === 'max-width')
+            limits.push(decl.value);
+          if (rule.selectors.includes('.dashboard-agent-message-body'))
+            body.set(decl.prop, decl.value);
+          if (
+            /\.dashboard-agent-message\.(user|assistant)(?:$| \.dashboard-agent-message-body$)/.test(
+              rule.selector,
+            )
+          )
+            throw new Error('Role-specific bubble sizing: ' + decl.toString());
+        },
+      );
+    });
+    expect(limits).toEqual(['68%', '88%']);
+    expect(Object.fromEntries(body)).toMatchObject({
+      width: 'fit-content',
+      'max-width': '100%',
+      'line-height': '1.65',
+      'border-radius': '24px',
+      padding: '10px 16px',
+    });
+  });
+
+  it('uses product marks for Gemini, Bob and Amazon Q in the Agent catalog', async () => {
+    const { platformLogo } =
+      await import('../../../domains/dashboard/web/src/agent-platform-logos.js');
+    const mark = async (id: string) => {
+      const url = platformLogo(id);
+      if (url.startsWith('data:')) return (await fetch(url)).text();
+      return fs.readFile(
+        path.resolve('domains/dashboard/web/src/agent-platforms', path.basename(url)),
+        'utf8',
+      );
+    };
+    expect.soft(await mark('gemini')).toContain('<title>Gemini</title>');
+    expect.soft(await mark('bob')).toMatch(/id=["']Bob["']/);
+    expect(platformLogo('amazon-q')).toMatch(/amazon-q\.png$|^data:image\/png/);
+  });
+
   it('maps every Agent catalog platform to its bundled brand mark', async () => {
     const { agentPlatforms } = await import('../../../platform/agent/platform-candidates.js');
     const { platformLogo } =

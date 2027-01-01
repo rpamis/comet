@@ -36,6 +36,20 @@ import {
   PlusOutlined,
   UnorderedListOutlined,
 } from '@ant-design/icons';
+import {
+  ChatTools,
+  BranchDraft,
+  Plan,
+  Resource,
+  CommandList,
+  CometQuery,
+  useSlashCommands,
+  PathReferences,
+  TurnDiff,
+  Usage,
+  ScopeSelect,
+  scopeName,
+} from './agent-chat-tools.jsx';
 import { AgentSessionOptions } from './agent-session-options.jsx';
 import { ComposerInput, SendButton, ThinkingBubble, CopyMessage } from './agent-conversation.jsx';
 import { useComposer, useMessageQueue, readFiles, writeDraft } from './agent-compose.js';
@@ -46,6 +60,7 @@ import { Marked } from 'marked';
 import {
   useAgentClient,
   projectAgentEvents,
+  createAgentTimeline,
   readAgentModel,
   saveAgentModel,
 } from './dashboard-agent-data.js';
@@ -70,7 +85,7 @@ const markdown = new Marked({
     code({ text, lang }) {
       const language = lang?.split(/\s+/)[0] || '';
       const code =
-        language && hljs.getLanguage(language)
+        text.length <= 65536 && language && hljs.getLanguage(language)
           ? hljs.highlight(text, { language, ignoreIllegals: true }).value
           : escapeText(text);
       return (
@@ -147,7 +162,20 @@ const AgentMarkdown = memo(function AgentMarkdown({ text }) {
   );
 });
 
-const toolStatus = { running: '进行中', completed: '已完成', failed: '失败' };
+const toolStatus = {
+  running: '进行中',
+  completed: '已完成',
+  failed: '失败',
+  unknown: '状态未知',
+  stopped: '已停止',
+};
+function groupStatus(tools) {
+  return (
+    ['running', 'failed', 'unknown', 'stopped'].find((status) =>
+      tools.some((tool) => tool.status === status),
+    ) ?? 'completed'
+  );
+}
 const terminalStatus = { completed: '已完成', failed: '失败', stopped: '已停止' };
 
 function ProjectChanges({ sessionUrl }) {
@@ -220,20 +248,51 @@ function ProjectChanges({ sessionUrl }) {
   );
 }
 
-function ToolActivity({ tools, sessionUrl }) {
-  const title = (tool) => (tool.title === 'Command' ? t('命令') : tool.title || t('工具活动'));
-  const single = tools.length === 1;
-  const status = tools.some((tool) => tool.status === 'running')
-    ? 'running'
-    : tools.some((tool) => tool.status === 'failed')
-      ? 'failed'
-      : 'completed';
+function duration(start, end) {
+  if (!start || !end || end < start) return '';
+  const seconds = (end - start) / 1000;
+  return seconds < 1
+    ? Math.round(seconds * 1000) + ' ms'
+    : seconds < 60
+      ? seconds.toFixed(1) + ' s'
+      : Math.floor(seconds / 60) + ' min ' + Math.floor(seconds % 60) + ' s';
+}
+function ToolText({ text }) {
+  if (!text) return null;
   return (
-    <details className="dashboard-agent-tool">
+    <div className="agent-tool-text">
+      <pre>{text}</pre>
+      <CopyMessage text={text} />
+    </div>
+  );
+}
+function ToolActivity({ tools, sessionUrl, cursor }) {
+  const title = (tool) =>
+    tool.title === 'Command' ? t('命令') : tool.title || tool.kind || t('工具活动');
+  const single = tools.length === 1;
+  const status = groupStatus(tools);
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <details
+      className="dashboard-agent-tool"
+      data-tool-group={cursor}
+      onToggle={(event) => {
+        if (event.target === event.currentTarget) setExpanded(event.currentTarget.open);
+      }}
+    >
       <summary>
         <DownOutlined />
         <span>{single ? title(tools[0]) : t('工具活动') + ' · ' + tools.length}</span>
-        <span className="dashboard-agent-tool-result">{t(toolStatus[status])}</span>
+        <span className="agent-tool-preview">
+          {!expanded &&
+            (tools[0].command
+              ? '$ ' + tools[0].command
+              : (tools[0].locations?.[0]?.path ?? (!single ? title(tools[0]) : '')))}
+        </span>
+        <span className={'dashboard-agent-tool-result ' + status}>
+          {single && tools[0].pending ? t('等待执行') : t(toolStatus[status])}
+        </span>
+        {single && <small>{duration(tools[0].startedAt, tools[0].endedAt)}</small>}
       </summary>
       <div className="dashboard-agent-tool-content">
         {tools.some(
@@ -241,22 +300,56 @@ function ToolActivity({ tools, sessionUrl }) {
         ) && <ProjectChanges sessionUrl={sessionUrl} />}
         {tools.map((tool) => (
           <div key={tool.toolId} className="dashboard-agent-tool-entry">
-            {!single && (
-              <div className="dashboard-agent-tool-caption">
-                <span>{title(tool)}</span>
-                <span>{t(toolStatus[tool.status])}</span>
-              </div>
-            )}
-            {tool.command && <pre>{tool.command}</pre>}
-            {tool.initialDetail && <pre>{tool.initialDetail}</pre>}
-            {tool.detail && tool.detail !== tool.initialDetail && <pre>{tool.detail}</pre>}
-            {tool.exitCode != null && (
-              <span>
-                {t('退出码')} {tool.exitCode}
-              </span>
-            )}
-            {!tool.command && !tool.initialDetail && !tool.detail && tool.exitCode == null && (
-              <span>{tool.status === 'running' ? t('进行中') : t('平台未返回执行详情')}</span>
+            {expanded && (
+              <>
+                {!single && (
+                  <div className="dashboard-agent-tool-caption">
+                    <span>{title(tool)}</span>
+                    <span>{t(toolStatus[tool.status])}</span>
+                  </div>
+                )}
+                {!single && <small>{duration(tool.startedAt, tool.endedAt)}</small>}
+                {tool.cwd && <code>{tool.cwd}</code>}
+                {tool.locations?.map(({ path, line }, i) => (
+                  <div className="agent-tool-location" key={i}>
+                    <code>
+                      {path}
+                      {line != null ? ':' + line : ''}
+                    </code>
+                    <CopyMessage text={path} />
+                  </div>
+                ))}
+                <ToolText text={tool.command} />
+                {tool.input && (
+                  <details>
+                    <summary>{t('工具输入')}</summary>
+                    <ToolText text={tool.input} />
+                  </details>
+                )}
+                <ToolText text={tool.initialDetail} />
+                {tool.detail !== tool.initialDetail && <ToolText text={tool.detail} />}
+                {tool.output && tool.output !== tool.detail && <ToolText text={tool.output} />}
+                {tool.resources?.map((item, i) => (
+                  <Resource key={i} item={item} />
+                ))}
+                {tool.truncated && <small>{t('内容已截断')}</small>}
+                {tool.exitCode != null && (
+                  <span>
+                    {t('退出码')} {tool.exitCode}
+                  </span>
+                )}
+                {!tool.command &&
+                  !tool.initialDetail &&
+                  !tool.detail &&
+                  !tool.output &&
+                  !tool.input &&
+                  !tool.resources?.length &&
+                  !tool.changes?.length &&
+                  !tool.locations?.length &&
+                  tool.exitCode == null && (
+                    <span>{tool.status === 'running' ? t('进行中') : t('平台未返回执行详情')}</span>
+                  )}
+              </>
             )}
           </div>
         ))}
@@ -271,7 +364,7 @@ function Files({ files, remove }) {
     <div className="agent-files">
       {files.map((file, index) => (
         <span key={index}>
-          {file.url ? <img src={file.url} alt="" /> : <PaperClipOutlined />}
+          {file.url ? <img loading="lazy" src={file.url} alt="" /> : <PaperClipOutlined />}
           <span title={file.name}>{file.name}</span>
           {remove && (
             <Button
@@ -288,17 +381,59 @@ function Files({ files, remove }) {
   );
 }
 
-function TranscriptRow({ row, agentLabel, pendingRequest, sessionUrl, source, onRepeat }) {
+function optionLabel(request, value) {
+  const label = request.options?.find(({ id }) => id === value)?.label;
+  if (!label || request.kind !== 'permission' || !request.id.startsWith('codex:'))
+    return label ?? value;
+  if (value === 'decline') return t('拒绝');
+  return label === 'Allow for this turn' ? t('仅允许本轮') : t('允许一次');
+}
+
+const TranscriptRow = memo(function TranscriptRow({
+  row,
+  agentLabel,
+  pendingRequest,
+  sessionUrl,
+  source,
+  onRepeat,
+}) {
+  if (row.type === 'plan') return <Plan row={row} />;
+  if (row.type === 'resource') return <Resource item={row.resource} />;
+  if (row.type === 'activity') {
+    return (
+      <button
+        type="button"
+        className="agent-activity-link"
+        onClick={(event) => {
+          const group = event.currentTarget
+            .closest('.dashboard-agent-reading')
+            .querySelector('[data-tool-group="' + row.groupCursor + '"]');
+          if (group) {
+            group.open = true;
+            group.scrollIntoView({ block: 'center' });
+          }
+        }}
+      >
+        {row.tools.map((item) => item.title ?? item.kind ?? t('工具活动')).join(' · ')} ·{' '}
+        {t(toolStatus[groupStatus(row.tools)])}
+      </button>
+    );
+  }
+  if (row.type === 'context-compacted')
+    return <div className="dashboard-agent-status">{t('平台已压缩上下文')}</div>;
+  if (row.type === 'turn-diff') return <TurnDiff row={row} />;
   if (row.type === 'user-message' || row.type === 'message') {
     const user = row.type === 'user-message';
     return (
       <article
+        data-message-cursor={row.cursor}
         className={user ? 'dashboard-agent-message user' : 'dashboard-agent-message assistant'}
         aria-label={user ? undefined : agentLabel}
       >
         <div className="dashboard-agent-message-body">
           {user ? (
             <>
+              {row.steering && <small className="agent-steering-label">{t('已追加到本轮')}</small>}
               <Files files={row.attachments} />
               <div className="dashboard-agent-user-message">{row.text}</div>
             </>
@@ -307,6 +442,14 @@ function TranscriptRow({ row, agentLabel, pendingRequest, sessionUrl, source, on
           )}
         </div>
         <div className="dashboard-agent-message-actions">
+          {row.recordedAt && (
+            <time title={new Date(row.recordedAt).toLocaleString()}>
+              {new Date(row.recordedAt).toLocaleTimeString([], {
+                hour: '2-digit',
+                minute: '2-digit',
+              })}
+            </time>
+          )}
           <CopyMessage text={row.text} />
           {source && onRepeat && (
             <>
@@ -334,12 +477,13 @@ function TranscriptRow({ row, agentLabel, pendingRequest, sessionUrl, source, on
       </article>
     );
   }
-  if (row.type === 'tool') return <ToolActivity tools={row.tools} sessionUrl={sessionUrl} />;
+  if (row.type === 'tool')
+    return <ToolActivity cursor={row.cursor} tools={row.tools} sessionUrl={sessionUrl} />;
   if (row.type === 'interaction') {
     const { request, response } = row;
     if (pendingRequest) return null;
     const answer = (Array.isArray(response?.answer) ? response.answer : [response?.answer])
-      .map((value) => request.options?.find(({ id }) => id === value)?.label ?? value)
+      .map((value) => optionLabel(request, value))
       .join(Array.isArray(response?.answer) ? '、' : '');
     return (
       <div className="dashboard-agent-receipt">
@@ -355,20 +499,47 @@ function TranscriptRow({ row, agentLabel, pendingRequest, sessionUrl, source, on
       </div>
     );
   }
-  if (row.message || row.status !== 'completed')
-    return (
-      <div className="dashboard-agent-status">
-        {t(terminalStatus[row.status])}
-        {row.message ? ` · ${row.message}` : ''}
-      </div>
-    );
-  return null;
-}
+  const settings = source?.turnSettings;
+  const reason =
+    row.reason === 'needs-login'
+      ? t('请先在 CLI 中登录，再检查连接。')
+      : row.reason === 'max_tokens'
+        ? t('已达到输出上限')
+        : row.reason === 'max_turn_requests'
+          ? t('已达到请求上限')
+          : row.reason === 'refusal'
+            ? t('平台拒绝了请求')
+            : row.message;
+  return (
+    <>
+      {row.changes?.length > 0 && <TurnDiff row={row} />}
+      {(reason || row.status !== 'completed') && (
+        <div className="dashboard-agent-status">
+          {t(terminalStatus[row.status])}
+          {reason ? ' · ' + reason : ''}
+        </div>
+      )}
+      {row.recordedAt && (
+        <div className="agent-turn-meta" title={new Date(row.recordedAt).toLocaleString()}>
+          {[
+            settings?.model,
+            settings?.reasoningEffort,
+            settings?.executionScope && scopeName(settings.executionScope),
+            duration(row.startedAt, row.recordedAt),
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        </div>
+      )}
+    </>
+  );
+});
 
 function PendingRequest({ item, onAnswer, blocked }) {
   const { request, response } = item;
   const [value, setValue] = useState(request.input === 'multi-select' ? [] : '');
   const [sending, setSending] = useState(false);
+  const [confirmation, setConfirmation] = useState();
   async function answer(next) {
     setSending(true);
     try {
@@ -408,11 +579,40 @@ function PendingRequest({ item, onAnswer, blocked }) {
           />
         )}
       </div>
+      <Modal
+        title={t('确认长期授权选择')}
+        open={!!confirmation}
+        okText={t('用户确认')}
+        cancelText={t('取消')}
+        onCancel={() => setConfirmation(null)}
+        okButtonProps={{ disabled }}
+        onOk={() => {
+          setConfirmation(null);
+          void answer(confirmation.id);
+        }}
+      >
+        <p
+          style={{
+            whiteSpace: 'pre-wrap',
+            overflowWrap: 'anywhere',
+            maxHeight: '35vh',
+            overflowY: 'auto',
+          }}
+        >
+          {request.prompt}
+        </p>
+        <strong>{confirmation?.label}</strong>
+        <p>{t('此选择可能影响后续操作。')}</p>
+      </Modal>
       {request.kind === 'permission' ? (
         <Space wrap>
-          {request.options.map(({ id, label }) => (
-            <Button key={id} disabled={disabled} onClick={() => answer(id)}>
-              {label}
+          {request.options.map(({ id, persistent, label }) => (
+            <Button
+              key={id}
+              disabled={disabled}
+              onClick={() => (persistent ? setConfirmation({ id, label }) : answer(id))}
+            >
+              {optionLabel(request, id)}
             </Button>
           ))}
         </Space>
@@ -567,6 +767,19 @@ function SessionList({
             <MessageOutlined aria-hidden="true" />
           )}
           <span>{session.title}</span>
+          {(running || session.turn.status === 'unknown' || session.turn.status === 'failed') && (
+            <small className={'agent-list-state ' + session.turn.status} aria-hidden="true">
+              {session.turn.status === 'unknown'
+                ? t('状态未知')
+                : session.turn.status === 'failed'
+                  ? t('失败')
+                  : session.turn.status === 'stopping'
+                    ? t('正在停止')
+                    : session.turn.interactions?.some((item) => !item.response)
+                      ? t('待确认')
+                      : t('进行中')}
+            </small>
+          )}
         </button>
         <Dropdown
           trigger={['click']}
@@ -891,6 +1104,16 @@ function ModelSelect({
 
 function Conversation({
   projectUrl,
+  onLocate,
+  located,
+  positions,
+  earlier,
+  paging,
+  plan,
+  commands,
+  onWorkflows,
+  onGit,
+  usage,
   snapshot,
   rows,
   disconnected,
@@ -912,6 +1135,7 @@ function Conversation({
   onStop,
   onReply,
   onRestore,
+  onDelete,
   onReconcile,
   onSettings,
   onHistory,
@@ -924,10 +1148,35 @@ function Conversation({
   const transcript = useRef(null);
   const textField = useRef(null);
   const follow = useRef(true);
+  const previousPosition = useRef(positions.get(sessionUrl));
+  const prepend = useRef(null);
+  useLayoutEffect(() => {
+    const el = transcript.current;
+    return () => {
+      if (!sessionUrl || !el) return;
+      if (follow.current) {
+        positions.delete(sessionUrl);
+        return;
+      }
+      const top = el.getBoundingClientRect().top;
+      const anchor = [...el.querySelectorAll('[data-message-cursor]')].find(
+        (node) => node.getBoundingClientRect().bottom > top,
+      );
+      if (anchor)
+        positions.set(sessionUrl, {
+          cursor: Number(anchor.dataset.messageCursor),
+          offset: anchor.getBoundingClientRect().top - top,
+        });
+    };
+  }, [positions, sessionUrl]);
   const [showJump, setShowJump] = useState(false);
   const composer = useComposer(storage, projectUrl, draftId);
   const { text: draft, files, setDraft, queue, change, clearSent } = composer;
   const chooser = useRef(null);
+  const [hidePaths, setHidePaths] = useState(false);
+  const slash = useSlashCommands({ commands, draft, hidden: hidePaths, setDraft, textField });
+  const pathQuery = draft.match(/(?:^|\s)@([^@\s]*)$/u)?.[1];
+  const [confirmQueue, setConfirmQueue] = useState(false);
   const [fileError, setFileError] = useState('');
   const [reading, setReading] = useState(false);
   const [repeat, setRepeat] = useState(null);
@@ -958,6 +1207,7 @@ function Conversation({
       ),
     [rows],
   );
+  const repeatMessage = React.useCallback((source, action) => setRepeat({ ...source, action }), []);
   const [selectedModel, setSelectedModel] = useState();
   const [scope, setScope] = useState(null);
   const scopes = capabilities?.executionScopes ?? connection?.executionScopes ?? [];
@@ -1022,9 +1272,15 @@ function Conversation({
     !closing &&
     !disconnected &&
     !snapshot.archived;
-  const queued = useMessageQueue(composer, turn, canSend, (item) =>
-    onSend({ ...item, configValues }),
+  const queued = useMessageQueue(
+    composer,
+    turn,
+    canSend,
+    onSend,
+    binding?.executionScope,
+    configValues,
   );
+  const queueHead = queue[0];
   const ready = !reading && Boolean(draft.trim() || files.length);
   const message = draft.trim() ? draft : files.map((f) => f.name).join(', ');
   const pending = capabilities?.canReply
@@ -1039,8 +1295,42 @@ function Conversation({
     setShowJump(false);
   };
   useLayoutEffect(() => {
+    const el = transcript.current;
+    if (prepend.current && el && rows[0]?.cursor !== prepend.current.first) {
+      el.scrollTop = el.scrollHeight - prepend.current.height + prepend.current.top;
+      prepend.current = null;
+      follow.current = false;
+    }
+    if (previousPosition.current && el && !located) {
+      const anchor = el.querySelector(
+        '[data-message-cursor="' + previousPosition.current.cursor + '"]',
+      );
+      if (anchor) {
+        follow.current = false;
+        el.scrollTop +=
+          anchor.getBoundingClientRect().top -
+          el.getBoundingClientRect().top -
+          previousPosition.current.offset;
+        previousPosition.current = null;
+      }
+    }
     if (follow.current) scrollToLatest();
   }, [rows, pending.length, loading, active, error, queue.length, files.length]);
+
+  const found = Boolean(
+    located && located.sessionId === draftId && rows.some((row) => row.cursor === located.cursor),
+  );
+  useLayoutEffect(() => {
+    if (!found) return;
+    const el = transcript.current?.querySelector('[data-message-cursor="' + located.cursor + '"]');
+    if (!el) return;
+    follow.current = false;
+    el.scrollIntoView({ block: 'center' });
+    el.animate(
+      [{ outline: '2px solid var(--color-accent)' }, { outline: '2px solid transparent' }],
+      { duration: 1800 },
+    );
+  }, [found, located]);
 
   function quoteSelection(text, revise) {
     const quote = text
@@ -1052,9 +1342,12 @@ function Conversation({
     requestAnimationFrame(() => textField.current?.focus({ preventScroll: true }));
   }
 
+  const [forking, setForking] = useState(false);
   const [confirmPlatform, setConfirmPlatform] = useState(false);
   const full = executionScope === 'full-access';
-  const needsFullConfirmation = full && binding?.executionScope !== 'full-access';
+  const autoReview = executionScope === 'auto-review';
+  const needsConfirmation = (full || autoReview) && binding?.executionScope !== executionScope;
+  const reviewWarning = t('Codex 会代你审核并可能批准沙箱外的操作。');
   const accessWarning = scopes.includes('platform')
     ? t('本会话将自动批准 ACP 的单次工具请求。后端限制仍然生效。')
     : t('本会话可在沙箱外运行命令、访问网络和修改项目外的文件。');
@@ -1062,8 +1355,13 @@ function Conversation({
   async function submit(event, confirmed = false) {
     event?.preventDefault();
     if (!ready) return;
+    if (slash.exact) {
+      slash.choose(slash.exact);
+      return;
+    }
     if (canQueue) {
       queued.enqueue({
+        configValues,
         text: message,
         model: model || undefined,
         scope: executionScope,
@@ -1072,7 +1370,7 @@ function Conversation({
       return;
     }
     if (!canSend || queue.length) return;
-    if ((needsFullConfirmation || (!snapshot && executionScope === 'platform')) && !confirmed) {
+    if ((needsConfirmation || (!snapshot && executionScope === 'platform')) && !confirmed) {
       setConfirmPlatform(true);
       return;
     }
@@ -1093,6 +1391,16 @@ function Conversation({
 
   return (
     <section className="dashboard-agent-conversation" aria-label={t('聊天')}>
+      {slash.query && (
+        <CometQuery
+          query={slash.query}
+          close={slash.close}
+          projectUrl={projectUrl}
+          sessionId={draftId}
+          workspaceId={workspace?.id}
+          directory={binding?.worktreeRoot ?? workspace?.cwd}
+        />
+      )}
       {snapshot && !snapshot.archived && (
         <SelectionToolbar containerRef={transcript} onQuote={quoteSelection} />
       )}
@@ -1102,11 +1410,15 @@ function Conversation({
         onOk={() => submit(undefined, true)}
         okText={t('确认发送')}
         cancelText={t('取消')}
-        title={full ? t('完全访问') : t('使用本机 CLI 权限？')}
+        title={full || autoReview ? scopeName(executionScope) : t('使用本机 CLI 权限？')}
       >
         <strong>{agentLabel}</strong>
         <p>
-          {full ? accessWarning : t('此会话沿用本机 CLI 权限，可能执行命令并修改项目以外的文件。')}
+          {full
+            ? accessWarning
+            : autoReview
+              ? reviewWarning
+              : t('此会话沿用本机 CLI 权限，可能执行命令并修改项目以外的文件。')}
         </p>
       </Modal>
       {repeat && (
@@ -1132,7 +1444,7 @@ function Conversation({
                 scope: executionScope,
                 configValues: canStartOver ? undefined : configValues,
                 effort: reasoningEffort,
-                confirmed: needsFullConfirmation || canStartOver,
+                confirmed: needsConfirmation || canStartOver,
                 files: repeat.attachments,
                 startOver: canStartOver,
               })
@@ -1145,13 +1457,19 @@ function Conversation({
               ? t('新建会话')
               : t('将在当前会话中开启新一轮，保留原记录。工具可能再次执行。')}
           </p>
+          {repeat.action !== 'edit' &&
+            rows.some((row) => row.steering && row.turnId === repeat.turnId) && (
+              <p>{t('仅重新发送原消息，不含本轮追加的指令。')}</p>
+            )}
           {canStartOver && executionScope === 'platform' && (
             <Alert
               type="warning"
               message={t('此会话沿用本机 CLI 权限，可能执行命令并修改项目以外的文件。')}
             />
           )}
-          {full && <Alert type="warning" message={accessWarning} />}
+          {(full || autoReview) && (
+            <Alert type="warning" message={full ? accessWarning : reviewWarning} />
+          )}
           <Files files={repeat.attachments} />
           <Input.TextArea
             autoSize={{ minRows: 3, maxRows: 10 }}
@@ -1163,6 +1481,47 @@ function Conversation({
           {error && <Alert type="error" description={error} />}
         </Modal>
       )}
+      <Modal
+        open={!!queued.editing}
+        title={t('编辑消息')}
+        okText={t('保存')}
+        cancelText={t('取消')}
+        onCancel={() => queued.edit(null)}
+        onOk={queued.saveEdit}
+        okButtonProps={{ disabled: !queued.editing?.text.trim() }}
+      >
+        <Files files={queued.editing?.files} />
+        <Input.TextArea
+          value={queued.editing?.text}
+          onChange={(event) => queued.setEditing({ ...queued.editing, text: event.target.value })}
+          autoSize={{ minRows: 3, maxRows: 10 }}
+        />
+      </Modal>
+      <Modal
+        open={confirmQueue && !!queueHead}
+        title={t('执行范围')}
+        onCancel={() => setConfirmQueue(false)}
+        onOk={() => {
+          setConfirmQueue(false);
+          void queued.sendNext(true);
+        }}
+        okText={t('确认发送')}
+        cancelText={t('取消')}
+      >
+        <p>
+          {scopeName(binding?.executionScope)} → {scopeName(queueHead?.scope)}
+        </p>
+        {!!queued.changedOptions.length && (
+          <p>
+            {t('ACP 会话设置')} ·{' '}
+            {queued.changedOptions.map(({ id, value }) => id + ' = ' + value).join(', ')}
+          </p>
+        )}
+        {queueHead?.scope === 'auto-review' && <Alert type="warning" message={reviewWarning} />}
+        {queueHead?.scope === 'full-access' && <Alert type="warning" message={accessWarning} />}
+        <p>{queueHead?.text}</p>
+        <Files files={queueHead?.files} />
+      </Modal>
       <header className="dashboard-agent-chat-heading">
         <Button
           className="dashboard-agent-history-trigger"
@@ -1173,6 +1532,7 @@ function Conversation({
         <div>
           {snapshot && <h1 title={snapshot.title}>{snapshot.title}</h1>}
           <div className="dashboard-agent-chat-meta">
+            <Usage usage={usage} />
             <span title={directory}>
               <FolderOutlined /> {projectName}
             </span>
@@ -1184,6 +1544,26 @@ function Conversation({
               )}
           </div>
         </div>
+        {forking && snapshot && (
+          <BranchDraft
+            projectUrl={projectUrl}
+            snapshot={snapshot}
+            busy={busy}
+            onNew={onNew}
+            onCancel={() => setForking(false)}
+          />
+        )}
+        <ChatTools
+          projectUrl={projectUrl}
+          snapshot={snapshot}
+          rows={rows}
+          onLocate={onLocate}
+          onDelete={active || unknown ? undefined : onDelete}
+          onFork={() => setForking(true)}
+          onGit={onGit}
+          onWorkflows={onWorkflows}
+          busy={busy || loading}
+        />
       </header>
       <div
         className="dashboard-agent-transcript"
@@ -1198,6 +1578,24 @@ function Conversation({
         }}
       >
         <div className="dashboard-agent-reading">
+          {earlier && (
+            <Button
+              type="text"
+              className="agent-history-more"
+              loading={paging}
+              onClick={() => {
+                const el = transcript.current;
+                prepend.current = {
+                  first: rows[0]?.cursor,
+                  height: el.scrollHeight,
+                  top: el.scrollTop,
+                };
+                void earlier();
+              }}
+            >
+              {t('加载更多历史记录')}
+            </Button>
+          )}
           {loading ? (
             <Spin />
           ) : missingSession ? (
@@ -1217,34 +1615,32 @@ function Conversation({
               <h1>{t('新对话')}</h1>
             </div>
           ) : (
-            rows.map((row) => (
-              <TranscriptRow
-                key={row.cursor}
-                source={row.steering ? null : sources.get(row.turnId)}
-                onRepeat={
-                  canRepeat && !queue.length
-                    ? (source, action) => setRepeat({ ...source, action })
-                    : null
-                }
-                sessionUrl={sessionUrl}
-                row={
-                  row.type === 'interaction' && row.turnId === turn?.id
-                    ? {
-                        ...row,
-                        response:
-                          turn.interactions.find(({ request }) => request.id === row.request.id)
-                            ?.response ?? row.response,
-                      }
-                    : row
-                }
-                agentLabel={agentLabel}
-                pendingRequest={
-                  active &&
-                  row.turnId === turn.id &&
-                  pending.some(({ request }) => request.id === row.request?.id)
-                }
-              />
-            ))
+            rows.map((row) =>
+              row.type === 'plan' && active && row.cursor === plan?.cursor ? null : (
+                <TranscriptRow
+                  key={row.cursor}
+                  source={row.steering ? null : sources.get(row.turnId)}
+                  onRepeat={canRepeat && !queue.length ? repeatMessage : null}
+                  sessionUrl={sessionUrl}
+                  row={
+                    row.type === 'interaction' && row.turnId === turn?.id
+                      ? {
+                          ...row,
+                          response:
+                            turn.interactions.find(({ request }) => request.id === row.request.id)
+                              ?.response ?? row.response,
+                        }
+                      : row
+                  }
+                  agentLabel={agentLabel}
+                  pendingRequest={
+                    active &&
+                    row.turnId === turn.id &&
+                    pending.some(({ request }) => request.id === row.request?.id)
+                  }
+                />
+              ),
+            )
           )}
           {active && !pending.length && (
             <ThinkingBubble
@@ -1280,6 +1676,9 @@ function Conversation({
         )}
       </div>
       <div className="dashboard-agent-dock">
+        {active && plan?.turnId === turn?.id && !pending.length && (
+          <Plan key={plan?.cursor} row={plan} live />
+        )}
         {turn?.status === 'failed' && canRepeat && !queue.length && sources.has(turn.id) && (
           <Button
             size="small"
@@ -1295,10 +1694,19 @@ function Conversation({
           <Alert
             type="warning"
             message={t('上一轮结果未知')}
+            description={
+              capabilities?.canReconcile
+                ? t('继续前先核对原执行结果，避免重复操作。')
+                : t('平台无法核对原轮次。请先检查执行结果，再将对话复制到新草稿。')
+            }
             action={
-              capabilities?.canReconcile && (
+              capabilities?.canReconcile ? (
                 <Button onClick={onReconcile} loading={busy}>
                   {t('核对原轮次')}
+                </Button>
+              ) : (
+                <Button onClick={() => setForking(true)} disabled={busy}>
+                  {t('带上记录新建会话')}
                 </Button>
               )
             }
@@ -1344,13 +1752,53 @@ function Conversation({
               )}
               {!!queue.length && (
                 <div className="agent-queue">
+                  <div className="agent-queue-state">
+                    <span title={snapshot?.title}>
+                      {queued.automatic ? t('等待本轮结束') : t('队列已暂停')} ·{' '}
+                      {queued.scopeChanged ? t('执行范围') + ' · ' : ''}
+                      {queued.changedOptions.length ? t('ACP 会话设置') + ' · ' : ''}
+                      {turn?.status === 'failed'
+                        ? t('失败') + ' · '
+                        : turn?.status === 'stopped'
+                          ? t('已停止') + ' · '
+                          : !queued.automatic && !queued.needsConfirmation
+                            ? t('等待确认') + ' · '
+                            : ''}
+                      {snapshot?.title}
+                    </span>
+                  </div>
                   {queue.map((entry, i) => (
                     <div key={entry.id}>
-                      <span>
+                      <span title={entry.text}>
                         {i + 1}. {entry.text}
                       </span>
+                      {!!entry.files?.length && (
+                        <small title={entry.files.map((file) => file.name).join(', ')}>
+                          <PaperClipOutlined />
+                          {entry.files.length}
+                        </small>
+                      )}
+                      <small className={entry.scope === 'full-access' ? 'agent-scope-full' : ''}>
+                        {scopeName(entry.scope)}
+                      </small>
+                      <Button
+                        type="text"
+                        size="small"
+                        icon={<EditOutlined />}
+                        aria-label={t('编辑消息') + ' ' + entry.text}
+                        disabled={queued.sending}
+                        onClick={() => queued.edit(entry)}
+                      />
                       {!i && canSend && (
-                        <Button size="small" onClick={queued.sendNext} disabled={queued.sending}>
+                        <Button
+                          size="small"
+                          onClick={() =>
+                            queued.needsConfirmation
+                              ? setConfirmQueue(true)
+                              : void queued.sendNext()
+                          }
+                          disabled={queued.sending}
+                        >
                           {t('发送下一条')}
                         </Button>
                       )}
@@ -1370,7 +1818,33 @@ function Conversation({
                 files={files}
                 remove={(i) => change({ files: files.filter((_, index) => index !== i) })}
               />
-              <div className="agent-input-line">
+              <CommandList menu={slash} />
+              {!hidePaths && pathQuery !== undefined && (draftId || workspace) && (
+                <PathReferences
+                  projectUrl={projectUrl}
+                  sessionId={draftId}
+                  workspaceId={workspace?.id}
+                  query={pathQuery}
+                  insert={(path) => {
+                    setDraft(
+                      draft.slice(0, draft.lastIndexOf('@')) +
+                        '@' +
+                        (/\s/.test(path) ? JSON.stringify(path) : path) +
+                        ' ',
+                    );
+                    textField.current?.focus();
+                  }}
+                />
+              )}
+              <div
+                className="agent-input-line"
+                onKeyDownCapture={(event) => {
+                  if (event.target === textField.current) slash.keyboard(event);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') setHidePaths(true);
+                }}
+              >
                 <input
                   hidden
                   type="file"
@@ -1392,11 +1866,15 @@ function Conversation({
                 <ComposerInput
                   textField={textField}
                   text={draft}
-                  onChange={setDraft}
+                  onChange={(value) => {
+                    setHidePaths(false);
+                    slash.reset();
+                    setDraft(value);
+                  }}
                   onSubmit={submit}
                 />
               </div>
-              {active && ready && (
+              {active && ready && !slash.exact && (
                 <div className="agent-queue-actions">
                   {canQueue && (
                     <Button size="small" htmlType="submit">
@@ -1459,28 +1937,12 @@ function Conversation({
                     />
                   )}
                   {executionScope && (
-                    <Select
-                      prefix={<SafetyOutlined />}
-                      variant="borderless"
-                      size="small"
-                      aria-label={t('执行范围')}
+                    <ScopeSelect
+                      scopes={scopes}
                       value={executionScope}
                       onChange={setScope}
-                      disabled={!canSend || scopes.length < 2 || !!queue.length}
-                      popupMatchSelectWidth={200}
-                      menuItemSelectedIcon={<CheckOutlined />}
-                      classNames={{ popup: { root: 'dashboard-agent-model-menu' } }}
-                      virtual={false}
-                      placement="topRight"
-                      options={(scopes.length ? scopes : [executionScope]).map((value) => ({
-                        value,
-                        label:
-                          value === 'full-access'
-                            ? t('完全访问')
-                            : value === 'platform'
-                              ? t('CLI 权限')
-                              : t(value === 'read-only' ? '只读' : '工作区写入'),
-                      }))}
+                      disabled={!canSend || !!queue.length}
+                      accessWarning={accessWarning}
                     />
                   )}
                 </div>
@@ -1504,7 +1966,17 @@ function Conversation({
                       disabled={!canSend}
                     />
                   )}
-                  {singleTurn || missingSession ? (
+                  {slash.exact ? (
+                    <Button
+                      type="primary"
+                      size="small"
+                      htmlType="submit"
+                      aria-label={t('查询')}
+                      disabled={!!slash.query || (!draftId && !workspace?.id)}
+                    >
+                      {t('查询')}
+                    </Button>
+                  ) : singleTurn || missingSession ? (
                     <Button onClick={onNew}>{t('新建会话')}</Button>
                   ) : needsConnection ? (
                     <Button onClick={onSettings}>{t('设置连接')}</Button>
@@ -1550,10 +2022,14 @@ function AgentChatProject({ projectId, ...props }) {
   const sessionUrl = sessionId && `${projectUrl}/sessions/${encodeURIComponent(sessionId)}`;
   const [project, setProject] = useState(null);
   const [live, setLive] = useState(null);
-  const [events, setEvents] = useState([]);
+  const [timeline, setTimeline] = useState(null);
+  const [paging, setPaging] = useState(false);
+  const pagingRef = useRef(false);
+  const positions = useRef(new Map());
   const [disconnectId, setDisconnectId] = useState(null);
   const [connectionId, setConnectionId] = useState(null);
   const [history, setHistory] = useState(false);
+  const [located, setLocated] = useState(null);
   const [renaming, setRenaming] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -1581,7 +2057,7 @@ function AgentChatProject({ projectId, ...props }) {
     return () => {
       current = false;
     };
-  }, [projectUrl, refreshToken, agentRequest]);
+  }, [projectUrl, refreshToken, agentRequest, config?.connections]);
 
   const missingSession = Boolean(
     project && sessionId && !project.sessions.some(({ id }) => id === sessionId),
@@ -1592,22 +2068,82 @@ function AgentChatProject({ projectId, ...props }) {
   }, [config.demo, missingSession, onSelect]);
 
   useEffect(() => {
-    if (!sessionUrl || missingSession) return undefined;
-    const source = openEvents(`${sessionUrl}/events`);
-    let reconnecting = false;
+    const background = project?.sessions.some(
+      (session) =>
+        session.id !== sessionId && ['running', 'stopping'].includes(session.turn.status),
+    );
+    if (!background || config.demo) return;
     let disposed = false;
+    const timer = setInterval(async () => {
+      if (document.hidden) return;
+      try {
+        const current = await agentRequest(projectUrl);
+        if (!disposed)
+          setProject((previous) => ({
+            ...previous,
+            sessions: previous.sessions.map((session) =>
+              session.id === sessionId
+                ? session
+                : (current.sessions.find((s) => s.id === session.id) ?? session),
+            ),
+          }));
+      } catch {
+        /* The main event stream reports connectivity separately. */
+      }
+    }, 4000);
+    return () => {
+      disposed = true;
+      clearInterval(timer);
+    };
+  }, [
+    project?.sessions.some(
+      (session) =>
+        session.id !== sessionId && ['running', 'stopping'].includes(session.turn.status),
+    ),
+    sessionId,
+    projectUrl,
+    agentRequest,
+    config.demo,
+  ]);
+
+  useEffect(() => {
+    if (!sessionUrl || missingSession) return undefined;
+    const source = openEvents(
+      config.demo ? sessionUrl + '/events' : sessionUrl + '/events?recent=1',
+    );
+    const projection = createAgentTimeline();
+    let reconnecting = false,
+      disposed = false,
+      scheduled;
+    const publish = () => {
+      scheduled = undefined;
+      if (disposed) return;
+      const next = projection.snapshot();
+      setTimeline((previous) => ({
+        ...next,
+        sessionId,
+        older: previous?.sessionId === sessionId ? previous.older : [],
+        hasMore: previous?.sessionId === sessionId && previous.hasMore,
+      }));
+    };
+    source.addEventListener('history', ({ data }) => {
+      if (disposed) return;
+      const page = JSON.parse(data);
+      projection.restore(page);
+      setTimeline({ ...projection.snapshot(), sessionId, older: [], hasMore: page.hasMore });
+    });
     source.onmessage = ({ data }) => {
+      if (disposed) return;
       const event = JSON.parse(data);
-      setEvents((previous) => {
-        const held = previous[0]?.sessionId === event.sessionId ? previous : [];
-        return (held.at(-1)?.cursor ?? 0) >= event.cursor ? held : [...held, event];
-      });
+      if (event.sessionId !== sessionId) return;
+      projection.add(event);
+      if (scheduled === undefined) scheduled = requestAnimationFrame(publish);
     };
     source.addEventListener('deleted', () => {
       source.close();
       if (disposed) return;
       setLive(null);
-      setEvents([]);
+      setTimeline(null);
       writeDraft(storage, projectUrl, sessionId, null);
       setProject(
         (previous) =>
@@ -1646,21 +2182,49 @@ function AgentChatProject({ projectId, ...props }) {
     };
     return () => {
       disposed = true;
+      cancelAnimationFrame(scheduled);
       source.close();
     };
   }, [sessionUrl, sessionId, missingSession, openEvents, agentRequest]);
 
-  const rows = useMemo(
-    () => projectAgentEvents(events[0]?.sessionId === sessionId ? events : []),
-    [events, sessionId],
+  const view = timeline?.sessionId === sessionId ? timeline : null;
+  const rows = useMemo(() => (view ? [...view.older, ...view.rows] : []), [view]);
+  const first = view?.older[0]?.cursor ?? view?.first;
+  const earlier = useMemo(
+    () => async () => {
+      if (!view?.hasMore || !first || pagingRef.current) return;
+      pagingRef.current = true;
+      setPaging(true);
+      try {
+        const page = await agentRequest(sessionUrl + '/history?before=' + first);
+        const older = projectAgentEvents(page.events, { chronological: true });
+        setTimeline((current) =>
+          current?.sessionId === sessionId
+            ? { ...current, hasMore: page.hasMore, older: [...older, ...current.older] }
+            : current,
+        );
+      } catch (failure) {
+        setError(failure.message);
+      } finally {
+        pagingRef.current = false;
+        setPaging(false);
+      }
+    },
+    [sessionId, sessionUrl, agentRequest, first, view?.hasMore],
   );
+  const target =
+    located?.sessionId === sessionId ? located.cursor : positions.current.get(sessionUrl)?.cursor;
+  useEffect(() => {
+    if (target && first && target < first && view?.hasMore && !paging && !error) void earlier();
+  }, [target, first, view?.hasMore, paging, error, earlier]);
   const sessions = project?.sessions ?? [];
   const snapshot = sessionId
     ? live?.id === sessionId
       ? live
       : sessions.find(({ id }) => id === sessionId)
     : null;
-  const connections = config?.connections ?? [];
+  const usage = view?.usage?.turnId === snapshot?.turn.id ? view?.usage : null;
+  const connections = project?.connections ?? config?.connections ?? [];
   const connection = snapshot
     ? connections.find(({ id }) => id === snapshot.binding.connection.id)
     : (connections.find(({ id }) => id === connectionId) ??
@@ -1679,12 +2243,13 @@ function AgentChatProject({ projectId, ...props }) {
   }
 
   function select(id, options) {
+    if (!options?.locate) setLocated(null);
     setError('');
     setHistory(false);
     if (id !== sessionId) {
-      setEvents([]);
+      setTimeline(null);
       setLive(null);
-      onSelect(id, options);
+      onSelect(id, options?.locate ? undefined : options);
     }
   }
 
@@ -1807,6 +2372,7 @@ function AgentChatProject({ projectId, ...props }) {
         </Modal>
         <Conversation
           onRestore={() => changeSession('restore', snapshot)}
+          onDelete={() => setDeleting(snapshot)}
           key={sessionId ?? 'new'}
           projectUrl={projectUrl}
           snapshot={snapshot}
@@ -1854,6 +2420,21 @@ function AgentChatProject({ projectId, ...props }) {
             })
           }
           draftId={sessionId}
+          positions={positions.current}
+          earlier={view?.hasMore ? earlier : null}
+          paging={paging}
+          plan={view?.plan}
+          commands={view?.commands ?? []}
+          usage={usage}
+          located={located}
+          onLocate={(item) => {
+            setLocated({ ...item });
+            select(item.sessionId, { locate: true });
+          }}
+          onGit={
+            !snapshot || snapshot.binding.worktreeRoot === workspace?.cwd ? props.onGit : undefined
+          }
+          onWorkflows={props.onWorkflows}
           onSteer={(text) =>
             perform(() => agentRequest(sessionUrl + '/steer', { turnId: snapshot.turn.id, text }))
           }
@@ -1883,6 +2464,8 @@ function AgentChatProject({ projectId, ...props }) {
                         confirmPlatformPermissions && { confirmPlatformPermissions }),
                       executionScope,
                     };
+              if (executionScope === 'auto-review' && confirmPlatformPermissions)
+                input.confirmAutoReview = true;
               if (executionScope === 'full-access' && confirmPlatformPermissions)
                 input.confirmFullAccess = true;
               if (configValues?.length) {

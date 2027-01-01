@@ -1,3 +1,4 @@
+import { toolFields, resource } from './agent-content.js';
 import { withPromptCancellation } from './prompt-cancellation.js';
 import { randomUUID } from 'node:crypto';
 import { runExternalCommandAsync } from '../process/external-command.js';
@@ -180,17 +181,24 @@ export const claudeStream: LocalAgentAdapter = {
                   received = true;
                   emit({ type: 'message', messageId: 'claude-' + index, text: block.text });
                 }
+                if (frame.type === 'assistant' && block.type === 'image') {
+                  const source = record(block.source);
+                  const image = resource({ mimeType: source.media_type, data: source.data });
+                  if (image) emit({ type: 'resource', resource: image });
+                }
                 if (block.type === 'tool_use' && typeof block.id === 'string')
                   emit({
                     type: 'tool',
                     toolId: block.id,
                     status: 'running',
                     title: asString(block.name),
+                    ...toolFields(block.input),
                   });
                 if (block.type === 'tool_result' && typeof block.tool_use_id === 'string')
                   emit({
                     type: 'tool',
                     toolId: block.tool_use_id,
+                    ...toolFields(undefined, block.content),
                     status: block.is_error ? 'failed' : 'completed',
                   });
               }

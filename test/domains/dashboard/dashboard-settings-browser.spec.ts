@@ -84,11 +84,19 @@ for (const width of [1280, 390]) {
       exact: true,
     });
     const check = fields.getByRole('button', { name: narrow ? 'Check connection' : '检查连接' });
-    const catalog = fields.locator('.ant-select');
     await expect(directory).toBeVisible();
     await expect(check).toBeDisabled();
-    const box = (await catalog.boundingBox())!;
-    const action = (await check.boundingBox())!;
+    // Measure both controls in the same animation frame during the section transition.
+    const [box, action] = await fields
+      .locator(
+        '.dashboard-agent-platform-actions > .ant-select, .dashboard-agent-platform-actions > button',
+      )
+      .evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const { y, height } = node.getBoundingClientRect();
+          return { y, height };
+        }),
+      );
     if (narrow) expect(action.y).toBeGreaterThan(box.y + box.height);
     else expect(action.y).toBe(box.y);
     await panel.screenshot({ path: testInfo.outputPath(`agent-multiple-${width}.png`) });

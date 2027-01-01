@@ -71,12 +71,39 @@ export function assertNativeRequiredChecks(
   }
 }
 
+export function matchesNativeBuilderEvidence(
+  source: NativeBuilderCheckSummary,
+  check: NativeBuilderCheckSummary,
+) {
+  return (
+    source.name.text === check.name.text &&
+    source.result === check.result &&
+    source.operation?.text === check.operation?.text &&
+    source.note?.text === check.note?.text &&
+    !source.name.truncated &&
+    !check.name.truncated &&
+    !source.operation?.truncated &&
+    !check.operation?.truncated &&
+    !source.note?.truncated &&
+    !check.note?.truncated
+  );
+}
+
 export function assertNativeDeliveryChecks(state: NativePortableState) {
   const verified = state.verification;
   assertNativeRequiredChecks(
     state.acceptance,
     verified?.verdict === 'pass' && verified.candidate_id === state.builder_handoff?.candidate_id
-      ? (verified.reported_checks ?? [])
+      ? (verified.reported_checks ?? []).filter((check) => {
+          if (check.usage !== 'reused') return true;
+          const source =
+            check.build_check_index === undefined
+              ? undefined
+              : state.builder_handoff?.checks[check.build_check_index];
+          return (
+            source && source.scope !== 'out-of-scope' && matchesNativeBuilderEvidence(source, check)
+          );
+        })
       : [],
   );
 }

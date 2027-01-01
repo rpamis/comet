@@ -156,7 +156,7 @@ export class AgentRpc {
   async request(
     method: string,
     params: object,
-    timeoutMs: number | null = 15_000,
+    timeoutMs: number | null | 'request-only' = 15_000,
   ): Promise<unknown> {
     const id = ++this.#nextId;
     return this.exchange(id, { id, method, params }, method, timeoutMs);
@@ -170,11 +170,19 @@ export class AgentRpc {
     id: RpcId,
     frame: object,
     method: string,
-    timeoutMs: number | null = 15000,
+    timeoutMs: number | null | 'request-only' = 15_000,
   ): Promise<unknown> {
     const pending = deferred<RpcMessage>();
     this.#pending.set(id, pending);
-    const timer = timeoutMs === null ? undefined : setTimeout(() => this.close(), timeoutMs);
+    const timer =
+      timeoutMs === null
+        ? undefined
+        : timeoutMs === 'request-only'
+          ? setTimeout(
+              () => pending.reject(new Error('Agent request timed out: ' + method)),
+              15_000,
+            )
+          : setTimeout(this.close, timeoutMs);
     try {
       const [response] = await Promise.all([pending.promise, this.writeFrame(frame)]);
       if (response.error !== undefined)

@@ -1,6 +1,6 @@
+import { planEvent, preview, toolFields, redactAgentText } from './agent-content.js';
 import { withPromptCancellation } from './prompt-cancellation.js';
 import { getCurrentVersion } from '../version/version.js';
-import { redactCommandOutput } from '../process/redact-command-output.js';
 import {
   AgentRpc,
   deferred,
@@ -13,7 +13,6 @@ import {
 import type { AgentExecutable, LocalAgentAdapter } from './adapter.js';
 import type { AgentModelOption, AgentTerminalStatus, AgentTransportEvent } from './transport.js';
 
-const approvalPolicy = 'never';
 const launchArgs = [
   'app-server',
   '--disable',
@@ -83,11 +82,74 @@ const toolTitles: ReadonlyMap<string, string> = new Map([
 function commandText(value: unknown) {
   const text = asString(value)?.trim();
   if (!text) return;
-  const redacted = redactCommandOutput(text).replace(
-    /(\b(?:token|password|secret|api[-_]?key)\s*(?:[=:]\s*|\s+)["']?)[^\s"',}]+/giu,
-    '$1[redacted]',
-  );
+  const redacted = redactAgentText(text);
   return redacted.length > 4096 ? redacted.slice(0, 4096) + '…' : redacted;
+}
+
+// Each decision is bound to one outstanding server request in one live turn.
+type Approvals = Map<string, (accept: boolean) => Promise<void>>;
+function requestApproval(
+  rpc: AgentRpc,
+  message: RpcMessage,
+  approvals: Approvals,
+  emit: (event: AgentTransportEvent) => void,
+) {
+  const { id, method } = message;
+  if (id === undefined) return;
+  const params = record(message.params);
+  const permission = method === 'item/permissions/requestApproval';
+  const command = method === 'item/commandExecution/requestApproval';
+  const file = method === 'item/fileChange/requestApproval';
+  const permissions = record(params.permissions);
+  const details = permission
+    ? JSON.stringify(permissions, null, 2)
+    : command
+      ? asString(params.command)
+      : asString(params.grantRoot);
+  const key = 'codex:' + JSON.stringify(id);
+  if (
+    (!permission && !command && !file) ||
+    !asString(params.itemId) ||
+    approvals.has(key) ||
+    (permission && !permissions.network && !permissions.fileSystem) ||
+    (command && !details && !params.networkApprovalContext) ||
+    (file && !details && !params.reason)
+  ) {
+    void rpc.refuse(id).catch(rpc.close);
+    return;
+  }
+  const prompt = [
+    method,
+    asString(params.reason),
+    asString(params.cwd),
+    details,
+    command && params.networkApprovalContext
+      ? JSON.stringify(params.networkApprovalContext)
+      : undefined,
+  ]
+    .filter(Boolean)
+    .join('\n');
+  approvals.set(key, (accept) =>
+    rpc.respond(
+      id,
+      permission
+        ? { permissions: accept ? permissions : {}, scope: 'turn' }
+        : { decision: accept ? 'accept' : 'decline' },
+    ),
+  );
+  emit({
+    type: 'interaction',
+    request: {
+      id: key,
+      kind: 'permission',
+      input: 'single-select',
+      prompt: redactAgentText(prompt),
+      options: [
+        { id: 'decline', label: 'Decline' },
+        { id: 'accept', label: permission ? 'Allow for this turn' : 'Allow once' },
+      ],
+    },
+  });
 }
 
 function observeTurn(
@@ -95,14 +157,18 @@ function observeTurn(
   emit: (event: AgentTransportEvent) => void,
   done: (status: AgentTerminalStatus) => void,
   started: (refs: TurnReference) => void,
+  approvals?: Approvals,
 ) {
   const streamed = new Map<string, string>();
+  let diff: string | undefined;
   return (message: RpcMessage, { threadId, turnId }: TurnReference) => {
+    const params = record(message.params);
     if (message.id !== undefined) {
-      void rpc.refuse(message.id).catch(rpc.close);
+      if (approvals && params.threadId === threadId && params.turnId === turnId)
+        requestApproval(rpc, message, approvals, emit);
+      else void rpc.refuse(message.id).catch(rpc.close);
       return;
     }
-    const params = record(message.params);
     if (params.threadId !== threadId) return;
     if (message.method === 'turn/started' && record(params.turn).id === turnId) {
       started({ threadId, turnId });
@@ -111,11 +177,43 @@ function observeTurn(
     if (message.method === 'turn/completed') {
       const turn = record(params.turn);
       const status = turn.id === turnId ? terminal(turn.status) : undefined;
-      if (status) done(status);
+      if (status) {
+        if (diff) {
+          const preview = redactAgentText(diff);
+          emit({
+            type: 'turn-diff',
+            diff: preview.slice(0, 65536),
+            truncated: preview.length > 65536,
+          });
+        }
+        done(status);
+      }
       return;
     }
     if (params.turnId !== turnId) return;
     started({ threadId, turnId });
+    if (message.method === 'turn/plan/updated' && Array.isArray(params.plan)) {
+      emit(planEvent(params.plan));
+      return;
+    }
+    if (message.method === 'turn/diff/updated') {
+      diff = asString(params.diff);
+      return;
+    }
+    if (message.method === 'thread/tokenUsage/updated') {
+      const usage = record(params.tokenUsage);
+      const count = (n: unknown) =>
+        typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : undefined;
+      const contextTokens = count(record(usage.last).totalTokens);
+      if (contextTokens !== undefined)
+        emit({
+          type: 'usage',
+          contextTokens,
+          contextWindow: count(usage.modelContextWindow),
+          totalTokens: count(record(usage.total).totalTokens),
+        });
+      return;
+    }
     if (message.method === 'item/agentMessage/delta') {
       const messageId = asString(params.itemId);
       const text = asString(params.delta);
@@ -130,6 +228,10 @@ function observeTurn(
     const itemId = asString(item.id);
     const itemType = asString(item.type);
     if (!itemId || !itemType) return;
+    if (itemType === 'contextCompaction' && message.method === 'item/completed') {
+      emit({ type: 'context-compacted' });
+      return;
+    }
     if (itemType === 'agentMessage' && message.method === 'item/completed') {
       const text = asString(item.text);
       const prefix = streamed.get(itemId) ?? '';
@@ -157,10 +259,26 @@ function observeTurn(
           title,
           status,
           ...(command && { command }),
+          ...(asString(item.cwd) && { cwd: preview(item.cwd) }),
+          ...(status === 'completed' &&
+            asString(item.aggregatedOutput) && { output: preview(item.aggregatedOutput) }),
           ...(typeof item.exitCode === 'number' && { exitCode: item.exitCode }),
           ...(detail && { detail }),
         });
-      } else emit({ type: 'tool', toolId: itemId, title, status });
+      } else {
+        const locations = fields(item.changes).flatMap((row) =>
+          typeof row.path === 'string' ? [{ path: row.path }] : [],
+        );
+        emit({
+          type: 'tool',
+          toolId: itemId,
+          title,
+          status,
+          ...toolFields(item.arguments ?? item.query, item.result ?? item.error),
+          ...(locations.length && { locations }),
+          ...(asString(item.tool) && { kind: asString(item.tool) }),
+        });
+      }
     }
   };
 }
@@ -202,21 +320,36 @@ export const codexAppServer: LocalAgentAdapter = {
     }
   },
   transport(executable: AgentExecutable) {
-    const active = new Map<string, { rpc: AgentRpc; turn: Promise<TurnReference | undefined> }>();
+    const active = new Map<
+      string,
+      { rpc: AgentRpc; turn: Promise<TurnReference | undefined>; approvals?: Approvals }
+    >();
     return withPromptCancellation({
       executionScopes: codexAppServer.executionScopes,
       supportsFollowUp: true,
       supportsImages: true,
+      async reply(context, requestId, answer) {
+        const approvals = active.get(context.turnId)?.approvals;
+        const respond = approvals?.get(requestId);
+        if (!respond || context.signal.aborted || (answer !== 'accept' && answer !== 'decline'))
+          throw new Error('Codex approval is unavailable.');
+        approvals!.delete(requestId);
+        await respond(answer === 'accept');
+      },
       async steer(context, text) {
         const current = active.get(context.turnId);
         const refs = await current?.turn;
         if (!current || !refs || context.signal.aborted)
           throw new Error('Codex turn is not active.');
-        const result = await current.rpc.request('turn/steer', {
-          threadId: refs.threadId,
-          expectedTurnId: refs.turnId,
-          input: [{ type: 'text', text, text_elements: [] }],
-        });
+        const result = await current.rpc.request(
+          'turn/steer',
+          {
+            threadId: refs.threadId,
+            expectedTurnId: refs.turnId,
+            input: [{ type: 'text', text, text_elements: [] }],
+          },
+          'request-only',
+        );
         if (record(result).turnId !== refs.turnId) throw new Error('Unexpected Codex turn.');
       },
       async listModels(cwd) {
@@ -237,11 +370,17 @@ export const codexAppServer: LocalAgentAdapter = {
           signal,
           platformSessionId,
         } = context;
-        const write = executionScope === 'workspace-write';
+        const ask = executionScope === 'on-request' || executionScope === 'auto-review';
+        const approvals: Approvals | undefined = ask ? new Map() : undefined;
+        const reviewer = executionScope === 'auto-review' ? 'auto_review' : 'user';
+        const policy = ask
+          ? { approvalPolicy: 'on-request', approvalsReviewer: reviewer }
+          : { approvalPolicy: 'never' };
+        const write = executionScope === 'workspace-write' || ask;
         const full = executionScope === 'full-access';
         const rpc = new AgentRpc(executable, launchArgs, { cwd, signal });
         const reference = deferred<TurnReference | undefined>();
-        active.set(context.turnId, { rpc, turn: reference.promise });
+        active.set(context.turnId, { rpc, turn: reference.promise, approvals });
         try {
           await initialize(rpc);
           rpc.onMessage = ({ id }) => {
@@ -257,8 +396,8 @@ export const codexAppServer: LocalAgentAdapter = {
           const servers = Object.keys(record(config.mcp_servers));
           const mcpServers = Object.fromEntries(servers.map((name) => [name, { enabled: false }]));
           const threadParams = {
-            approvalPolicy,
-            sandbox: full ? 'danger-full-access' : executionScope,
+            ...policy,
+            sandbox: full ? 'danger-full-access' : write ? 'workspace-write' : 'read-only',
             cwd,
             model: context.model,
             config: {
@@ -285,7 +424,20 @@ export const codexAppServer: LocalAgentAdapter = {
                 excludeTurns: true,
               })
             : await rpc.request('thread/start', threadParams);
-          const sandbox = record(record(threadResult).sandbox);
+          const response = record(threadResult);
+          if (
+            ask &&
+            (response.approvalPolicy !== 'on-request' || response.approvalsReviewer !== reviewer)
+          ) {
+            emit({
+              type: 'terminal',
+              status: 'failed',
+              message:
+                'Codex did not confirm the selected approval mode. Check the CLI version and account settings.',
+            });
+            return;
+          }
+          const sandbox = record(response.sandbox);
           if (
             full
               ? sandbox.type !== 'dangerFullAccess'
@@ -308,7 +460,7 @@ export const codexAppServer: LocalAgentAdapter = {
           emit({ type: 'references', platformSessionId: threadId });
 
           const completion = deferred<AgentTerminalStatus>();
-          const observe = observeTurn(rpc, emit, completion.resolve, reference.resolve);
+          const observe = observeTurn(rpc, emit, completion.resolve, reference.resolve, approvals);
           const queued: RpcMessage[] = [];
           rpc.onMessage = (message) => queued.push(message);
           submit();
@@ -317,7 +469,7 @@ export const codexAppServer: LocalAgentAdapter = {
             model: context.model,
             effort: context.reasoningEffort,
             cwd,
-            approvalPolicy,
+            ...policy,
             sandboxPolicy: full
               ? { type: 'dangerFullAccess' }
               : write

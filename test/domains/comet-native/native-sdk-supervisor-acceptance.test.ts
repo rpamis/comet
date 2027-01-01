@@ -386,7 +386,22 @@ function request(
   };
 }
 it('requires the confirmed check for the covered Supervisor child criterion', async () => {
-  const f = await fixture({}, false, 'probe');
+  const f = await fixture(
+    {
+      checks: [
+        {
+          name: 'probe',
+          operation: 'Inspect child output',
+          note: 'Observed both behaviors.',
+          result: 'passed',
+          scope: 'out-of-scope',
+          acceptanceIds: ['A2'],
+        },
+      ],
+    },
+    false,
+    'probe',
+  );
   const result = (id: string) => ({
     candidateCommit: f.commit,
     verdict: 'pass',
@@ -409,6 +424,17 @@ it('requires the confirmed check for the covered Supervisor child criterion', as
     /A2.*probe/u,
   );
   expect(git(f.root, 'rev-parse', 'main')).toBe(f.target);
+  for (const scope of [undefined, 'in-scope']) {
+    const reused = result('A2');
+    Object.assign(reused.evidence.checks[0], {
+      usage: 'reused',
+      buildCheckIndex: 0,
+      ...(scope ? { scope } : {}),
+    });
+    await expect(
+      f.runtime.recordOutcome(request(f, reused, 'reuse-' + (scope ?? 'omitted'))),
+    ).rejects.toThrow(/A2.*probe|out-of-scope/u);
+  }
   const conflict = result('A2');
   conflict.evidence.requestReview.result = 'conflict';
   await expect(f.runtime.recordOutcome(request(f, conflict, 'conflict'))).rejects.toThrow(

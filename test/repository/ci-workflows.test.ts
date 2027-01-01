@@ -1029,6 +1029,21 @@ describe('CI workflows', () => {
     );
   });
 
+  it('restores the CLI build before running Dashboard browser tests', async () => {
+    const ci = parse(await readWorkflow('ci.yml'));
+    const job = ci.jobs['dashboard-e2e'];
+    expect([job.needs].flat()).toContain('build-linux');
+    const index = job.steps.findIndex(
+      (step: { run?: string }) => step.run === 'pnpm test:dashboard-e2e',
+    );
+    expect(job.steps.slice(0, index)).toContainEqual(
+      expect.objectContaining({
+        uses: expect.stringContaining('actions/download-artifact@'),
+        with: expect.objectContaining({ name: 'build-ubuntu-latest', path: 'dist' }),
+      }),
+    );
+  });
+
   it('builds Dashboard once through the browser test server', async () => {
     const ci = parse(await readWorkflow('ci.yml'));
     const commands = ci.jobs['dashboard-e2e'].steps.map((step: { run?: string }) => step.run);

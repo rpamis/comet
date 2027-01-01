@@ -43,6 +43,7 @@ it.each([
     });
     await expect(checkDesktopRelease('0.6.9', request)).resolves.toMatchObject({
       version: '0.6.10',
+      portable: suffix.endsWith('.AppImage'),
       name,
       url: 'https://github.com/rpamis/comet/releases/download/0.6.10/' + name,
     });

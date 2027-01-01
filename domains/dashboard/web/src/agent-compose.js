@@ -49,11 +49,36 @@ export function useComposer(storage, project, session) {
 }
 
 // Bind each queued send to its predecessor. On navigation or reload require a deliberate resume.
-export function useMessageQueue(composer, turn, canSend, onSend) {
+export function useMessageQueue(composer, turn, canSend, onSend, scope, configValues) {
   const { queue, change, latest } = composer;
   const [after, setAfter] = useState(null);
   const [sending, setSending] = useState(false);
   const lock = useRef(false);
+  const [editing, setEditing] = useState(null);
+  const scopeChanged = Boolean(queue.length && queue[0].scope !== scope);
+  const changedOptions = (queue[0]?.configValues ?? []).filter(
+    ({ id, value }) => !configValues.some((item) => item.id === id && item.value === value),
+  );
+  const needsConfirmation = scopeChanged || changedOptions.length > 0;
+  const automatic = Boolean(
+    after &&
+    turn?.id === after &&
+    ['running', 'completed'].includes(turn.status) &&
+    !needsConfirmation,
+  );
+  function edit(item) {
+    setAfter(null);
+    setEditing(item);
+  }
+  function saveEdit() {
+    if (!editing?.text.trim()) return;
+    change({
+      queue: latest.current.queue.map((item) =>
+        item.id === editing.id ? { ...editing, id: crypto.randomUUID() } : item,
+      ),
+    });
+    setEditing(null);
+  }
   function enqueue(options) {
     if (!queue.length) setAfter(turn.id);
     change({
@@ -62,13 +87,14 @@ export function useMessageQueue(composer, turn, canSend, onSend) {
       files: [],
     });
   }
-  async function sendNext() {
-    if (lock.current || !queue.length || !canSend) return;
+  async function sendNext(confirmed = false) {
+    if (lock.current || !queue.length || !canSend || editing || (needsConfirmation && !confirmed))
+      return;
     lock.current = true;
     setSending(true);
     const item = queue[0];
     try {
-      const result = await onSend({ ...item, previousTurnId: turn.id });
+      const result = await onSend({ ...item, confirmed, previousTurnId: turn.id });
       if (result) {
         change({ queue: latest.current.queue.filter((entry) => entry.id !== item.id) });
         setAfter(result.turnId);
@@ -79,11 +105,18 @@ export function useMessageQueue(composer, turn, canSend, onSend) {
     }
   }
   useEffect(() => {
-    if (canSend && queue.length && after && turn?.id === after && turn.status === 'completed')
-      void sendNext();
-  }, [canSend, queue, turn?.id, turn?.status, after]);
+    if (canSend && queue.length && automatic && turn.status === 'completed') void sendNext();
+  }, [canSend, queue, turn?.id, turn?.status, automatic]);
   return {
     enqueue,
+    automatic,
+    scopeChanged,
+    changedOptions,
+    needsConfirmation,
+    editing,
+    edit,
+    setEditing,
+    saveEdit,
     sending,
     sendNext,
     remove: (id) => change({ queue: queue.filter((item) => item.id !== id) }),

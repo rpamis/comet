@@ -37,9 +37,14 @@ export interface LocalAgentAdapter {
   readonly protocol: string;
   readonly executionScopes: readonly AgentExecutionScope[];
   inspect(executable: AgentExecutable, cwd: string): Promise<AgentAdapterInspection>;
-  transport(executable: AgentExecutable, capabilities: AgentConnectionCapabilities): AgentTransport;
+  transport(
+    executable: AgentExecutable,
+    capabilities: AgentConnectionCapabilities,
+    interactivePermissions?: boolean,
+  ): AgentTransport;
 }
 
 export type LocalAgentTransportResolver = (
   connection: AgentConnection,
+  cwd?: string,
 ) => AgentTransport | undefined;

@@ -1,3 +1,4 @@
+import { acpTool, commandEvent, planEvent, preview, resource } from './agent-content.js';
 import { sessionConfiguration, sessionOptions } from './acp-options.js';
 import { withPromptCancellation } from './prompt-cancellation.js';
 import { runExternalCommandAsync } from '../process/external-command.js';
@@ -133,10 +134,12 @@ function acpTransport(
   executable: AgentExecutable,
   launch: AcpLaunch,
   capabilities: AgentConnectionCapabilities,
+  interactive = false,
 ): AgentTransport {
+  type Pending = Map<string, { id: string | number; choices: Set<string> }>;
   const active = new Map<
     string,
-    { rpc: AgentRpc; session: Promise<string | undefined>; stopping: boolean }
+    { rpc: AgentRpc; session: Promise<string | undefined>; stopping: boolean; pending: Pending }
   >();
   async function inspectSession(cwd: string, platformSessionId?: string) {
     const rpc = new AgentRpc(executable, await launch.args(cwd), {
@@ -166,6 +169,26 @@ function acpTransport(
     },
     supportsImages: capabilities.images === 'supported',
     supportsFollowUp: capabilities.multiTurn === 'supported',
+    reply:
+      interactive && launch.platform
+        ? async (context, requestId, answer) => {
+            const current = active.get(context.turnId);
+            const pending = current?.pending.get(requestId);
+            if (
+              !current ||
+              current.stopping ||
+              context.signal.aborted ||
+              !pending ||
+              typeof answer !== 'string' ||
+              !pending.choices.has(answer)
+            )
+              throw new Error('ACP request no longer active.');
+            current.pending.delete(requestId);
+            await current.rpc.respond(pending.id, {
+              outcome: { outcome: 'selected', optionId: answer },
+            });
+          }
+        : undefined,
     async send(context, text, emit, submit) {
       const {
         binding: { cwd, executionScope },
@@ -184,11 +207,26 @@ function acpTransport(
         standard: true,
       });
       const prompting = deferred<string | undefined>();
-      const current = { rpc, session: prompting.promise, stopping: false };
+      const current = {
+        rpc,
+        session: prompting.promise,
+        stopping: false,
+        pending: new Map() as Pending,
+      };
+      const tools = new Map<string, 'running' | 'completed' | 'failed'>();
+      const earlyCommands = new Map<string, ReturnType<typeof commandEvent>>();
       active.set(context.turnId, current);
       try {
-        rpc.onMessage = ({ id }) => {
+        rpc.onMessage = ({ id, method, params }) => {
           if (id !== undefined) void rpc.refuse(id).catch(rpc.close);
+          const sid = asString(record(params).sessionId),
+            update = record(record(params).update);
+          if (
+            sid &&
+            method === 'session/update' &&
+            update.sessionUpdate === 'available_commands_update'
+          )
+            earlyCommands.set(sid, commandEvent(update));
         };
         const supported = await initialize(rpc);
         if (context.images?.length && record(supported.promptCapabilities).image !== true)
@@ -197,28 +235,37 @@ function acpTransport(
         const selected = context.model
           ? await selectOptions(rpc, sessionId, opened, context.model, context.reasoningEffort)
           : opened;
+        const commands = earlyCommands.get(sessionId);
+        if (commands) emit(commands);
         const config = sessionConfiguration(rpc, sessionId, selected, emit);
         rpc.onMessage = ({ id, method, params }) => {
           if (id !== undefined) void rpc.refuse(id).catch(rpc.close);
-          else if (method === 'session/update') config.update(record(params));
-        };
-        if (context.configValues?.length) {
-          const confirmed = await config.apply(context.configValues);
-          const model = selection(config.session, 'model');
-          const thought = selection(config.session, 'thought_level');
-          if (
-            !confirmed ||
-            (context.model && selection(selected, 'model').id && model.current !== context.model) ||
-            (context.reasoningEffort && thought.current !== context.reasoningEffort)
-          ) {
-            emit({
-              type: 'terminal',
-              status: 'failed',
-              message:
-                'ACP did not confirm the selected session options. Check the options and retry.',
-            });
-            return;
+          else if (method === 'session/update' && record(params).sessionId === sessionId) {
+            config.update(record(params));
+            const update = record(record(params).update);
+            if (update.sessionUpdate === 'available_commands_update') emit(commandEvent(update));
           }
+        };
+        const confirmed =
+          !context.configValues?.length || (await config.apply(context.configValues));
+        // Changing effort or mode can also replace the model. Check the final
+        // options against the original model selector even if it disappeared.
+        const model = selection(config.session, 'model');
+        const thought = selection(config.session, 'thought_level');
+        if (
+          !confirmed ||
+          (context.model &&
+            (selection(opened, 'model').id || model.id) &&
+            model.current !== context.model) ||
+          (context.reasoningEffort && thought.current !== context.reasoningEffort)
+        ) {
+          emit({
+            type: 'terminal',
+            status: 'failed',
+            message:
+              'ACP did not confirm the selected session options. Check the options and retry.',
+          });
+          return;
         }
         emit({ type: 'references', platformSessionId: sessionId });
         config.publish();
@@ -228,6 +275,63 @@ function acpTransport(
           if (message.id !== undefined) {
             const permission =
               message.method === 'session/request_permission' && params.sessionId === sessionId;
+            if (
+              permission &&
+              interactive &&
+              launch.platform &&
+              !full &&
+              !current.stopping &&
+              !signal.aborted
+            ) {
+              const requestId = 'acp:' + JSON.stringify(message.id);
+              const options = fields(params.options).flatMap((choice) => {
+                const id = asString(choice.optionId),
+                  label = asString(choice.name);
+                if (
+                  !id ||
+                  !label ||
+                  !['allow_once', 'allow_always', 'reject_once', 'reject_always'].includes(
+                    String(choice.kind),
+                  )
+                )
+                  return [];
+                return [
+                  {
+                    id,
+                    label,
+                    persistent: choice.kind === 'allow_always' || choice.kind === 'reject_always',
+                  },
+                ];
+              });
+              const choices = new Set(options.map((option) => option.id));
+              const tool = record(params.toolCall);
+              if (
+                options.length &&
+                choices.size === options.length &&
+                !current.pending.has(requestId) &&
+                asString(tool.toolCallId)
+              ) {
+                const prompt = [
+                  preview(asString(tool.title) ?? asString(tool.toolCallId)),
+                  preview(tool.rawInput),
+                  preview(tool.locations),
+                ]
+                  .filter(Boolean)
+                  .join('\n');
+                current.pending.set(requestId, { id: message.id, choices });
+                emit({
+                  type: 'interaction',
+                  request: {
+                    kind: 'permission',
+                    input: 'single-select',
+                    id: requestId,
+                    options,
+                    prompt,
+                  },
+                });
+                return;
+              }
+            }
             // Only approve a single operation, never persist a platform-wide rule.
             const optionId =
               permission && full && !current.stopping && !signal.aborted
@@ -246,23 +350,47 @@ function acpTransport(
           if (message.method !== 'session/update' || params.sessionId !== sessionId) return;
           config.update(params);
           const update = record(params.update);
+          if (
+            update.sessionUpdate === 'usage_update' &&
+            typeof update.used === 'number' &&
+            Number.isSafeInteger(update.used) &&
+            update.used >= 0 &&
+            typeof update.size === 'number' &&
+            Number.isSafeInteger(update.size) &&
+            update.size >= 0
+          ) {
+            emit({ type: 'usage', contextTokens: update.used, contextWindow: update.size });
+            return;
+          }
+          if (update.sessionUpdate === 'available_commands_update') {
+            emit(commandEvent(update));
+            return;
+          }
+          if (update.sessionUpdate === 'plan' || update.sessionUpdate === 'plan_update') {
+            const plan = update.sessionUpdate === 'plan' ? update : record(update.plan);
+            if (Array.isArray(plan.entries)) emit(planEvent(plan.entries, asString(plan.planId)));
+            return;
+          }
           const toolId = asString(update.toolCallId);
           if (
             toolId &&
             (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update')
           ) {
-            const status = update.status;
-            emit({
-              type: 'tool',
-              toolId,
-              title: asString(update.title),
-              status: status === 'completed' || status === 'failed' ? status : 'running',
-            });
+            const tool = acpTool(update, toolId, tools.get(toolId));
+            tools.set(toolId, tool.status);
+            emit(tool);
+            return;
           }
           const content = record(update.content);
           const text = asString(content.text);
           if (update.sessionUpdate === 'agent_message_chunk' && content.type === 'text' && text) {
-            emit({ type: 'message', messageId: 'acp-message', text });
+            emit({ type: 'message', messageId: asString(update.messageId) ?? 'acp-message', text });
+          } else if (
+            update.sessionUpdate === 'agent_message_chunk' &&
+            ['image', 'resource', 'resource_link', 'audio'].includes(String(content.type))
+          ) {
+            const item = resource(content);
+            if (item) emit({ type: 'resource', resource: item });
           }
         };
         submit();
@@ -290,12 +418,18 @@ function acpTransport(
           emit({
             type: 'terminal',
             status: 'failed',
+            reason,
             message: `ACP ended the prompt with ${reason}.`,
           });
         }
       } catch (error) {
         if (error instanceof AgentRpcError)
-          emit({ type: 'terminal', status: 'failed', message: error.message });
+          emit({
+            type: 'terminal',
+            status: 'failed',
+            ...(error.code === -32000 && { reason: 'needs-login' }),
+            message: error.message,
+          });
         else throw error;
       } finally {
         prompting.resolve(undefined);
@@ -308,6 +442,9 @@ function acpTransport(
       if (current) current.stopping = true;
       const sessionId = await current?.session;
       if (!current || !sessionId) throw new Error('ACP no longer owns the original prompt.');
+      for (const { id } of current.pending.values())
+        await current.rpc.respond(id, { outcome: { outcome: 'cancelled' } });
+      current.pending.clear();
       await current.rpc.notify('session/cancel', { sessionId });
     },
   });
@@ -376,11 +513,12 @@ export function probeAcp(
         await rpc.dispose();
       }
     },
-    transport(executable, capabilities) {
+    transport(executable, capabilities, interactive) {
       return acpTransport(
         executable,
         { args: (cwd) => commandArgs(executable, cwd), env: process.env, platform },
         capabilities,
+        interactive,
       );
     },
   };

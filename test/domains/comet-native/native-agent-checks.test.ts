@@ -5,6 +5,8 @@ import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { parseDocument } from 'yaml';
+import { nativeSdkReportedCheckView } from '../../../domains/comet-native/native-sdk-acceptance-evidence.js';
+import { parseNativeReportedChecks } from '../../../domains/comet-native/native-portable-state.js';
 import { runNativeCli } from '../../../domains/comet-native/native-cli.js';
 import { workflowPlan } from '../../../domains/comet-entry/workflow-plan.js';
 import {
@@ -963,3 +965,70 @@ it('dispatches the Verifier directly when the user requests another review', asy
   expect(completed.exitCode, completed.stdout).toBe(0);
   expect((await f.runtime.inspect(f.name)).status).toBe('completed');
 });
+
+it('inherits explicit Builder scope when the Verifier omits it', () => {
+  const row = { name: 'staging', result: 'passed', operation: 'open staging', note: 'page loaded' };
+  const reuse = [{ ...row, usage: 'reused', buildCheckIndex: 0 }];
+  for (const scope of ['in-scope', 'out-of-scope']) {
+    const source = parseNativeReportedChecks([{ ...row, scope }]);
+    const [verified] = parseNativeReportedChecks(reuse, [], source);
+    expect(verified.scope).toBe(scope);
+    expect(nativeSdkReportedCheckView(verified)).toMatchObject({
+      scope,
+      usage: 'reused',
+      buildCheckIndex: 0,
+    });
+    if (scope === 'out-of-scope')
+      expect(() =>
+        parseNativeReportedChecks([{ ...reuse[0], scope: 'in-scope' }], [], source),
+      ).toThrow(/cannot promote/);
+  }
+  expect(
+    parseNativeReportedChecks(reuse, [], parseNativeReportedChecks([row]))[0].scope,
+  ).toBeUndefined();
+});
+
+for (const scenario of ['scope', 'truncation'])
+  it(
+    scenario === 'scope'
+      ? 'rejects out-of-scope Builder evidence reused without a scope in Verify'
+      : 'keeps truncated Builder evidence from passing Verify through the prefilled template',
+    async () => {
+      const f = await builderFixture('bundle', 'check-required', 'automatic', 'staging');
+      const check = {
+        name: 'staging',
+        acceptanceIds: ['A1'],
+        result: 'passed',
+        operation: 'Open the staging UI',
+        note: scenario === 'scope' ? 'SIMULATED confirmation' : 'X'.repeat(20000),
+        ...(scenario === 'scope' ? { scope: 'out-of-scope' } : {}),
+      };
+      const built = await f.submit(f.builder.task.actionId, {
+        summary: 'Implemented.',
+        addressedAcceptanceIds: ['A1'],
+        checks: [check],
+        knownLimits: [],
+      });
+      expect(built.exitCode, built.stdout.slice(0, 300)).toBe(0);
+      const { task, resultTemplate } = built.envelope.data;
+      expect(task.acceptanceEvidence.review.missingEvidenceIds).toEqual(['A1']);
+      const output = resultTemplate.output;
+      if (scenario === 'scope') {
+        delete output.checks[0].scope;
+        Object.assign(output.checks[0], { usage: 'reused', buildCheckIndex: 0 });
+      }
+      Object.assign(output.response.result, {
+        verdict: 'pass',
+        acceptance: [{ id: 'A1', result: 'passed', reason: 'SIMULATED.' }],
+        requestReview: { result: 'aligned', reason: 'Reviewed project guidance.' },
+        risks: [],
+        summary: 'Reported pass.',
+      });
+      const reply = await f.submit(task.actionId, output);
+      const current = await f.runtime.inspect(f.name);
+      expect(reply.exitCode).not.toBe(0);
+      expect(current.actions.at(-1)).toMatchObject({ id: task.actionId, status: 'running' });
+      expect(current.status).not.toBe('completed');
+    },
+    120000,
+  );

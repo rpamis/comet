@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -238,6 +238,7 @@ it('never launches a corrupt Desktop download or quits when the installer cannot
   openPath.mockResolvedValueOnce('No handler');
   await install(sender, '0.6.2');
   expect(openPath).toHaveBeenCalledOnce();
+  expect((await readdir(profile)).filter((name) => name.startsWith('Comet-Desktop-'))).toEqual([]);
   expect(dashboard.close).not.toHaveBeenCalled();
   expect(app.quit).not.toHaveBeenCalled();
 });
@@ -255,6 +256,7 @@ it('keeps Agent turns and the Desktop window when quitting for an update is canc
   expect(dialog.showMessageBox).toHaveBeenCalledOnce();
   expect(openPath).not.toHaveBeenCalled();
   expect(dashboard.stopActiveTurns).not.toHaveBeenCalled();
+  expect((await readdir(profile)).filter((name) => name.startsWith('Comet-Desktop-'))).toEqual([]);
   expect(dashboard.close).not.toHaveBeenCalled();
   expect(app.quit).not.toHaveBeenCalled();
 });

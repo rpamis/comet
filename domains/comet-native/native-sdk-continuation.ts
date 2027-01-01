@@ -179,7 +179,9 @@ function nativeSdkOutcomeOutput(
   if (action.stepId === 'verify.verifier')
     return {
       ...{
-        checks: (state.builder_handoff?.checks ?? []).map(nativeSdkReportedCheckView),
+        checks: (state.builder_handoff?.checks ?? [])
+          .map(nativeSdkReportedCheckView)
+          .filter((check) => !check.truncated),
       },
       candidateId: state.builder_handoff?.candidate_id ?? null,
       verifierExecutionRef: action.claim?.sessionId ?? '<actual-session-id>',

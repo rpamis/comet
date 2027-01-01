@@ -124,11 +124,16 @@ export interface LocalAgentConnectionsOptions {
   readonly allowPlatformPermissions?: boolean;
   /** Opt in to explicit full access. This does not change default execution scopes. */
   readonly allowFullAccess?: boolean;
+  /** Opt in only when the client can display and answer individual Codex approval requests. */
+  readonly allowCodexApprovals?: boolean;
+  /** Forward interactive ACP permission choices to a trusted client. */
+  readonly allowAcpApprovals?: boolean;
   /** Trusted composition code can nominate an installed executable and a fixed argument prefix. */
   readonly executables?: Readonly<Record<string, AgentExecutable>>;
 }
 
 interface ConnectionObservation {
+  capabilities: AgentConnectionCapabilities;
   readonly command: string;
   readonly version: string | undefined;
   verified: boolean;
@@ -212,6 +217,11 @@ export function createLocalAgentConnections(
     adapter.executionScopes.length > 0 &&
     (options.allowPlatformPermissions || !adapter.executionScopes.includes('platform'));
   function scopes(adapter: LocalAgentAdapter): readonly AgentExecutionScope[] {
+    if (adapter === codexAppServer && options.allowCodexApprovals) {
+      const approvals: AgentExecutionScope[] = ['on-request', 'auto-review'];
+      if (options.allowFullAccess) approvals.push('full-access');
+      return [...approvals, ...adapter.executionScopes];
+    }
     return options.allowFullAccess &&
       (adapter === codexAppServer ||
         (adapter.protocol.endsWith('-acp') && adapter.executionScopes.includes('platform')))
@@ -224,8 +234,16 @@ export function createLocalAgentConnections(
     candidate,
     adapterId: adapters.get(platformId)?.protocol,
   }));
-  const transports = new Map<string, { transport: AgentTransport; executable: AgentExecutable }>();
-  const inspected = new Map<string, AgentConnectionCapabilities>();
+  const transports = new Map<
+    string,
+    {
+      transport: AgentTransport;
+      executable: AgentExecutable;
+      capabilities?: AgentConnectionCapabilities;
+    }
+  >();
+  // Keep the one-argument resolver working for the original inspection result.
+  const inspectedDirectories = new WeakMap<AgentConnection, string>();
   const inspectedWorkspaces = new Map<string, Map<string, ConnectionObservation>>();
 
   function locate(
@@ -315,7 +333,6 @@ export function createLocalAgentConnections(
       }
       try {
         const info = await adapter.inspect(protocolExecutable(platformId, executable), cwd);
-        inspected.set(platformId, info.capabilities);
         if (info.authentication.status === 'required') {
           workspaces.delete(cwd);
           return {
@@ -339,15 +356,23 @@ export function createLocalAgentConnections(
         const observation =
           previous?.command === executable.command && previous.version === version
             ? previous
-            : { command: executable.command, version, verified: false };
+            : {
+                command: executable.command,
+                version,
+                verified: false,
+                capabilities: info.capabilities,
+              };
+        observation.capabilities = info.capabilities;
         workspaces.set(cwd, observation);
+        const connection = localReference(platformId, adapter);
+        inspectedDirectories.set(connection, cwd);
         return {
           ...installation,
           ...info,
           version,
           executionScopes: scopes(adapter),
           status: observation.verified ? 'verified' : 'protocol-ready',
-          connection: localReference(platformId, adapter),
+          connection,
         };
       } catch (error) {
         workspaces.delete(cwd);
@@ -366,7 +391,7 @@ export function createLocalAgentConnections(
         };
       }
     },
-    resolveTransport(connection) {
+    resolveTransport(connection, directory) {
       const platform = agentPlatforms.find(
         ({ platformId }) => platformId === connection.platformId,
       );
@@ -379,18 +404,30 @@ export function createLocalAgentConnections(
         localReference(connection.platformId, adapter).id !== connection.id
       )
         return undefined;
-      const executable = locate(platform, process.cwd());
+      const workspaces = inspectedWorkspaces.get(connection.platformId);
+      const cwd =
+        directory ??
+        inspectedDirectories.get(connection) ??
+        (workspaces?.size === 1 ? workspaces.keys().next().value : undefined) ??
+        process.cwd();
+      const executable = locate(platform, cwd);
       if (!executable) return undefined;
-      const current = transports.get(connection.id);
-      if (current?.executable.command === executable.command) return current.transport;
+      const key = JSON.stringify([connection.id, cwd]);
+      const observation = workspaces?.get(cwd);
+      const known =
+        observation?.command === executable.command ? observation.capabilities : undefined;
+      const current = transports.get(key);
+      if (current?.executable.command === executable.command && current.capabilities === known)
+        return current.transport;
       // OpenCode documents session/load. Each new ACP child checks the negotiated capability again.
-      const capabilities = inspected.get(connection.platformId) ?? {
+      const capabilities = known ?? {
         ...unknownCapabilities,
         multiTurn: 'supported',
       };
       const transport = adapter.transport(
         protocolExecutable(connection.platformId, executable),
         capabilities,
+        options.allowAcpApprovals,
       );
       const wrapped: AgentTransport = {
         ...transport,
@@ -413,7 +450,7 @@ export function createLocalAgentConnections(
           });
         },
       };
-      transports.set(connection.id, { transport: wrapped, executable });
+      transports.set(key, { transport: wrapped, executable, capabilities: known });
       return wrapped;
     },
   };

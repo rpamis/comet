@@ -288,7 +288,11 @@ async function childArchiveBinding(
   const scopedAcceptance = supervisorAcceptanceScope(plan.contract, input.child, state.acceptance);
   const reportedChecks = legacyVerifier
     ? undefined
-    : parseNativeReportedChecks(verifierEvidence.checks ?? []);
+    : parseNativeReportedChecks(
+        verifierEvidence.checks ?? [],
+        scopedAcceptance,
+        parseNativeReportedChecks(builder?.output.checks ?? []),
+      );
   assertNativeRequiredChecks(scopedAcceptance, reportedChecks ?? []);
   for (const { id } of scopedAcceptance) {
     if (!verifierAcceptance.has(id)) {

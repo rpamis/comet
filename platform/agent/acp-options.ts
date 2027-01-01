@@ -92,9 +92,21 @@ export function sessionConfiguration(
     if (change.sessionUpdate === 'config_option_update' && Array.isArray(change.configOptions)) {
       session = { ...session, configOptions: change.configOptions };
     } else if (change.sessionUpdate === 'current_mode_update' && asString(change.currentModeId)) {
+      const currentModeId = asString(change.currentModeId)!;
+      const mode = sessionOptions(session).find(
+        (option) =>
+          !option.legacy &&
+          (option.category === 'mode' || option.id === 'mode') &&
+          accepts(option, currentModeId),
+      );
       session = {
         ...session,
-        modes: { ...record(session.modes), currentModeId: change.currentModeId },
+        modes: { ...record(session.modes), currentModeId },
+        ...(mode && {
+          configOptions: fields(session.configOptions).map((row) =>
+            row.id === mode.id ? { ...row, currentValue: currentModeId } : row,
+          ),
+        }),
       };
     } else return;
     if (live) publish();

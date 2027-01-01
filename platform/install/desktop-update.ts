@@ -30,6 +30,7 @@ async function linuxFormat() {
 }
 
 export interface DesktopInstaller {
+  portable: boolean;
   version: string;
   name: string;
   url: string;
@@ -81,6 +82,7 @@ export async function checkDesktopRelease(
   }
   return {
     version,
+    portable: ext === 'AppImage',
     name,
     url: downloads + tag + '/' + name,
     size: asset.size,
@@ -124,8 +126,8 @@ export async function downloadDesktopInstaller(
     const verified = await hashFileRaceSafe(file);
     if (verified.stat.size !== installer.size || 'sha256:' + verified.digest !== installer.digest)
       throw new Error('Installer does not match the GitHub release.');
-    if (file.endsWith('.AppImage')) await chmod(file, 0o700);
-    return file;
+    if (installer.portable) await chmod(file, 0o700);
+    return { file, discard: () => rm(folder, { recursive: true, force: true }) };
   } catch (error) {
     await rm(folder, { recursive: true, force: true });
     throw error;

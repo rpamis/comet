@@ -508,6 +508,16 @@ it('rechecks the approved candidate and its reused report before Native Archive 
   await expect(
     nativeSdkArchivePreflightExecutor.execute(stale.actions.at(-1)!, context, stale),
   ).rejects.toThrow(/verification candidate must match the builder handoff/u);
+  const changed = structuredClone(confirmed);
+  (changed.state as NativePortableState).builder_handoff!.checks[0].note!.text = 'different result';
+  await expect(
+    nativeSdkArchivePreflightExecutor.execute(changed.actions.at(-1)!, context, changed),
+  ).rejects.toThrow(/A1.*Read actual/u);
+  const outside = structuredClone(confirmed);
+  (outside.state as NativePortableState).builder_handoff!.checks[0].scope = 'out-of-scope';
+  await expect(
+    nativeSdkArchivePreflightExecutor.execute(outside.actions.at(-1)!, context, outside),
+  ).rejects.toThrow(/A1.*Read actual/u);
   const unlinked = structuredClone(confirmed);
   (unlinked.state as NativePortableState).verification!.reported_checks![0].acceptance_ids = [];
   await expect(

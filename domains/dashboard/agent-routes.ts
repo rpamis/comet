@@ -17,6 +17,8 @@ import {
   createDashboardAgentConnections,
   type DashboardAgentConnectionSource,
 } from './agent-connections.js';
+import { readCometCommand } from '../../platform/process/comet-command.js';
+import { agentQueries } from './agent-queries.js';
 import { listAgentChanges } from './agent-workflow.js';
 import { collectDashboardWorkspaceSources, sameDashboardPath } from './workspace.js';
 
@@ -125,7 +127,7 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
     canReply,
     platformSessionId,
   }: AgentSessionSnapshot) {
-    const transport = connectionSource.resolveTransport(binding.connection);
+    const transport = connectionSource.resolveTransport(binding.connection, binding.cwd);
     const supportsScope = Boolean(transport?.executionScopes.includes(binding.executionScope));
     return {
       id,
@@ -145,7 +147,12 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
         canStop: supportsScope && Boolean(transport?.stop),
         canReconcile:
           supportsScope &&
-          Boolean(transport?.reconcile && (platformSessionId || turn.platformTurnId)),
+          Boolean(
+            transport?.reconcile &&
+            (binding.connection.platformId === 'codex'
+              ? platformSessionId && turn.platformTurnId
+              : platformSessionId || turn.platformTurnId),
+          ),
         canFollowUp: supportsScope && Boolean(transport?.supportsFollowUp && platformSessionId),
       },
       turn: {
@@ -180,7 +187,7 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
   }
 
   function canStop({ binding }: AgentSessionSnapshot) {
-    return Boolean(connectionSource.resolveTransport(binding.connection)?.stop);
+    return Boolean(connectionSource.resolveTransport(binding.connection, binding.cwd)?.stop);
   }
 
   async function getSettings(includeActive: boolean) {
@@ -236,6 +243,11 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
     const project = canonicalProject(projectRoot);
     const workspaces = collectDashboardWorkspaceSources(projectRoot);
     return {
+      connections: settings().enabled
+        ? connectionSource.workspaceConnections(
+            workspaces.find((item) => item.current)?.projectRoot ?? project,
+          )
+        : undefined,
       workspaces: workspaces.map(({ id, label, projectRoot: cwd, current, branch }) => ({
         id,
         label,
@@ -337,7 +349,7 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
       binding?.connection ?? (await connections()).find(({ id }) => id === body.connectionId);
     if (!connection) throw new DashboardAgentRequestError(409, 'Agent connection is unavailable.');
     const cwd = binding?.cwd ?? workspaceFor(projectRoot, body.workspaceId).projectRoot;
-    const transport = connectionSource.resolveTransport(connection);
+    const transport = connectionSource.resolveTransport(connection, cwd);
     if (!transport) throw new DashboardAgentRequestError(409, 'Agent connection is unavailable.');
     if (kind === 'config-options') {
       if (!transport.listConfigOptions) return { options: [] };
@@ -370,6 +382,8 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
       executionScope !== undefined &&
       executionScope !== 'read-only' &&
       executionScope !== 'workspace-write' &&
+      executionScope !== 'on-request' &&
+      executionScope !== 'auto-review' &&
       executionScope !== 'full-access' &&
       executionScope !== 'platform'
     )
@@ -377,6 +391,12 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
     if (body.sessionId !== undefined) {
       const id = requiredString(body, 'sessionId');
       const session = projectSession(projectRoot, id);
+      if (
+        executionScope === 'auto-review' &&
+        session.binding.executionScope !== 'auto-review' &&
+        body.confirmAutoReview !== true
+      )
+        throw new DashboardAgentRequestError(400, 'Confirm Codex auto review for this session.');
       if (
         executionScope === 'full-access' &&
         session.binding.executionScope !== 'full-access' &&
@@ -403,6 +423,8 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
     }
     if (!settings().enabled)
       throw new AgentSessionError('disabled', 'Enable Agent to start or continue a turn.');
+    if (executionScope === 'auto-review' && body.confirmAutoReview !== true)
+      throw new DashboardAgentRequestError(400, 'Confirm Codex auto review for this session.');
     if (executionScope === 'full-access' && body.confirmFullAccess !== true)
       throw new DashboardAgentRequestError(400, 'Confirm full access for this session.');
     if (executionScope === 'platform' && body.confirmPlatformPermissions !== true)
@@ -432,10 +454,16 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
     });
   }
 
-  function subscribe(projectRoot: string, id: string, req: IncomingMessage, res: ServerResponse) {
+  function subscribe(
+    projectRoot: string,
+    id: string,
+    req: IncomingMessage,
+    res: ServerResponse,
+    recent = false,
+  ) {
     const session = projectSession(projectRoot, id);
     // Native EventSource sends Last-Event-ID on a transient reconnect.
-    const after = Number(req.headers['last-event-id'] ?? 0);
+    let after = Number(req.headers['last-event-id'] ?? 0);
     if (!Number.isSafeInteger(after) || after < 0)
       throw new DashboardAgentRequestError(400, 'Invalid Agent event cursor');
     streams.set(res, id);
@@ -444,11 +472,18 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
       'Cache-Control': 'no-store',
     });
     res.write(`event: snapshot\ndata: ${JSON.stringify(publicSession(session))}\n\n`);
+    if (recent && !after) {
+      const page = service().readHistory(id);
+      after = page.events.at(-1)?.cursor ?? 0;
+      res.write(`id: ${after}\nevent: history\ndata: ${JSON.stringify(page)}\n\n`);
+    }
     const unsubscribe = service().subscribe(id, after, (event) => {
       res.write(`id: ${event.cursor}\ndata: ${JSON.stringify(event)}\n\n`);
       if (
         event.cursor > session.cursor &&
         event.data.type !== 'message' &&
+        event.data.type !== 'usage' &&
+        event.data.type !== 'turn-diff' &&
         event.data.type !== 'tool'
       ) {
         res.write(
@@ -506,6 +541,86 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
 
   return {
     getSettings,
+    history(projectRoot: string, id: string, before?: number) {
+      projectSession(projectRoot, id);
+      return service().readHistory(id, before);
+    },
+    storage(projectRoot: string, id: string) {
+      projectSession(projectRoot, id);
+      return service().sessionStorage(id);
+    },
+    transcript(projectRoot: string, id: string) {
+      projectSession(projectRoot, id);
+      return service().readTranscript(id);
+    },
+    async query(projectRoot: string, body: Record<string, unknown>) {
+      if (!settings().enabled)
+        throw new AgentSessionError('disabled', 'Enable Agent to query Comet.');
+      const query = agentQueries.find(({ id }) => id === body.query);
+      if (
+        !query ||
+        Object.keys(body).some((key) => !['query', 'sessionId', 'workspaceId'].includes(key)) ||
+        (body.sessionId !== undefined) === (body.workspaceId !== undefined)
+      )
+        throw new DashboardAgentRequestError(400, 'Invalid Comet query.');
+      const cwd =
+        body.sessionId !== undefined
+          ? projectSession(projectRoot, requiredString(body, 'sessionId')).binding.worktreeRoot
+          : workspaceFor(projectRoot, body.workspaceId).projectRoot;
+      try {
+        return await readCometCommand(query.args, cwd);
+      } catch {
+        throw new DashboardAgentRequestError(502, 'Could not read Comet command output.');
+      }
+    },
+    async paths(projectRoot: string, body: Record<string, unknown>) {
+      if (!settings().enabled)
+        throw new AgentSessionError('disabled', 'Enable Agent to list workspace paths.');
+      const cwd =
+        body.sessionId !== undefined
+          ? projectSession(projectRoot, requiredString(body, 'sessionId')).binding.worktreeRoot
+          : workspaceFor(projectRoot, body.workspaceId).projectRoot;
+      try {
+        const tracked = await runGitCommandAsync(cwd, ['ls-files', '-z', '--cached', '--', '.']);
+        return { paths: tracked.split('\0').filter((file) => file && !/[\p{Cc}]/u.test(file)) };
+      } catch {
+        throw new DashboardAgentRequestError(409, 'Cannot read tracked files in this workspace.');
+      }
+    },
+    search(projectRoot: string, body: Record<string, unknown>) {
+      if (!settings().enabled)
+        throw new AgentSessionError('disabled', 'Enable Agent to search conversations.');
+      const term = requiredString(body, 'query').trim().toLowerCase();
+      const project = canonicalProject(projectRoot);
+      const before = body.before ?? Number.MAX_SAFE_INTEGER;
+      if (typeof before !== 'number' || !Number.isSafeInteger(before) || before <= 0)
+        throw new DashboardAgentRequestError(400, 'Invalid search cursor.');
+      const matches = [];
+      for (const session of service().listSessions()) {
+        if (!sameDashboardPath(session.binding.projectRoot, project)) continue;
+        for (const { cursor, text } of service().readTranscript(session.id, {
+          query: term,
+          before,
+          limit: 51,
+        })) {
+          const at = text.toLowerCase().indexOf(term);
+          if (at < 0) continue;
+          matches.push({
+            sessionId: session.id,
+            title: session.title,
+            cursor,
+            excerpt: text.slice(Math.max(0, at - 36), at + Math.min(term.length, 120) + 60),
+          });
+          if (matches.length > 50) {
+            matches.sort((a, b) => b.cursor - a.cursor);
+            matches.length = 51;
+            if (cursor <= matches[50].cursor) break;
+          }
+        }
+      }
+      matches.sort((a, b) => b.cursor - a.cursor);
+      return { matches: matches.slice(0, 50), truncated: matches.length > 50 };
+    },
     changes(projectRoot: string, id: string) {
       return listAgentChanges(projectSession(projectRoot, id).binding.worktreeRoot);
     },
@@ -517,7 +632,34 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
       if (!connectionSource.catalog().some((entry) => entry.platformId === platformId))
         throw new DashboardAgentRequestError(404, 'Unknown Comet installation platform.');
       const workspace = workspaceFor(projectRoot, input.workspaceId);
-      return connectionSource.inspect(platformId, workspace.projectRoot);
+      const cwd = realpathSync(workspace.projectRoot);
+      const details = await connectionSource.inspect(platformId, cwd);
+      if (details.connection) {
+        for (const [stream, id] of streams) {
+          const session = service().getSession(id);
+          if (
+            session.binding.connection.id === details.connection.id &&
+            sameDashboardPath(session.binding.cwd, cwd)
+          )
+            stream.write(`event: snapshot\ndata: ${JSON.stringify(publicSession(session))}\n\n`);
+        }
+      }
+      const transport =
+        details.connection && connectionSource.resolveTransport(details.connection, cwd);
+      if (!transport) return details;
+      return {
+        ...details,
+        capabilities: {
+          ...details.capabilities,
+          modelList: transport.listModels ? 'supported' : 'unsupported',
+          sessionOptions: transport.listConfigOptions ? 'supported' : 'unsupported',
+          approvals:
+            transport.reply &&
+            details.executionScopes.some((scope) => scope === 'platform' || scope === 'on-request')
+              ? 'supported'
+              : 'unsupported',
+        },
+      };
     },
     updateSettings,
     selections,

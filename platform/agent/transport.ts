@@ -5,7 +5,8 @@ export interface AgentConnection {
   readonly adapterId: string;
 }
 
-export type AgentExecutionScope = 'read-only' | 'workspace-write' | 'platform' | 'full-access';
+export type AgentExecutionScope =
+  'read-only' | 'workspace-write' | 'on-request' | 'auto-review' | 'platform' | 'full-access';
 
 export interface AgentSessionBinding {
   readonly projectRoot: string;
@@ -18,6 +19,8 @@ export interface AgentSessionBinding {
 export type AgentAnswer = string | readonly string[];
 
 export interface AgentOption {
+  /** Native approval that applies beyond the current operation. */
+  readonly persistent?: boolean;
   readonly id: string;
   readonly label: string;
 }
@@ -61,7 +64,48 @@ export type AgentInteraction = {
 
 export type AgentTerminalStatus = 'completed' | 'failed' | 'stopped';
 
+export interface AgentResource {
+  readonly name: string;
+  readonly uri?: string;
+  readonly text?: string;
+  readonly image?: string;
+  readonly mimeType?: string;
+  readonly truncated?: boolean;
+}
+export interface AgentFileChange {
+  readonly path: string;
+  readonly oldText?: string;
+  readonly newText?: string;
+  readonly diff?: string;
+  readonly truncated?: boolean;
+}
 export type AgentPublicEvent =
+  | {
+      readonly type: 'plan';
+      readonly planId?: string;
+      readonly entries: readonly {
+        readonly content: string;
+        readonly status: 'pending' | 'in_progress' | 'completed';
+        readonly priority?: string;
+      }[];
+    }
+  | {
+      readonly type: 'commands';
+      readonly commands: readonly {
+        readonly name: string;
+        readonly description?: string;
+        readonly hint?: string;
+      }[];
+    }
+  | { readonly type: 'resource'; readonly resource: AgentResource }
+  | {
+      readonly type: 'usage';
+      readonly contextTokens: number;
+      readonly contextWindow?: number;
+      readonly totalTokens?: number;
+    }
+  | { readonly type: 'context-compacted' }
+  | { readonly type: 'turn-diff'; readonly diff: string; readonly truncated: boolean }
   | {
       readonly type: 'session-config';
       readonly values: readonly (AgentConfigValue & { readonly label: string })[];
@@ -71,13 +115,27 @@ export type AgentPublicEvent =
       readonly type: 'tool';
       readonly toolId: string;
       readonly command?: string;
+      readonly kind?: string;
+      readonly cwd?: string;
+      readonly input?: string;
+      readonly output?: string;
+      readonly locations?: readonly { readonly path: string; readonly line?: number }[];
+      readonly changes?: readonly AgentFileChange[];
+      readonly resources?: readonly AgentResource[];
+      readonly pending?: boolean;
+      readonly truncated?: boolean;
       readonly exitCode?: number;
       readonly status: 'running' | 'completed' | 'failed';
       readonly title?: string;
       readonly detail?: string;
     }
   | { readonly type: 'interaction'; readonly request: AgentInteraction }
-  | { readonly type: 'terminal'; readonly status: AgentTerminalStatus; readonly message?: string };
+  | {
+      readonly type: 'terminal';
+      readonly status: AgentTerminalStatus;
+      readonly reason?: string;
+      readonly message?: string;
+    };
 
 export type AgentTransportEvent =
   | AgentPublicEvent
