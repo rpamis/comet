@@ -63,6 +63,30 @@ async function peer(
   };
 }
 
+it('accepts a confirmed ACP model after an earlier mode notification', async () => {
+  const { context, transport, cwd } = await peer(
+    'gemini',
+    `
+ const options=currentValue=>[
+ {id:'model',category:'model',type:'select',currentValue,options:[{value:'x'},{value:'y'}]},
+ {id:'access',category:'mode',type:'select',currentValue:'plan',options:[{value:'plan'},{value:'edit'}]}];
+ if(method==='initialize')send({id,result:{protocolVersion:1,agentCapabilities:{}}});
+ if(method==='session/new')send({id,result:{sessionId:'S',configOptions:options('x')}});
+ if(method==='session/set_config_option')console.log([
+ {method:'session/update',params:{sessionId:'S',update:{sessionUpdate:'current_mode_update',currentModeId:'plan'}}},
+ {id,result:{configOptions:options('y')}}].map(x=>JSON.stringify(x)).join('\\n'));
+ if(method==='session/prompt'){require('node:fs').appendFileSync('submitted','yes');send({id,result:{stopReason:'end_turn'}})}`,
+  );
+  const events: AgentTransportEvent[] = [];
+  await transport!.send(
+    { ...context, model: 'y', configValues: [{ id: 'access', value: 'plan' }] },
+    'hello',
+    (e) => events.push(e),
+  );
+  expect(await readdir(cwd)).toContain('submitted');
+  expect(events.at(-1)).toMatchObject({ type: 'terminal', status: 'completed' });
+});
+
 it('rejects an ACP setting overridden immediately after the setter response', async () => {
   const { context, transport, cwd } = await peer(
     'gemini',

@@ -112,20 +112,24 @@ export function sessionConfiguration(
     if (live) publish();
   }
   async function setOption(configId: string, value: AgentConfigValue['value']) {
-    const before = session.configOptions;
-    const reply = record(
-      await rpc.request('session/set_config_option', {
+    let confirmed = false;
+    await rpc.request(
+      'session/set_config_option',
+      {
         sessionId,
         configId,
         value,
         ...(typeof value === 'boolean' ? { type: 'boolean' } : {}),
-      }),
+      },
+      undefined,
+      (result) => {
+        const { configOptions } = record(result);
+        if (!Array.isArray(configOptions)) return;
+        session = { ...session, configOptions };
+        confirmed = true;
+      },
     );
-    // Notifications can arrive in the same read as the reply, before the await resumes.
-    if (session.configOptions !== before) return true;
-    if (!Array.isArray(reply.configOptions)) return false;
-    session = { ...session, configOptions: reply.configOptions };
-    return true;
+    return confirmed;
   }
   async function apply(values: readonly AgentConfigValue[]) {
     const offered = sessionOptions(session);
@@ -141,13 +145,15 @@ export function sessionConfiguration(
       if (option.currentValue === value) continue;
       if (option.legacy) {
         const before = session.modes;
-        const reply = record(await rpc.request('session/set_mode', { sessionId, modeId: value }));
-        // Legacy ACP acknowledges with an empty result. An explicit update takes precedence.
-        if (session.modes === before)
-          session = {
-            ...session,
-            modes: { ...record(before), currentModeId: reply.currentModeId ?? value },
-          };
+        await rpc.request('session/set_mode', { sessionId, modeId: value }, undefined, (result) => {
+          const modeId = asString(record(result).currentModeId);
+          // A legacy empty acknowledgement cannot invalidate an explicit mode update.
+          if (modeId || session.modes === before)
+            session = {
+              ...session,
+              modes: { ...record(session.modes), currentModeId: modeId ?? value },
+            };
+        });
       } else if (!(await setOption(id, value))) return false;
       if (!sessionOptions(session).some((row) => row.id === id && row.currentValue === value))
         return false;
