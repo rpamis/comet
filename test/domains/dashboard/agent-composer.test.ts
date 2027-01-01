@@ -74,11 +74,23 @@ it('reconciles accepted queue entries without overwriting a reopened draft', asy
     await open('b');
     await open('a');
     await act(async () => composer.setDraft('new draft'));
+    await act(async () => messages.edit(composer.queue[0]));
+    await act(async () => messages.setEditing({ ...composer.queue[0], text: 'updated follow-up' }));
     await act(async () => {
       ack.resolve({ turnId: 'child' });
       await pending;
     });
     expect(composer.queue).toEqual([{ id: 'keep', scope: 'read-only' }]);
+    await act(async () => messages.saveEdit());
+    expect(composer.queue).toEqual([
+      expect.objectContaining({
+        text: 'updated follow-up',
+        id: expect.not.stringMatching(/^sent$/),
+      }),
+      { id: 'keep', scope: 'read-only' },
+    ]);
+    expect(messages.automatic).toBe(false);
+    await act(async () => messages.remove(composer.queue[0].id));
     await open('b');
     await open('a');
     expect(composer.text).toBe('new draft');

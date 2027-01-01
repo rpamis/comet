@@ -3,6 +3,7 @@ import { readNativeTextFilePrefix } from './native-bounded-file.js';
 import { NATIVE_MANAGED_RUN_MARKER } from './native-state-document.js';
 import { runWithHookReadCache } from '../../platform/process/hook-read-cache.js';
 import { isNativeSdkChangeCancellationComplete } from './native-sdk-cancellation.js';
+import { NativeUsageError } from './native-cli-shared.js';
 import { mapWithConcurrency } from './native-concurrency.js';
 import path from 'node:path';
 import { realpathSync } from 'node:fs';
@@ -824,7 +825,7 @@ export async function inspectDiscoveredNativeStatus(options: {
       throw new Error(`Native change ${options.name} has conflicting SDK and legacy Runtime state`);
     }
     if (options.detailsCursor) {
-      throw new Error('SDK Native status details do not use --cursor');
+      throw new NativeUsageError('SDK Native status details do not use --cursor');
     }
     return inspectNativeSdkStatus({
       projectRoot: sdkSources[0].projectRoot,
@@ -844,7 +845,8 @@ export async function inspectDiscoveredNativeStatus(options: {
       !candidate.inspectionError &&
       !candidate.finishJournal
     ) {
-      if (options.detailsCursor) throw new Error('SDK Native status details do not use --cursor');
+      if (options.detailsCursor)
+        throw new NativeUsageError('SDK Native status details do not use --cursor');
       return projectNativeSdkStatus(
         { ...options, projectRoot: source.projectRoot, portableArchiveRef: archive.archiveRef },
         archive,
@@ -864,7 +866,9 @@ export async function inspectDiscoveredNativeStatus(options: {
         (checkpoint.foreignRoot || source.gitContext.isSecondaryWorktree) &&
         checkpoint.cancelled &&
         checkpoint.run
-      )
+      ) {
+        if (options.detailsCursor)
+          throw new NativeUsageError('SDK Native status details do not use --cursor');
         return projectNativeSdkStatus(
           { ...options, projectRoot: source.projectRoot },
           {
@@ -874,6 +878,7 @@ export async function inspectDiscoveredNativeStatus(options: {
             application: null,
           },
         );
+      }
       if (checkpoint.foreignRoot) throw new Error(checkpoint.reason);
       if (checkpoint.run) {
         await (

@@ -196,6 +196,20 @@ it('reads a named cancelled built-in checkpoint in a linked worktree without res
     run: { status: 'cancelled' },
   });
   expect((await native(other, 'status')).total).toBe(0);
+  const invalid = await runNativeCli([
+    'status',
+    'cancelled-copy',
+    '--details',
+    '--cursor',
+    'invalid',
+    '--project-root',
+    other,
+    '--json',
+  ]);
+  expect(invalid.exitCode).toBe(64);
+  expect(invalid.stdout || invalid.stderr).toContain(
+    'SDK Native status details do not use --cursor',
+  );
   expect(
     await readSdkChangeOwner(other, 'native', 'cancelled-copy', { readOnly: true }),
   ).toBeNull();

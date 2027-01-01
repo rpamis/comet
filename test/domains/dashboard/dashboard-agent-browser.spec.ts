@@ -1095,8 +1095,13 @@ test('Agent confirms access, steers and queues, renders code, and keeps attachme
     await button('检查文件').click();
     await expect(button('移除 跟进二')).toBeVisible();
     await input.fill('保留新草稿');
+    await button('编辑消息 跟进二').click();
+    await dialog.getByRole('textbox').fill('修订跟进二');
     showReceipt.resolve();
+    await expect(page.locator('.agent-queue [aria-label="移除 跟进二"]')).toHaveCount(0);
+    await dialog.getByRole('button', { name: /保\s*存/ }).click();
     await expect(button('移除 跟进二')).toHaveCount(0);
+    await button('移除 修订跟进二').click();
     await expect(input).toHaveValue('保留新草稿');
     await input.fill('');
     await page.setViewportSize({ width: 390, height: 844 });

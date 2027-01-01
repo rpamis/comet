@@ -2,6 +2,53 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "native-cancelled-status-details-cursor",
+      "behavior": "关联工作树中已取消的 SDK 变更拒绝分页游标",
+      "sources": ["https://github.com/rpamis/comet/pull/677#discussion_r5117662996"],
+      "coverageLevel": "public-cli",
+      "reproduction": "按名称查看关联工作树的已取消检查点，并提供 --details --cursor invalid。",
+      "expected": "与原工作树一致，报告 SDK 状态不接受游标且退出码为 64。",
+      "forbidden": "忽略游标并返回成功，或把参数错误报告成检查点损坏。",
+      "rootCause": "只读投影未执行 SDK 状态的游标校验。",
+      "tests": [
+        {
+          "file": "test/domains/comet-entry/native-child-hook.test.ts",
+          "namePattern": "^reads a named cancelled built-in checkpoint in a linked worktree without restoring it$",
+          "requiredNames": [
+            "reads a named cancelled built-in checkpoint in a linked worktree without restoring it"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-agent-edit-after-receipt",
+      "behavior": "收到队列回执后仍可保存编辑中的修订",
+      "sources": ["https://github.com/rpamis/comet/pull/677#discussion_r5117663002"],
+      "coverageLevel": "unit",
+      "reproduction": "重开会话并编辑待发送项，在保存前收到该消息的成功回执。",
+      "expected": "移除原消息，以新编号保存暂停的修订，保留其他队列和草稿。",
+      "forbidden": "丢弃修订、重发原消息或自动发送修订。",
+      "rootCause": "编辑器只更新队列中匹配原编号的项，未处理已被确认移除的情况。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/agent-composer.test.ts",
+          "namePattern": "^reconciles accepted queue entries without overwriting a reopened draft$",
+          "requiredNames": [
+            "reconciles accepted queue entries without overwriting a reopened draft"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "dashboard-agent-browser.spec.ts — Agent confirms access, steers and queues, renders code, and keeps attachments on edits"
+          ]
+        }
+      ]
+    },
+    {
       "id": "agent-acp-later-setter-conflict",
       "behavior": "ACP 设定的最终响应与早期通知冲突时阻止发送",
       "sources": ["https://github.com/rpamis/comet/pull/677#pullrequestreview-6584597006"],

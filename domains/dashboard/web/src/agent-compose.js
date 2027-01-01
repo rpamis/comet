@@ -98,11 +98,15 @@ export function useMessageQueue(composer, turn, canSend, onSend, scope, configVa
   }
   function saveEdit() {
     if (!editing?.text.trim()) return;
-    change({
-      queue: latest.current.queue.map((item) =>
-        item.id === editing.id ? { ...editing, id: crypto.randomUUID() } : item,
-      ),
-    });
+    const revision = { ...editing, id: crypto.randomUUID() };
+    const queue = [...latest.current.queue];
+    const index = queue.findIndex((item) => item.id === editing.id);
+    // A receipt may have removed the original while the editor was open.
+    // Keep the revision paused, with its own submission identity.
+    if (index < 0) queue.unshift(revision);
+    else queue[index] = revision;
+    setAfter(null);
+    change({ queue });
     setEditing(null);
   }
   function enqueue(options) {
