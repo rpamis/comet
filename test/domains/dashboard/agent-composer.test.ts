@@ -6,6 +6,7 @@ import {
   readDraft,
   readFiles,
   useComposer,
+  useMessageQueue,
 } from '../../../domains/dashboard/web/src/agent-compose.js';
 
 it('keeps the reopened draft when a previous composer finishes sending', async () => {
@@ -29,6 +30,59 @@ it('keeps the reopened draft when a previous composer finishes sending', async (
     expect(readDraft(sessionStorage, 'project', 'a').text).toBe('next');
     await act(async () => composer.clearSent());
     expect(readDraft(sessionStorage, 'project', 'a').text).toBe('');
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+    sessionStorage.clear();
+  }
+});
+
+it('reconciles accepted queue entries without overwriting a reopened draft', async () => {
+  const root = createRoot(document.createElement('div'));
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const ack = Promise.withResolvers<{ turnId: string }>();
+  let composer!: ReturnType<typeof useComposer>;
+  let messages!: ReturnType<typeof useMessageQueue>;
+  function Conversation({ session }: { session: string }) {
+    composer = useComposer(sessionStorage, 'project', session);
+    messages = useMessageQueue(
+      composer,
+      { id: 'parent', status: 'completed' },
+      true,
+      () => ack.promise,
+      'read-only',
+      [],
+    );
+    return null;
+  }
+  const open = (session: string) =>
+    act(async () => root.render(React.createElement(Conversation, { key: session, session })));
+  try {
+    await open('a');
+    await act(async () =>
+      composer.change({
+        queue: [
+          { id: 'sent', scope: 'read-only' },
+          { id: 'keep', scope: 'read-only' },
+        ],
+      }),
+    );
+    let pending!: Promise<void>;
+    await act(async () => {
+      pending = messages.sendNext();
+    });
+    await open('b');
+    await open('a');
+    await act(async () => composer.setDraft('new draft'));
+    await act(async () => {
+      ack.resolve({ turnId: 'child' });
+      await pending;
+    });
+    expect(composer.queue).toEqual([{ id: 'keep', scope: 'read-only' }]);
+    await open('b');
+    await open('a');
+    expect(composer.text).toBe('new draft');
+    expect(composer.queue).toEqual([{ id: 'keep', scope: 'read-only' }]);
   } finally {
     await act(async () => root.unmount());
     vi.unstubAllGlobals();

@@ -860,7 +860,11 @@ export async function inspectDiscoveredNativeStatus(options: {
     }
     const checkpoint = await inspectNativeManagedCheckpoint(source.paths, options.name);
     if (checkpoint) {
-      if (checkpoint.foreignRoot && checkpoint.cancelled && checkpoint.run)
+      if (
+        (checkpoint.foreignRoot || source.gitContext.isSecondaryWorktree) &&
+        checkpoint.cancelled &&
+        checkpoint.run
+      )
         return projectNativeSdkStatus(
           { ...options, projectRoot: source.projectRoot },
           {

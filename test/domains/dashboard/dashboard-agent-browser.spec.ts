@@ -1079,7 +1079,27 @@ test('Agent confirms access, steers and queues, renders code, and keeps attachme
     expect(sent.length).toBe(1);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.screenshot({ path: testInfo.outputPath('queue-mobile.png') });
+    const queuedReply = Promise.withResolvers<void>();
+    const showReceipt = Promise.withResolvers<void>();
+    await page.route('**/agent/send', async (route) => {
+      if (route.request().postDataJSON().text !== '跟进二') return route.continue();
+      const response = await route.fetch();
+      queuedReply.resolve();
+      await showReceipt.promise;
+      await route.fulfill({ response });
+    });
     finish.resolve();
+    await queuedReply.promise;
+    await page.setViewportSize({ width: 1444, height: 901 });
+    await button('新建会话').click();
+    await button('检查文件').click();
+    await expect(button('移除 跟进二')).toBeVisible();
+    await input.fill('保留新草稿');
+    showReceipt.resolve();
+    await expect(button('移除 跟进二')).toHaveCount(0);
+    await expect(input).toHaveValue('保留新草稿');
+    await input.fill('');
+    await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.locator('.dashboard-agent-status')).toHaveText('失败');
     expect(sent.slice(1)).toEqual(['跟进一', '跟进二']);
     await expect(page.locator('.agent-usage')).toContainText('50%');

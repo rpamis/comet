@@ -28,17 +28,24 @@ export function writeDraft(storage, project, session, value) {
   }
 }
 
+// A queue receipt can arrive after this conversation has been closed and reopened.
+const openDrafts = new Set();
+
 export function useComposer(storage, project, session) {
   const [state, setState] = useState(() => readDraft(storage, project, session));
   const latest = useRef(state);
   const [unsaved, setUnsaved] = useState(false);
   const mounted = useRef(false);
+  const key = keyFor(project, session);
   useLayoutEffect(() => {
     mounted.current = true;
+    const draft = { storage, key, latest, change };
+    openDrafts.add(draft);
     return () => {
       mounted.current = false;
+      openDrafts.delete(draft);
     };
-  }, []);
+  }, [storage, key]);
   function change(fields) {
     // A delayed send, queue or file read may finish after this chat was reopened.
     if (!mounted.current) return;
@@ -54,7 +61,17 @@ export function useComposer(storage, project, session) {
     if (latest.current.text === state.text && latest.current.files === state.files)
       change({ text: '', files: [] });
   }
-  return { ...state, change, setDraft, clearSent, unsaved, latest };
+  function acknowledge(id) {
+    const open = Array.from(openDrafts).find(
+      (item) => item.key === key && item.storage === storage,
+    );
+    const current = open ? open.latest.current : readDraft(storage, project, session);
+    const queue = current.queue.filter((entry) => entry.id !== id);
+    if (queue.length === current.queue.length) return;
+    if (open) open.change({ queue });
+    else writeDraft(storage, project, session, { ...current, queue });
+  }
+  return { ...state, change, setDraft, clearSent, acknowledge, unsaved, latest };
 }
 
 // Bind each queued send to its predecessor. On navigation or reload require a deliberate resume.
@@ -105,7 +122,7 @@ export function useMessageQueue(composer, turn, canSend, onSend, scope, configVa
     try {
       const result = await onSend({ ...item, confirmed, previousTurnId: turn.id });
       if (result) {
-        change({ queue: latest.current.queue.filter((entry) => entry.id !== item.id) });
+        composer.acknowledge(item.id);
         setAfter(result.turnId);
       } else setAfter(null);
     } finally {

@@ -2,6 +2,91 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "agent-acp-later-setter-conflict",
+      "behavior": "ACP 设定的最终响应与早期通知冲突时阻止发送",
+      "sources": ["https://github.com/rpamis/comet/pull/677#pullrequestreview-6584597006"],
+      "coverageLevel": "unit",
+      "reproduction": "后端先通知 plan，随后在设置响应返回 edit。",
+      "expected": "按最后收到的设置确认拒绝提交。",
+      "forbidden": "以过时的通知为准提交消息。",
+      "rootCause": "按是否收到过通知判断，忽略了后到的响应。",
+      "tests": [
+        {
+          "file": "test/platform/agent/cli-protocols.test.ts",
+          "namePattern": "^rejects a conflicting ACP setter response after an earlier matching notification$",
+          "requiredNames": [
+            "rejects a conflicting ACP setter response after an earlier matching notification"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "native-linked-cancelled-status",
+      "behavior": "在关联工作树中只读查看已取消的内置 Run",
+      "sources": ["https://github.com/rpamis/comet/pull/677#discussion_r5117598260"],
+      "coverageLevel": "public-cli",
+      "reproduction": "取消内置变更后提交，在关联工作树中按名称查看状态。",
+      "expected": "显示已取消，不创建本地 Run，不列为活跃变更。",
+      "forbidden": "把关联工作树视为缺失历史的新设备。",
+      "rootCause": "仅按固定应用的原始目录判断是否可查阅。",
+      "tests": [
+        {
+          "file": "test/domains/comet-entry/native-child-hook.test.ts",
+          "namePattern": "^reads a named cancelled built-in checkpoint in a linked worktree without restoring it$",
+          "requiredNames": [
+            "reads a named cancelled built-in checkpoint in a linked worktree without restoring it"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-agent-queue-receipt",
+      "behavior": "跨会话确认已接收的排队消息",
+      "sources": ["https://github.com/rpamis/comet/pull/677#discussion_r5117598261"],
+      "coverageLevel": "unit",
+      "reproduction": "暂缓排队消息回执，切换会话后重开并写入新草稿。",
+      "expected": "仅移除已接受的消息，保留新草稿和其余队列。",
+      "forbidden": "重开后重复显示已发送项或丢失草稿。",
+      "rootCause": "组件卸载后拦截了所有异步更新，包括按提交编号确认的队列项。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/agent-composer.test.ts",
+          "namePattern": "^reconciles accepted queue entries without overwriting a reopened draft$",
+          "requiredNames": [
+            "reconciles accepted queue entries without overwriting a reopened draft"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "dashboard-agent-browser.spec.ts — Agent confirms access, steers and queues, renders code, and keeps attachments on edits"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "agent-preview-long-separators",
+      "behavior": "长分隔线不应阻塞工具预览的脱敏",
+      "sources": ["https://github.com/rpamis/comet/pull/677#discussion_r5117598268"],
+      "coverageLevel": "unit",
+      "reproduction": "处理 65536 个连续连字符和一个带前缀的凭据参数。",
+      "expected": "保留分隔线并快速遮蔽参数。",
+      "forbidden": "在分隔线的每个位置重复扫描整段内容。",
+      "rootCause": "标志前缀没有限定起始边界。",
+      "tests": [
+        {
+          "file": "test/platform/agent/cli-protocols.test.ts",
+          "namePattern": "^scans long hyphen separators without rescanning each credential prefix$",
+          "requiredNames": [
+            "scans long hyphen separators without rescanning each credential prefix"
+          ]
+        }
+      ]
+    },
+    {
       "id": "agent-acp-ordered-model-confirmation",
       "behavior": "按接收顺序应用 ACP 设置响应和模式通知",
       "sources": ["https://github.com/rpamis/comet/pull/677#discussion_r5117550722"],

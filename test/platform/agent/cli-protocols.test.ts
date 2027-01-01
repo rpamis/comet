@@ -107,6 +107,26 @@ it('rejects an ACP setting overridden immediately after the setter response', as
   expect(events.at(-1)).toMatchObject({ type: 'terminal', status: 'failed' });
 });
 
+it('rejects a conflicting ACP setter response after an earlier matching notification', async () => {
+  const { context, transport, cwd } = await peer(
+    'gemini',
+    `
+ const options=currentValue=>[{id:'access',category:'mode',type:'select',currentValue,options:[{value:'plan'},{value:'edit'}]}];
+ if(method==='initialize')send({id,result:{protocolVersion:1,agentCapabilities:{}}});
+ if(method==='session/new')send({id,result:{sessionId:'S',configOptions:options('edit')}});
+ if(method==='session/set_config_option')console.log([ {method:'session/update',params:{sessionId:'S',update:{sessionUpdate:'config_option_update',configOptions:options('plan')}}},{id,result:{configOptions:options('edit')}} ].map(x=>JSON.stringify(x)).join('\\n'));
+ if(method==='session/prompt'){require('node:fs').writeFileSync('submitted','yes');send({id,result:{stopReason:'end_turn'}})}`,
+  );
+  const events: AgentTransportEvent[] = [];
+  await transport!.send(
+    { ...context, configValues: [{ id: 'access', value: 'plan' }] },
+    'hello',
+    (e) => events.push(e),
+  );
+  expect(await readdir(cwd)).not.toContain('submitted');
+  expect(events.at(-1)).toMatchObject({ type: 'terminal', status: 'failed' });
+});
+
 it('reconfirms a legacy ACP mode changed during model selection', async () => {
   const { context, transport, cwd } = await peer(
     'gemini',
@@ -150,6 +170,15 @@ it('merges ACP content and raw images across partial updates and clears each ind
       .filter((e) => e.type === 'tool')
       .map((t) => t.resources?.map((r) => r.image?.split(',')[1])),
   ).toEqual([['AAAA'], ['AAAA', 'BBBB'], ['BBBB'], []]);
+});
+
+it('scans long hyphen separators without rescanning each credential prefix', async () => {
+  const { redactAgentText } = await import('../../../platform/agent/agent-content.js');
+  const line = '-'.repeat(65536);
+  const start = performance.now();
+  const cleaned = redactAgentText(line + ' --client-secret private');
+  expect(cleaned).toBe(line + ' --client-secret [redacted]');
+  expect(performance.now() - start).toBeLessThan(1000);
 });
 
 it('masks prefixed credential arguments in tool previews', async () => {

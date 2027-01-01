@@ -8,7 +8,7 @@ export function redactAgentText(value: string): string {
   // in a tool result string. Keep delimiters and non-sensitive fields intact.
   const clean = value
     .replace(
-      /((?:authorization|cookie|password|passwd|token|secret|api[-_]?key|private[-_]?key|credentials?|signature)(?:\\?["'])?[ \t]*[:=][ \t]*|--(?:[\w-]+[-_])?(?:token|password|passwd|secret|api[-_]?key|private[-_]?key|credentials?|signature)[ \t]+)(\\"[^\r\n]*?\\"|"(?:\\.|[^"\\\r\n])*"|'[^'\r\n]*')/giu,
+      /((?:authorization|cookie|password|passwd|token|secret|api[-_]?key|private[-_]?key|credentials?|signature)(?:\\?["'])?[ \t]*[:=][ \t]*|(?<![\w-])--(?:[\w-]+[-_])?(?:token|password|passwd|secret|api[-_]?key|private[-_]?key|credentials?|signature)[ \t]+)(\\"[^\r\n]*?\\"|"(?:\\.|[^"\\\r\n])*"|'[^'\r\n]*')/giu,
       (_, key: string, quoted: string) => {
         const quote = quoted.startsWith('\\"') ? '\\"' : quoted[0];
         return key + quote + '[redacted]' + quote;
@@ -16,7 +16,7 @@ export function redactAgentText(value: string): string {
     )
     .replace(/((?:authorization|cookie)["']?[ \t]*[:=][ \t]*)(?!["'\s])[^\r\n]+/giu, '$1[redacted]')
     .replace(
-      /((?:token|password|passwd|secret|api[-_]?key|private[-_]?key|credentials?|signature)["']?[ \t]*[=:][ \t]*|--(?:[\w-]+[-_])?(?:token|password|passwd|secret|api[-_]?key|private[-_]?key|credentials?|signature)[ \t]+)[^\s"',}]+/giu,
+      /((?:token|password|passwd|secret|api[-_]?key|private[-_]?key|credentials?|signature)["']?[ \t]*[=:][ \t]*|(?<![\w-])--(?:[\w-]+[-_])?(?:token|password|passwd|secret|api[-_]?key|private[-_]?key|credentials?|signature)[ \t]+)[^\s"',}]+/giu,
       '$1[redacted]',
     );
   return redactCommandOutput(clean);

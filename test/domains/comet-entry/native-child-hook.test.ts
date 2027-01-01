@@ -188,6 +188,20 @@ it('isolates a mismatched checkpoint from healthy Native status entries', async 
   expect(await fs.readFile(file, 'utf8')).toBe(invalid);
 }, 60000);
 
+it('reads a named cancelled built-in checkpoint in a linked worktree without restoring it', async () => {
+  const { create, copy } = await fixture();
+  await create('cancelled-copy', 'shape');
+  const other = copy('linked');
+  expect(await native(other, 'status', 'cancelled-copy')).toMatchObject({
+    run: { status: 'cancelled' },
+  });
+  expect((await native(other, 'status')).total).toBe(0);
+  expect(
+    await readSdkChangeOwner(other, 'native', 'cancelled-copy', { readOnly: true }),
+  ).toBeNull();
+  expect(git(other, 'status', '--short')).toBe('');
+}, 60000);
+
 it('excludes cancelled Shape and Build checkpoints without restoring inherited Runs', async () => {
   const { create, copy } = await fixture();
   for (const phase of ['build', 'shape'] as const) {
