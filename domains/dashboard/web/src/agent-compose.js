@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 const keyFor = (project, session) =>
   'comet-agent-draft:' + JSON.stringify([project, session ?? null]);
@@ -32,7 +32,16 @@ export function useComposer(storage, project, session) {
   const [state, setState] = useState(() => readDraft(storage, project, session));
   const latest = useRef(state);
   const [unsaved, setUnsaved] = useState(false);
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   function change(fields) {
+    // A delayed send, queue or file read may finish after this chat was reopened.
+    if (!mounted.current) return;
     const value = { ...latest.current, ...fields };
     latest.current = value;
     setState(value);
@@ -123,8 +132,8 @@ export function useMessageQueue(composer, turn, canSend, onSend, scope, configVa
   };
 }
 
-export async function readFiles(existing, files, images) {
-  const next = [...existing];
+export async function readFiles(existing, files, images, current = () => existing) {
+  const next = [];
   let size = existing.reduce(
     (n, f) =>
       n +
@@ -135,7 +144,7 @@ export async function readFiles(existing, files, images) {
   );
   for (const file of files) {
     size += file.size;
-    if (size > 4 * 1024 * 1024 || next.length >= 8) throw new Error('limit');
+    if (size > 4 * 1024 * 1024 || existing.length + next.length >= 8) throw new Error('limit');
     if (/^image\/(png|jpeg|webp)$/.test(file.type)) {
       if (!images) throw new Error('images');
       const url = await new Promise((resolve, reject) => {
@@ -151,5 +160,6 @@ export async function readFiles(existing, files, images) {
       next.push({ name: file.name, text });
     }
   }
-  return next;
+  // Other reads and sends are disabled while loading, but removal is allowed.
+  return [...current(), ...next];
 }

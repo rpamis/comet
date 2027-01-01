@@ -340,6 +340,7 @@ test('shows flat settings tabs and spaces Eval cards like other settings', async
     });
   await navigation.getByRole('menuitem', { name: /个人记忆$/u }).click();
   await expect(dialog.getByRole('heading', { name: '全局能力', exact: true })).toBeVisible();
+  await expect(dialog).toHaveCSS('transform', 'none');
   const referenceGap = (await cardGaps())[0];
   expect(referenceGap).toBeGreaterThan(0);
 

@@ -222,7 +222,16 @@ export async function resolveHookWorkflowOwner(
   }
 
   if (enabled.includes('native')) {
-    const binding = await resolveNativeChildHook(projectRoot);
+    let binding;
+    try {
+      binding = await resolveNativeChildHook(projectRoot);
+    } catch (error) {
+      return {
+        status: 'stale',
+        code: 'change-state-unreadable',
+        reason: error instanceof Error ? error.message : String(error),
+      };
+    }
     if (binding) {
       if (binding.reason || current.status === 'selected')
         return {

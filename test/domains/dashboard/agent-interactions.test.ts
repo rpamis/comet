@@ -18,6 +18,8 @@ import {
 import { completeFixtureAction } from '../../helpers/dashboard-application-fixture.js';
 import type { AgentTransport } from '../../../domains/comet-agent/index.js';
 
+import * as agentDomain from '../../../domains/comet-agent/index.js';
+
 describe('Dashboard Agent interactions', () => {
   let root: string;
   let project: string;
@@ -344,6 +346,54 @@ if(method==='session/prompt')reply({stopReason:params.prompt[1]?.type==='image'?
       { sessionId, title: 'Review this file', cursor: 2, excerpt: 'Cross-chunk answer' },
     ]);
     expect((await request(agent + '/search', { query: 'file-content' })).body.matches).toEqual([]);
+  });
+
+  it('accepts escaped text attachments up to the decoded byte limit', async () => {
+    await start();
+    const { input } = await chat();
+    const limit = 4 * 1024 * 1024;
+    const send = (size: number) =>
+      request(agent + '/send', {
+        ...input,
+        attachments: [{ name: 'tabs.txt', text: '\t'.repeat(size) }],
+      });
+    expect((await send(limit)).status).toBe(202);
+    expect((await send(limit + 1)).status).toBe(400);
+    expect(sends).toHaveLength(2);
+  });
+
+  it('sends an up-to-date session snapshot when recent history consumes the terminal cursor', async () => {
+    const factory = vi.spyOn(agentDomain, 'createAgentPlugin');
+    await start();
+    const { sessionId } = await chat();
+    const service = factory.mock.results[0].value;
+    const snapshot = service.getSession(sessionId);
+    const original = service.readHistory.bind(service);
+    vi.spyOn(service, 'readHistory').mockImplementationOnce(() => {
+      const page = original(sessionId);
+      const cursor = snapshot.cursor + 1;
+      page.events.push({ sessionId, cursor, data: { type: 'terminal', status: 'completed' } });
+      vi.spyOn(service, 'getSession').mockReturnValue({
+        ...snapshot,
+        cursor,
+        turn: { ...snapshot.turn, status: 'completed' },
+      });
+      return page;
+    });
+    const controller = new AbortController();
+    try {
+      const response = await fetch(base + agent + '/sessions/' + sessionId + '/events?recent=1', {
+        signal: controller.signal,
+      });
+      const reader = response.body!.getReader();
+      let text = '';
+      while (!text.includes('event: history'))
+        text += new TextDecoder().decode((await reader.read()).value);
+      const snapshotLine = text.match(/event: snapshot\ndata: ([^\n]+)/)?.[1];
+      expect(JSON.parse(snapshotLine!).turn.status).toBe('completed');
+    } finally {
+      controller.abort();
+    }
   });
 
   it('sends validated files once and keeps session preferences after restart', async () => {

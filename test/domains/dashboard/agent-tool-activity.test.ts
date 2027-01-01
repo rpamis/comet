@@ -1,8 +1,30 @@
 import { expect, it } from 'vitest';
 import {
   createAgentTimeline,
+  activeAgentPlan,
+  prependAgentHistory,
   projectAgentEvents,
 } from '../../../domains/dashboard/web/src/dashboard-agent-data.js';
+
+it('keeps the plan in the transcript while an Agent permission is pending', () => {
+  const plan = { turnId: 't', cursor: 8 };
+  expect(activeAgentPlan(true, plan, 't', [{ id: 'p' }])).toBeUndefined();
+  expect(activeAgentPlan(true, plan, 't', [])).toBe(plan);
+  expect(activeAgentPlan(true, plan, 'other', [])).toBeUndefined();
+});
+
+it('discards a late history page after reopening the same Agent session', () => {
+  const view = { sessionId: 's', older: [], hasMore: true };
+  const reopened = { ...view, older: [] };
+  const rows = [{ cursor: 1 }];
+  expect(prependAgentHistory(reopened, view, rows, false)).toBe(reopened);
+  expect(prependAgentHistory({ ...view, cursor: 23 }, view, rows, false)).toEqual({
+    ...view,
+    older: rows,
+    cursor: 23,
+    hasMore: false,
+  });
+});
 
 it('clears stale usage after reported compaction until the next measurement', () => {
   const timeline = createAgentTimeline();

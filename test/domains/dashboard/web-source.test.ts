@@ -291,6 +291,11 @@ describe('dashboard web source contracts', () => {
     expect(surfaces.get('.dashboard-agent-thinking-bubble')).toBe(agent);
   });
 
+  it('uses the dashboard glass surface for empty workflow panels and the right sidebar', async () => {
+    const css = await fs.readFile('domains/dashboard/web/src/dashboard-glass.css', 'utf8');
+    expect(css).toMatch(/\.dashboard-workspace-right,\s*\.dashboard-workspace-empty-panel,/);
+  });
+
   it('shares user bubble dimensions with Agent replies on desktop and mobile', async () => {
     const sheet = postcss.parse(
       await fs.readFile('domains/dashboard/web/src/dashboard-agent.css', 'utf8'),

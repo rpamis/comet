@@ -661,8 +661,7 @@ for (const width of [1600, 1280, 390]) {
     const settings = page.locator('.dashboard-eval-settings');
     await expect(settings.locator('.ant-card')).toHaveCount(0);
     const fields = settings.locator('.dashboard-eval-setting-row .ant-form-item-control');
-    const bounds = await fields.first().boundingBox();
-    expect(bounds!.width).toBeGreaterThan(150);
+    await expect.poll(async () => (await fields.first().boundingBox())?.width).toBeGreaterThan(150);
     expect(
       await settings.evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
     ).toBe(true);

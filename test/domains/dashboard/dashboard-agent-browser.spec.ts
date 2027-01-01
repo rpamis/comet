@@ -46,7 +46,8 @@ test('Agent settings, live chat, receipts, refresh and narrow history use the se
   page,
   request,
 }, testInfo) => {
-  test.setTimeout(60_000);
+  // This end-to-end flow includes project initialization, branch switches, reloads and a server restart.
+  test.setTimeout(120_000);
   const root = await mkdtemp(path.join(os.tmpdir(), 'comet-dashboard-chat-'));
   const home = path.join(root, 'home');
   const projectPath = path.join(root, 'Project');
@@ -351,7 +352,9 @@ test('Agent settings, live chat, receipts, refresh and narrow history use the se
     await branch.click();
     await page.getByRole('option', { name: 'feature/chat' }).click();
     expect(runGitCommand(projectPath, ['branch', '--show-current'])).toBe('main');
-    await page.getByRole('dialog').getByRole('button', { name: '切换分支' }).hover();
+    const switchButton = page.getByRole('dialog').getByRole('button', { name: '切换分支' });
+    await switchButton.hover();
+    await expect(page.getByRole('dialog').getByRole('button', { name: /取\s*消/ })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
     expect(runGitCommand(projectPath, ['branch', '--show-current'])).toBe('main');
@@ -773,6 +776,20 @@ test('Agent and user bubbles wrap identical text at the same width', async ({ pa
   await expect(page.locator('.dashboard-agent-message.assistant')).toHaveCount(2);
   await expect(user).toHaveText(text);
   await expect(agent).toHaveText(text);
+  // Stress the width cap with identical long content even on Linux without CJK fonts.
+  for (const bubble of [user, agent]) {
+    await bubble.evaluate((element, value) => {
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      let node;
+      while ((node = walker.nextNode())) {
+        if (node.textContent === value) {
+          node.textContent = value.repeat(4);
+          return;
+        }
+      }
+      throw new Error('Missing chat message text');
+    }, text);
+  }
   for (const [width, fraction] of [
     [1440, 0.68],
     [390, 0.88],
@@ -941,12 +958,33 @@ test('Agent confirms access, steers and queues, renders code, and keeps attachme
     const button = (name: string) => page.getByRole('button', { name, exact: true });
     const input = page.getByRole('textbox', { name: '给 Agent 发消息' });
     await input.fill('检查文件');
-    await page.locator('.agent-input-line input[type=file]').setInputFiles({
+    const picker = page.locator('.agent-input-line input[type=file]');
+    await picker.setInputFiles({
+      name: 'private.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('never-send'),
+    });
+    const remove = button('移除 private.txt');
+    await expect(remove).toBeVisible();
+    await page.evaluate(() => {
+      const read = File.prototype.arrayBuffer;
+      File.prototype.arrayBuffer = async function () {
+        File.prototype.arrayBuffer = read;
+        await new Promise<void>((resolve) =>
+          document.addEventListener('finish-read', () => resolve(), { once: true }),
+        );
+        return read.call(this);
+      };
+    });
+    await picker.setInputFiles({
       name: 'test.txt',
       mimeType: 'text/plain',
       buffer: Buffer.from('sample-data'),
     });
+    await remove.click();
+    await page.evaluate(() => document.dispatchEvent(new Event('finish-read')));
     await expect(page.getByText('test.txt', { exact: true })).toBeVisible();
+    await expect(remove).toHaveCount(0);
     await input.evaluate(async (el) => {
       const dt = new DataTransfer();
       const canvas = document.createElement('canvas');
@@ -1006,8 +1044,31 @@ test('Agent confirms access, steers and queues, renders code, and keeps attachme
     await button('确认发送').click();
     await expect(page.locator('.dashboard-agent-message.user img')).toHaveCount(1);
     expect(sent[0]).toContain('sample-data');
+    expect(sent[0]).not.toContain('never-send');
     await input.fill('当前补充');
+    const steered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    await page.route(
+      '**/steer',
+      async (route) => {
+        const response = await route.fetch();
+        steered.resolve();
+        await release.promise;
+        await route.fulfill({ response });
+      },
+      { times: 1 },
+    );
     await button('追加到当前轮次').click();
+    await steered.promise;
+    await button('新建会话').click();
+    await button('检查文件').click();
+    await expect(input).toHaveValue('当前补充');
+    await input.fill('后续草稿');
+    release.resolve();
+    await expect(button('追加到当前轮次')).toBeEnabled();
+    await page.reload();
+    await expect(input).toHaveValue('后续草稿');
+    await input.fill('');
     await expect(input).toHaveValue('');
     expect(instructions).toEqual(['当前补充']);
     for (const text of ['跟进一', '跟进二', '暂停项', '去掉']) {
@@ -1253,6 +1314,7 @@ test('Agent timeline keeps native plans, permissions, files and commands across 
     );
     await input.fill('把主题里的按钮颜色改成橙色');
     await input.press('Enter');
+    await expect(page.locator('.agent-task-plan')).toContainText('1/2');
     await button('一直允许').click();
     await expect(page.getByRole('dialog')).toContainText('一直允许');
     await page.keyboard.press('Escape');
@@ -1356,6 +1418,29 @@ test('Agent timeline keeps native plans, permissions, files and commands across 
     await page.reload();
     await expect(page.locator('.dashboard-agent-message.user')).toHaveCount(20);
     await expect(page.locator('.agent-history-more')).toHaveCount(1);
+    await page.setViewportSize({ width: 1444, height: 901 });
+    const earlier = Promise.withResolvers<void>();
+    const complete = Promise.withResolvers<void>();
+    await page.route(
+      '**/history?before=*',
+      async (route) => {
+        const response = await route.fetch();
+        earlier.resolve();
+        await complete.promise;
+        await route.fulfill({ response });
+      },
+      { times: 1 },
+    );
+    await page.locator('.agent-history-more').click();
+    await earlier.promise;
+    await button('新建会话').click();
+    await button('把主题里的按钮颜色改成橙色').click();
+    await expect(page.locator('.dashboard-agent-message.user')).toHaveCount(20);
+    complete.resolve();
+    await expect(page.locator('.agent-history-more')).not.toHaveClass(/ant-btn-loading/);
+    await expect(page.locator('.agent-history-more')).toHaveCount(1);
+    await expect(page.locator('.dashboard-agent-message.user')).toHaveCount(20);
+    await page.setViewportSize({ width: 390, height: 844 });
     await input.fill('/rev');
     await expect(page.getByRole('button', { name: /review.*检查本次变更/ })).toBeVisible();
     await input.fill('');

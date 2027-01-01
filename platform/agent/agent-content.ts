@@ -8,7 +8,7 @@ export function redactAgentText(value: string): string {
   // in a tool result string. Keep delimiters and non-sensitive fields intact.
   const clean = value
     .replace(
-      /((?:authorization|cookie|password|passwd|token|secret|api[-_]?key|private[-_]?key|credentials?|signature)(?:\\?["'])?[ \t]*[:=][ \t]*|--(?:token|password|passwd|secret|api[-_]?key)[ \t]+)(\\"[^\r\n]*?\\"|"(?:\\.|[^"\\\r\n])*"|'[^'\r\n]*')/giu,
+      /((?:authorization|cookie|password|passwd|token|secret|api[-_]?key|private[-_]?key|credentials?|signature)(?:\\?["'])?[ \t]*[:=][ \t]*|--(?:[\w-]+[-_])?(?:token|password|passwd|secret|api[-_]?key|private[-_]?key|credentials?|signature)[ \t]+)(\\"[^\r\n]*?\\"|"(?:\\.|[^"\\\r\n])*"|'[^'\r\n]*')/giu,
       (_, key: string, quoted: string) => {
         const quote = quoted.startsWith('\\"') ? '\\"' : quoted[0];
         return key + quote + '[redacted]' + quote;
@@ -16,7 +16,7 @@ export function redactAgentText(value: string): string {
     )
     .replace(/((?:authorization|cookie)["']?[ \t]*[:=][ \t]*)(?!["'\s])[^\r\n]+/giu, '$1[redacted]')
     .replace(
-      /((?:token|password|passwd|secret|api[-_]?key|private[-_]?key|credentials?|signature)["']?[ \t]*[=:][ \t]*|--(?:token|password|passwd|secret|api[-_]?key)[ \t]+)[^\s"',}]+/giu,
+      /((?:token|password|passwd|secret|api[-_]?key|private[-_]?key|credentials?|signature)["']?[ \t]*[=:][ \t]*|--(?:[\w-]+[-_])?(?:token|password|passwd|secret|api[-_]?key|private[-_]?key|credentials?|signature)[ \t]+)[^\s"',}]+/giu,
       '$1[redacted]',
     );
   return redactCommandOutput(clean);
@@ -169,17 +169,24 @@ export function toolFields(input: unknown, output?: unknown): Partial<Tool> {
   };
 }
 
+export interface AcpToolState {
+  status?: Tool['status'];
+  content?: AgentResource[];
+  raw?: readonly AgentResource[];
+}
+
 export function acpTool(
   update: Record<string, unknown>,
   toolId: string,
-  previous?: Tool['status'],
+  state: AcpToolState,
 ): Tool {
   const status =
     update.status === 'completed' || update.status === 'failed'
       ? update.status
       : update.status === 'pending' || update.status === 'in_progress'
         ? 'running'
-        : (previous ?? 'running');
+        : (state.status ?? 'running');
+  state.status = status;
   const title = preview(asString(update.title), 1024);
   const kind = asString(update.kind);
   const locations = fields(update.locations).flatMap((loc) => {
@@ -187,7 +194,7 @@ export function acpTool(
     return path ? [{ path, line: typeof loc.line === 'number' ? loc.line : undefined }] : [];
   });
   const changes: AgentFileChange[] = [];
-  const resources: AgentResource[] = [];
+  const contentResources: AgentResource[] = [];
   const details: string[] = [];
   for (const part of fields(update.content)) {
     if (part.type === 'diff' && typeof part.path === 'string') {
@@ -204,14 +211,17 @@ export function acpTool(
       if (content.type === 'text' && typeof content.text === 'string') details.push(content.text);
       else {
         const item = resource(content);
-        if (item) resources.push(item);
+        if (item) contentResources.push(item);
       }
     } else if (part.type === 'terminal' && typeof part.terminalId === 'string')
       details.push(part.terminalId);
   }
   const raw = toolFields(update.rawInput, update.rawOutput);
+  if (Array.isArray(update.content)) state.content = contentResources;
+  if ('rawOutput' in update) state.raw = raw.resources ?? [];
+  const resources = [...(state.content ?? [])];
   // A tool can return the same image in both its UI content and raw MCP result.
-  for (const item of raw.resources ?? []) {
+  for (const item of state.raw ?? []) {
     if (
       !resources.some((other) =>
         item.image
@@ -233,10 +243,10 @@ export function acpTool(
     ...(title && { title }),
     ...(kind && { kind }),
     ...raw,
+    ...((Array.isArray(update.content) || 'rawOutput' in update) && { resources }),
     ...(Array.isArray(update.locations) && { locations }),
     ...(Array.isArray(update.content) && {
       changes,
-      resources,
       detail: preview(details.join('\n')),
     }),
   };

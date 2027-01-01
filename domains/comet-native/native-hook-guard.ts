@@ -37,7 +37,7 @@ import {
 } from './native-portable-runtime.js';
 import { NAME_PATTERN } from './native-portable-storage.js';
 import type { NativePortableState } from './native-portable-types.js';
-import { inspectNativeSdkRun } from './native-runtime-ownership.js';
+import { inspectNativeSdkRun, inspectPristineNativeSdkChange } from './native-runtime-ownership.js';
 import { resolveSelectedNativeChange } from './native-selection.js';
 import type { NativeChangeState, NativeProjectPaths } from './native-types.js';
 
@@ -550,10 +550,17 @@ async function portableHookChange(
   name: string,
 ): Promise<ActiveNativeContext['changes'][number] | null> {
   const checkpoint = await inspectNativeManagedCheckpoint(paths, name);
-  if (checkpoint)
-    return checkpoint.cancelled
-      ? null
-      : { kind: 'portable', state: checkpoint.state, recovery: checkpoint.reason };
+  if (checkpoint) {
+    if (checkpoint.cancelled) return null;
+    // An untouched local Shape can still edit requirements without granting Build authority.
+    if (
+      !checkpoint.foreignRoot &&
+      checkpoint.state.phase === 'shape' &&
+      (await inspectPristineNativeSdkChange(paths, name))
+    )
+      return { kind: 'portable', state: checkpoint.state };
+    return { kind: 'portable', state: checkpoint.state, recovery: checkpoint.reason };
+  }
   const state = await readNativePortableChange(paths, name);
   return state.archived ? null : { kind: 'portable', state };
 }

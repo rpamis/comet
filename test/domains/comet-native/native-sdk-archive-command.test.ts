@@ -71,6 +71,7 @@ function inspection() {
     workflow: { id: 'comet-native', version: '1', hash: 'fixture' },
     input: { name: options.name, artifactRootRef: 'docs' },
     state,
+    outputs: {},
     actions: [archiveAction()],
     waits: [],
     evidenceWaits: [],

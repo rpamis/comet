@@ -2,6 +2,330 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "dashboard-agent-stale-draft",
+      "behavior": "旧发送回执不能清空重开的会话草稿",
+      "sources": ["https://github.com/rpamis/comet/pull/677#discussion_r5117370863"],
+      "coverageLevel": "unit",
+      "reproduction": "发送中离开并重开会话，输入新草稿再收到旧回执。",
+      "expected": "刷新后恢复新草稿。",
+      "forbidden": "已卸载的编辑器覆盖会话存储。",
+      "rootCause": "旧组件仅比较自己的引用。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/agent-composer.test.ts",
+          "namePattern": "^keeps the reopened draft when a previous composer finishes sending$",
+          "requiredNames": ["keeps the reopened draft when a previous composer finishes sending"]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "dashboard-agent-browser.spec.ts — Agent confirms access, steers and queues, renders code, and keeps attachments on edits"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-agent-attachment-removal",
+      "behavior": "读取新附件时保留用户的移除操作",
+      "sources": [
+        "https://github.com/rpamis/comet/pull/677#discussion_r5117370867",
+        "https://github.com/rpamis/comet/pull/677#discussion_r5117379829"
+      ],
+      "coverageLevel": "unit",
+      "reproduction": "延迟读取新文件，期间移除旧附件。",
+      "expected": "只提交保留的附件。",
+      "forbidden": "将已移除的文件发给 Agent。",
+      "rootCause": "异步读取复制了旧附件列表。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/agent-composer.test.ts",
+          "namePattern": "^keeps attachment removals while another file is being read$",
+          "requiredNames": ["keeps attachment removals while another file is being read"]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "dashboard-agent-browser.spec.ts — Agent confirms access, steers and queues, renders code, and keeps attachments on edits"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "agent-acp-config-notification",
+      "behavior": "保留设置响应之后收到的 ACP 选项通知",
+      "sources": ["https://github.com/rpamis/comet/pull/677#discussion_r5117379843"],
+      "coverageLevel": "unit",
+      "reproduction": "在同一批输出中先返回 plan 再通知 edit。",
+      "expected": "按更新后的设置阻止发送。",
+      "forbidden": "用旧回包覆盖较新的选项。",
+      "rootCause": "异步设置恢复执行后覆盖了已处理的通知。",
+      "tests": [
+        {
+          "file": "test/platform/agent/cli-protocols.test.ts",
+          "namePattern": "^rejects an ACP setting overridden immediately after the setter response$",
+          "requiredNames": [
+            "rejects an ACP setting overridden immediately after the setter response"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "agent-acp-mode-during-model",
+      "behavior": "切换模型时追踪原生模式变化",
+      "sources": ["https://github.com/rpamis/comet/pull/677#discussion_r5117379848"],
+      "coverageLevel": "unit",
+      "reproduction": "选择模型时后端切换到 edit，用户指定 plan。",
+      "expected": "重新确认模式或拒绝发送。",
+      "forbidden": "按过时的 plan 状态继续。",
+      "rootCause": "模型选择完成前仅监听命令通知。",
+      "tests": [
+        {
+          "file": "test/platform/agent/cli-protocols.test.ts",
+          "namePattern": "^reconfirms a legacy ACP mode changed during model selection$",
+          "requiredNames": ["reconfirms a legacy ACP mode changed during model selection"]
+        }
+      ]
+    },
+    {
+      "id": "agent-acp-partial-resources",
+      "behavior": "分别保留 ACP 两种工具资源来源",
+      "sources": ["https://github.com/rpamis/comet/pull/677#discussion_r5117379858"],
+      "coverageLevel": "unit",
+      "reproduction": "工具先发内容图再单独更新原始结果图。",
+      "expected": "两图共存，分别清空各自来源。",
+      "forbidden": "单侧更新误删另一侧图片。",
+      "rootCause": "只保存工具状态，未保存两组资源。",
+      "tests": [
+        {
+          "file": "test/platform/agent/cli-protocols.test.ts",
+          "namePattern": "^merges ACP content and raw images across partial updates and clears each independently$",
+          "requiredNames": [
+            "merges ACP content and raw images across partial updates and clears each independently"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "agent-preview-prefixed-secrets",
+      "behavior": "过滤带前缀的凭据参数",
+      "sources": ["https://github.com/rpamis/comet/pull/677#discussion_r5117379854"],
+      "coverageLevel": "unit",
+      "reproduction": "工具命令包含带前缀的 token 和带引号的 secret。",
+      "expected": "保留普通参数，遮蔽两类凭据。",
+      "forbidden": "凭据值出现在工具预览。",
+      "rootCause": "命令行过滤只匹配无前缀的参数名。",
+      "tests": [
+        {
+          "file": "test/platform/agent/cli-protocols.test.ts",
+          "namePattern": "^masks prefixed credential arguments in tool previews$",
+          "requiredNames": ["masks prefixed credential arguments in tool previews"]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-agent-escaped-attachment",
+      "behavior": "按解码后的字节数限制文本附件",
+      "sources": ["https://github.com/rpamis/comet/pull/677#discussion_r5117379825"],
+      "coverageLevel": "unit",
+      "reproduction": "提交含 4 MiB 制表符的文本附件及超限对照。",
+      "expected": "接受合法文本，拒绝多一个字节的文件。",
+      "forbidden": "JSON 转义使合法文件被拒绝。",
+      "rootCause": "请求体上限未覆盖 JSON 转义。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/agent-interactions.test.ts",
+          "namePattern": "^Dashboard Agent interactions accepts escaped text attachments up to the decoded byte limit$",
+          "requiredNames": [
+            "Dashboard Agent interactions accepts escaped text attachments up to the decoded byte limit"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-agent-recent-snapshot",
+      "behavior": "初次加载历史须包含一致的轮次快照",
+      "sources": ["https://github.com/rpamis/comet/pull/677#discussion_r5117379819"],
+      "coverageLevel": "unit",
+      "reproduction": "首次检查会话后，读取历史前，另一个服务结束轮次。",
+      "expected": "返回完成状态及历史。",
+      "forbidden": "跳过终态却保持运行中快照。",
+      "rootCause": "历史游标比首次读取的快照更新。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/agent-interactions.test.ts",
+          "namePattern": "^Dashboard Agent interactions sends an up-to-date session snapshot when recent history consumes the terminal cursor$",
+          "requiredNames": [
+            "Dashboard Agent interactions sends an up-to-date session snapshot when recent history consumes the terminal cursor"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "native-supervisor-unreadable-owner",
+      "behavior": "父 Run 无法读取时返回失效的归属",
+      "sources": ["https://github.com/rpamis/comet/pull/677#discussion_r5117379804"],
+      "coverageLevel": "unit",
+      "reproduction": "检查 Child 所属父 Run 时读取失败。",
+      "expected": "返回 change-state-unreadable。",
+      "forbidden": "未处理的读取异常中止诊断。",
+      "rootCause": "Child 查找位于异常处理范围外。",
+      "tests": [
+        {
+          "file": "test/domains/comet-entry/native-child-hook.test.ts",
+          "namePattern": "^reports an unreadable Supervisor parent as a stale Hook owner$",
+          "requiredNames": ["reports an unreadable Supervisor parent as a stale Hook owner"]
+        }
+      ]
+    },
+    {
+      "id": "native-status-isolated-checkpoint",
+      "behavior": "隔离单个损坏的检查点",
+      "sources": ["https://github.com/rpamis/comet/pull/677#discussion_r5117379810"],
+      "coverageLevel": "public-cli",
+      "reproduction": "复制两个变更，单独修改一个外层状态版本。",
+      "expected": "状态列表同时展示异常和健康项。",
+      "forbidden": "整个列表因一条坏记录失败。",
+      "rootCause": "并行检查未逐项捕获错误。",
+      "tests": [
+        {
+          "file": "test/domains/comet-entry/native-child-hook.test.ts",
+          "namePattern": "^isolates a mismatched checkpoint from healthy Native status entries$",
+          "requiredNames": ["isolates a mismatched checkpoint from healthy Native status entries"]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-agent-pending-plan",
+      "behavior": "待审批时保留可查阅的计划",
+      "sources": ["https://github.com/rpamis/comet/pull/677#discussion_r5117379837"],
+      "coverageLevel": "unit",
+      "reproduction": "运行中的计划请求权限。",
+      "expected": "在原消息位置展示计划，答复后恢复实时计划。",
+      "forbidden": "两处计划同时隐藏。",
+      "rootCause": "正文隐藏条件未与实时计划同步。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/agent-tool-activity.test.ts",
+          "namePattern": "^keeps the plan in the transcript while an Agent permission is pending$",
+          "requiredNames": ["keeps the plan in the transcript while an Agent permission is pending"]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "dashboard-agent-browser.spec.ts — Agent timeline keeps native plans, permissions, files and commands across reloads"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-agent-stale-history",
+      "behavior": "丢弃重新打开会话之前的历史页",
+      "sources": ["https://github.com/rpamis/comet/pull/677#discussion_r5117379839"],
+      "coverageLevel": "unit",
+      "reproduction": "加载旧页后离开并重新进入相同会话。",
+      "expected": "仅合并当前历史窗口的分页。",
+      "forbidden": "过期结果覆盖新窗口或隐藏更多历史。",
+      "rootCause": "分页只比较会话 ID。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/agent-tool-activity.test.ts",
+          "namePattern": "^discards a late history page after reopening the same Agent session$",
+          "requiredNames": ["discards a late history page after reopening the same Agent session"]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "dashboard-agent-browser.spec.ts — Agent timeline keeps native plans, permissions, files and commands across reloads"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dashboard-glass-empty-frame",
+      "behavior": "空列表和右侧栏共用玻璃面板样式",
+      "sources": ["report:comet-pr-677-ci"],
+      "coverageLevel": "unit",
+      "reproduction": "启用玻璃效果后筛选至无匹配。",
+      "expected": "Classic 和 Native 的空面板与侧栏一致。",
+      "forbidden": "空面板使用不透明背景和不同边框。",
+      "rootCause": "面板选择器遗漏空状态。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/web-source.test.ts",
+          "namePattern": "^dashboard web source contracts uses the dashboard glass surface for empty workflow panels and the right sidebar$",
+          "requiredNames": [
+            "dashboard web source contracts uses the dashboard glass surface for empty workflow panels and the right sidebar"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "dashboard-browser.spec.ts — Classic and Native keep the center frame when a summary filter has no matches"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "native-pristine-shape-edit",
+      "behavior": "保留初始 Shape 的草稿编辑能力",
+      "sources": ["report:comet-pr-677-ci"],
+      "coverageLevel": "runtime",
+      "reproduction": "初始 Shape 的所有权记录丢失，依次写需求与实现。",
+      "expected": "允许编辑草稿，拒绝实现，不写回状态。",
+      "forbidden": "恢复前授权实现或拒绝所有草稿。",
+      "rootCause": "统一的恢复拦截未区分原始 Shape。",
+      "tests": [
+        {
+          "file": "test/domains/comet-entry/application-hook-readonly.test.ts",
+          "namePattern": "^native domain Hook protects unapproved implementation with a missing owner without repairing or writing$",
+          "requiredNames": [
+            "native domain Hook protects unapproved implementation with a missing owner without repairing or writing"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "platform-hook",
+          "status": "pending",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "native-cancelled-history-restore",
+      "behavior": "跨设备的已取消 Run 仍需显式恢复",
+      "sources": ["report:comet-pr-677-ci"],
+      "coverageLevel": "public-cli",
+      "reproduction": "在新设备仅复制已取消的检查点并按名称查状态。",
+      "expected": "先提示恢复，确认修复后读取原始历史。",
+      "forbidden": "当成其他工作树的固定应用直接返回成功。",
+      "rootCause": "取消状态的快速路径未限定固定应用归属。",
+      "tests": [
+        {
+          "file": "test/domains/comet-native/native-sdk-history.test.ts",
+          "namePattern": "^Native terminal history lifecycle restores a portable cancelled Run on another device without the original runtime or history partition$",
+          "requiredNames": [
+            "Native terminal history lifecycle restores a portable cancelled Run on another device without the original runtime or history partition"
+          ]
+        }
+      ]
+    },
+    {
       "id": "agent-acp-model-after-effort",
       "behavior": "提交前核对 ACP 最终模型与推理强度。",
       "sources": ["report:comet-062-rc-review"],
@@ -369,6 +693,15 @@
             "preserves message boundaries around tools and updates the original activity in place"
           ]
         }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "dashboard-agent-browser.spec.ts — Agent timeline keeps native plans, permissions, files and commands across reloads."
+          ]
+        }
       ]
     },
     {
@@ -549,6 +882,13 @@
             "Comet Native Skills keeps bilingual Supervisor dispatch aligned with Runtime capacity"
           ]
         }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "model-eval",
+          "status": "pending",
+          "evidence": []
+        }
       ]
     },
     {
@@ -706,6 +1046,13 @@
             "excludes cancelled Shape and Build checkpoints without restoring inherited Runs"
           ]
         }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "platform-hook",
+          "status": "pending",
+          "evidence": []
+        }
       ]
     },
     {
@@ -730,6 +1077,13 @@
           "namePattern": "finds a linked planning Run instead of inferring an inherited Build",
           "requiredNames": ["finds a linked planning Run instead of inferring an inherited Build"]
         }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "platform-hook",
+          "status": "pending",
+          "evidence": []
+        }
       ]
     },
     {
@@ -749,6 +1103,13 @@
             "requires a live Builder on an empty baseline and rejects a moved branch"
           ]
         }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "platform-hook",
+          "status": "pending",
+          "evidence": []
+        }
       ]
     },
     {
@@ -765,6 +1126,13 @@
           "file": "test/domains/comet-entry/native-child-hook.test.ts",
           "namePattern": "keeps live copied Runs visible without granting a foreign Build write",
           "requiredNames": ["keeps live copied Runs visible without granting a foreign Build write"]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "platform-hook",
+          "status": "pending",
+          "evidence": []
         }
       ]
     },
@@ -801,6 +1169,15 @@
           "file": "test/domains/dashboard/agent-model-preference.test.ts",
           "namePattern": "restores unsent chat drafts independently by project and session",
           "requiredNames": ["restores unsent chat drafts independently by project and session"]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "dashboard-agent-browser.spec.ts — Agent settings, live chat, receipts, refresh and narrow history use the session service. Drafts survive reload and switching between an existing session and a new draft."
+          ]
         }
       ]
     },

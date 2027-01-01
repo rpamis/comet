@@ -860,7 +860,7 @@ export async function inspectDiscoveredNativeStatus(options: {
     }
     const checkpoint = await inspectNativeManagedCheckpoint(source.paths, options.name);
     if (checkpoint) {
-      if (checkpoint.cancelled && checkpoint.run)
+      if (checkpoint.foreignRoot && checkpoint.cancelled && checkpoint.run)
         return projectNativeSdkStatus(
           { ...options, projectRoot: source.projectRoot },
           {
@@ -993,29 +993,36 @@ async function listDiscoveredNativeStatusPageWithinScope(options: {
       .filter((candidate) => !sdkNames.has(candidate.name))
       .map(async (candidate) => {
         if (candidate.kind !== 'portable') return candidate;
-        const checkpoint = await inspectNativeManagedCheckpoint(
-          candidate.source.paths,
-          candidate.name,
-        );
-        if (!checkpoint) return candidate;
-        if (checkpoint.cancelled) return null;
-        if (checkpoint.foreignRoot)
+        try {
+          const checkpoint = await inspectNativeManagedCheckpoint(
+            candidate.source.paths,
+            candidate.name,
+          );
+          if (!checkpoint) return candidate;
+          if (checkpoint.cancelled) return null;
+          if (checkpoint.foreignRoot)
+            return {
+              ...candidate,
+              foreignRoot: checkpoint.foreignRoot,
+              inspectionError: checkpoint.reason,
+            };
+          const recoverable =
+            Boolean(checkpoint.run) ||
+            (await inspectPristineNativeSdkChange(candidate.source.paths, candidate.name)) !== null;
           return {
             ...candidate,
-            foreignRoot: checkpoint.foreignRoot,
-            inspectionError: checkpoint.reason,
+            missingRunHistory: true,
+            recoverableRun: recoverable,
+            inspectionError: recoverable
+              ? `Native change ${candidate.name} can continue from its saved state with comet native next ${candidate.name}`
+              : `Native change ${candidate.name} has a portable state file but lost its local Run history`,
           };
-        const recoverable =
-          Boolean(checkpoint.run) ||
-          (await inspectPristineNativeSdkChange(candidate.source.paths, candidate.name)) !== null;
-        return {
-          ...candidate,
-          missingRunHistory: true,
-          recoverableRun: recoverable,
-          inspectionError: recoverable
-            ? `Native change ${candidate.name} can continue from its saved state with comet native next ${candidate.name}`
-            : `Native change ${candidate.name} has a portable state file but lost its local Run history`,
-        };
+        } catch (error) {
+          return {
+            ...candidate,
+            inspectionError: error instanceof Error ? error.message : String(error),
+          };
+        }
       }),
   );
   const candidates = [

@@ -466,21 +466,23 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
     let after = Number(req.headers['last-event-id'] ?? 0);
     if (!Number.isSafeInteger(after) || after < 0)
       throw new DashboardAgentRequestError(400, 'Invalid Agent event cursor');
+    // History may already include a terminal event written after the initial ownership check.
+    const page = recent && !after ? service().readHistory(id) : undefined;
+    const current = page ? projectSession(projectRoot, id) : session;
     streams.set(res, id);
     res.writeHead(200, {
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-store',
     });
-    res.write(`event: snapshot\ndata: ${JSON.stringify(publicSession(session))}\n\n`);
-    if (recent && !after) {
-      const page = service().readHistory(id);
+    res.write(`event: snapshot\ndata: ${JSON.stringify(publicSession(current))}\n\n`);
+    if (page) {
       after = page.events.at(-1)?.cursor ?? 0;
       res.write(`id: ${after}\nevent: history\ndata: ${JSON.stringify(page)}\n\n`);
     }
     const unsubscribe = service().subscribe(id, after, (event) => {
       res.write(`id: ${event.cursor}\ndata: ${JSON.stringify(event)}\n\n`);
       if (
-        event.cursor > session.cursor &&
+        event.cursor > current.cursor &&
         event.data.type !== 'message' &&
         event.data.type !== 'usage' &&
         event.data.type !== 'turn-diff' &&

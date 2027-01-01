@@ -63,6 +63,79 @@ async function peer(
   };
 }
 
+it('rejects an ACP setting overridden immediately after the setter response', async () => {
+  const { context, transport, cwd } = await peer(
+    'gemini',
+    `
+ const options=currentValue=>[{id:'access',category:'mode',type:'select',currentValue,options:[{value:'plan'},{value:'edit'}]}];
+ if(method==='initialize')send({id,result:{protocolVersion:1,agentCapabilities:{}}});
+ if(method==='session/new')send({id,result:{sessionId:'S',configOptions:options('edit')}});
+ if(method==='session/set_config_option')console.log([ {id,result:{configOptions:options('plan')}},{method:'session/update',params:{sessionId:'S',update:{sessionUpdate:'config_option_update',configOptions:options('edit')}}} ].map(x=>JSON.stringify(x)).join('\\n'));
+ if(method==='session/prompt'){require('node:fs').writeFileSync('submitted','yes');send({id,result:{stopReason:'end_turn'}})}`,
+  );
+  const events: AgentTransportEvent[] = [];
+  await transport!.send(
+    { ...context, configValues: [{ id: 'access', value: 'plan' }] },
+    'hello',
+    (e) => events.push(e),
+  );
+  expect(await readdir(cwd)).not.toContain('submitted');
+  expect(events.at(-1)).toMatchObject({ type: 'terminal', status: 'failed' });
+});
+
+it('reconfirms a legacy ACP mode changed during model selection', async () => {
+  const { context, transport, cwd } = await peer(
+    'gemini',
+    `
+ const options=currentValue=>[{id:'model',category:'model',type:'select',currentValue,options:[{value:'x'},{value:'y'}]}];
+ if(method==='initialize')send({id,result:{protocolVersion:1,agentCapabilities:{}}});
+ if(method==='session/new')send({id,result:{sessionId:'S',configOptions:options('x'),modes:{currentModeId:'plan',availableModes:[{id:'edit'},{id:'plan'}]}}});
+ if(method==='session/set_config_option'){
+ send({method:'session/update',params:{sessionId:'S',update:{sessionUpdate:'current_mode_update',currentModeId:'edit'}}});
+ send({id,result:{configOptions:options('y')}});
+ }
+ if(method==='session/set_mode')send({id,result:{currentModeId:'edit'}});
+ if(method==='session/prompt'){require('node:fs').writeFileSync('submitted','yes');send({id,result:{stopReason:'end_turn'}})}`,
+  );
+  const events: AgentTransportEvent[] = [];
+  await transport!.send(
+    { ...context, model: 'y', configValues: [{ id: 'mode', value: 'plan' }] },
+    'hello',
+    (e) => events.push(e),
+  );
+  expect(await readdir(cwd)).not.toContain('submitted');
+  expect(events.at(-1)).toMatchObject({ type: 'terminal', status: 'failed' });
+});
+
+it('merges ACP content and raw images across partial updates and clears each independently', async () => {
+  const { context, transport } = await peer(
+    'gemini',
+    `
+ if(method==='initialize')send({id,result:{protocolVersion:1,agentCapabilities:{}}});
+ if(method==='session/new')send({id,result:{sessionId:'S'}});
+ if(method==='session/prompt'){
+ const image=data=>({type:'image',mimeType:'image/png',data});
+ for(const fields of [{content:[{type:'content',content:image('AAAA')}]},{rawOutput:{content:[image('BBBB')]}},{content:[]},{rawOutput:{content:[]}}])
+ send({method:'session/update',params:{sessionId:'S',update:{sessionUpdate:'tool_call_update',toolCallId:'T',...fields}}});
+ send({id,result:{stopReason:'end_turn'}})}`,
+  );
+  const events: AgentTransportEvent[] = [];
+  await transport!.send(context, 'hello', (e) => events.push(e));
+  expect(
+    events
+      .filter((e) => e.type === 'tool')
+      .map((t) => t.resources?.map((r) => r.image?.split(',')[1])),
+  ).toEqual([['AAAA'], ['AAAA', 'BBBB'], ['BBBB'], []]);
+});
+
+it('masks prefixed credential arguments in tool previews', async () => {
+  const { protectAgentPreview } = await import('../../../platform/agent/agent-content.js');
+  const command = 'tool --access-token private1 --client-secret "private2 value" --other keep';
+  expect(protectAgentPreview({ type: 'tool', command }).command).toBe(
+    'tool --access-token [redacted] --client-secret "[redacted]" --other keep',
+  );
+});
+
 it('blocks an ACP prompt when reasoning selection changes the requested model', async () => {
   const { context, transport, cwd } = await peer(
     'gemini',

@@ -3,7 +3,8 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
+import * as ownership from '../../../domains/comet-native/native-runtime-ownership.js';
 import {
   inspectCometHook,
   resolveHookWorkflowOwner,
@@ -152,6 +153,40 @@ async function fixture(linked = false) {
   }
   return { root, create, copy, supervisor };
 }
+
+it('reports an unreadable Supervisor parent as a stale Hook owner', async () => {
+  const { supervisor } = await fixture();
+  const { child } = await supervisor();
+  const broken = vi
+    .spyOn(ownership, 'inspectNativeSdkRun')
+    .mockRejectedValue(new Error('unreadable parent Run'));
+  try {
+    expect(await resolveHookWorkflowOwner(child)).toMatchObject({
+      status: 'stale',
+      code: 'change-state-unreadable',
+      reason: 'unreadable parent Run',
+    });
+  } finally {
+    broken.mockRestore();
+  }
+}, 60000);
+
+it('isolates a mismatched checkpoint from healthy Native status entries', async () => {
+  const { create, copy } = await fixture();
+  await create('broken-copy', 'shape', false);
+  await create('healthy-copy', 'shape', false);
+  const other = copy('copied');
+  const file = path.join(other, 'docs/comet/changes/broken-copy/comet-state.yaml');
+  const original = await fs.readFile(file, 'utf8');
+  const invalid = original.replace(/^state_version: \d+/m, 'state_version: 777');
+  expect(invalid).not.toBe(original);
+  await fs.writeFile(file, invalid);
+  const page = await native(other, 'status');
+  expect(page.items).toHaveLength(2);
+  expect(JSON.stringify(page.items)).toContain('does not match its state');
+  expect(JSON.stringify(page.items)).toContain('healthy-copy');
+  expect(await fs.readFile(file, 'utf8')).toBe(invalid);
+}, 60000);
 
 it('excludes cancelled Shape and Build checkpoints without restoring inherited Runs', async () => {
   const { create, copy } = await fixture();

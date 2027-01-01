@@ -1,4 +1,11 @@
-import { acpTool, commandEvent, planEvent, preview, resource } from './agent-content.js';
+import {
+  type AcpToolState,
+  acpTool,
+  commandEvent,
+  planEvent,
+  preview,
+  resource,
+} from './agent-content.js';
 import { sessionConfiguration, sessionOptions } from './acp-options.js';
 import { withPromptCancellation } from './prompt-cancellation.js';
 import { runExternalCommandAsync } from '../process/external-command.js';
@@ -89,45 +96,31 @@ function modelOptions(session: Record<string, unknown>) {
 async function selectOptions(
   rpc: AgentRpc,
   sessionId: string,
-  session: Record<string, unknown>,
+  config: ReturnType<typeof sessionConfiguration>,
   model: string,
   effort?: string,
 ) {
-  const choice = selection(session, 'model');
-  if (!modelOptions(session).some((option) => option.id === model))
+  const choice = selection(config.session, 'model');
+  if (!modelOptions(config.session).some((option) => option.id === model))
     throw new Error('Unavailable ACP model.');
   if (choice.id) {
-    if (choice.current !== model) {
-      session = {
-        ...session,
-        ...record(
-          await rpc.request('session/set_config_option', {
-            sessionId,
-            configId: choice.id,
-            value: model,
-          }),
-        ),
-      };
-      if (selection(session, 'model').current !== model)
-        throw new Error('ACP did not confirm the model.');
-    }
+    if (
+      choice.current !== model &&
+      (!(await config.setOption(choice.id, model)) ||
+        selection(config.session, 'model').current !== model)
+    )
+      throw new Error('ACP did not confirm the model.');
   } else await rpc.request('session/set_model', { sessionId, modelId: model });
   if (effort) {
-    const thought = selection(session, 'thought_level');
+    const thought = selection(config.session, 'thought_level');
     if (!thought.id || !thought.values.some((item) => item.value === effort))
       throw new Error('Unavailable ACP reasoning effort.');
-    const updated = record(
-      await rpc.request('session/set_config_option', {
-        sessionId,
-        configId: thought.id,
-        value: effort,
-      }),
-    );
-    if (selection(updated, 'thought_level').current !== effort)
+    if (
+      !(await config.setOption(thought.id, effort)) ||
+      selection(config.session, 'thought_level').current !== effort
+    )
       throw new Error('ACP did not confirm reasoning effort.');
-    session = { ...session, ...updated };
   }
-  return session;
 }
 
 function acpTransport(
@@ -213,7 +206,7 @@ function acpTransport(
         stopping: false,
         pending: new Map() as Pending,
       };
-      const tools = new Map<string, 'running' | 'completed' | 'failed'>();
+      const tools = new Map<string, AcpToolState>();
       const earlyCommands = new Map<string, ReturnType<typeof commandEvent>>();
       active.set(context.turnId, current);
       try {
@@ -232,12 +225,9 @@ function acpTransport(
         if (context.images?.length && record(supported.promptCapabilities).image !== true)
           throw new Error('ACP does not accept images.');
         const { sessionId, opened } = await openSession(rpc, supported, cwd, platformSessionId);
-        const selected = context.model
-          ? await selectOptions(rpc, sessionId, opened, context.model, context.reasoningEffort)
-          : opened;
         const commands = earlyCommands.get(sessionId);
         if (commands) emit(commands);
-        const config = sessionConfiguration(rpc, sessionId, selected, emit);
+        const config = sessionConfiguration(rpc, sessionId, opened, emit);
         rpc.onMessage = ({ id, method, params }) => {
           if (id !== undefined) void rpc.refuse(id).catch(rpc.close);
           else if (method === 'session/update' && record(params).sessionId === sessionId) {
@@ -246,6 +236,8 @@ function acpTransport(
             if (update.sessionUpdate === 'available_commands_update') emit(commandEvent(update));
           }
         };
+        if (context.model)
+          await selectOptions(rpc, sessionId, config, context.model, context.reasoningEffort);
         const confirmed =
           !context.configValues?.length || (await config.apply(context.configValues));
         // Changing effort or mode can also replace the model. Check the final
@@ -376,9 +368,9 @@ function acpTransport(
             toolId &&
             (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update')
           ) {
-            const tool = acpTool(update, toolId, tools.get(toolId));
-            tools.set(toolId, tool.status);
-            emit(tool);
+            const state = tools.get(toolId) ?? {};
+            tools.set(toolId, state);
+            emit(acpTool(update, toolId, state));
             return;
           }
           const content = record(update.content);

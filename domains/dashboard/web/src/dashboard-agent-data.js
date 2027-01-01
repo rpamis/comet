@@ -158,6 +158,17 @@ export function useDashboardAgent(available, chatOpen, settingsOpen) {
   };
 }
 
+export function activeAgentPlan(active, plan, turnId, pending) {
+  return active && plan?.turnId === turnId && !pending.length ? plan : undefined;
+}
+
+export function prependAgentHistory(current, requested, older, hasMore) {
+  // Live events preserve the older page array. Opening or restoring a timeline replaces it.
+  if (current?.sessionId !== requested.sessionId || current.older !== requested.older)
+    return current;
+  return { ...current, hasMore, older: [...older, ...current.older] };
+}
+
 // Stable row objects for unchanged history. A tool update patches its first call,
 // while a later block links back to the same turn's expandable details.
 export function createAgentTimeline({ chronological = true } = {}) {

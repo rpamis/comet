@@ -561,9 +561,12 @@ async function handleRequest(
           ),
         );
       } else if (subpath === '/agent/send' && req.method === 'POST') {
+        // JSON may encode a single UTF-8 control byte as six ASCII characters.
+        // readAttachments enforces the 4 MiB decoded limit independently.
+        const maxAgentRequestBytes = (4 * 6 + 1) * 1024 * 1024;
         const result = await agent.send(
           project.path,
-          asObject(await readJsonBody(req, 6 * 1024 * 1024), 'Agent message'),
+          asObject(await readJsonBody(req, maxAgentRequestBytes), 'Agent message'),
         );
         respondJson(res, req.method, 202, result);
       } else if (match && match[2] === 'events' && req.method === 'GET') {

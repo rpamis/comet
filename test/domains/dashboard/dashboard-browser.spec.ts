@@ -6038,7 +6038,8 @@ test('keeps the Classic demo next-step notice compact and readable', async ({ pa
       return { before: alert.top - phases.bottom, after: panels.top - alert.bottom };
     });
     expect(position.before).toBeGreaterThanOrEqual(12);
-    expect(position.after).toBeGreaterThanOrEqual(16);
+    // Chromium may return 15.99997 for a 16px gap at fractional coordinates.
+    expect(Number(position.after.toFixed(3))).toBeGreaterThanOrEqual(16);
   }
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.locator('.classic-change-detail').screenshot({

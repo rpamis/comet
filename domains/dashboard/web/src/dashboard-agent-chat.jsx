@@ -61,6 +61,8 @@ import {
   useAgentClient,
   projectAgentEvents,
   createAgentTimeline,
+  activeAgentPlan,
+  prependAgentHistory,
   readAgentModel,
   saveAgentModel,
 } from './dashboard-agent-data.js';
@@ -902,6 +904,7 @@ function BranchSelect({ projectUrl, branch, disabled, onSwitch, onRefresh }) {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(false);
   const [next, setNext] = useState();
+  const cancelBranch = useRef(null);
   const [failure, setFailure] = useState('');
   async function load(open) {
     if (!open || loading) return;
@@ -955,6 +958,10 @@ function BranchSelect({ projectUrl, branch, disabled, onSwitch, onRefresh }) {
         cancelText={t('取消')}
         confirmLoading={disabled}
         okButtonProps={{ disabled }}
+        cancelButtonProps={{ ref: cancelBranch }}
+        afterOpenChange={(open) => {
+          if (open) cancelBranch.current?.focus();
+        }}
         onCancel={() => setNext(undefined)}
         onOk={async () => {
           await onSwitch(branch, next);
@@ -1186,7 +1193,7 @@ function Conversation({
     setReading(true);
     setFileError('');
     try {
-      const next = await readFiles(files, list, images);
+      const next = await readFiles(files, list, images, () => composer.latest.current.files);
       change({ files: next });
     } catch (failure) {
       setFileError(
@@ -1287,6 +1294,7 @@ function Conversation({
     ? turn.interactions.filter(({ response }) => !response || response.status === 'answering')
     : [];
 
+  const livePlan = activeAgentPlan(active, plan, turn?.id, pending);
   const scrollToLatest = () => {
     const element = transcript.current;
     if (!element) return;
@@ -1616,7 +1624,7 @@ function Conversation({
             </div>
           ) : (
             rows.map((row) =>
-              row.type === 'plan' && active && row.cursor === plan?.cursor ? null : (
+              row.type === 'plan' && livePlan && row.cursor === livePlan.cursor ? null : (
                 <TranscriptRow
                   key={row.cursor}
                   source={row.steering ? null : sources.get(row.turnId)}
@@ -1676,9 +1684,7 @@ function Conversation({
         )}
       </div>
       <div className="dashboard-agent-dock">
-        {active && plan?.turnId === turn?.id && !pending.length && (
-          <Plan key={plan?.cursor} row={plan} live />
-        )}
+        {livePlan && <Plan key={livePlan.cursor} row={livePlan} live />}
         {turn?.status === 'failed' && canRepeat && !queue.length && sources.has(turn.id) && (
           <Button
             size="small"
@@ -2198,11 +2204,7 @@ function AgentChatProject({ projectId, ...props }) {
       try {
         const page = await agentRequest(sessionUrl + '/history?before=' + first);
         const older = projectAgentEvents(page.events, { chronological: true });
-        setTimeline((current) =>
-          current?.sessionId === sessionId
-            ? { ...current, hasMore: page.hasMore, older: [...older, ...current.older] }
-            : current,
-        );
+        setTimeline((current) => prependAgentHistory(current, view, older, page.hasMore));
       } catch (failure) {
         setError(failure.message);
       } finally {
@@ -2210,7 +2212,7 @@ function AgentChatProject({ projectId, ...props }) {
         setPaging(false);
       }
     },
-    [sessionId, sessionUrl, agentRequest, first, view?.hasMore],
+    [sessionId, sessionUrl, agentRequest, first, view?.hasMore, view?.older],
   );
   const target =
     located?.sessionId === sessionId ? located.cursor : positions.current.get(sessionUrl)?.cursor;

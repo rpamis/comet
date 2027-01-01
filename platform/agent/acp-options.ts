@@ -111,6 +111,22 @@ export function sessionConfiguration(
     } else return;
     if (live) publish();
   }
+  async function setOption(configId: string, value: AgentConfigValue['value']) {
+    const before = session.configOptions;
+    const reply = record(
+      await rpc.request('session/set_config_option', {
+        sessionId,
+        configId,
+        value,
+        ...(typeof value === 'boolean' ? { type: 'boolean' } : {}),
+      }),
+    );
+    // Notifications can arrive in the same read as the reply, before the await resumes.
+    if (session.configOptions !== before) return true;
+    if (!Array.isArray(reply.configOptions)) return false;
+    session = { ...session, configOptions: reply.configOptions };
+    return true;
+  }
   async function apply(values: readonly AgentConfigValue[]) {
     const offered = sessionOptions(session);
     if (
@@ -132,18 +148,7 @@ export function sessionConfiguration(
             ...session,
             modes: { ...record(before), currentModeId: reply.currentModeId ?? value },
           };
-      } else {
-        const reply = record(
-          await rpc.request('session/set_config_option', {
-            sessionId,
-            configId: id,
-            value,
-            ...(typeof value === 'boolean' ? { type: 'boolean' } : {}),
-          }),
-        );
-        if (!Array.isArray(reply.configOptions)) return false;
-        session = { ...session, configOptions: reply.configOptions };
-      }
+      } else if (!(await setOption(id, value))) return false;
       if (!sessionOptions(session).some((row) => row.id === id && row.currentValue === value))
         return false;
     }
@@ -154,6 +159,7 @@ export function sessionConfiguration(
   }
   return {
     apply,
+    setOption,
     update,
     publish,
     get session() {
