@@ -2,6 +2,86 @@
   "schema": "comet.release.bad-cases.v1",
   "cases": [
     {
+      "id": "dashboard-mobile-navigation-drawer-focus",
+      "behavior": "移动导航关闭时保留新选中运行面板的焦点，按 Esc 关闭时恢复导航按钮焦点",
+      "sources": ["report:pr677-mobile-navigation-focus"],
+      "coverageLevel": "unit",
+      "reproduction": "PR #677 的 CI 任务 164879036461 在 390px 下连续两次失败。打开自定义工作流，在导航关闭动画结束前选择 docs-publisher，等待抽屉隐藏。",
+      "expected": "选择应用后运行面板保持焦点。直接按 Esc 关闭时焦点回到导航按钮。",
+      "forbidden": "恢复导航按钮焦点时覆盖用户的新选择，或键盘关闭后丢失焦点。",
+      "rootCause": "导航抽屉在关闭动画结束时无条件恢复打开前的焦点，覆盖了运行面板的主动聚焦。",
+      "tests": [
+        {
+          "file": "test/domains/dashboard/observation-drawer-focus.test.ts",
+          "namePattern": "^Application observation drawer focus (?:restores the trigger when closing leaves focus on the (?:drawer|body)|preserves the next control focused before the closing animation ends)$",
+          "requiredNames": [
+            "Application observation drawer focus restores the trigger when closing leaves focus on the drawer",
+            "Application observation drawer focus restores the trigger when closing leaves focus on the body",
+            "Application observation drawer focus preserves the next control focused before the closing animation ends"
+          ]
+        }
+      ],
+      "additionalAcceptance": [
+        {
+          "layer": "browser",
+          "status": "verified",
+          "evidence": [
+            "dashboard-any-browser.spec.ts — mobile navigation restores focus unless the user has already selected a run 在旧实现中因运行面板失焦而失败。复用 useDrawerFocus 后该测试与 390px、1280px、1600px 的真实点击测试均连续通过两轮。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "build-minimatch-cache-and-compile-dependencies",
+      "behavior": "两份 Node 锁文件排除存在缓存和编译资源消耗问题的 glob 依赖",
+      "sources": [
+        "https://github.com/rpamis/comet/security/dependabot/269",
+        "https://github.com/rpamis/comet/security/dependabot/270",
+        "https://github.com/rpamis/comet/security/dependabot/271",
+        "https://github.com/rpamis/comet/security/dependabot/272"
+      ],
+      "coverageLevel": "unit",
+      "reproduction": "在 4c9d8e029 的锁文件上运行新版依赖检查，minimatch 11.0.11 和 @isaacs/nonrecursive-glob-match 1.1.0 均低于安全下限。",
+      "expected": "npm 和 pnpm 均解析到 minimatch 11.0.25 及以上和 @isaacs/nonrecursive-glob-match 1.1.11 及以上。",
+      "forbidden": "任一锁文件保留受影响版本。",
+      "rootCause": "两套 overrides 固定了受影响的 minimatch，锁文件同时保留了旧的匹配依赖。",
+      "tests": [
+        {
+          "file": "test/repository/dependency-boundaries.test.ts",
+          "namePattern": "^resolved dependency boundaries excludes vulnerable minimatch versions from both Node lockfiles$",
+          "requiredNames": [
+            "resolved dependency boundaries excludes vulnerable minimatch versions from both Node lockfiles"
+          ]
+        },
+        {
+          "file": "test/repository/dependency-boundaries.test.ts",
+          "namePattern": "^resolved dependency boundaries excludes vulnerable @isaacs/nonrecursive-glob-match versions from both Node lockfiles$",
+          "requiredNames": [
+            "resolved dependency boundaries excludes vulnerable @isaacs/nonrecursive-glob-match versions from both Node lockfiles"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "build-tar-windows-drive-paths",
+      "behavior": "两份 Node 锁文件排除受 Windows 盘符路径处理漏洞影响的 tar",
+      "sources": ["report:ghsa-q375-c72j-q2hj"],
+      "coverageLevel": "unit",
+      "reproduction": "在 4c9d8e029 的锁文件上运行新版依赖检查，tar 8.1.9 低于 GHSA-q375-c72j-q2hj 修复版本。",
+      "expected": "npm 和 pnpm 均解析到 tar 8.2.1 及以上。",
+      "forbidden": "任一锁文件保留受影响版本。",
+      "rootCause": "两套 overrides 将构建工具依赖的 tar 固定到了 8.1.9。",
+      "tests": [
+        {
+          "file": "test/repository/dependency-boundaries.test.ts",
+          "namePattern": "^resolved dependency boundaries excludes vulnerable tar versions from both Node lockfiles$",
+          "requiredNames": [
+            "resolved dependency boundaries excludes vulnerable tar versions from both Node lockfiles"
+          ]
+        }
+      ]
+    },
+    {
       "id": "native-cancelled-status-details-cursor",
       "behavior": "关联工作树中已取消的 SDK 变更拒绝分页游标",
       "sources": ["https://github.com/rpamis/comet/pull/677#discussion_r5117662996"],

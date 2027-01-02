@@ -1,3 +1,4 @@
+import { useDrawerFocus } from './use-drawer-focus.js';
 import { GitSidebar } from './git-review.jsx';
 import {
   useWorkflowSummary,
@@ -5091,6 +5092,7 @@ function AntSidebar({
   onClose,
 }) {
   useDashboardLanguage();
+  const drawerFocus = useDrawerFocus(open);
   const navigation = (
     <>
       {chatVisible && (
@@ -5304,7 +5306,14 @@ function AntSidebar({
           </div>
         </div>
       </Layout.Sider>
-      <Drawer title={t('Comet 工作台')} placement="left" open={open} onClose={onClose} size={280}>
+      <Drawer
+        title={t('Comet 工作台')}
+        placement="left"
+        open={open}
+        onClose={onClose}
+        size={280}
+        {...drawerFocus}
+      >
         <div className="dashboard-mobile-navigation">
           {navigation}
           <div className="dashboard-mobile-settings">

@@ -1,4 +1,5 @@
-import React, { useLayoutEffect, useRef } from 'react';
+import React from 'react';
+import { useDrawerFocus } from './use-drawer-focus.js';
 import { useDashboardMotion } from './dashboard-motion.jsx';
 import { Button, Collapse, Tag, Descriptions, Empty, Alert, Drawer, Skeleton } from 'antd';
 import {
@@ -484,19 +485,7 @@ export function ApplicationEvidenceView({ detail, onEvidence, onSource, onEval }
 }
 export function ApplicationObservationDrawer({ data, onClose }) {
   const open = Boolean(data);
-  const panel = useRef(null);
-  const trigger = useRef(null);
-  useLayoutEffect(() => {
-    if (open) trigger.current = document.activeElement;
-  }, [open]);
-  const afterOpenChange = (visible) => {
-    if (visible) return;
-    const active = document.activeElement;
-    // 关闭动画期间用户可能已经聚焦其他控件，保留这次选择。
-    if (active === document.body || panel.current?.closest('.ant-drawer')?.contains(active))
-      trigger.current?.focus({ preventScroll: true });
-    trigger.current = null;
-  };
+  const drawerFocus = useDrawerFocus(open);
   return (
     <Drawer
       title={data?.title}
@@ -504,9 +493,7 @@ export function ApplicationObservationDrawer({ data, onClose }) {
       open={open}
       onClose={onClose}
       size={530}
-      panelRef={panel}
-      focusable={{ focusTriggerAfterClose: false }}
-      afterOpenChange={afterOpenChange}
+      {...drawerFocus}
     >
       {data?.loading ? (
         <Skeleton active paragraph={{ rows: 5 }} />
