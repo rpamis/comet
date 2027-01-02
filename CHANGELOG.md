@@ -25,6 +25,7 @@ All notable changes to @rpamis/comet will be documented in this file.
 ### Security
 
 - **Agent previews**: Mask common credential fields in tool results, diagnostic text and file changes before storing or replaying them. Older records are filtered on display and remain unchanged on disk.
+- **Build tools**: Updated minimatch and its dependencies to prevent excessive CPU and memory use and incorrect cache matches. Updated tar to keep Windows drive paths out of archives when path preservation is disabled.
 
 ## What's Changed [0.6.1] - 2026-12-28
 
