@@ -2,7 +2,7 @@
 
 All notable changes to @rpamis/comet will be documented in this file.
 
-## What's Changed [0.6.2] - 2026-12-29
+## What's Changed [0.6.2] - 2027-01-02
 
 ### Added
 
