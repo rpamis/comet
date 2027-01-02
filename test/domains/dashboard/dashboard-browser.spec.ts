@@ -2,7 +2,7 @@ import { chromium, expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { selectDashboardLanguage } from '../../helpers/dashboard-browser.js';
 
 for (const width of [1444, 390]) {
@@ -6286,26 +6286,30 @@ test('stages workflow entry, keeps the menu highlight aligned and respects reduc
     items.map((item) => parseFloat(getComputedStyle(item).animationDelay)),
   );
   expect(delays.every((delay, index) => !index || delay > delays[index - 1])).toBe(true);
-  const highlightY = () =>
-    navigation.evaluate((nav) => {
-      const style = getComputedStyle(nav, '::after');
-      return parseFloat(style.top) + parseFloat(style.height) / 2;
+  const indicator = navigation.locator('.dashboard-sidebar-indicator');
+  const selected = navigation.locator('.ant-menu-item-selected');
+  const centerY = (target: Locator) =>
+    target.evaluate((element) => {
+      const bounds = element.getBoundingClientRect();
+      return bounds.top + bounds.height / 2;
     });
-  const start = await highlightY();
+  await expect(indicator).toHaveCSS('opacity', '1');
+  await expect(indicator).toHaveCSS('transition-property', /transform/);
+  const start = await centerY(indicator);
+  expect(Math.abs(start - (await centerY(selected)))).toBeLessThan(1);
   await page.getByRole('menuitem', { name: 'Native 工作流' }).click();
   await expect(page.locator('.native-change-detail')).toBeVisible();
-  const selectedY = await navigation.evaluate((nav) => {
-    const bounds = nav.querySelector('.ant-menu-item-selected')!.getBoundingClientRect();
-    return bounds.top + bounds.height / 2 - nav.getBoundingClientRect().top + nav.scrollTop;
-  });
+  const selectedY = await centerY(selected);
   expect(selectedY).toBeGreaterThan(start);
-  await expect.poll(async () => Math.abs((await highlightY()) - selectedY)).toBeLessThan(1);
+  await expect.poll(async () => Math.abs((await centerY(indicator)) - selectedY)).toBeLessThan(1);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(cards.first()).toHaveCSS('animation-name', 'none');
   await expect(page.locator('.dashboard-workspace-region')).toHaveCSS('animation-name', 'none');
-  await expect
-    .poll(() => navigation.evaluate((nav) => getComputedStyle(nav, '::after').content))
-    .toBe('none');
+  await expect(indicator).toHaveCSS('transition-property', 'none');
+  await page.getByRole('menuitem', { name: 'Classic 工作流' }).click();
+  await expect(selected).toContainText('Classic 工作流');
+  await expect(indicator).toHaveCSS('opacity', '1');
+  expect(Math.abs((await centerY(indicator)) - start)).toBeLessThan(1);
 });
 
 test('tracks latency samples across the whole plot even when the dashboard is scaled', async ({
@@ -6344,9 +6348,12 @@ test('uses the reference surface hierarchy across the workbench shell', async ({
     'border-right-color',
     'rgb(237, 240, 244)',
   );
+  const indicator = page.locator('.dashboard-sidebar .dashboard-sidebar-indicator');
+  await expect(indicator).toHaveCSS('opacity', '1');
+  await expect(indicator).toHaveCSS('background-color', 'rgb(231, 242, 255)');
   await expect(page.locator('.dashboard-sidebar .ant-menu-item-selected')).toHaveCSS(
     'background-color',
-    'rgb(231, 242, 255)',
+    'rgba(0, 0, 0, 0)',
   );
   await expect(page.locator('.ant-card').first()).toHaveCSS('box-shadow', /rgba\(31, 43, 64/);
 
@@ -7770,7 +7777,8 @@ test('fills a server-paged Native list when its footer is already visible', asyn
   ]);
   releaseFirstDetail();
   await list.locator('.native-change-row').nth(0).click();
-  await expect(page.locator('.native-change-detail h3')).toHaveText('native-1');
+  const detailTitle = page.locator('.native-change-detail h3.dashboard-panel-title');
+  await expect(detailTitle).toHaveText('native-1');
   await expect(page.getByText('已完成检查，验证结果已确认', { exact: true })).toBeVisible();
   const [loadedCenter, loadedRight] = await Promise.all([
     page.locator('.dashboard-workspace-center').boundingBox(),
@@ -7785,7 +7793,7 @@ test('fills a server-paged Native list when its footer is already visible', asyn
   expect(Math.abs(loadedRight.width - loadingRight.width)).toBeLessThanOrEqual(1);
   await list.locator('.native-change-row').nth(1).click();
   await expect.poll(() => detailRequests).toContain('native-2');
-  await expect(page.locator('.native-change-detail h3')).toHaveText('native-2');
+  await expect(detailTitle).toHaveText('native-2');
 });
 
 test('expands a Native parent and keeps child selection in the existing detail center', async ({
@@ -10268,9 +10276,22 @@ for (const width of [390, 938, 1280, 1444, 1600, 1920, 2200, 2560]) {
         .soft(Math.abs((search.left + search.right - shell.left - shell.right) / 2))
         .toBeLessThanOrEqual(1);
       if (workflowWidth < 936) continue;
-      const left = await edges('.dashboard-workspace-left');
-      const center = await edges('.dashboard-workspace-center');
-      const right = await edges('.dashboard-workspace-right');
+      // Measure all columns in the same frame while their parent animates into view.
+      const region = page.locator('.dashboard-workspace-region');
+      const columns = [
+        '.dashboard-workspace-left',
+        '.dashboard-workspace-center',
+        '.dashboard-workspace-right',
+      ];
+      for (const selector of columns) await expect(region.locator(selector)).toBeVisible();
+      const [left, center, right] = await region.evaluate(
+        (element, selectors) =>
+          selectors.map((selector) => {
+            const { left, right, top } = element.querySelector(selector)!.getBoundingClientRect();
+            return { left, right, top };
+          }),
+        columns,
+      );
       expect
         .soft(Math.max(left.top, center.top, right.top) - Math.min(left.top, center.top, right.top))
         .toBeLessThanOrEqual(1);
