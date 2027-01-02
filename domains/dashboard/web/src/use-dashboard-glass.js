@@ -10,10 +10,11 @@ function readGlass() {
   }
 }
 
-export function useDashboardGlass({ embedded = false, initialGlass } = {}) {
-  const [glass, setGlass] = useState(() => !embedded && (initialGlass ?? readGlass()));
+export function useDashboardGlass({ embedded = false, themeRoot = null, initialGlass } = {}) {
+  const [glass, setGlass] = useState(() => (embedded ? true : (initialGlass ?? readGlass())));
   const updateGlass = (enabled) => {
     setGlass(enabled);
+    if (embedded) return;
     if (window.cometDesktop?.setGlass) {
       void window.cometDesktop.setGlass(enabled).catch(() => {});
       return;
@@ -25,11 +26,11 @@ export function useDashboardGlass({ embedded = false, initialGlass } = {}) {
     }
   };
   useLayoutEffect(() => {
-    if (embedded) return undefined;
-    const root = document.documentElement;
+    const root = embedded ? themeRoot : document.documentElement;
+    if (!root) return undefined;
     root.toggleAttribute('data-dashboard-glass', glass);
     return () => root.removeAttribute('data-dashboard-glass');
-  }, [embedded, glass]);
+  }, [embedded, themeRoot, glass]);
 
   useEffect(() => {
     if (embedded || window.cometDesktop?.setGlass) return undefined;

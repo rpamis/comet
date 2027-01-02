@@ -151,7 +151,7 @@ import { ChangeTracePanel } from './change-trace-panel.jsx';
 import { ObservabilityTimeFilter, observabilityRangeLabel } from './observability-time-filter.jsx';
 import { filterContextUsage, resolveObservabilityRange } from './observability-time-range.js';
 import { DashboardWorkspaceRegion, WorkflowEmptyIllustration } from './workspace-layout.jsx';
-import { useDashboardMotion } from './dashboard-motion.jsx';
+import { useDashboardMotion, useSidebarIndicator } from './dashboard-motion.jsx';
 import { useDashboardViewState, useDashboardScrollRestoration } from './dashboard-view-state.js';
 import {
   dashboardChangeKey,
@@ -5093,6 +5093,23 @@ function AntSidebar({
 }) {
   useDashboardLanguage();
   const drawerFocus = useDrawerFocus(open);
+  const activeNavKey = [
+    chatVisible ? '1' : '0',
+    collapsed ? 'c' : 'e',
+    chatSelected
+      ? 'chat'
+      : evalSelected
+        ? 'eval'
+        : contextUsageSelected
+          ? 'context-usage'
+          : pluginSelection
+            ? `plugin:${pluginSelection}`
+            : workflow
+              ? `workflow:${workflow}`
+              : 'none',
+    pluginPages.length,
+  ].join('|');
+  const { navRef, indicatorRef } = useSidebarIndicator(activeNavKey);
   const navigation = (
     <>
       {chatVisible && (
@@ -5293,7 +5310,10 @@ function AntSidebar({
               />
             </Tooltip>
           </div>
-          <div className="dashboard-sidebar-navigation">{navigation}</div>
+          <div ref={navRef} className="dashboard-sidebar-navigation">
+            <div ref={indicatorRef} className="dashboard-sidebar-indicator" aria-hidden="true" />
+            {navigation}
+          </div>
           <div className="dashboard-sidebar-footer">
             <div
               className="dashboard-sidebar-label dashboard-sidebar-footer-label dashboard-system-heading"

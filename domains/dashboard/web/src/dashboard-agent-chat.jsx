@@ -2215,7 +2215,9 @@ function AgentChatProject({ projectId, ...props }) {
     [sessionId, sessionUrl, agentRequest, first, view?.hasMore, view?.older],
   );
   const target =
-    located?.sessionId === sessionId ? located.cursor : positions.current.get(sessionUrl)?.cursor;
+    located && located.sessionId === sessionId
+      ? located.cursor
+      : positions.current.get(sessionUrl)?.cursor;
   useEffect(() => {
     if (target && first && target < first && view?.hasMore && !paging && !error) void earlier();
   }, [target, first, view?.hasMore, paging, error, earlier]);

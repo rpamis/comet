@@ -1181,4 +1181,32 @@ describe('dashboard web source contracts', () => {
       'max-height: max(180px, calc(var(--dashboard-center-height, 26rem) - 8rem));',
     );
   });
+
+  it('guards located cursor checks when sessionId is undefined and enables glass on embedded themeRoot', async () => {
+    const [chatSource, glassSource, demoBuildScript] = await Promise.all([
+      fs.readFile('domains/dashboard/web/src/dashboard-agent-chat.jsx', 'utf8'),
+      fs.readFile('domains/dashboard/web/src/use-dashboard-glass.js', 'utf8'),
+      fs.readFile('scripts/build/build-website-dashboard-demo.mjs', 'utf8'),
+    ]);
+
+    expect(chatSource).toContain('located && located.sessionId === sessionId');
+    expect(chatSource).not.toContain('located?.sessionId === sessionId');
+    expect(glassSource).toContain('const root = embedded ? themeRoot : document.documentElement;');
+    expect(demoBuildScript).toContain(':host($1)');
+  });
+
+  it('uses a single GPU-composited sliding sidebar indicator without duplicate item backgrounds', async () => {
+    const [motionJs, motionCss, glassCss] = await Promise.all([
+      fs.readFile('domains/dashboard/web/src/dashboard-motion.jsx', 'utf8'),
+      fs.readFile('domains/dashboard/web/src/dashboard-motion.css', 'utf8'),
+      fs.readFile('domains/dashboard/web/src/dashboard-glass.css', 'utf8'),
+    ]);
+
+    expect(motionJs).toContain('export function useSidebarIndicator');
+    expect(motionCss).toContain('.dashboard-sidebar-indicator');
+    expect(motionCss).toContain("data-indicator='ready'");
+    expect(motionCss).toContain('background: transparent !important;');
+    expect(motionCss).not.toContain('anchor-name: --dashboard-current');
+    expect(glassCss).toContain('.dashboard-sidebar-indicator');
+  });
 });

@@ -138,7 +138,7 @@ Classic 和 Native 共用 [Git 侧栏](../../domains/dashboard/web/src/git-revie
 
 ## 独立桌面应用
 
-[玻璃效果](../../domains/dashboard/web/src/use-dashboard-glass.js)默认开启，可在外观中关闭。浏览器和插件将选择保存在各自的本地存储中。桌面服务每次启动的端口可能不同，主进程通过预加载脚本提供读写开关的接口，将选择保存在应用用户目录的 `dashboard-glass` 文件中。官网内嵌演示保持原有外观。
+[玻璃效果](../../domains/dashboard/web/src/use-dashboard-glass.js)默认开启，可在外观中关闭。浏览器和插件将选择保存在各自的本地存储中。桌面服务每次启动的端口可能不同，主进程通过预加载脚本提供读写开关的接口，将选择保存在应用用户目录的 `dashboard-glass` 文件中。官网内嵌演示默认同样启用玻璃效果，可在演示外观设置中临时切换，不写入本机存储。
 
 Comet Desktop 主进程管理窗口、托盘和原生目录选择器。工作台铺满窗口，顶栏空白处可拖动。Windows 和 Linux 共用 Dashboard 绘制的窗口按钮，悬浮底色限制在按钮圆角内，颜色跟随工作台主题。macOS 保留左上角的原生红黄绿按钮。拖动区域避开窗口按钮，即使侧栏收起或窗口变窄也为按钮留出空间。
 

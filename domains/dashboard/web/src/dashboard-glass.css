@@ -41,6 +41,22 @@
   }
 
   :root[data-dashboard-glass]
+    .dashboard-sidebar
+    .dashboard-sidebar-navigation[data-indicator='ready']
+    .ant-menu-item-selected:not(:focus-visible) {
+    box-shadow: none;
+  }
+
+  :root[data-dashboard-glass]
+    .dashboard-sidebar
+    .dashboard-sidebar-navigation[data-indicator='ready']
+    .dashboard-sidebar-indicator {
+    box-shadow:
+      var(--glass-rim),
+      0 2px 6px rgb(var(--glass-shadow) / 10%);
+  }
+
+  :root[data-dashboard-glass]
     .dashboard-workbench
     :is(
       .classic-changes-explorer,
@@ -62,6 +78,12 @@
     border-color: var(--glass-line) !important;
     background: var(--glass-panel) !important;
     box-shadow: var(--glass-elevation);
+  }
+
+  :root[data-dashboard-glass] .dashboard-workbench .dashboard-eval-summary-band {
+    padding: 14px 20px;
+    border: 1px solid var(--glass-line);
+    border-radius: 12px;
   }
 
   /* The card is its own stacking context. Reflections sit below the text. */

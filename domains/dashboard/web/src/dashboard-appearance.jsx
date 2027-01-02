@@ -22,7 +22,7 @@ import {
 export const DashboardAppearanceContext = createContext(null);
 
 export function useDashboardAppearance({ embedded = false, themeRoot = null, initialGlass } = {}) {
-  const { glass, updateGlass } = useDashboardGlass({ embedded, initialGlass });
+  const { glass, updateGlass } = useDashboardGlass({ embedded, themeRoot, initialGlass });
   const [fontScale, setFontScale] = useState(() => (embedded ? 100 : readFontScale()));
   useLayoutEffect(() => {
     const root = embedded ? themeRoot : document.documentElement;
@@ -139,20 +139,18 @@ export function DashboardAppearanceSettings() {
             </Radio>
           ))}
         </Radio.Group>
-        {!embedded && (
-          <div className="dashboard-glass-option">
-            <div className="dashboard-appearance-field-copy">
-              <h4 id="dashboard-glass-label">{t('玻璃效果')}</h4>
-              <p id="dashboard-glass-description">{t('为面板和弹窗添加磨砂质感与动态高光。')}</p>
-            </div>
-            <Switch
-              aria-labelledby="dashboard-glass-label"
-              aria-describedby="dashboard-glass-description"
-              checked={glass}
-              onChange={updateGlass}
-            />
+        <div className="dashboard-glass-option">
+          <div className="dashboard-appearance-field-copy">
+            <h4 id="dashboard-glass-label">{t('玻璃效果')}</h4>
+            <p id="dashboard-glass-description">{t('为面板和弹窗添加磨砂质感与动态高光。')}</p>
           </div>
-        )}
+          <Switch
+            aria-labelledby="dashboard-glass-label"
+            aria-describedby="dashboard-glass-description"
+            checked={glass}
+            onChange={updateGlass}
+          />
+        </div>
       </section>
       <section className="dashboard-settings-panel" aria-labelledby="dashboard-font-size-label">
         <div className="dashboard-font-size-heading">

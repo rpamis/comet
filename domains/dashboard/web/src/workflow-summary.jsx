@@ -121,16 +121,23 @@ export function useWorkflowSummary({ projectId, workflow, snapshot, demo, enable
 
 function moveCardReflection(event) {
   const card = event.currentTarget;
+  const rootNode = card.getRootNode();
+  const glassRoot =
+    rootNode && 'host' in rootNode && rootNode.host
+      ? rootNode.host
+      : card.ownerDocument.documentElement;
   if (
     event.pointerType === 'touch' ||
-    !card.ownerDocument.documentElement.hasAttribute('data-dashboard-glass') ||
+    !glassRoot?.hasAttribute('data-dashboard-glass') ||
     !window.matchMedia('(prefers-reduced-motion: no-preference)').matches
   )
     return;
 
   const bounds = card.getBoundingClientRect();
-  card.style.setProperty('--reflection-x', `${event.clientX - bounds.left}px`);
-  card.style.setProperty('--reflection-y', `${event.clientY - bounds.top}px`);
+  const scaleX = bounds.width ? card.offsetWidth / bounds.width : 1;
+  const scaleY = bounds.height ? card.offsetHeight / bounds.height : 1;
+  card.style.setProperty('--reflection-x', `${(event.clientX - bounds.left) * scaleX}px`);
+  card.style.setProperty('--reflection-y', `${(event.clientY - bounds.top) * scaleY}px`);
 }
 
 export function WorkflowSummaryCard({

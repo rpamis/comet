@@ -92,6 +92,7 @@ stylesheet.walkRules((rule) => {
   if (rule.parent?.type === 'atrule' && /keyframes$/u.test(rule.parent.name)) return;
   rule.selectors = rule.selectors.map((selector) => {
     const normalizedSelector = selector
+      .replace(/:root((?:\[[^\]]+\]|\.[-\w]+|:not\([^)]+\))+)/gu, ':host($1)')
       .replaceAll(':root', ':host')
       .replace(/^html(?=$|\W)/u, ':host')
       .replace(/^body(?=$|\W)/u, '#app-root');
