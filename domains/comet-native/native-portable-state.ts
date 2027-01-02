@@ -1,3 +1,4 @@
+import { matchesNativeBuilderEvidence, nativeRequiredCheck } from './native-portable-acceptance.js';
 import { promises as fs } from 'node:fs';
 import { toNativePortableText } from './native-portable-text.js';
 import {
@@ -365,13 +366,18 @@ function parseLoop(value: unknown): NativePortableLoopState {
 function parseAcceptance(value: unknown, index: number): NativePortableAcceptanceState {
   const label = `Native acceptance[${index}]`;
   const root = record(value, label);
-  rejectUnknown(root, new Set(['id', 'source', 'text', 'result', 'reason']), label);
+  rejectUnknown(
+    root,
+    new Set(['id', 'source', 'text', 'requiredCheck', 'result', 'reason']),
+    label,
+  );
   const id = stringValue(root.id, `${label}.id`);
   if (!ACCEPTANCE_ID_PATTERN.test(id)) throw new Error(`${label}.id must use A1, A2, ...`);
   return {
     id,
     source: portableRef(root.source, `${label}.source`),
     text: stringValue(root.text, `${label}.text`),
+    ...nativeRequiredCheck(root.requiredCheck),
     result: enumValue(
       root.result,
       ['pending', 'passed', 'failed', 'blocked'] as const,
@@ -388,6 +394,7 @@ function parseBuilderCheck(value: unknown, index: number): NativeBuilderCheckSum
     root,
     new Set([
       'name',
+      'operation',
       'result',
       'note',
       'acceptance_ids',
@@ -405,6 +412,9 @@ function parseBuilderCheck(value: unknown, index: number): NativeBuilderCheckSum
   if (ids) assertUnique(ids, `${label}.acceptance_ids`);
   return {
     name: parsePortableText(root.name, `${label}.name`),
+    ...(root.operation === undefined
+      ? {}
+      : { operation: parsePortableText(root.operation, `${label}.operation`) }),
     result: enumValue(root.result, NATIVE_REPORTED_CHECK_RESULTS, `${label}.result`),
     ...(root.usage === undefined
       ? {}
@@ -441,9 +451,16 @@ export function parseNativeReportedChecks(
     toNativePortableText(redactNativeCredentialText(stringValue(input, label)));
   return arrayValue(value, 'Native reported checks', (entry, index) => {
     const check = record(entry, `Native reported checks[${index}]`);
+    if (check.truncated === true)
+      throw new Error(
+        'Provide the complete operation and observed result instead of the truncated check preview.',
+      );
     const parsed = parseBuilderCheck(
       {
         name: reportedText(check.name, 'Reported check name'),
+        ...(check.operation === undefined
+          ? {}
+          : { operation: reportedText(check.operation, 'Reported check operation') }),
         result: check.result,
         note:
           check.note == null || check.note === ''
@@ -485,16 +502,11 @@ export function parseNativeReportedChecks(
               'Report a reused Builder check only once. Link all applicable acceptanceIds in the same row.',
             );
           reused.add(parsed.build_check_index);
+          if (source.scope === 'out-of-scope' && parsed.scope === 'in-scope')
+            throw new Error('A reused check cannot promote out-of-scope Builder evidence.');
+          if (source.scope && !parsed.scope) parsed.scope = source.scope;
         }
-        if (
-          parsed.usage === 'reused' &&
-          (source.result !== parsed.result ||
-            source.note?.text !== parsed.note?.text ||
-            source.name.truncated ||
-            source.note?.truncated ||
-            parsed.name.truncated ||
-            parsed.note?.truncated)
-        )
+        if (parsed.usage === 'reused' && !matchesNativeBuilderEvidence(source, parsed))
           throw new Error(
             'A reused check must preserve the original result and complete evidence.',
           );

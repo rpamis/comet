@@ -41,6 +41,7 @@ const git = (root: string, ...args: string[]) =>
 async function fixture(
   builderReport: Record<string, RuntimeValue> = {},
   useSyntheticCriterion = false,
+  requiredCheck?: string,
 ) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'native-current-child-acceptance-'));
   roots.push(root);
@@ -132,7 +133,18 @@ async function fixture(
   }
   await send(
     run.actions.at(-1)!.id,
-    await collectNativeSdkShapeProposal({ paths, state: run.state as never }),
+    await collectNativeSdkShapeProposal({
+      paths,
+      state: run.state as never,
+      ...(requiredCheck
+        ? {
+            acceptance: [
+              { source: 'brief.md', text: 'The first behavior works.' },
+              { source: 'brief.md', text: 'The second behavior works.', requiredCheck },
+            ],
+          }
+        : {}),
+    }),
     'shape-agent',
   );
   const wait = run.waits.at(-1)!;
@@ -373,6 +385,70 @@ function request(
     context: f.context,
   };
 }
+it('requires the confirmed check for the covered Supervisor child criterion', async () => {
+  const f = await fixture(
+    {
+      checks: [
+        {
+          name: 'probe',
+          operation: 'Inspect child output',
+          note: 'Observed both behaviors.',
+          result: 'passed',
+          scope: 'out-of-scope',
+          acceptanceIds: ['A2'],
+        },
+      ],
+    },
+    false,
+    'probe',
+  );
+  const result = (id: string) => ({
+    candidateCommit: f.commit,
+    verdict: 'pass',
+    evidence: {
+      summary: 'SIMULATED child review.',
+      acceptance: acceptance(),
+      checks: [
+        {
+          name: 'probe',
+          result: 'passed',
+          acceptanceIds: [id],
+          operation: 'Inspect child output',
+          note: 'Observed both behaviors.',
+        },
+      ],
+      requestReview: { result: 'aligned', reason: 'Checked guidance and covered requirements.' },
+    },
+  });
+  await expect(f.runtime.recordOutcome(request(f, result('A1'), 'wrong-id'))).rejects.toThrow(
+    /A2.*probe/u,
+  );
+  expect(git(f.root, 'rev-parse', 'main')).toBe(f.target);
+  for (const scope of [undefined, 'in-scope']) {
+    const reused = result('A2');
+    Object.assign(reused.evidence.checks[0], {
+      usage: 'reused',
+      buildCheckIndex: 0,
+      ...(scope ? { scope } : {}),
+    });
+    await expect(
+      f.runtime.recordOutcome(request(f, reused, 'reuse-' + (scope ?? 'omitted'))),
+    ).rejects.toThrow(/A2.*probe|out-of-scope/u);
+  }
+  const conflict = result('A2');
+  conflict.evidence.requestReview.result = 'conflict';
+  await expect(f.runtime.recordOutcome(request(f, conflict, 'conflict'))).rejects.toThrow(
+    /requestReview/u,
+  );
+  const incomplete = result('A2');
+  incomplete.evidence.checks[0].note = ' ';
+  await expect(
+    f.runtime.recordOutcome(request(f, incomplete, 'missing-observation')),
+  ).rejects.toThrow(/A2.*probe/u);
+  const accepted = await f.runtime.recordOutcome(request(f, result('A2')));
+  expect(accepted.actions.find((a) => a.id === f.verifier.id)?.status).toBe('succeeded');
+});
+
 it('uses the Supervisor Child role for context even while the parent is in Build', async () => {
   const { root, run, builder, verifier, worktree } = await fixture();
   const state = parseNativePortableState(run.state);

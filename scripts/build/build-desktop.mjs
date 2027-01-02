@@ -3,6 +3,7 @@ import { cp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Arch, Platform, build } from 'electron-builder';
+import { build as bundle } from 'esbuild';
 import { desktopRuntimeResources } from './desktop-runtime.mjs';
 import {
   macDesktopSigningOptions,
@@ -49,9 +50,16 @@ await writeFile(
     homepage: 'https://github.com/rpamis/comet',
   }),
 );
-for (const file of ['main.js', 'service-client.js', 'preload.cjs']) {
-  await cp(path.join(root, 'dist/app/desktop', file), path.join(appDir, file));
-}
+// Keep the shell's platform adapters inside app.asar, independent of the CLI runtime.
+await bundle({
+  entryPoints: [path.join(root, 'dist/app/desktop/main.js')],
+  outfile: path.join(appDir, 'main.js'),
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  external: ['electron'],
+});
+await cp(path.join(root, 'dist/app/desktop/preload.cjs'), path.join(appDir, 'preload.cjs'));
 // Use npm's pack list so local Eval logs and other ignored files stay out of desktop packages.
 const npm = resolveNpmCommand(
   ['pack', '--dry-run', '--json', '--ignore-scripts=true', '--foreground-scripts=false'],
@@ -134,7 +142,7 @@ await build({
       verifyPackagedRuntime(context);
       macSignatureVerified = true;
     },
-    files: ['main.js', 'service-client.js', 'preload.cjs', 'package.json'],
+    files: ['main.js', 'preload.cjs', 'package.json'],
     extraResources: [
       ...desktopRuntimeResources(runtime),
       {

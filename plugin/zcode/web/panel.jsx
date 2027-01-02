@@ -2,7 +2,20 @@
 import { App, applyDocumentTheme, applyHostStyleVariables } from '@modelcontextprotocol/ext-apps';
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Alert, Button, Card, ConfigProvider, Empty, Space, Tag, Typography, theme } from 'antd';
+import {
+  Alert,
+  Button,
+  Card,
+  ConfigProvider,
+  Empty,
+  Popover,
+  Space,
+  Switch,
+  Tag,
+  Typography,
+  theme,
+} from 'antd';
+import { useDashboardGlass } from '../../../domains/dashboard/web/src/use-dashboard-glass.js';
 
 const app = new App({ name: 'Comet Workflows', version: __COMET_VERSION__ }, {});
 const connected = app.connect();
@@ -15,6 +28,7 @@ async function callTool(name) {
 }
 
 function Panel() {
+  const { glass, updateGlass } = useDashboardGlass();
   const [context, setContext] = useState({});
   const [snapshot, setSnapshot] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -88,6 +102,17 @@ function Panel() {
           <Button type="primary" onClick={openDashboard} loading={opening}>
             {label('打开完整 Dashboard', 'Open full Dashboard')}
           </Button>
+          <Popover
+            trigger="click"
+            content={
+              <Space>
+                <span id="glass-label">{label('玻璃效果', 'Glass effect')}</span>
+                <Switch aria-labelledby="glass-label" checked={glass} onChange={updateGlass} />
+              </Space>
+            }
+          >
+            <Button>{label('外观', 'Appearance')}</Button>
+          </Popover>
         </div>
         <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
           {error && <Alert type="error" title={error} />}

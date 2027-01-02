@@ -536,6 +536,7 @@ jobs:
 
   dashboard-e2e:
     name: Dashboard browser E2E
+    needs: build-linux
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -547,6 +548,11 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm exec playwright install --only-shell chromium
+      - name: Restore CLI for Agent slash commands
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: build-ubuntu-latest
+          path: dist
       - run: pnpm test:dashboard-e2e
       - name: Upload Playwright report
         if: always()

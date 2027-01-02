@@ -1,0 +1,29 @@
+/* Keep the material independent of theme, spacing and typography. The root
+   also covers menus, dialogs and drawers rendered outside the workbench. */
+@media (forced-colors: none) {
+  :root[data-dashboard-glass] {
+    --glass-base: 255 255 255;
+    --glass-canvas: #f5f7fa;
+    --glass-edge: rgb(255 255 255 / 92%);
+    --glass-line: rgb(75 121 179 / 16%);
+    --glass-shadow: 33 74 131;
+    --glass-glint: rgb(255 255 255 / 85%);
+    --glass-mask: rgb(27 49 80 / 18%);
+    --glass-rim: inset 0 1px 0 var(--glass-edge), inset 0 0 0 1px rgb(255 255 255 / 12%);
+    --glass-panel: rgb(var(--glass-base) / 65%);
+    --glass-elevation:
+      var(--glass-rim), 0 2px 4px rgb(var(--glass-shadow) / 5%),
+      0 8px 20px -8px rgb(var(--glass-shadow) / 16%);
+  }
+
+  :root[data-dashboard-glass][data-theme='dark'] {
+    --glass-base: 23 30 41;
+    --glass-canvas: #10141c;
+    --glass-edge: rgb(218 235 255 / 18%);
+    --glass-line: rgb(180 209 255 / 14%);
+    --glass-shadow: 0 4 12;
+    --glass-glint: rgb(195 224 255 / 9%);
+    --glass-mask: rgb(2 8 20 / 44%);
+    --glass-rim: inset 0 1px 0 var(--glass-edge), inset 0 -1px 0 rgb(255 255 255 / 4%);
+  }
+}

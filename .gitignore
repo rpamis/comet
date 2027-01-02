@@ -98,6 +98,7 @@ ehthumbs.db
 opencode.json
 
 # Codex
+/.codex-attachments/
 .codex/
 !/.codex/
 /.codex/*

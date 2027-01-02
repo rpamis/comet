@@ -119,6 +119,27 @@ export function useWorkflowSummary({ projectId, workflow, snapshot, demo, enable
   };
 }
 
+function moveCardReflection(event) {
+  const card = event.currentTarget;
+  const rootNode = card.getRootNode();
+  const glassRoot =
+    rootNode && 'host' in rootNode && rootNode.host
+      ? rootNode.host
+      : card.ownerDocument.documentElement;
+  if (
+    event.pointerType === 'touch' ||
+    !glassRoot?.hasAttribute('data-dashboard-glass') ||
+    !window.matchMedia('(prefers-reduced-motion: no-preference)').matches
+  )
+    return;
+
+  const bounds = card.getBoundingClientRect();
+  const scaleX = bounds.width ? card.offsetWidth / bounds.width : 1;
+  const scaleY = bounds.height ? card.offsetHeight / bounds.height : 1;
+  card.style.setProperty('--reflection-x', `${(event.clientX - bounds.left) * scaleX}px`);
+  card.style.setProperty('--reflection-y', `${(event.clientY - bounds.top) * scaleY}px`);
+}
+
 export function WorkflowSummaryCard({
   title,
   value,
@@ -134,6 +155,7 @@ export function WorkflowSummaryCard({
     <button
       type="button"
       aria-pressed={selected}
+      onPointerMove={moveCardReflection}
       className={`dashboard-overview-summary-card dashboard-summary-card dashboard-summary-metric-cell dashboard-summary-tone-${value == null ? 'neutral' : tone} ${selected ? 'dashboard-summary-primary' : ''}`}
       onClick={onClick}
     >

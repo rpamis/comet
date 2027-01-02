@@ -170,6 +170,29 @@ test('applications stay in the explorer while version and execution selection st
   }
 });
 
+test('mobile navigation restores focus unless the user has already selected a run', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('comet-dashboard-language', 'en'));
+  await page.goto('/?demo');
+  const trigger = page.getByRole('button', { name: 'Open navigation', exact: true });
+  const drawer = page.locator('.dashboard-mobile-navigation');
+  await trigger.click();
+  await expect(drawer).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  await expect(trigger).toBeFocused();
+
+  await trigger.click();
+  await page.getByRole('menuitem', { name: 'Custom workflows' }).click();
+  // Select during the closing animation, before Playwright waits for the overlay to disappear.
+  await page.locator('.any-app-row').filter({ hasText: 'docs-publisher' }).dispatchEvent('click');
+  await expect(page.locator('.any-run-identity')).toContainText('docs-042');
+  await expect(drawer).toBeHidden();
+  await expect(page.locator('.any-run-panel')).toBeFocused();
+});
+
 for (const width of [1600, 1280, 390]) {
   test(`custom workflows keep multiple applications and their runs separate at ${width}px`, async ({
     page,
@@ -201,6 +224,7 @@ for (const width of [1600, 1280, 390]) {
     await apps.filter({ hasText: 'docs-publisher' }).click();
     await expect(page.locator('.any-run-identity')).toContainText('docs-042');
     if (width === 390) {
+      await expect(page.locator('.dashboard-mobile-navigation')).toBeHidden();
       await expect(workspace.locator('.any-run-panel')).toBeFocused();
       await expect(workspace.locator('.any-context-selector')).toBeInViewport({ ratio: 1 });
     }
@@ -661,8 +685,7 @@ for (const width of [1600, 1280, 390]) {
     const settings = page.locator('.dashboard-eval-settings');
     await expect(settings.locator('.ant-card')).toHaveCount(0);
     const fields = settings.locator('.dashboard-eval-setting-row .ant-form-item-control');
-    const bounds = await fields.first().boundingBox();
-    expect(bounds!.width).toBeGreaterThan(150);
+    await expect.poll(async () => (await fields.first().boundingBox())?.width).toBeGreaterThan(150);
     expect(
       await settings.evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
     ).toBe(true);

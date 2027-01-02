@@ -2,6 +2,32 @@
 
 All notable changes to @rpamis/comet will be documented in this file.
 
+## What's Changed [0.6.2] - 2027-01-02
+
+### Added
+
+- **Comet Desktop updates**: Check for new releases at startup, from the sidebar, the tray or the Windows taskbar. A notification lets you download and open the matching installer, or locate the new AppImage for manual replacement. Cancelling the installer launch removes its temporary download.
+- **Native acceptance checks**: Confirm named checks during Shape. Verifiers review applicable project instructions for omissions and report the command or manual action and observed outcome for each required check. Reused checks retain their original scope. Truncated previews stay out of the submission template. Supply missing evidence on the same candidate. Native rechecks the reports before Archive and Supervisor delivery ([#673](https://github.com/rpamis/comet/issues/673)).
+- **Dashboard Agent chat**: Keep drafts in the current tab, search message text, jump to matches, pin and rename sessions, attach text files and supported images, copy highlighted code and open web links. Edit, resend or regenerate as a new turn. Queue and edit follow-ups across conversations or steer a running Codex turn without losing a new draft. Reference tracked paths with `@`, export text as Markdown or start a new draft from a conversation. Load earlier turns on demand, search across pages and follow streamed replies in order. Inspect reported plans, tool inputs and results, resources, context usage, timings and file changes. Type `/` to check Comet progress, history, worktrees and installation health locally or discover commands advertised by the connected agent. Platform commands remain available across history pages. See local storage estimates, remaining context and reported compaction events.
+- **Agent permissions**: Choose manual approvals or delegate review to Codex. Answer native ACP permission requests in the original chat and confirm persistent choices. Explicitly confirm full access for a conversation to request an unrestricted Codex sandbox or automatically approve one-time ACP tool requests within the backend's limits. Choose native ACP modes and other session settings offered by the connected CLI. Chat highlights full access and asks for confirmation when queued permissions or selected ACP settings change. Image and follow-up support follow the selected working directory. Comet applies ACP setting confirmations and mode notifications in arrival order and checks the selected model again after changing reasoning effort. Connection details distinguish supported, unsupported and unknown capabilities.
+
+### Changed
+
+- **Dashboard**: Frosted panels, soft shadows and interactive highlights are now on by default in the browser, desktop app and plugins. You can turn off the glass effect in Appearance. The sidebar highlight follows navigation, workflow details fade in on selection, and counts animate from their previous values on refresh. Move across latency charts to inspect the nearest sample.
+- **Agent chat**: Agent replies match the size and spacing of user messages and use a gray background. Search uses an incremental local message index. When a platform cannot confirm an interrupted turn, including a Codex turn without a turn ID, review the transcript in a new draft before sending. ACP tool images remain visible alongside text results and across partial updates. Tool previews mask prefixed credential flags. Gemini, IBM Bob and Amazon Q use their product logos in chat and settings.
+
+### Fixed
+
+- **Dashboard navigation**: On narrow screens, closing the navigation drawer no longer pulls focus away from a control selected during the closing animation.
+- **Native Supervisor Skill**: Bilingual dispatch instructions now follow Runtime's configured parallel-child capacity rather than imposing a fixed two-child limit; single-session progression and dependency checks remain unchanged ([#674](https://github.com/rpamis/comet/issues/674)).
+- **Native Supervisor worktrees**: Hook checks now identify the claimed Child Builder from the parent Run and its registered worktree. Cancelled checkpoints no longer block writes or grant Build permissions. Named status in linked worktrees can show cancelled history without restoring a Run. Fixed applications direct recovery to their original workspace ([#670](https://github.com/rpamis/comet/issues/670)).
+- **Native archive verification report**: Archived reports now show the confirmed result without asking for approval again. Comet saves the original generated report, leaves manual edits intact and warns when the report still shows an earlier state ([#668](https://github.com/rpamis/comet/issues/668)).
+
+### Security
+
+- **Agent previews**: Mask common credential fields in tool results, diagnostic text and file changes before storing or replaying them. Older records are filtered on display and remain unchanged on disk.
+- **Build tools**: Updated minimatch and its dependencies to prevent excessive CPU and memory use and incorrect cache matches. Updated tar to keep Windows drive paths out of archives when path preservation is disabled.
+
 ## What's Changed [0.6.1] - 2026-12-28
 
 ### Added

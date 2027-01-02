@@ -1,3 +1,4 @@
+import { assertNativeRequiredChecks } from './native-portable-acceptance.js';
 import { randomUUID } from 'node:crypto';
 import {
   assertNativeBuilderAcceptanceComplete,
@@ -16,6 +17,7 @@ import { toNativePortableText } from './native-portable-text.js';
 import type {
   NativeBuilderCheckSummary,
   NativePortableAcceptanceState,
+  NativePortableBlockerState,
   NativePortableHistoryEntry,
   NativePortableState,
   NativePortableVerificationState,
@@ -46,6 +48,7 @@ export interface NativeBuilderCandidateInput {
   acceptanceReview?: NativeBuilderAcceptanceReview[];
   checks?: Array<{
     name: string;
+    operation?: string;
     result: NativeBuilderCheckSummary['result'];
     note?: string | null;
     acceptanceIds?: string[];
@@ -330,6 +333,21 @@ function verificationState(options: {
   };
 }
 
+export function nativeSkillConfirmationBlocker(
+  requireIndependentSession: boolean,
+): NativePortableBlockerState {
+  return {
+    owner: 'user',
+    reason: reportedText(
+      requireIndependentSession
+        ? 'The generic Skill bridge cannot prove an independent Verifier execution; user confirmation is required before Archive.'
+        : 'Verification passed; user acceptance is required before Archive.',
+    ),
+    acceptance_ids: [],
+    resolution_action: 'await-user',
+  };
+}
+
 export function applyNativeVerifierEnvelope(options: {
   state: NativePortableState;
   requireIndependentSession?: boolean;
@@ -394,6 +412,7 @@ export function applyNativeVerifierEnvelope(options: {
   if (options.timing) verification.timing = options.timing;
 
   if (response.result.verdict === 'pass') {
+    assertNativeRequiredChecks(state.acceptance, options.reportedChecks ?? []);
     const withHistory = appendNativePortableHistory(
       { ...state, acceptance, verification } as NativePortableState,
       historyEntry({
@@ -414,18 +433,7 @@ export function applyNativeVerifierEnvelope(options: {
         verification_result: 'pass',
         verification_report: 'verification.md',
         blockers: skillCoordinated
-          ? [
-              {
-                owner: 'user',
-                reason: reportedText(
-                  options.requireIndependentSession === false
-                    ? 'Verification passed; user acceptance is required before Archive.'
-                    : 'The generic Skill bridge cannot prove an independent Verifier execution; user confirmation is required before Archive.',
-                ),
-                acceptance_ids: [],
-                resolution_action: 'await-user',
-              },
-            ]
+          ? [nativeSkillConfirmationBlocker(options.requireIndependentSession !== false)]
           : [],
         loop: {
           ...state.loop,

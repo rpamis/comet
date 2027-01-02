@@ -284,12 +284,20 @@ export function assertWorkflowMigrationEvidence(repositoryRoot, catalog) {
 /** 完整发布不能用确定性测试通过替代仍待完成的额外验收。 */
 export function assertWorkflowAcceptanceComplete(catalog) {
   workflowRegressionEntries(catalog);
+  const pending = [];
+  let count = 0;
   for (const item of catalog.cases) {
     if (workflowTestMigrationChain(item).some((migration) => migration.kind === 'feature-removed'))
       continue;
-    if (item.additionalAcceptance?.some((acceptance) => acceptance.status !== 'verified'))
-      throw new Error(`发布前仍需完成 badcase 附加验收：${item.id}`);
+    const missing = item.additionalAcceptance?.filter(({ status }) => status !== 'verified');
+    if (!missing?.length) continue;
+    count += missing.length;
+    pending.push(item.id + ' · ' + missing.map(({ layer }) => layer).join('、'));
   }
+  if (pending.length)
+    throw new Error(
+      `发布前仍需完成 badcase 附加验收（${pending.length} 个案例，${count} 项）\n${pending.join('\n')}`,
+    );
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

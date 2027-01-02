@@ -104,6 +104,180 @@ describe('bundled Agent session service', () => {
     return service;
   }
 
+  it('resolves sends and follow-ups using the session working directory', async () => {
+    const directories: (string | undefined)[] = [];
+    const service = open({
+      resolveTransport: (_, directory) => {
+        directories.push(directory);
+        return adapter.transport;
+      },
+    });
+    service.setEnabled(true);
+    service.setDefaultConnection(original);
+    const sent = await service.send(first());
+    adapter.emitters.get(sent.turnId)!({ type: 'terminal', status: 'completed' });
+    await service.send({ sessionId: sent.sessionId, text: 'continue' });
+    expect(directories).toEqual([cwd, cwd]);
+  });
+
+  it('masks credential previews before storage and when replaying legacy Agent tools', async () => {
+    const service = enabled();
+    const { sessionId, turnId } = await service.send(first('check'));
+    const emit = adapter.emitters.get(turnId)!;
+    const output = JSON.stringify({
+      authorization: 'Basic DEMO_A',
+      cookie: 'sid=DEMO_C',
+      note: 'safe',
+      embedded: JSON.stringify({ cookie: 'sid=DEMO_NESTED' }),
+      header: 'Authorization: Basic DEMO_A',
+      quoted: '--api-key "DEMO_1 DEMO_2"',
+    });
+    emit({
+      type: 'tool',
+      toolId: 'x',
+      status: 'completed',
+      output,
+      changes: [{ path: 'test.json', newText: output }],
+    });
+    emit({ type: 'turn-diff', diff: '+{"password":"DEMO_P","safe":true}', truncated: false });
+    emit({ type: 'terminal', status: 'completed' });
+    service.close();
+    services.pop();
+    const db = openSqliteDatabase(path.join(root, 'caller-data', 'agent.sqlite'), {
+      timeout: 5000,
+    });
+    try {
+      const raw = JSON.stringify(db.prepare('SELECT value FROM events').all());
+      expect.soft(raw).not.toContain('DEMO_');
+      expect(raw).toContain('safe');
+      db.prepare('INSERT INTO events(session_id,turn_id,value) VALUES(?,?,?)').run(
+        sessionId,
+        turnId,
+        JSON.stringify({ type: 'tool', toolId: 'old', status: 'completed', output }),
+      );
+    } finally {
+      db.close();
+    }
+    const reopened = open();
+    expect(JSON.stringify(reopened.readHistory(sessionId))).not.toContain('DEMO_');
+    expect(JSON.stringify(reopened.readEvents(sessionId))).toContain('safe');
+  });
+
+  it('restores platform commands beyond twenty turns and honors an explicit reset', async () => {
+    const service = enabled();
+    const { sessionId, turnId } = await service.send(first());
+    const emit = adapter.emitters.get(turnId)!;
+    emit({ type: 'commands', commands: [{ name: 'review' }] });
+    emit({ type: 'terminal', status: 'completed' });
+    for (let i = 0; i < 20; i++) {
+      const next = await service.send({ sessionId, text: 'next ' + i });
+      adapter.emitters.get(next.turnId)!({ type: 'terminal', status: 'completed' });
+    }
+    const page = service.readHistory(sessionId);
+    expect(page.hasMore).toBe(true);
+    expect(page.events.some((e) => e.data.type === 'commands')).toBe(false);
+    expect(page.commands).toEqual([{ name: 'review' }]);
+    const next = await service.send({ sessionId, text: 'clear' });
+    adapter.emitters.get(next.turnId)!({ type: 'commands', commands: [] });
+    expect(service.readHistory(sessionId).commands).toEqual([]);
+  });
+
+  it('indexes complete messages across chunks and drops the index on delete', async () => {
+    const service = enabled();
+    const { sessionId, turnId } = await service.send(first('first'));
+    const emit = adapter.emitters.get(turnId)!;
+    const part = (text: string) => emit({ type: 'message', messageId: 'm', text });
+    part('Über');
+    const find = (query: string, before = Number.MAX_SAFE_INTEGER) =>
+      service.readTranscript(sessionId, { query, before, limit: 1 });
+    expect(find('BER')).toHaveLength(1);
+    emit({ type: 'usage', contextTokens: 12 });
+    part('gang');
+    const hit = find('ÜBERGANG');
+    expect(hit).toHaveLength(1);
+    expect(hit[0].text).toBe('Übergang');
+    expect(find('über', hit[0].cursor)).toEqual([]);
+    emit({ type: 'tool', toolId: 'demo', status: 'completed', output: 'not searchable' });
+    part('next');
+    expect(find('gangnext')).toEqual([]);
+    expect(find('searchable')).toEqual([]);
+    emit({ type: 'terminal', status: 'completed' });
+    expect(service.sessionStorage(sessionId).eventBytes).toBeGreaterThan(0);
+    service.deleteSession(sessionId);
+    const db = openSqliteDatabase(path.join(root, 'caller-data', 'agent.sqlite'), {
+      timeout: 5000,
+    });
+    try {
+      expect(
+        db.prepare('SELECT cursor FROM agent_messages WHERE session_id=?').all(sessionId),
+      ).toEqual([]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('loads old Agent history without inventing timestamps or relaxing read access', async () => {
+    const service = enabled();
+    const { sessionId, turnId } = await service.send(first('old user message'));
+    adapter.emitters.get(turnId)!({ type: 'terminal', status: 'completed' });
+    service.close();
+    services.pop();
+    const db = openSqliteDatabase(path.join(root, 'caller-data', 'agent.sqlite'), {
+      timeout: 5000,
+    });
+    try {
+      db.exec('ALTER TABLE events DROP COLUMN recorded_at');
+      db.exec('DROP TABLE agent_messages');
+    } finally {
+      db.close();
+    }
+    const restored = open();
+    expect(restored.readHistory(sessionId).events[0]).not.toHaveProperty('recordedAt');
+    expect(
+      restored.readTranscript(sessionId, { query: 'old user', limit: 1, before: 100 }),
+    ).toMatchObject([{ text: 'old user message' }]);
+    await restored.send({ sessionId, text: 'new user message' });
+    const events = restored.readHistory(sessionId).events;
+    expect(events.at(-1)?.recordedAt).toEqual(expect.any(Number));
+    expect(restored.readTranscript(sessionId).map((m) => m.text)).toEqual([
+      'old user message',
+      'new user message',
+    ]);
+    const unauthorized = open({ authorize: () => false });
+    expect(() => unauthorized.readHistory(sessionId)).toThrow();
+    expect(() => unauthorized.readTranscript(sessionId)).toThrow();
+    expect(() => restored.readHistory(sessionId, NaN)).toThrow();
+  });
+
+  it('binds instructions and queued messages to the intended turn and authorization', async () => {
+    const steer = vi.fn(async () => {});
+    const service = open({ resolveTransport: () => ({ ...adapter.transport, steer }) });
+    service.setEnabled(true);
+    service.setDefaultConnection(original);
+    const { sessionId, turnId } = await service.send(first());
+    const other = open({ authorize: (op) => op === 'read' });
+    expect(() => other.updateSession(sessionId, { pinned: true })).toThrow();
+    await expect(other.steer(sessionId, turnId, 'no')).rejects.toMatchObject({ code: 'forbidden' });
+    await service.steer(sessionId, turnId, 'adjust');
+    expect(service.readEvents(sessionId).at(-1)?.data).toMatchObject({
+      text: 'adjust',
+      steering: true,
+    });
+    adapter.emitters.get(turnId)!({ type: 'terminal', status: 'completed' });
+    await expect(service.steer(sessionId, turnId, 'late')).rejects.toMatchObject({
+      code: 'inactive-turn',
+    });
+    expect(steer).toHaveBeenCalledTimes(1);
+    const next = { sessionId, text: 'next', previousTurnId: turnId, submissionId: 'queued' };
+    const sent = await service.send(next);
+    expect(await service.send(next)).toEqual(sent);
+    adapter.emitters.get(sent.turnId)!({ type: 'terminal', status: 'completed' });
+    await expect(service.send({ ...next, submissionId: 'stale' })).rejects.toMatchObject({
+      code: 'inactive-turn',
+    });
+    expect(adapter.sends).toHaveLength(2);
+  });
+
   it('protects a live turn from changes in another window until completion', async () => {
     const owner = enabled();
     const other = open();

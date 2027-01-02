@@ -1,3 +1,4 @@
+import { assertNativeRequiredChecks } from './native-portable-acceptance.js';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { nativeSupervisorContractRef } from './native-children-contract.js';
@@ -82,7 +83,7 @@ interface NativeSupervisorChildArchiveBinding {
   timing?: ReturnType<typeof parseNativeVerificationTiming>;
   childChecksCompletedAt: string;
   integrationChecksCompletedAt: string;
-  scopedAcceptance: Array<{ id: string; source: string; text: string }>;
+  scopedAcceptance: Array<{ id: string; source: string; text: string; requiredCheck?: string }>;
 }
 
 function activation(input: unknown): NativeSupervisorChildArchiveActivation {
@@ -284,7 +285,15 @@ async function childArchiveBinding(
       verifierAcceptance.set(entry.id, typeof entry.reason === 'string' ? entry.reason : '');
     }
   }
-  const scopedAcceptance = supervisorAcceptanceScope(plan.contract, input.child);
+  const scopedAcceptance = supervisorAcceptanceScope(plan.contract, input.child, state.acceptance);
+  const reportedChecks = legacyVerifier
+    ? undefined
+    : parseNativeReportedChecks(
+        verifierEvidence.checks ?? [],
+        scopedAcceptance,
+        parseNativeReportedChecks(builder?.output.checks ?? []),
+      );
+  assertNativeRequiredChecks(scopedAcceptance, reportedChecks ?? []);
   for (const { id } of scopedAcceptance) {
     if (!verifierAcceptance.has(id)) {
       throw new Error(`Native Supervisor child archive evidence does not cover acceptance ${id}`);
@@ -339,7 +348,7 @@ async function childArchiveBinding(
     ...(legacyVerifier
       ? {}
       : {
-          reportedChecks: parseNativeReportedChecks(verifierEvidence.checks ?? []),
+          reportedChecks,
           timing: parseNativeVerificationTiming(verifierEvidence.timing),
         }),
     childChecksCompletedAt: childChecksOutput?.completedAt ?? integrationCompletedAt,
@@ -496,12 +505,13 @@ export async function restoreNativeSupervisorChildArchiveMaterials(
 function buildChildArchiveState(binding: NativeSupervisorChildArchiveBinding): NativePortableState {
   const acceptance = binding.scopedAcceptance
     .filter(({ id }) => ACCEPTANCE_ID_PATTERN.test(id))
-    .map(({ id, source, text }) => {
+    .map(({ id, source, text, requiredCheck }) => {
       const reason = binding.verifierAcceptance.get(id);
       return {
         id,
         source,
         text,
+        ...(requiredCheck ? { requiredCheck } : {}),
         result: 'passed' as const,
         reason: reason ? toNativePortableText(reason) : null,
       };

@@ -1,3 +1,4 @@
+import { useDrawerFocus } from './use-drawer-focus.js';
 import { GitSidebar } from './git-review.jsx';
 import {
   useWorkflowSummary,
@@ -128,9 +129,10 @@ import { AgentClientContext, liveAgentClient, useDashboardAgent } from './dashbo
 import {
   DashboardAppearanceContext,
   DashboardAppearanceSettings,
-  useDashboardFontScale,
+  useDashboardAppearance,
 } from './dashboard-appearance.jsx';
 import { DashboardVersion, DashboardUpdateModal, useDashboardUpdate } from './dashboard-update.jsx';
+import { DesktopUpdateCard, useDesktopUpdate } from './desktop-update.jsx';
 import { WorkflowPhaseTrack } from './phase-progress-indicator.jsx';
 import {
   classicChangeStatusPresentation,
@@ -149,7 +151,7 @@ import { ChangeTracePanel } from './change-trace-panel.jsx';
 import { ObservabilityTimeFilter, observabilityRangeLabel } from './observability-time-filter.jsx';
 import { filterContextUsage, resolveObservabilityRange } from './observability-time-range.js';
 import { DashboardWorkspaceRegion, WorkflowEmptyIllustration } from './workspace-layout.jsx';
-import { useDashboardMotion } from './dashboard-motion.jsx';
+import { useDashboardMotion, useSidebarIndicator } from './dashboard-motion.jsx';
 import { useDashboardViewState, useDashboardScrollRestoration } from './dashboard-view-state.js';
 import {
   dashboardChangeKey,
@@ -172,6 +174,7 @@ import {
 } from './dashboard-data.js';
 import './styles.css';
 import './dashboard-settings.css';
+import './dashboard-glass.css';
 import { localizedDemo } from './demo-locale.js';
 
 const DashboardAgentChat = lazy(async () => ({
@@ -492,6 +495,7 @@ function splitProjectKnowledgeLines(value) {
 export function App({
   forceDemo = false,
   demoPluginPages = null,
+  initialGlass,
   embedded = false,
   themeRoot = null,
   portalContainer = null,
@@ -505,7 +509,7 @@ export function App({
   const language = useDashboardLanguage();
   const antdLocale = useDashboardAntDesignLocale();
   const { theme, updateTheme } = useTheme({ embedded, themeRoot });
-  const appearance = useDashboardFontScale({ embedded, themeRoot });
+  const appearance = useDashboardAppearance({ embedded, themeRoot, initialGlass });
   const scaledFontTokens = useMemo(() => {
     if (appearance.fontScale === 100) return {};
     const original = antdTheme.getDesignToken({
@@ -655,6 +659,7 @@ function DashboardApp({
   );
   const desktop = !embedded && !useDemo ? window.cometDesktop : undefined;
   const cometUpdate = useDashboardUpdate(!embedded && !useDemo && !desktop);
+  const desktopUpdate = useDesktopUpdate(desktop?.updates);
   const [updateOpen, setUpdateOpen] = useState(false);
   const [storedSnapshot, setSnapshot] = useState(null);
   const [activeProjectId, setActiveProjectId] = useState(null);
@@ -2022,8 +2027,12 @@ function DashboardApp({
     >
       <AntSidebar
         embedded={embedded}
-        update={useDemo || desktop ? null : cometUpdate}
+        update={useDemo ? null : desktop ? desktopUpdate : cometUpdate}
         onUpdateSelect={() => {
+          if (desktop) {
+            void desktop.updates.check();
+            return;
+          }
           setSettingsOpen(false);
           setUpdateOpen(true);
         }}
@@ -2266,6 +2275,15 @@ function DashboardApp({
                   refreshToken={agentRefreshToken}
                   sessionId={navigation.projectId === activeProjectId ? navigation.sessionId : null}
                   onSettings={openAgentSettings}
+                  onWorkflows={!useDemo && !embedded ? () => setAttentionOpen(true) : undefined}
+                  onGit={
+                    snapshot?.git
+                      ? () => {
+                          handleSummaryAction('git');
+                          if (!useDemo) void refresh();
+                        }
+                      : undefined
+                  }
                   onSelect={(sessionId, options) =>
                     navigateDashboard(
                       { view: 'chat', projectId: activeProjectId, sessionId },
@@ -2472,7 +2490,8 @@ function DashboardApp({
             }}
           />
         )}
-        {!embedded && !useDemo && (
+        {desktopUpdate && <DesktopUpdateCard update={desktopUpdate} actions={desktop.updates} />}
+        {!embedded && !useDemo && !desktop && (
           <DashboardUpdateModal
             open={updateOpen}
             update={cometUpdate}
@@ -2903,6 +2922,7 @@ function Dashboard({
           {classicWarning ? <ClassicWarning error={snapshot.classicError} /> : null}
           <DashboardWorkspaceRegion
             label={t('变更工作区')}
+            detailKey={selected && !detailPending ? dashboardChangeKey(selected) : null}
             leftClassName="dashboard-workspace-left-inner-scroll"
             stableFrame
             left={
@@ -5041,7 +5061,10 @@ const dashboardRoot = document.getElementById('root');
 const embeddedDashboardBuild = globalThis.__COMET_DASHBOARD_EMBED__ === true;
 if (dashboardRoot && !embeddedDashboardBuild && !globalThis.__COMET_DASHBOARD_MCP__) {
   const loadLanguage = setDashboardLanguage(readDashboardLanguage(), { persist: false });
-  void Promise.resolve(loadLanguage).then(() => createRoot(dashboardRoot).render(<App />));
+  const loadGlass = window.cometDesktop?.getGlass?.().catch(() => undefined);
+  void Promise.all([loadLanguage, loadGlass]).then(([, initialGlass]) =>
+    createRoot(dashboardRoot).render(<App initialGlass={initialGlass} />),
+  );
 }
 function AntSidebar({
   embedded = false,
@@ -5069,6 +5092,24 @@ function AntSidebar({
   onClose,
 }) {
   useDashboardLanguage();
+  const drawerFocus = useDrawerFocus(open);
+  const activeNavKey = [
+    chatVisible ? '1' : '0',
+    collapsed ? 'c' : 'e',
+    chatSelected
+      ? 'chat'
+      : evalSelected
+        ? 'eval'
+        : contextUsageSelected
+          ? 'context-usage'
+          : pluginSelection
+            ? `plugin:${pluginSelection}`
+            : workflow
+              ? `workflow:${workflow}`
+              : 'none',
+    pluginPages.length,
+  ].join('|');
+  const { navRef, indicatorRef } = useSidebarIndicator(activeNavKey);
   const navigation = (
     <>
       {chatVisible && (
@@ -5269,7 +5310,10 @@ function AntSidebar({
               />
             </Tooltip>
           </div>
-          <div className="dashboard-sidebar-navigation">{navigation}</div>
+          <div ref={navRef} className="dashboard-sidebar-navigation">
+            <div ref={indicatorRef} className="dashboard-sidebar-indicator" aria-hidden="true" />
+            {navigation}
+          </div>
           <div className="dashboard-sidebar-footer">
             <div
               className="dashboard-sidebar-label dashboard-sidebar-footer-label dashboard-system-heading"
@@ -5282,7 +5326,14 @@ function AntSidebar({
           </div>
         </div>
       </Layout.Sider>
-      <Drawer title={t('Comet 工作台')} placement="left" open={open} onClose={onClose} size={280}>
+      <Drawer
+        title={t('Comet 工作台')}
+        placement="left"
+        open={open}
+        onClose={onClose}
+        size={280}
+        {...drawerFocus}
+      >
         <div className="dashboard-mobile-navigation">
           {navigation}
           <div className="dashboard-mobile-settings">
@@ -5682,6 +5733,7 @@ function DashboardSettingsPage({
   readOnly = false,
 }) {
   useDashboardLanguage();
+  const sectionMotion = useDashboardMotion(section, 'tab');
   const installedPlugins = new Set(
     pages.filter((item) => !item.pending).map((item) => item.pluginId),
   );
@@ -5724,6 +5776,7 @@ function DashboardSettingsPage({
         </aside>
         <section
           className={`dashboard-settings-main${sectionReadOnly ? ' is-read-only' : ''}`}
+          ref={sectionMotion}
           aria-live="polite"
           aria-disabled={sectionReadOnly || undefined}
         >

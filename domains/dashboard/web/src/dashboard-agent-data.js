@@ -158,48 +158,166 @@ export function useDashboardAgent(available, chatOpen, settingsOpen) {
   };
 }
 
-/** Keep the row at its first event, even when later events update its contents. */
-export function projectAgentEvents(events) {
-  const rows = [];
-  const byId = new Map();
-  const activity = new Map();
-  function upsert(key, initial, update) {
-    const row = byId.get(key);
-    if (row) Object.assign(row, update(row));
-    else {
-      byId.set(key, initial);
-      rows.push(initial);
+export function activeAgentPlan(active, plan, turnId, pending) {
+  return active && plan?.turnId === turnId && !pending.length ? plan : undefined;
+}
+
+export function prependAgentHistory(current, requested, older, hasMore) {
+  // Live events preserve the older page array. Opening or restoring a timeline replaces it.
+  if (current?.sessionId !== requested.sessionId || current.older !== requested.older)
+    return current;
+  return { ...current, hasMore, older: [...older, ...current.older] };
+}
+
+// Stable row objects for unchanged history. A tool update patches its first call,
+// while a later block links back to the same turn's expandable details.
+export function createAgentTimeline({ chronological = true } = {}) {
+  const rows = [],
+    groups = new Map(),
+    tools = new Map(),
+    messages = new Map(),
+    requests = new Map(),
+    plans = new Map(),
+    starts = new Map();
+  let lastMessage,
+    cursor = -1,
+    first,
+    usage,
+    commands = [],
+    plan,
+    activeBlock;
+  function add({ cursor: id, recordedAt, turnId, data, turnSettings }) {
+    if (id <= cursor) return;
+    first ??= id;
+    cursor = id;
+    const row = { ...data, cursor: id, turnId, recordedAt, turnSettings };
+    if (data.type === 'commands') {
+      commands = data.commands;
+      return;
     }
-  }
-  for (const { cursor, turnId, data } of events) {
+    if (data.type === 'usage') {
+      usage = row;
+      return;
+    }
+    if (data.type === 'context-compacted') {
+      usage = undefined;
+      lastMessage = undefined;
+      activeBlock = undefined;
+      rows.push(row);
+      return;
+    }
+    if (data.type === 'session-config') return;
     if (data.type === 'message') {
-      const key = JSON.stringify([turnId, 'message', data.messageId]);
-      upsert(key, { ...data, cursor, turnId }, (row) => ({ text: row.text + data.text }));
-    } else if (data.type === 'tool') {
-      let group = activity.get(turnId);
-      if (!group) {
-        group = { type: 'tool', cursor, turnId, tools: [] };
-        activity.set(turnId, group);
-        rows.push(group);
+      const key = JSON.stringify([turnId, data.messageId]);
+      const index = messages.get(key);
+      if (index !== undefined && (!chronological || lastMessage === key)) {
+        rows[index] = { ...rows[index], text: rows[index].text + data.text };
+      } else {
+        messages.set(key, rows.length);
+        rows.push(row);
       }
-      const key = JSON.stringify([turnId, 'tool', data.toolId]);
-      const tool = byId.get(key);
-      if (tool) Object.assign(tool, data);
-      else {
-        const item = { ...data, initialDetail: data.detail };
-        byId.set(key, item);
-        group.tools.push(item);
+      lastMessage = key;
+      activeBlock = undefined;
+      return;
+    }
+    lastMessage = undefined;
+    if (data.type !== 'tool') activeBlock = undefined;
+    if (data.type === 'tool') {
+      const key = JSON.stringify([turnId, data.toolId]);
+      let group = groups.get(turnId);
+      const ref = tools.get(key);
+      if (group === undefined) {
+        group = rows.length;
+        groups.set(turnId, group);
+        rows.push({ type: 'tool', turnId, cursor: id, tools: [], recordedAt });
+        activeBlock = group;
+      }
+      const all = rows[group].tools.slice();
+      if (!ref) {
+        if (chronological && activeBlock === undefined) {
+          activeBlock = rows.length;
+          rows.push({
+            type: 'activity',
+            turnId,
+            cursor: id,
+            groupCursor: rows[group].cursor,
+            tools: [],
+          });
+        }
+        tools.set(key, { index: all.length, block: activeBlock });
+        all.push({ ...data, startedAt: recordedAt, initialDetail: data.detail });
+      } else {
+        const old = all[ref.index];
+        all[ref.index] = {
+          ...old,
+          ...Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined)),
+          endedAt: data.status !== 'running' ? (old.endedAt ?? recordedAt) : undefined,
+        };
+      }
+      rows[group] = { ...rows[group], tools: all };
+      const block = tools.get(key).block;
+      if (block !== undefined && block !== group) {
+        const list = rows[block].tools.slice();
+        const i = list.findIndex((t) => t.toolId === data.toolId);
+        list[i < 0 ? list.length : i] = all[tools.get(key).index];
+        rows[block] = { ...rows[block], tools: list };
       }
     } else if (data.type === 'interaction') {
-      const key = JSON.stringify([turnId, 'interaction', data.request.id]);
-      upsert(key, { ...data, cursor, turnId }, () => data);
+      requests.set(JSON.stringify([turnId, data.request.id]), rows.length);
+      rows.push(row);
     } else if (data.type === 'interaction-answer') {
-      const key = JSON.stringify([turnId, 'interaction', data.requestId]);
-      const row = byId.get(key);
-      if (row) row.response = data;
-    } else if (data.type === 'user-message' || data.type === 'terminal') {
-      rows.push({ ...data, cursor });
+      const i = requests.get(JSON.stringify([turnId, data.requestId]));
+      if (i !== undefined) rows[i] = { ...rows[i], response: data };
+    } else if (data.type === 'plan') {
+      const key = JSON.stringify([turnId, data.planId]);
+      if (!plans.has(key)) plans.set(key, rows.length);
+      const i = plans.get(key);
+      plan = { ...row, cursor: rows[i]?.cursor ?? id };
+      rows[i] = plan;
+    } else if (data.type === 'terminal') {
+      const group = groups.get(turnId);
+      if (group !== undefined) {
+        for (let i = group; i < rows.length; i++) {
+          if (
+            rows[i].turnId !== turnId ||
+            !rows[i].tools?.some((tool) => tool.status === 'running')
+          )
+            continue;
+          rows[i] = {
+            ...rows[i],
+            tools: rows[i].tools.map((tool) =>
+              tool.status === 'running'
+                ? {
+                    ...tool,
+                    pending: false,
+                    status: data.status === 'stopped' ? 'stopped' : 'unknown',
+                  }
+                : tool,
+            ),
+          };
+        }
+      }
+      const changes = rows[group]?.tools.flatMap((tool) => tool.changes ?? []) ?? [];
+      rows.push({ ...row, startedAt: starts.get(turnId), changes });
+      if (plan?.turnId === turnId) plan = undefined;
+    } else if (['turn-diff', 'resource', 'user-message'].includes(data.type)) {
+      if (data.type === 'user-message' && !data.steering) starts.set(turnId, recordedAt);
+      rows.push(row);
     }
   }
-  return rows;
+  function restore(page) {
+    for (const event of page.events) add(event);
+    if (page.commands) commands = page.commands;
+  }
+  return {
+    add,
+    restore,
+    snapshot: () => ({ rows: rows.slice(), usage, commands, plan, cursor, first }),
+  };
+}
+
+export function projectAgentEvents(events, { chronological = false } = {}) {
+  const timeline = createAgentTimeline({ chronological });
+  for (const event of events) timeline.add(event);
+  return timeline.snapshot().rows;
 }

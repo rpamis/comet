@@ -4,6 +4,7 @@
  * explicit on Windows and POSIX without relying on shell chaining.
  */
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -36,7 +37,11 @@ function run(command, args) {
   });
 }
 
-const build = await run(pnpm, ['run', 'build:dashboard']);
+// CI restores the matching CLI artifact. A fresh local checkout also needs
+// the CLI for Agent's built-in queries. The full build already includes the UI.
+const build = existsSync(path.join(root, 'dist/app/cli/index.js'))
+  ? await run(pnpm, ['run', 'build:dashboard'])
+  : await run(pnpm, ['run', 'build']);
 if (build.code !== 0 || build.signal !== null) {
   process.exit(build.code ?? 1);
 }

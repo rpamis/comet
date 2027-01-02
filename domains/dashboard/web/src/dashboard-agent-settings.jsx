@@ -27,28 +27,37 @@ function PlatformDetails({ entry, details }) {
         status ? connectionStatuses[status] : entry.adapterId ? '待检查' : '暂不支持聊天',
       ),
     },
-    { key: 'protocol', label: t('连接协议'), children: entry.candidate.protocol },
+    {
+      key: 'protocol',
+      label: t('连接协议'),
+      children: entry.candidate.protocol,
+    },
   ];
   if (details?.version) rows.push({ key: 'version', label: t('版本'), children: details.version });
   if (details?.model.id) rows.push({ key: 'model', label: t('模型'), children: details.model.id });
   if (details?.connection) {
-    const supported = [
+    const labels = [
       ['streaming', t('流式输出')],
       ['multiTurn', t('多轮会话')],
+      ['images', t('图片附件')],
       ['tools', t('工具活动')],
       ['questions', t('平台提问')],
+      ['approvals', t('权限审批')],
+      ['modelList', t('查询模型')],
+      ['sessionOptions', t('会话设置')],
       ['stop', t('停止')],
       ['recover', t('核对原轮次')],
-    ]
-      .filter(([key]) => details.capabilities[key] === 'supported')
-      .map(([, label]) => label);
-    if (supported.length)
-      rows.push({
-        key: 'capabilities',
-        label: t('支持'),
-        children: supported.join(' · '),
-        span: 2,
-      });
+    ];
+    for (const [state, label] of [
+      ['supported', t('支持')],
+      ['unsupported', t('不支持')],
+      ['unknown', t('状态未知')],
+    ]) {
+      const items = labels
+        .filter(([key]) => (details.capabilities?.[key] ?? 'unknown') === state)
+        .map(([, text]) => text);
+      if (items.length) rows.push({ key: state, label, children: items.join(' · '), span: 2 });
+    }
   }
   return (
     <div className="dashboard-agent-platform-details">

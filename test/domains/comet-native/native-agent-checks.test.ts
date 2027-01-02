@@ -5,6 +5,8 @@ import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { parseDocument } from 'yaml';
+import { nativeSdkReportedCheckView } from '../../../domains/comet-native/native-sdk-acceptance-evidence.js';
+import { parseNativeReportedChecks } from '../../../domains/comet-native/native-portable-state.js';
 import { runNativeCli } from '../../../domains/comet-native/native-cli.js';
 import { workflowPlan } from '../../../domains/comet-entry/workflow-plan.js';
 import {
@@ -61,6 +63,8 @@ async function builderFixture(
   boundary: 'source' | 'bundle' = 'source',
   branch?: string,
   archiveConfirmation: NativeArchiveConfirmation = 'required',
+  requiredCheck?: string,
+  projectGuide?: string,
 ) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'native-agent-report-'));
   roots.push(root);
@@ -121,10 +125,14 @@ async function builderFixture(
       ...extra,
     ]);
   };
+  if (projectGuide) {
+    await fs.writeFile(path.join(root, 'AGENTS.md'), 'Use the checks in verification.md.');
+    await fs.writeFile(path.join(root, 'verification.md'), projectGuide);
+  }
   const shape = await cli(['next', name, '--session', 'actual-agent']);
   expect(shape.exitCode, shape.stdout).toBe(0);
   const prepared = await submit(shape.envelope.data.task.actionId, {
-    acceptance: [{ source: 'specs/workflow/spec.md', text: 'The workflow works.' }],
+    acceptance: [{ source: 'specs/workflow/spec.md', text: 'The workflow works.', requiredCheck }],
   });
   expect(prepared.exitCode, prepared.stdout).toBe(0);
   const { runtime } = await loadOwnedNativeSdkRuntime(root, name);
@@ -155,10 +163,145 @@ async function builderFixture(
     cli,
     submit,
     runtime,
+    prepared: prepared.envelope.data,
     shape: shape.envelope.data,
     builder: builder.envelope.data,
   };
 }
+
+it('requires a project review even when Shape missed the guide and declared no checks', async () => {
+  const f = await builderFixture(
+    'source',
+    undefined,
+    'automatic',
+    undefined,
+    'Confirm keyboard navigation in a browser.',
+  );
+  const built = await f.submit(f.builder.task.actionId, {
+    summary: 'Implemented.',
+    addressedAcceptanceIds: ['A1'],
+    checks: [],
+    knownLimits: [],
+  });
+  expect(built.exitCode, built.stdout).toBe(0);
+  const { task, resultTemplate } = built.envelope.data;
+  const output = resultTemplate.output;
+  const result = output.response.result;
+  Object.assign(result, {
+    verdict: 'pass',
+    acceptance: [{ id: 'A1', result: 'passed', reason: 'Source review.' }],
+    risks: [],
+    summary: 'Claimed pass.',
+  });
+  const template = result.requestReview;
+  delete result.requestReview;
+  for (const status of [undefined, 'conflict', 'blocked']) {
+    if (status)
+      result.requestReview = {
+        result: status,
+        reason: 'AGENTS.md references verification.md. Shape omitted the keyboard check.',
+      };
+    const rejected = await f.submit(task.actionId, output);
+    expect(rejected.exitCode).not.toBe(0);
+    expect(rejected.stdout).toContain('requestReview');
+    const pending = await f.runtime.inspect(f.name);
+    expect(pending.actions.at(-1)).toMatchObject({ id: task.actionId, status: 'running' });
+    expect(pending.actions.some((a) => a.stepId.startsWith('archive.'))).toBe(false);
+  }
+  expect(template.reason).toContain('AGENTS.md');
+  expect(task.acceptanceEvidenceInstruction).toContain('AGENTS.md');
+  Object.assign(result, {
+    verdict: 'blocked',
+    acceptance: [
+      {
+        id: 'A1',
+        result: 'blocked',
+        reason: 'Review the missing keyboard check before proceeding.',
+      },
+    ],
+    summary: 'Missing project check.',
+  });
+  await f.submit(task.actionId, output);
+  expect((await f.runtime.inspect(f.name)).state).toMatchObject({ verification_result: 'blocked' });
+});
+
+it('allows review-only acceptance after checking which project rules apply', async () => {
+  const f = await builderFixture(
+    'source',
+    undefined,
+    'automatic',
+    undefined,
+    'For UI changes only, confirm keyboard navigation in a browser.',
+  );
+  const built = await f.submit(f.builder.task.actionId, {
+    summary: 'Reviewed the workflow specification.',
+    addressedAcceptanceIds: ['A1'],
+    checks: [],
+    knownLimits: [],
+  });
+  expect(built.exitCode, built.stdout).toBe(0);
+  const { task, resultTemplate } = built.envelope.data;
+  const output = resultTemplate.output;
+  Object.assign(output.response.result, {
+    verdict: 'pass',
+    acceptance: [{ id: 'A1', result: 'passed', reason: 'Read the workflow specification.' }],
+    risks: [],
+    summary: 'Documentation review completed.',
+    requestReview: {
+      result: 'aligned',
+      reason:
+        'AGENTS.md points to verification.md. The keyboard requirement applies to UI changes only. This change only updates the specification.',
+    },
+  });
+  const passed = await f.submit(task.actionId, output);
+  expect(passed.exitCode, passed.stdout).toBe(0);
+  expect((await f.runtime.inspect(f.name)).status).toBe('completed');
+});
+
+it('blocks automatic Archive until the confirmed check is supplied through the Native bundle', async () => {
+  const f = await builderFixture('bundle', 'check-required', 'automatic', 'staging');
+  expect(f.shape.task.instruction).toContain('AGENTS.md');
+  expect(f.prepared.next.askUser).toContain('A1 · staging');
+  expect(f.builder.task.acceptance[0].requiredCheck).toBe('staging');
+  const built = await f.submit(f.builder.task.actionId, {
+    summary: 'Implemented.',
+    addressedAcceptanceIds: ['A1'],
+    checks: [],
+    knownLimits: [],
+  });
+  expect(built.exitCode, built.stdout).toBe(0);
+  const { task, resultTemplate } = built.envelope.data;
+  expect(task.acceptanceEvidence.review.missingEvidenceIds).toEqual(['A1']);
+  const output = resultTemplate.output;
+  Object.assign(output.response.result, {
+    verdict: 'pass',
+    acceptance: [{ id: 'A1', result: 'passed', reason: 'SIMULATED written reason.' }],
+    requestReview: {
+      result: 'aligned',
+      reason: 'Compared project guidance with the approved staging check.',
+    },
+    risks: [],
+    summary: 'Reported pass.',
+  });
+  const rejected = await f.submit(task.actionId, output);
+  expect(rejected.exitCode).not.toBe(0);
+  expect(rejected.stdout).toMatch(/A1.*staging/u);
+  const pending = await f.runtime.inspect(f.name);
+  expect(pending.actions.some((a) => a.stepId.startsWith('archive.'))).toBe(false);
+  expect(pending.actions.at(-1)).toMatchObject({ id: task.actionId, status: 'running' });
+  output.checks = [
+    {
+      name: 'staging',
+      result: 'passed',
+      acceptanceIds: ['A1'],
+      operation: 'Submit an order using the staging browser UI',
+      note: 'SIMULATED observed order confirmation, see staging.log.',
+    },
+  ];
+  const completed = await f.submit(task.actionId, output);
+  expect(completed.exitCode, completed.stdout).toBe(0);
+  expect((await f.runtime.inspect(f.name)).status).toBe('completed');
+}, 60000);
 
 it('guides Shape, Build and same-session Verify from each claimed Native task bundle', async () => {
   const f = await builderFixture('bundle');
@@ -822,3 +965,70 @@ it('dispatches the Verifier directly when the user requests another review', asy
   expect(completed.exitCode, completed.stdout).toBe(0);
   expect((await f.runtime.inspect(f.name)).status).toBe('completed');
 });
+
+it('inherits explicit Builder scope when the Verifier omits it', () => {
+  const row = { name: 'staging', result: 'passed', operation: 'open staging', note: 'page loaded' };
+  const reuse = [{ ...row, usage: 'reused', buildCheckIndex: 0 }];
+  for (const scope of ['in-scope', 'out-of-scope']) {
+    const source = parseNativeReportedChecks([{ ...row, scope }]);
+    const [verified] = parseNativeReportedChecks(reuse, [], source);
+    expect(verified.scope).toBe(scope);
+    expect(nativeSdkReportedCheckView(verified)).toMatchObject({
+      scope,
+      usage: 'reused',
+      buildCheckIndex: 0,
+    });
+    if (scope === 'out-of-scope')
+      expect(() =>
+        parseNativeReportedChecks([{ ...reuse[0], scope: 'in-scope' }], [], source),
+      ).toThrow(/cannot promote/);
+  }
+  expect(
+    parseNativeReportedChecks(reuse, [], parseNativeReportedChecks([row]))[0].scope,
+  ).toBeUndefined();
+});
+
+for (const scenario of ['scope', 'truncation'])
+  it(
+    scenario === 'scope'
+      ? 'rejects out-of-scope Builder evidence reused without a scope in Verify'
+      : 'keeps truncated Builder evidence from passing Verify through the prefilled template',
+    async () => {
+      const f = await builderFixture('bundle', 'check-required', 'automatic', 'staging');
+      const check = {
+        name: 'staging',
+        acceptanceIds: ['A1'],
+        result: 'passed',
+        operation: 'Open the staging UI',
+        note: scenario === 'scope' ? 'SIMULATED confirmation' : 'X'.repeat(20000),
+        ...(scenario === 'scope' ? { scope: 'out-of-scope' } : {}),
+      };
+      const built = await f.submit(f.builder.task.actionId, {
+        summary: 'Implemented.',
+        addressedAcceptanceIds: ['A1'],
+        checks: [check],
+        knownLimits: [],
+      });
+      expect(built.exitCode, built.stdout.slice(0, 300)).toBe(0);
+      const { task, resultTemplate } = built.envelope.data;
+      expect(task.acceptanceEvidence.review.missingEvidenceIds).toEqual(['A1']);
+      const output = resultTemplate.output;
+      if (scenario === 'scope') {
+        delete output.checks[0].scope;
+        Object.assign(output.checks[0], { usage: 'reused', buildCheckIndex: 0 });
+      }
+      Object.assign(output.response.result, {
+        verdict: 'pass',
+        acceptance: [{ id: 'A1', result: 'passed', reason: 'SIMULATED.' }],
+        requestReview: { result: 'aligned', reason: 'Reviewed project guidance.' },
+        risks: [],
+        summary: 'Reported pass.',
+      });
+      const reply = await f.submit(task.actionId, output);
+      const current = await f.runtime.inspect(f.name);
+      expect(reply.exitCode).not.toBe(0);
+      expect(current.actions.at(-1)).toMatchObject({ id: task.actionId, status: 'running' });
+      expect(current.status).not.toBe('completed');
+    },
+    120000,
+  );

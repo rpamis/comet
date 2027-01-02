@@ -389,6 +389,22 @@ describe('continuous badcase registration', () => {
     );
   });
 
+  it('reports all pending case IDs and their missing layers together', () => {
+    const catalog = registry();
+    catalog.cases.push({ ...catalog.cases[0], id: 'fixture-follow-up' });
+    for (const item of catalog.cases) {
+      Object.assign(item, {
+        additionalAcceptance: [
+          { layer: 'real-platform-hook', status: 'pending', evidence: [] },
+          { layer: 'recovery', status: 'pending', evidence: [] },
+        ],
+      });
+    }
+    expect(() => assertWorkflowAcceptanceComplete(catalog)).toThrow(
+      /fixture-recovery.*real-platform-hook.*recovery[\s\S]*fixture-follow-up.*real-platform-hook.*recovery/u,
+    );
+  });
+
   it('blocks a resolved claim until additional required acceptance has evidence', () => {
     const value = input();
     const additionalAcceptance = [

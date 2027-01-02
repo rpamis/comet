@@ -98,6 +98,23 @@ export function parseNativeVerifierAcceptance(
   });
 }
 
+export function parseNativeRequestReview(
+  value: unknown,
+  inputPath: string,
+): NativeVerifierFinalResult['requestReview'] {
+  if (value === undefined) return undefined;
+  const review = plainRecord(value, 'Native requestReview');
+  exactKeys(review, ['result', 'reason'], 'Native requestReview', inputPath);
+  return {
+    result: nativeEnumText(
+      review.result,
+      NATIVE_REQUEST_REVIEW_RESULTS,
+      'Native requestReview result',
+    ),
+    reason: text(review.reason, 'Native requestReview reason'),
+  };
+}
+
 function parseFinalResult(value: unknown, inputPath: string): NativeVerifierFinalResult {
   const input = plainRecord(value, 'Native Verifier final result');
   exactKeys(
@@ -122,19 +139,7 @@ function parseFinalResult(value: unknown, inputPath: string): NativeVerifierFina
   if (!Array.isArray(input.risks) || !input.risks.every((risk) => typeof risk === 'string')) {
     throw new Error('Native Verifier risks must be text entries');
   }
-  let requestReview: NativeVerifierFinalResult['requestReview'];
-  if (input.requestReview !== undefined) {
-    const review = plainRecord(input.requestReview, 'Native requestReview');
-    exactKeys(review, ['result', 'reason'], 'Native requestReview', `${inputPath}/requestReview`);
-    requestReview = {
-      result: nativeEnumText(
-        review.result,
-        NATIVE_REQUEST_REVIEW_RESULTS,
-        'Native requestReview result',
-      ),
-      reason: text(review.reason, 'Native requestReview reason'),
-    };
-  }
+  const requestReview = parseNativeRequestReview(input.requestReview, `${inputPath}/requestReview`);
   return {
     ...(requestReview ? { requestReview } : {}),
     iteration: integer(input.iteration, 'Native Verifier iteration'),

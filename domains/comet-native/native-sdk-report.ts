@@ -4,16 +4,20 @@ import path from 'node:path';
 import type { WorkflowRun } from '../engine/runtime.js';
 import {
   ensureProtectedProjectDirectory,
-  inspectProtectedProjectPath,
   readProtectedProjectFile,
 } from '../workflow-contract/protected-project-path.js';
 import { ensureWorkspaceRuntimeRoot } from '../workflow-contract/workspace-runtime.js';
 import { atomicWriteText } from './native-atomic-file.js';
+import { readNativeTextFilePrefix } from './native-bounded-file.js';
+import { nativeSkillConfirmationBlocker } from './native-loop-runtime.js';
 import { nativeProjectPaths } from './native-paths.js';
 import { parseNativePortableState } from './native-portable-state.js';
 import type { NativePortableState } from './native-portable-types.js';
 import type { NativeProjectPaths } from './native-types.js';
-import { renderNativeVerificationReport } from './native-verification-report-v2.js';
+import {
+  nativeVerificationReportStateVersion,
+  renderNativeVerificationReport,
+} from './native-verification-report-v2.js';
 export function nativeSdkPreservedReportsRef(runId: string): string {
   return 'native/preserved-verification/' + encodeURIComponent(runId);
 }
@@ -44,6 +48,7 @@ export async function writeNativeSdkVerificationReport(options: {
   runId: string;
   file: string;
   previousReportSha256?: unknown;
+  replaceExisting?: (original: Buffer, reportRef: string) => boolean;
 }) {
   const { state, paths, file } = options;
   const ref = path.relative(paths.projectRoot, file).replaceAll('\\', '/');
@@ -53,6 +58,8 @@ export async function writeNativeSdkVerificationReport(options: {
     if (error.code === 'ENOENT') return null;
     throw error;
   });
+  if (original && options.replaceExisting && !options.replaceExisting(original.bytes, ref))
+    return {};
   const rendered = renderNativeVerificationReport(state);
   if (original?.bytes.equals(Buffer.from(rendered))) return {};
   let preservedReportRef: string | undefined;
@@ -71,6 +78,68 @@ export async function writeNativeSdkVerificationReport(options: {
   }
   await atomicWriteText(file, rendered, { containedRoot: paths.projectRoot });
   return preservedReportRef ? { preservedReportRef } : {};
+}
+/** Align only the unchanged approval view; an edited report remains the user's document. */
+export async function alignNativeSdkArchivedVerificationReport(options: {
+  state: NativePortableState;
+  paths: NativeProjectPaths;
+  run: Readonly<WorkflowRun>;
+  file: string;
+}) {
+  const { state, paths, run, file } = options;
+  const confirmed = [...run.waits]
+    .reverse()
+    .find(
+      (wait) =>
+        wait.stepId === 'verify.confirm' &&
+        wait.status === 'resolved' &&
+        wait.decision?.choice === 'approved',
+    );
+  const approved = (
+    confirmed?.proposal as
+      | {
+          activation?: { report?: ReturnType<typeof nativeSdkVerificationReportMetadata> };
+        }
+      | undefined
+  )?.activation?.report;
+  return writeNativeSdkVerificationReport({
+    state,
+    paths,
+    runId: run.runId,
+    file,
+    replaceExisting: (original, reportRef) => {
+      if (
+        !approved ||
+        approved.candidateId !== state.builder_handoff?.candidate_id ||
+        approved.reportRef !== reportRef ||
+        approved.iteration !== state.loop.iteration ||
+        approved.attempt !== state.loop.attempt ||
+        nativeVerificationReportStateVersion(original.toString('utf8')) !== approved.stateVersion
+      )
+        return false;
+      // The completed state retains the accepted evidence. Reconstruct only the earlier
+      // reading projection, and compare every byte instead of trusting the version header.
+      return [false, true].some((requireIndependentSession) =>
+        original.equals(
+          Buffer.from(
+            renderNativeVerificationReport({
+              ...state,
+              phase: 'verify',
+              status: 'await-user',
+              archived: false,
+              state_version: approved.stateVersion,
+              blockers: [nativeSkillConfirmationBlocker(requireIndependentSession)],
+              loop: {
+                ...state.loop,
+                stage: 'await-user',
+                next_action: 'confirm-skill-coordinated-pass',
+              },
+            }),
+          ),
+        ),
+      );
+    },
+  });
 }
 export async function refreshNativeSdkVerificationReport(
   projectRoot: string,
@@ -127,22 +196,26 @@ export async function nativeSdkArchivedReportWarning(
   const reportRef = path
     .relative(projectRoot, path.join(paths.archiveDir, finalized.archiveRef, 'verification.md'))
     .replaceAll('\\', '/');
-  let available = false;
   try {
-    available = (
-      await inspectProtectedProjectPath(projectRoot, reportRef, {
-        label: 'Native archived verification view',
-        expected: 'file',
-      })
-    ).exists;
+    // Only inspect the generated header. A user-authored report may have no version.
+    const { text } = await readNativeTextFilePrefix({
+      root: projectRoot,
+      ref: reportRef,
+      maxBytes: 128,
+    });
+    const version = nativeVerificationReportStateVersion(text);
+    if (version === null || version === state.state_version) return;
+    return {
+      code: 'NATIVE_REPORT_PENDING',
+      message:
+        '归档已完成。验证报告的生成版本与归档状态不一致，请以 comet-state.yaml 为准，无需再次确认。',
+      reportRef,
+    };
   } catch {
-    // 报告阅读视图缺失不改变已接受的归档结果。
+    return {
+      code: 'NATIVE_REPORT_PENDING',
+      message: '归档已完成，验证报告阅读视图尚不可用；实际验收结果和归档进度已保存。',
+      reportRef,
+    };
   }
-  return available
-    ? undefined
-    : {
-        code: 'NATIVE_REPORT_PENDING',
-        message: '归档已完成，验证报告阅读视图尚不可用；实际验收结果和归档进度已保存。',
-        reportRef,
-      };
 }

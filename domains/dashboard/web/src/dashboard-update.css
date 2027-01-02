@@ -1,3 +1,13 @@
+.desktop-update-card.ant-card {
+  position: fixed;
+  z-index: 1010;
+  right: 16px;
+  bottom: 16px;
+  width: min(400px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  app-region: no-drag;
+}
 .dashboard-version {
   display: inline-flex;
   align-items: center;

@@ -1,4 +1,30 @@
 import type { RuntimeAction, WorkflowRun } from '../engine/runtime.js';
+import type { NativeVerifierFinalResult } from './native-verifier-protocol.js';
+
+export function nativeSdkRequiresRequestReview(
+  run: Readonly<WorkflowRun>,
+  scope: readonly { id: string; requiredCheck?: string }[],
+) {
+  const shape = run.outputs['shape.prepare']?.value as
+    { projectInstructions?: string[] } | undefined;
+  return (
+    typeof (run.input as { task?: unknown }).task === 'string' ||
+    Boolean(shape?.projectInstructions?.length) ||
+    scope.some((item) => item.requiredCheck)
+  );
+}
+
+export function assertNativeSdkRequestReview(
+  run: Readonly<WorkflowRun>,
+  scope: readonly { id: string; requiredCheck?: string }[],
+  review: NativeVerifierFinalResult['requestReview'],
+) {
+  if ((review || nativeSdkRequiresRequestReview(run, scope)) && review?.result !== 'aligned')
+    throw new Error(
+      'Native pass requires requestReview aligned with the original request, applicable project instructions and referenced guides. Report omitted checks or conflicting evidence as blocked or failed and explain the gap.',
+    );
+}
+
 /** 从已提交的 Builder 结果读取审查要求，后续领取不能省略已有的独立要求。 */
 export function nativeSdkRequiresIndependentReview(
   run: Readonly<WorkflowRun>,

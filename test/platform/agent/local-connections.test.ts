@@ -61,6 +61,83 @@ function context(
   };
 }
 
+it('binds Codex approvals to the selected reviewer and the original request only', async () => {
+  const { cwd, executable, catalog } = await setup(
+    'codex',
+    `
+    if(method==='initialize') reply({});
+    if(method==='account/read') reply({account:{type:'chatgpt'}});
+    if(method==='config/read') reply({config:{}});
+    if(method==='thread/start'||method==='thread/resume'){
+      if(params.sandbox!=='workspace-write'||params.approvalPolicy!=='on-request') process.exit(12);
+      global.reviewer = params.approvalsReviewer;
+      reply({thread:{id:params.threadId || 'T'}, sandbox:{type:'workspaceWrite'},approvalPolicy:'on-request',approvalsReviewer:params.threadId==='legacy'?undefined:global.reviewer});
+    }
+    if(method==='turn/start'){
+      if(params.approvalsReviewer!==global.reviewer||params.approvalPolicy!=='on-request'||params.sandboxPolicy.networkAccess!==false) process.exit(13);
+      reply({turn:{id:'R',status:'inProgress'}});
+      const ask = {method:'item/commandExecution/requestApproval',params:{threadId:'T',turnId:'R',itemId:'I',command:'echo hello'}};
+      send({...ask,id:21,params:{...ask.params,turnId:'other'}});
+      send({...ask,id:22});
+    }
+    if(!method&&id===21&&result)process.exit(14);
+    if(!method&&id===22){
+      if(result.decision!==(global.reviewer==='user'?'accept':'decline'))process.exit(15);
+      send({id:23, method:'item/fileChange/requestApproval',params:{threadId:'T',turnId:'R',itemId:'J',grantRoot:'outside'}});
+    }
+    if(!method&&id===23){
+      if(result.decision!=='decline')process.exit(16);
+      send({id:24,method:'item/permissions/requestApproval',params:{threadId:'T',turnId:'R',itemId:'K',permissions:{network:{enabled:true}}}});
+    }
+    if(!method&&id===24){
+      if(result.scope!=='turn'||!result.permissions.network.enabled)process.exit(17);
+      event('turn/completed',{threadId:'T',turn:{id:'R',status:'completed'}});
+    }
+  `,
+  );
+  expect((await catalog.inspect('codex', { cwd })).executionScopes).not.toContain('on-request');
+  const enabled = createLocalAgentConnections({
+    executables: { codex: executable },
+    allowCodexApprovals: true,
+  });
+  const info = await enabled.inspect('codex', { cwd });
+  expect(info.executionScopes).toEqual([
+    'on-request',
+    'auto-review',
+    'read-only',
+    'workspace-write',
+  ]);
+  const transport = enabled.resolveTransport(info.connection!)!;
+  for (const executionScope of ['on-request', 'auto-review'] as const) {
+    const base = context(cwd, info.connection!, executionScope === 'auto-review' ? 'T' : undefined);
+    const ctx = { ...base, binding: { ...base.binding, executionScope } };
+    const events: AgentTransportEvent[] = [];
+    await transport.send(ctx, 'check', (event) => {
+      events.push(event);
+      if (event.type === 'interaction') {
+        const answer =
+          event.request.id === 'codex:24' ||
+          (event.request.id === 'codex:22' && executionScope === 'on-request')
+            ? 'accept'
+            : 'decline';
+        void transport.reply!(ctx, event.request.id, answer);
+      }
+    });
+    expect(events.filter((e) => e.type === 'interaction').map((e) => e.request.id)).toEqual([
+      'codex:22',
+      'codex:23',
+      'codex:24',
+    ]);
+    expect(events.at(-1)).toMatchObject({ type: 'terminal', status: 'completed' });
+    await expect(transport.reply!(ctx, 'codex:22', 'accept')).rejects.toThrow();
+    const refused: AgentTransportEvent[] = [];
+    await transport.send({ ...ctx, platformSessionId: 'legacy' }, 'do not submit', (event) =>
+      refused.push(event),
+    );
+    expect(refused).toEqual([expect.objectContaining({ type: 'terminal', status: 'failed' })]);
+  }
+});
+
 it('lists every current installation platform once and searches ID, name and protocol', () => {
   const catalog = createLocalAgentConnections();
   const rows = catalog.list();
@@ -104,6 +181,13 @@ it('publishes redacted Codex command details and failure diagnostics for the ori
     if (method === 'turn/start') {
       if (params.input[0].text !== 'check' || !params.input[1].text.includes('dashboard-native-review')) process.exit(2);
       reply({turn: { id: 'turn', status: 'inProgress' }});
+      event('thread/tokenUsage/updated',{threadId:'thread',turnId:'turn',tokenUsage:{last:{totalTokens:51},total:{totalTokens:88},modelContextWindow:1000}});
+      event('item/completed',{threadId:'thread',turnId:'another',item:{type:'contextCompaction',id:'wrong'}});
+      event('item/started',{threadId:'thread',turnId:'turn',item:{type:'contextCompaction',id:'c'}});
+      event('item/completed',{threadId:'thread',turnId:'turn',item:{type:'contextCompaction',id:'c'}});
+      event('turn/diff/updated',{threadId:'thread',turnId:'turn',diff:'old'});
+      event('turn/diff/updated',{threadId:'thread',turnId:'turn',diff:'--- a/app.js\\n+++ b/app.js\\n+token=not-public\\n+{"password":"not-public"}'});
+      event('turn/diff/updated',{threadId:'thread',turnId:'another',diff:'wrong turn'});
       const item = {id:'cmd',type:'commandExecution', command:'git status --short # token=not-public', status:'inProgress'};
       const notification = {threadId:'thread', turnId:'turn', item};
       event('item/started', notification);
@@ -131,6 +215,19 @@ it('publishes redacted Codex command details and failure diagnostics for the ori
     },
   ]);
   expect(JSON.stringify(events)).not.toContain('not-public');
+  expect(events.filter((e) => e.type === 'usage')).toEqual([
+    { type: 'usage', contextTokens: 51, totalTokens: 88, contextWindow: 1000 },
+  ]);
+  expect(events.filter((e) => e.type === 'context-compacted')).toEqual([
+    { type: 'context-compacted' },
+  ]);
+  expect(events.filter((e) => e.type === 'turn-diff')).toEqual([
+    {
+      type: 'turn-diff',
+      diff: '--- a/app.js\n+++ b/app.js\n+token=[redacted]\n+{"password":"[redacted]"}',
+      truncated: false,
+    },
+  ]);
 });
 
 it('applies workspace write only to the selected Codex thread and turn', async () => {
@@ -311,6 +408,47 @@ it('uses ACP capabilities, suppresses history replay and observes cancellation o
   expect(events.at(-1)).toEqual({ type: 'terminal', status: 'stopped' });
 });
 
+it('requests full Codex access only on opt-in and refuses a mismatched sandbox before prompting', async () => {
+  const { catalog, cwd, executable } = await setup(
+    'codex',
+    `
+    if(method==='initialize')reply({});
+    if(method==='account/read')reply({account:{type:'apiKey'}});
+    if(method==='config/read')reply({config:{}});
+    if(method==='thread/start'||method==='thread/resume'){
+      if(params.sandbox!=='danger-full-access')process.exit(6);
+      reply({thread:{id:params.threadId||'approved'},sandbox:{type:params.threadId==='blocked'?'workspaceWrite':'dangerFullAccess'}});
+    }
+    if(method==='turn/start'){
+      if(params.sandboxPolicy.type!=='dangerFullAccess'||params.threadId==='blocked')process.exit(7);
+      reply({turn:{id:'turn',status:'completed'}});
+    }
+  `,
+  );
+  expect((await catalog.inspect('codex', { cwd })).executionScopes).not.toContain('full-access');
+  const full = createLocalAgentConnections({
+    allowFullAccess: true,
+    executables: { codex: executable },
+  });
+  const details = await full.inspect('codex', { cwd });
+  expect(details.executionScopes).toContain('full-access');
+  for (const id of [undefined, 'approved', 'blocked']) {
+    const turn = context(cwd, details.connection!, id);
+    const events: AgentTransportEvent[] = [];
+    await full
+      .resolveTransport(details.connection!)!
+      .send(
+        { ...turn, binding: { ...turn.binding, executionScope: 'full-access' } },
+        'test',
+        (event) => events.push(event),
+      );
+    expect(events.at(-1)).toMatchObject({
+      type: 'terminal',
+      status: id === 'blocked' ? 'failed' : 'completed',
+    });
+  }
+});
+
 it('waits for the original Codex turn to start before interrupting it', async () => {
   const { catalog, cwd } = await setup(
     'codex',
@@ -320,11 +458,16 @@ it('waits for the original Codex turn to start before interrupting it', async ()
     if (method === 'config/read') reply({ config: {} });
     if (method === 'thread/start') reply({ thread: { id: 'thread' } });
     if (method === 'turn/start') {
+      globalThis.image=params.input[1]?.url;
       reply({ turn: { id: 'turn', status: 'inProgress' } });
       setTimeout(() => {
         globalThis.turnActive = true;
         event('turn/started', { threadId: 'thread', turn: { id: 'turn', status: 'inProgress' } });
       }, 100);
+    }
+    if (method === 'turn/steer') {
+      if (globalThis.turnActive && params.threadId==='thread' && params.expectedTurnId==='turn' && params.input[0].text==='refine' && globalThis.image==='data:image/png;base64,AAAA') reply({turnId:'turn'});
+      else reply({});
     }
     if (method === 'turn/interrupt') {
       if (!globalThis.turnActive || params.threadId !== 'thread' || params.turnId !== 'turn') {
@@ -342,11 +485,16 @@ it('waits for the original Codex turn to start before interrupting it', async ()
   const turn = context(cwd, connection!);
   const referenced = Promise.withResolvers<void>();
   const events: AgentTransportEvent[] = [];
-  const sent = transport.send(turn, 'hello', (event) => {
-    events.push(event);
-    if (event.type === 'references' && event.platformTurnId) referenced.resolve();
-  });
+  const sent = transport.send(
+    { ...turn, images: ['data:image/png;base64,AAAA'] },
+    'hello',
+    (event) => {
+      events.push(event);
+      if (event.type === 'references' && event.platformTurnId) referenced.resolve();
+    },
+  );
   await referenced.promise;
+  await transport.steer!(turn, 'refine');
   await transport.stop!(turn);
   await sent;
   expect(events.at(-1)).toEqual({ type: 'terminal', status: 'stopped' });
@@ -368,3 +516,98 @@ it('reports the CodeBuddy ACP authentication requirement without offering a chat
   });
   expect(details.connection).toBeUndefined();
 });
+
+it('keeps ACP capabilities separate across workspaces for the same connection', async () => {
+  const { cwd, executable } = await setup(
+    'opencode',
+    `
+const enabled=process.cwd()===require('node:path').dirname(__filename);
+if(method==='initialize')reply({protocolVersion:1,agentCapabilities:{promptCapabilities:{image:enabled},loadSession:enabled}});
+if(method==='session/new')reply({sessionId:'S'});`,
+  );
+  const other = await mkdtemp(path.join(os.tmpdir(), 'comet-other-'));
+  temporary.push(other);
+  const local = createLocalAgentConnections({
+    allowPlatformPermissions: true,
+    executables: { opencode: executable },
+  });
+  const a = await local.inspect('opencode', { cwd });
+  const initial = local.resolveTransport(a.connection!, cwd);
+  const b = await local.inspect('opencode', { cwd: other });
+  expect(local.resolveTransport(b.connection!, other)).toMatchObject({
+    supportsImages: false,
+    supportsFollowUp: false,
+  });
+  expect(local.resolveTransport({ ...a.connection! }, cwd)).toMatchObject({
+    supportsImages: true,
+    supportsFollowUp: true,
+  });
+  expect(local.resolveTransport(a.connection!, cwd)).toBe(initial);
+  expect(local.resolveTransport(a.connection!)).toBe(initial);
+});
+
+it('refreshes ACP image and follow-up support after restoring a chat before inspection', async () => {
+  const { cwd, executable } = await setup(
+    'opencode',
+    `
+    if(method==='initialize')reply({protocolVersion:1,agentCapabilities:{promptCapabilities:{image:true},loadSession:false}});
+    if(method==='session/new')reply({sessionId:'session'});
+  `,
+  );
+  const create = () =>
+    createLocalAgentConnections({
+      allowPlatformPermissions: true,
+      executables: { opencode: executable },
+    });
+  const initial = create();
+  const { connection } = await initial.inspect('opencode', { cwd });
+  expect(initial.resolveTransport(connection!)).toMatchObject({
+    supportsImages: true,
+    supportsFollowUp: false,
+  });
+  const restarted = create();
+  restarted.resolveTransport(connection!);
+  expect((await restarted.inspect('opencode', { cwd })).capabilities).toMatchObject({
+    images: 'supported',
+    multiTurn: 'unsupported',
+  });
+  expect(restarted.resolveTransport(connection!)).toMatchObject({
+    supportsImages: true,
+    supportsFollowUp: false,
+  });
+});
+
+it('preserves the running Codex turn if a steering reply takes longer than 15 seconds', async () => {
+  const { catalog, cwd } = await setup(
+    'codex',
+    `
+    if(method==='initialize')reply({});
+    if(method==='account/read')reply({account:{type:'apiKey'}});
+    if(method==='config/read')reply({config:{}});
+    if(method==='thread/start')reply({thread:{id:'thread'}});
+    if(method==='turn/start'){
+      reply({turn:{id:'turn',status:'inProgress'}});
+      event('turn/started',{threadId:'thread',turn:{id:'turn',status:'inProgress'}});
+      setTimeout(()=>event('turn/completed',{threadId:'thread',turn:{id:'turn',status:'completed'}}),16500);
+    }
+    if(method==='turn/steer')setTimeout(()=>reply({turnId:'turn'}),15500);
+  `,
+  );
+  const { connection } = await catalog.inspect('codex', { cwd });
+  const transport = catalog.resolveTransport(connection!)!;
+  const turn = context(cwd, connection!);
+  const referenced = Promise.withResolvers<void>();
+  const events: AgentTransportEvent[] = [];
+  const sent = transport.send(turn, 'hello', (event) => {
+    events.push(event);
+    if (event.type === 'references' && event.platformTurnId) referenced.resolve();
+  });
+  await referenced.promise;
+  const [original, instruction] = await Promise.allSettled([
+    sent,
+    transport.steer!(turn, 'refine'),
+  ]);
+  expect(instruction.status).toBe('rejected');
+  expect(original.status).toBe('fulfilled');
+  expect(events.at(-1)).toMatchObject({ type: 'terminal', status: 'completed' });
+}, 45000);

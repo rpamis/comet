@@ -2935,6 +2935,13 @@ children:
       });
       const cleanupAction = run.actions.at(-1)!;
       const applied = run.outputs['archive.execute'].value as { archiveRef: string };
+      const archivedReport = await fs.readFile(
+        path.join(paths.archiveDir, applied.archiveRef, 'verification.md'),
+        'utf8',
+      );
+      expect(archivedReport).toContain('**Archived**');
+      expect(archivedReport).not.toContain('await-user');
+      expect(archivedReport).toContain('Final parent candidate passed independent verification.');
       const pendingCleanupState = inspectMergedArchive
         ? await fs.readFile(
             path.join(paths.archiveDir, applied.archiveRef, 'comet-state.yaml'),
@@ -3836,7 +3843,23 @@ children:
         path.join(paths.archiveDir, archiveRef, 'verification.md'),
         'utf8',
       );
-      expect(finalReport).toBe(approvedReport);
+      expect(finalReport).toContain('**Archived**');
+      expect(finalReport).not.toContain('await-user');
+      expect(finalReport).not.toContain('your confirmation is required');
+      expect(finalReport).toContain(
+        `generated_from_state_version: ${(run.state as NativePortableState).state_version}`,
+      );
+      const preserved = path.join(
+        resolveWorkspaceRuntimeRootSync(root),
+        'native/preserved-verification',
+        encodeURIComponent(run.runId),
+      );
+      const originals = await Promise.all(
+        (await fs.readdir(preserved)).map((name) =>
+          fs.readFile(path.join(preserved, name), 'utf8'),
+        ),
+      );
+      expect(originals).toContain(approvedReport);
       const finalReceipt = await inspectNativeSdkArchiveFinalization({
         paths,
         state: run.state as NativePortableState,
@@ -6474,9 +6497,17 @@ async function verifiedV3Candidate(application = nativeApplication('4')) {
     undefined,
     allowAgentDocumentReview,
   );
+  return { ...prepared, run: await passVerifier(prepared) };
+}
+
+async function passVerifier(prepared: {
+  root: string;
+  runtime: ReturnType<typeof createRuntime>;
+  run: WorkflowRun;
+}) {
   const { root, runtime } = prepared;
   const state = prepared.run.state as NativePortableState;
-  const run = await succeedLatestAction(
+  return succeedLatestAction(
     runtime,
     prepared.run,
     {
@@ -6498,7 +6529,6 @@ async function verifiedV3Candidate(application = nativeApplication('4')) {
     'v3-verified',
     'v3-verifier',
   );
-  return { ...prepared, run };
 }
 
 describe('Native SDK v3 checkpoint and report boundaries', () => {
@@ -6687,13 +6717,16 @@ describe('Native SDK v3 checkpoint and report boundaries', () => {
   });
 });
 
-it.each(['missing', 'edited'] as const)(
+it.each(['missing', 'edited', 'generated'] as const)(
   'completes v3 Archive with a %s report when view rendering fails and preserves its receipt',
   async (view) => {
     const { root, runtime, run, changeDir, paths } = await verifiedV3Candidate();
-    const original = '# Human report\nKeep this original despite a rendering failure.\n';
-    if (view === 'edited') await fs.writeFile(path.join(changeDir, 'verification.md'), original);
-    else await fs.rm(path.join(changeDir, 'verification.md'), { force: true });
+    const file = path.join(changeDir, 'verification.md');
+    if (view === 'generated') await refreshNativeSdkVerificationReport(root, run);
+    if (view === 'edited')
+      await fs.writeFile(file, '# Human report\nKeep this original despite a rendering failure.\n');
+    if (view === 'missing') await fs.rm(file, { force: true });
+    const original = view === 'missing' ? null : await fs.readFile(file, 'utf8');
     const rendering = vi
       .spyOn(nativeReportView, 'renderNativeVerificationReport')
       .mockImplementation(() => {
@@ -6709,7 +6742,7 @@ it.each(['missing', 'edited'] as const)(
     });
     const result = await runNativeCli(['archive', run.runId, '--project-root', root, '--json']);
     expect(result.exitCode, result.stderr).toBe(0);
-    if (view === 'missing') {
+    if (view !== 'edited') {
       expect(rendering).toHaveBeenCalled();
       expect(JSON.parse(result.stdout).data).toMatchObject({
         warning: { code: 'NATIVE_REPORT_PENDING' },
@@ -6720,7 +6753,7 @@ it.each(['missing', 'edited'] as const)(
     const receipt = completed.outputs['archive.finalize'].value as {
       archiveRef: string;
     };
-    if (view === 'edited')
+    if (view !== 'missing')
       expect(
         await fs.readFile(
           path.join(paths.archiveDir, receipt.archiveRef, 'verification.md'),
@@ -6736,7 +6769,13 @@ it.each(['missing', 'edited'] as const)(
       '--json',
     ]);
     expect(recovered.exitCode, recovered.stderr).toBe(0);
+    if (view === 'generated')
+      expect(JSON.parse(recovered.stdout).data).toMatchObject({
+        alreadyArchived: true,
+        warning: { code: 'NATIVE_REPORT_PENDING' },
+      });
     expect((await runtime.inspect(run.runId)).outputs['archive.finalize'].value).toEqual(receipt);
+    expect((await runtime.inspect(run.runId)).actions).toEqual(completed.actions);
   },
 );
 
@@ -7268,8 +7307,23 @@ async function nativeSupervisorReviewFixture(
   requireIndependentReview: boolean,
   interruptIntegration = false,
   application = nativeApplication(version),
+  automaticArchive = false,
 ) {
   const f = await fixture();
+  const language = automaticArchive ? 'zh-CN' : 'en';
+  if (automaticArchive) {
+    const config = defaultProjectConfig('docs', language);
+    config.native.archive_confirmation = 'automatic';
+    await writeProjectConfig(f.root, config);
+    await registerSdkChangeOwner(f.root, {
+      schema: COMET_CHANGE_OWNER_SCHEMA,
+      workflow: 'native',
+      change: 'sdk-shape',
+      format: 'sdk',
+      application: 'native',
+      runId: 'sdk-shape',
+    });
+  }
   await fs.writeFile(
     path.join(f.changeDir, 'children.yaml'),
     'schema: comet.native.children.v2\nchildren:\n  - name: api\n    summary: Build the API\n    depends_on: []\n  - name: ui\n    summary: Build the UI\n    depends_on: [api]\n',
@@ -7278,7 +7332,9 @@ async function nativeSupervisorReviewFixture(
   execFileSync('git', ['add', '-A'], { cwd: f.root });
   execFileSync('git', ['commit', '-m', 'Supervisor materials'], { cwd: f.root, stdio: 'ignore' });
   let interruptedOutput: RuntimeValue | undefined;
-  const store = createMemoryRuntimeStore<WorkflowRun>();
+  const store = automaticArchive
+    ? createNativeSdkStateStore(f.root)
+    : createMemoryRuntimeStore<WorkflowRun>();
   const runtime = createRuntime({
     store,
     workflows: [application.workflow],
@@ -7308,7 +7364,7 @@ async function nativeSupervisorReviewFixture(
   });
   const initialState = createNativePortableState({
     name: 'sdk-shape',
-    language: 'en',
+    language,
     workspace: { isolation: 'current', change_branch: 'main', target_branch: 'main', finish: null },
   });
   let run = await runtime.start({
@@ -7548,11 +7604,14 @@ it.each([
   },
 );
 
-async function integratedAgentSupervisorFixture(
-  interrupted: boolean,
-  application = nativeApplication('4'),
-) {
-  const f = await nativeSupervisorReviewFixture('4', false, interrupted, application);
+async function integratedAgentSupervisorFixture(interrupted: boolean, automaticArchive = false) {
+  const f = await nativeSupervisorReviewFixture(
+    '4',
+    false,
+    interrupted,
+    undefined,
+    automaticArchive,
+  );
   let run = f.run;
   for (const child of ['api', 'ui']) {
     if (child === 'ui') {
@@ -7674,6 +7733,70 @@ async function integratedAgentSupervisorFixture(
   );
   return { ...f, run };
 }
+
+it('refreshes the Chinese Supervisor report on automatic Archive after resuming verify.confirm', async () => {
+  const f = await integratedAgentSupervisorFixture(false, true);
+  const verified = await passVerifier(f);
+  expect(verified.waits.at(-1)).toMatchObject({ stepId: 'verify.confirm', status: 'pending' });
+  await refreshNativeSdkVerificationReport(f.root, verified);
+  const prior = await fs.readFile(path.join(f.changeDir, 'verification.md'), 'utf8');
+  expect(prior).toContain('验收通过，需要你确认');
+  expect(prior).toContain('await-user');
+  const cli = (command: 'status' | 'next' | 'doctor') => {
+    const result = spawnSync(
+      process.execPath,
+      [
+        path.resolve(`assets/skills/comet-native/scripts/comet-native-${command}.mjs`),
+        verified.runId,
+        ...(command === 'status' ? ['--details'] : []),
+        '--project-root',
+        f.root,
+        '--json',
+      ],
+      { cwd: f.root, encoding: 'utf8' },
+    );
+    expect(result.status, result.stderr || result.stdout).toBe(0);
+    return JSON.parse(result.stdout).data;
+  };
+  expect(cli('status').continuation).toMatchObject({
+    action: 'archive',
+    requiresUserDecision: false,
+  });
+  expect(cli('next').warning).toBeUndefined();
+  expect(cli('status').run.status).toBe('completed');
+  expect(cli('doctor').diagnostics).toMatchObject({ healthy: true, issues: [] });
+  const completed = await f.runtime.inspect(verified.runId);
+  expect(completed.waits.at(-1)).toMatchObject({
+    id: verified.waits.at(-1)!.id,
+    status: 'resolved',
+    decision: { choice: 'approved' },
+  });
+  for (const stepId of [
+    'verify.verifier',
+    'supervisor.parent.deliver',
+    'archive.finalize',
+    'supervisor.cleanup',
+  ]) {
+    expect(completed.actions.filter((a) => a.stepId === stepId)).toMatchObject([
+      { status: 'succeeded' },
+    ]);
+  }
+  const { archiveRef } = completed.outputs['archive.finalize'].value as { archiveRef: string };
+  const dir = path.join(f.paths.archiveDir, archiveRef);
+  const state = parseYaml(await fs.readFile(path.join(dir, 'comet-state.yaml'), 'utf8'));
+  expect(state).toMatchObject({
+    phase: 'archive',
+    status: 'done',
+    archived: true,
+    blockers: [],
+    verification_result: 'pass',
+  });
+  const report = await fs.readFile(path.join(dir, 'verification.md'), 'utf8');
+  expect(report).toContain(`generated_from_state_version: ${state.state_version}`);
+  expect(report).toContain('**已归档**');
+  expect(report).toContain('已完成检查，验证结果已确认');
+  expect(report).not.toMatch(/需要你确认|await-user/u);
+}, 180_000);
 
 it.each([false, true])(
   'integrates two agent-managed children and retains the complete parent acceptance without Runtime checks (interrupted merge: %s)',

@@ -1,3 +1,15 @@
+.dashboard-glass-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dashboard-gap);
+  margin-top: var(--dashboard-gap);
+  padding-top: var(--dashboard-gap);
+  border-top: 1px solid var(--color-border-soft);
+}
+.dashboard-glass-option .ant-switch {
+  flex: none;
+}
 .dashboard-theme-heading {
   margin-bottom: 16px;
 }

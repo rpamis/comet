@@ -1,6 +1,8 @@
 import type {
   AgentAnswer,
+  AgentAttachment,
   AgentConnection,
+  AgentConfigValue,
   AgentExecutionScope,
   AgentInteraction,
   AgentPublicEvent,
@@ -15,14 +17,27 @@ export interface AgentSettings {
 }
 
 export type AgentOperation =
-  'read' | 'send' | 'reply' | 'stop' | 'reconcile' | 'archive' | 'restore' | 'delete';
+  | 'read'
+  | 'rename'
+  | 'pin'
+  | 'steer'
+  | 'send'
+  | 'reply'
+  | 'stop'
+  | 'reconcile'
+  | 'archive'
+  | 'restore'
+  | 'delete';
 
 export interface AgentPluginOptions {
   readonly dataDir: string;
   /** The caller authorizes the canonical project, worktree, cwd, connection, and execution scope. */
   readonly authorize: (operation: AgentOperation, binding: AgentSessionBinding) => boolean;
   /** Resolve the original connection's adapter. Return undefined for an unavailable connection. */
-  readonly resolveTransport: (connection: AgentConnection) => AgentTransport | undefined;
+  readonly resolveTransport: (
+    connection: AgentConnection,
+    cwd?: string,
+  ) => AgentTransport | undefined;
 }
 
 export interface AgentWorkspace {
@@ -35,8 +50,11 @@ export interface AgentWorkspace {
 export type AgentSendInput = {
   readonly text: string;
   readonly model?: string;
+  readonly configValues?: readonly AgentConfigValue[];
   readonly reasoningEffort?: string;
   readonly submissionId?: string;
+  readonly attachments?: readonly AgentAttachment[];
+  readonly previousTurnId?: string;
 } & (
   | (AgentWorkspace & { readonly connection?: AgentConnection })
   | { readonly sessionId: string; readonly executionScope?: AgentExecutionScope }
@@ -59,11 +77,13 @@ export interface AgentTurn {
   readonly id: string;
   readonly executionScope?: AgentExecutionScope;
   readonly model?: string;
+  readonly configValues?: readonly AgentConfigValue[];
   readonly reasoningEffort?: string;
   readonly sessionId: string;
   readonly status: AgentTurnStatus;
   readonly platformTurnId?: string;
   readonly stopRequested?: true;
+  readonly activeConfig?: readonly (AgentConfigValue & { readonly label: string })[];
   readonly interactions: readonly AgentInteractionState[];
 }
 
@@ -71,6 +91,8 @@ export interface AgentSession {
   readonly id: string;
   readonly binding: AgentSessionBinding;
   readonly createdAt: string;
+  readonly lastActivityAt?: string;
+  readonly pinned?: boolean;
   readonly title: string;
   readonly latestTurnId: string;
   readonly archived?: boolean;
@@ -87,7 +109,12 @@ export interface AgentSessionSnapshot extends AgentSession {
 
 export type AgentEventData =
   | AgentPublicEvent
-  | { readonly type: 'user-message'; readonly text: string }
+  | {
+      readonly type: 'user-message';
+      readonly text: string;
+      readonly attachments?: readonly AgentAttachment[];
+      readonly steering?: true;
+    }
   | { readonly type: 'turn-status'; readonly status: 'stopping' | 'unknown' | 'running' }
   | {
       readonly type: 'interaction-answer';
@@ -97,6 +124,9 @@ export type AgentEventData =
     };
 
 export interface AgentEvent {
+  /** Absent for history recorded before event timestamps were introduced. */
+  readonly recordedAt?: number;
+  readonly turnSettings?: Pick<AgentTurn, 'model' | 'reasoningEffort' | 'executionScope'>;
   readonly cursor: number;
   readonly sessionId: string;
   readonly turnId: string;

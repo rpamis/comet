@@ -491,7 +491,7 @@ async function handleRequest(
     }
     if (isAgentProject && project.availability === 'available') {
       const match =
-        /^\/agent\/sessions\/([^/]+)\/(events|reply|stop|reconcile|changes|archive|restore|delete)$/u.exec(
+        /^\/agent\/sessions\/([^/]+)\/(events|history|transcript|storage|reply|stop|steer|reconcile|changes|archive|restore|delete|rename|pin)$/u.exec(
           subpath,
         );
       if (subpath === '/agent/platforms' && req.method === 'GET') {
@@ -506,10 +506,38 @@ async function handleRequest(
             asObject(await readJsonBody(req), 'Agent platform'),
           ),
         );
+      } else if (match?.[2] === 'history' && req.method === 'GET') {
+        const before = url.searchParams.get('before');
+        respondJson(
+          res,
+          req.method,
+          200,
+          agent.history(project.path, match[1], before === null ? undefined : Number(before)),
+        );
+      } else if (match?.[2] === 'storage' && req.method === 'GET') {
+        respondJson(res, req.method, 200, agent.storage(project.path, match[1]));
+      } else if (match?.[2] === 'transcript' && req.method === 'GET') {
+        respondJson(res, req.method, 200, agent.transcript(project.path, match[1]));
       } else if (match?.[2] === 'changes' && req.method === 'GET') {
         respondJson(res, req.method, 200, await agent.changes(project.path, match[1]));
       } else if (subpath === '/agent' && req.method === 'GET') {
         respondJson(res, req.method, 200, agent.listProject(project.path));
+      } else if (subpath === '/agent/query' && req.method === 'POST') {
+        const body = asObject(await readJsonBody(req), 'Comet query');
+        respondJson(res, req.method, 200, await agent.query(project.path, body));
+      } else if (
+        (subpath === '/agent/paths' || subpath === '/agent/search') &&
+        req.method === 'POST'
+      ) {
+        const body = asObject(await readJsonBody(req), 'Agent query');
+        respondJson(
+          res,
+          req.method,
+          200,
+          subpath === '/agent/paths'
+            ? await agent.paths(project.path, body)
+            : agent.search(project.path, body),
+        );
       } else if (subpath === '/agent/branches' && req.method === 'GET') {
         respondJson(res, req.method, 200, { branches: await agent.branches(project.path) });
       } else if (subpath === '/agent/branches/switch' && req.method === 'POST') {
@@ -518,25 +546,35 @@ async function handleRequest(
           asObject(await readJsonBody(req), 'Agent branch'),
         );
         respondJson(res, req.method, 200, result);
-      } else if (subpath === '/agent/models' && req.method === 'POST') {
+      } else if (
+        (subpath === '/agent/models' || subpath === '/agent/config-options') &&
+        req.method === 'POST'
+      ) {
         respondJson(
           res,
           req.method,
           200,
-          await agent.models(project.path, asObject(await readJsonBody(req), 'Agent models')),
+          await agent.selections(
+            project.path,
+            asObject(await readJsonBody(req), 'Agent selections'),
+            subpath === '/agent/models' ? 'models' : 'config-options',
+          ),
         );
       } else if (subpath === '/agent/send' && req.method === 'POST') {
+        // JSON may encode a single UTF-8 control byte as six ASCII characters.
+        // readAttachments enforces the 4 MiB decoded limit independently.
+        const maxAgentRequestBytes = (4 * 6 + 1) * 1024 * 1024;
         const result = await agent.send(
           project.path,
-          asObject(await readJsonBody(req), 'Agent message'),
+          asObject(await readJsonBody(req, maxAgentRequestBytes), 'Agent message'),
         );
         respondJson(res, req.method, 202, result);
       } else if (match && match[2] === 'events' && req.method === 'GET') {
-        agent.subscribe(project.path, match[1], req, res);
+        agent.subscribe(project.path, match[1], req, res, url.searchParams.get('recent') === '1');
       } else if (
         match &&
         match[2] !== 'events' &&
-        match[2] !== 'changes' &&
+        !['changes', 'history', 'transcript', 'storage'].includes(match[2]) &&
         req.method === 'POST'
       ) {
         const result = await agent.interact(
@@ -891,9 +929,12 @@ async function handlePluginRequest(
 
 const MAX_PLUGIN_BODY_BYTES = 128 * 1024;
 
-async function readJsonBody(req: http.IncomingMessage): Promise<unknown> {
+async function readJsonBody(
+  req: http.IncomingMessage,
+  limit = MAX_PLUGIN_BODY_BYTES,
+): Promise<unknown> {
   const contentLength = Number(req.headers['content-length'] ?? 0);
-  if (Number.isFinite(contentLength) && contentLength > MAX_PLUGIN_BODY_BYTES) {
+  if (Number.isFinite(contentLength) && contentLength > limit) {
     throw new DashboardPluginHostError('Plugin request body is too large', 413);
   }
   const chunks: Buffer[] = [];
@@ -901,7 +942,7 @@ async function readJsonBody(req: http.IncomingMessage): Promise<unknown> {
   for await (const chunk of req) {
     const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     size += buffer.length;
-    if (size > MAX_PLUGIN_BODY_BYTES) {
+    if (size > limit) {
       throw new DashboardPluginHostError('Plugin request body is too large', 413);
     }
     chunks.push(buffer);

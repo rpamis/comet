@@ -1,41 +1,40 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
-/**
- * 数字滚动动画 hook：从 0 平滑过渡到目标值。
- *
- * @param {number} target 目标数值
- * @param {number} [duration=800] 动画时长（毫秒）
- * @param {*} [resetKey=target] 重置动画的依赖；变化时重新从 0 滚动，不变则保持终值，避免轮询抖动
- * @returns {number} 当前动画值
- */
-export function useAnimatedNumber(target, duration = 800, resetKey = target) {
+/** 首次进入或切换对象从零开始，轮询更新沿用当前读数。 */
+export function useAnimatedNumber(target, duration = 800, resetKey) {
   const [value, setValue] = useState(0);
+  const current = useRef(0);
+  const previousKey = useRef(resetKey);
 
   useEffect(() => {
-    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (reduceMotion) {
-      setValue(target);
-      return undefined;
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const from = previousKey.current === resetKey ? current.current : 0;
+    previousKey.current = resetKey;
+    const update = (next) => {
+      current.current = next;
+      setValue(next);
+    };
+    if (motion.matches || from === target || duration <= 0) {
+      update(target);
+      return;
     }
 
-    const from = 0;
-    const diff = target;
     const startedAt = performance.now();
-    let frame = 0;
-
-    setValue(0);
-
+    let frame;
     const tick = (now) => {
-      const t = Math.min(1, (now - startedAt) / duration);
-      const eased = 1 - Math.pow(1 - t, 3);
-      setValue(from + diff * eased);
-      if (t < 1) {
-        frame = requestAnimationFrame(tick);
-      }
+      const t = Math.max(0, Math.min(1, (now - startedAt) / duration));
+      update(from + (target - from) * (1 - (1 - t) ** 3));
+      if (t < 1) frame = requestAnimationFrame(tick);
     };
-
+    const finish = () => {
+      cancelAnimationFrame(frame);
+      update(target);
+    };
+    update(from);
     frame = requestAnimationFrame(tick);
+    motion.addEventListener('change', finish, { once: true });
     return () => {
+      motion.removeEventListener('change', finish);
       cancelAnimationFrame(frame);
     };
   }, [duration, resetKey, target]);

@@ -37,7 +37,10 @@ import {
   type inspectNativeSdkCancellation,
 } from './native-sdk-cancellation.js';
 import { nativeSdkRecoverableFailureReason } from './native-sdk-definition.js';
-import { nativeSdkRequiresIndependentReview } from './native-sdk-review.js';
+import {
+  nativeSdkRequiresIndependentReview,
+  nativeSdkRequiresRequestReview,
+} from './native-sdk-review.js';
 import {
   nativeSdkPendingBuilderRevisionHash,
   nativeSdkRequirementsRevisionAllowed,
@@ -126,13 +129,28 @@ function nativeSdkOutcomeOutput(
       activation?: Record<string, RuntimeValue>;
     }
   )?.activation;
-  const acceptance = (
-    Array.isArray(activation?.acceptance)
-      ? (activation.acceptance as {
-          id: string;
-        }[])
-      : state.acceptance
-  ).map(({ id }) => ({ id, result: '<passed|failed|blocked>', reason: '<observed-evidence>' }));
+  const scope = Array.isArray(activation?.acceptance)
+    ? (activation.acceptance as {
+        id: string;
+        requiredCheck?: string;
+      }[])
+    : state.acceptance;
+  const acceptance = scope.map(({ id }) => ({
+    id,
+    result: '<passed|failed|blocked>',
+    reason: '<observed-evidence>',
+  }));
+  const review: Record<string, RuntimeValue> = nativeSdkRequiresRequestReview(run, scope)
+    ? {
+        requestReview: {
+          result: nativeEnumPlaceholder(NATIVE_REQUEST_REVIEW_RESULTS),
+          reason:
+            state.language === 'zh-CN'
+              ? '<对照原始请求、适用的 AGENTS.md 等项目规则及引用指南，说明必跑检查覆盖情况、实际证据与范围变更授权>'
+              : '<compare the original request, applicable AGENTS.md and other project rules, referenced guides, required checks and observed evidence; cite authorized scope changes>',
+        },
+      }
+    : {};
   if (['build.builder', 'supervisor.parent.builder'].includes(action.stepId))
     return {
       summary: '<actual-implementation-summary>',
@@ -141,6 +159,12 @@ function nativeSdkOutcomeOutput(
       checks: [
         {
           name: '<check-name>',
+          ...(scope.some((item) => item.requiredCheck)
+            ? {
+                operation: '<actual command or manual action>',
+                acceptanceIds: ['<confirmed acceptance ID>'],
+              }
+            : {}),
           result: nativeEnumPlaceholder(NATIVE_REPORTED_CHECK_RESULTS),
           note: '<actual-result>',
         },
@@ -155,7 +179,9 @@ function nativeSdkOutcomeOutput(
   if (action.stepId === 'verify.verifier')
     return {
       ...{
-        checks: (state.builder_handoff?.checks ?? []).map(nativeSdkReportedCheckView),
+        checks: (state.builder_handoff?.checks ?? [])
+          .map(nativeSdkReportedCheckView)
+          .filter((check) => !check.truncated),
       },
       candidateId: state.builder_handoff?.candidate_id ?? null,
       verifierExecutionRef: action.claim?.sessionId ?? '<actual-session-id>',
@@ -168,19 +194,7 @@ function nativeSdkOutcomeOutput(
           acceptance,
           risks: ['<observed-risk-or-remove-entry>'],
           summary: '<verification-summary>',
-          ...(typeof (
-            run.input as {
-              task?: unknown;
-            }
-          ).task === 'string'
-            ? {
-                requestReview: {
-                  result: nativeEnumPlaceholder(NATIVE_REQUEST_REVIEW_RESULTS),
-                  reason:
-                    '<compare the original request, Spec and implementation; cite authorization for changed scope>',
-                },
-              }
-            : {}),
+          ...review,
         },
       },
     };
@@ -198,6 +212,7 @@ function nativeSdkOutcomeOutput(
         summary: '<verification-summary>',
         checks: activation?.checks ?? [],
         acceptance,
+        ...review,
       },
     };
   if (action.stepId === 'supervisor.child.integration-repair')
@@ -437,13 +452,23 @@ export function nativeSdkEvidenceInstruction(
   language: NativePortableState['language'],
   verifier: boolean,
 ): string {
+  const details =
+    language === 'zh-CN'
+      ? '必跑检查用 operation 写实际命令或手工操作，note 写观察结果，有日志或报告时附引用。'
+      : 'For required checks put the actual command or manual action in operation and the observation in note, with log or report references when available. ';
   if (verifier)
-    return language === 'zh-CN'
-      ? '独立核对每条验收项。先看 acceptanceEvidence.review 中的异常和缺口，核对未关联的检查再补证据。用 checks[].acceptanceIds 关联实际检查，新增或重跑的检查在 checks[].reason 说明原因。可用 usage 标注 new、reused、rerun 或 invalidated，引用 Builder 时填写从 0 开始的 buildCheckIndex。范围外标 scope: out-of-scope，实测耗时可填 timing。结果不明、超时和未运行可分别记录 unknown、timeout、not-run。'
-      : 'Independently assess every criterion. Start with gaps and concerns in acceptanceEvidence.review and check unlinked reports first. Link observed checks using checks[].acceptanceIds. For added or repeated checks state why in checks[].reason. Optional usage is new, reused, rerun or invalidated. Include zero-based buildCheckIndex for Builder references. Mark scope: out-of-scope when applicable and report only measured timing. Record unknown, timeout, and not-run when applicable.';
-  return language === 'zh-CN'
-    ? '用 checks[].acceptanceIds 将实际检查关联到验收项。填写可选的 acceptanceReview 时，记录范围内各项的 id、status、evidence、note。'
-    : 'Link actual checks using checks[].acceptanceIds. When supplying optional acceptanceReview, use id, status, evidence, and note for each criterion in scope.';
+    return (
+      details +
+      (language === 'zh-CN'
+        ? '独立核对原始请求、适用的 AGENTS.md、CLAUDE.md 和引用指南，逐项检查 Shape 是否遗漏必跑要求。核实操作和观察结果是否支持结论，不能只看检查名称。遗漏、冲突或无法核实时，在 requestReview 和受影响验收项中说明缺口，报告 blocked 或 fail，不能通过。先看 acceptanceEvidence.review 中的异常和缺口，核对未关联的检查再补证据。有 requiredCheck 的条目须在当前候选的验收报告中提供同名、范围内的成功检查。用 checks[].acceptanceIds 关联实际检查，新增或重跑的检查在 checks[].reason 说明原因。可用 usage 标注 new、reused、rerun 或 invalidated，引用 Builder 时填写从 0 开始的 buildCheckIndex。范围外标 scope: out-of-scope，实测耗时可填 timing。结果不明、超时和未运行可分别记录 unknown、timeout、not-run。'
+        : 'Independently compare each criterion with the request, applicable AGENTS.md, CLAUDE.md and referenced guides. Check for requirements missed in Shape. Verify that the operation and observation support the claim even when names match. For omissions, conflicts or uncertainty, explain gaps in requestReview and affected criteria and report blocked or fail. Start with gaps and concerns in acceptanceEvidence.review and check unlinked reports first. For each requiredCheck, report the matching successful in-scope check by exact name for this candidate. Link observed checks using checks[].acceptanceIds. For added or repeated checks state why in checks[].reason. Optional usage is new, reused, rerun or invalidated. Include zero-based buildCheckIndex for Builder references. Mark scope: out-of-scope when applicable and report only measured timing. Record unknown, timeout, and not-run when applicable.')
+    );
+  return (
+    details +
+    (language === 'zh-CN'
+      ? '用 checks[].acceptanceIds 将实际检查关联到验收项。有 requiredCheck 时沿用该名称。填写可选的 acceptanceReview 时，记录范围内各项的 id、status、evidence、note。'
+      : 'Link actual checks using checks[].acceptanceIds. Use the exact requiredCheck name when present. When supplying optional acceptanceReview, use id, status, evidence, and note for each criterion in scope.')
+  );
 }
 function sdkShapeContinuation(
   state: NativePortableState,
@@ -1164,6 +1189,9 @@ async function projectNativeSdkContinuationValue(options: {
     );
     continuation = sdkShapeContinuation(state, shapeWait?.stepId === 'supervisor.shape.confirm');
     if (shapeWait) {
+      const required = state.acceptance
+        .filter((item) => item.requiredCheck)
+        .map((item) => `${item.id} · ${item.requiredCheck}`);
       continuation = {
         ...continuation,
         commandAlternatives: [
@@ -1172,6 +1200,15 @@ async function projectNativeSdkContinuationValue(options: {
         ],
         userCommunication: {
           ...continuation.userCommunication,
+          ...(required.length
+            ? {
+                message: [
+                  localized('Required checks', '必跑检查'),
+                  ...required.map((item) => '- ' + item),
+                  continuation.userCommunication.message,
+                ].join('\n'),
+              }
+            : {}),
           agentInstruction:
             continuation.userCommunication.agentInstruction +
             ' ' +

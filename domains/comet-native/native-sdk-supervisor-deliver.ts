@@ -1,3 +1,4 @@
+import { assertNativeDeliveryChecks } from './native-portable-acceptance.js';
 import { preflightNativeSdkSupervisorDeliveryCleanup } from './native-sdk-supervisor-cleanup.js';
 import path from 'node:path';
 import { nativeSupervisorContractRef } from './native-children-contract.js';
@@ -34,6 +35,7 @@ async function currentDelivery(
 ) {
   const plan = await currentNativeSdkSupervisorPlan(run, projectRoot);
   const state = parseNativePortableState(run.state);
+  assertNativeDeliveryChecks(state);
   const input = (action.input as { activation?: Record<string, unknown> }).activation;
   const prepared = run.outputs['supervisor.prepare']?.value as
     { targetCommit?: unknown; targetBranch?: unknown } | undefined;

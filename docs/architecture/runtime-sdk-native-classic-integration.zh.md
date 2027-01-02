@@ -126,6 +126,24 @@ Native Supervisor 的 SDK 路径沿用同一个父 change 的 Run。`children.ya
 
 冷恢复由 Native 应用函数实现，公开 `native archive <change> --recover` 已能在确认原宿主停止后处理唯一的 `unknown` Supervisor 交付、归档或清理 Action。交付恢复只在目标分支仍精确指向已验证集成提交时提交原 Action 的结果；目标分支漂移或尚未交付时拒绝，绝不重新执行快进。若目标分支引用锁使快进未提交、但 Git 已暂存候选树，`--recover` 仍拒绝将其当作已交付。解除锁并核对原尝试未执行后，可按 SDK reconciliation 协议重试；只有索引精确匹配已验证集成提交且工作区没有额外改动时，Git 才继续快进，无关文件会阻止交付并保留现场。交付和部分清理后的 CLI 恢复已在临时 Git 项目的完整 Supervisor 路径验证；真实平台宿主是否正确判断原执行已停止，仍需平台层验收。
 
+### Native Supervisor 子工作树写入
+
+[Hook Router](../../domains/comet-entry/hook-router.ts) 按目标所在的工作树判定归属。[Child 归属检查](../../domains/comet-native/native-supervisor-hook.ts) 只读核对父工作区的 Run、已批准的 Child 计划、工作树准备结果、实际目录、分支和运行中的 Builder。事件提供会话标识时，还必须匹配领取会话。缺少会话标识时只能验证工作树和当前领取记录，无法证明调用者身份。
+
+```mermaid
+flowchart TD
+    Write[实现文件写入] --> Binding{登记的 Child 工作树}
+    Binding -->|是| Claim{当前 Builder 与工作树和会话匹配}
+    Claim -->|是| Allow[按父 Run 和 Child 放行]
+    Claim -->|否| Deny[拒绝并核对父级任务]
+    Binding -->|否| Local[按当前选择和本地 Run 判断]
+    Local -->|仅有受管副本| Check[校验检查点和业务状态]
+    Check -->|确认已取消| History[仅显示历史]
+    Check -->|在途或无法核实| Diagnose[保留诊断，不授予写入权限]
+```
+
+[检查点读取](../../domains/comet-native/native-managed-checkpoint.ts) 不恢复 Run。保留 Git 中的正式材料即可识别已取消历史。固定应用的在途副本应回到原工作区检查，只有原工作区和应用包匹配时才能恢复。
+
 ## Classic Supervisor Change
 
 Classic full 在初始化时显式指定 `--supervisor single-session|multi-session`。一个 SDK Run 统筹一个 OpenSpec 父变更和多个 OpenSpec 子变更。普通 full、hotfix、tweak、旧批次和已固定的应用继续使用原定义。单会话串行推进，多会话按计划限制同时在途的子任务。每个 Child 和集成候选都需要验收。多会话使用独立 Verifier。单会话沿用已确认的审查等级和独立验收要求。

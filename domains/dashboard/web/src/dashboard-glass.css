@@ -1,0 +1,215 @@
+@import './dashboard-glass-tokens.css';
+
+@media (forced-colors: none) {
+  :root[data-dashboard-glass] .dashboard-workbench {
+    background: var(--glass-canvas);
+    border-color: var(--glass-edge);
+    box-shadow:
+      var(--glass-rim),
+      0 16px 42px -12px rgb(var(--glass-shadow) / 22%);
+  }
+
+  :root[data-dashboard-glass] .dashboard-workbench > section,
+  :root[data-dashboard-glass] .dashboard-content-shell,
+  :root[data-dashboard-glass] .dashboard-agent-chat {
+    background: transparent;
+  }
+
+  /* Override the sidebar's !bg-bg utility in its own cascade layer. */
+  @layer utilities {
+    :root[data-dashboard-glass] .dashboard-sidebar {
+      background-color: rgb(var(--glass-base) / 46%) !important;
+    }
+  }
+
+  :root[data-dashboard-glass] :is(.dashboard-sidebar, .comet-workbench-header) {
+    background: rgb(var(--glass-base) / 46%) !important;
+    backdrop-filter: blur(22px) saturate(140%);
+    border-color: var(--glass-line) !important;
+    box-shadow:
+      var(--glass-rim),
+      0 4px 18px rgb(var(--glass-shadow) / 6%) !important;
+  }
+
+  :root[data-dashboard-glass] .dashboard-sidebar .ant-menu-item-selected:not(:focus-visible),
+  :root[data-dashboard-glass]
+    .comet-workbench-header
+    :is(.comet-project-select, .ant-input-affix-wrapper, .ant-btn-default):not(:focus-within) {
+    box-shadow:
+      var(--glass-rim),
+      0 2px 6px rgb(var(--glass-shadow) / 10%);
+  }
+
+  :root[data-dashboard-glass]
+    .dashboard-sidebar
+    .dashboard-sidebar-navigation[data-indicator='ready']
+    .ant-menu-item-selected:not(:focus-visible) {
+    box-shadow: none;
+  }
+
+  :root[data-dashboard-glass]
+    .dashboard-sidebar
+    .dashboard-sidebar-navigation[data-indicator='ready']
+    .dashboard-sidebar-indicator {
+    box-shadow:
+      var(--glass-rim),
+      0 2px 6px rgb(var(--glass-shadow) / 10%);
+  }
+
+  :root[data-dashboard-glass]
+    .dashboard-workbench
+    :is(
+      .classic-changes-explorer,
+      .classic-change-detail,
+      .native-changes-explorer,
+      .native-change-detail,
+      .dashboard-workspace-right,
+      .dashboard-workspace-empty-panel,
+      .any-panel,
+      .dashboard-memory-registry,
+      .dashboard-knowledge-ledger,
+      .dashboard-eval-summary-band,
+      .dashboard-agent-list,
+      .dashboard-agent-composer,
+      .usage-card,
+      .usage-summary-stat
+    ),
+  :root[data-dashboard-glass] .dashboard-preferences-modal .dashboard-settings-panel {
+    border-color: var(--glass-line) !important;
+    background: var(--glass-panel) !important;
+    box-shadow: var(--glass-elevation);
+  }
+
+  :root[data-dashboard-glass] .dashboard-workbench .dashboard-eval-summary-band {
+    padding: 14px 20px;
+    border: 1px solid var(--glass-line);
+    border-radius: 12px;
+  }
+
+  /* The card is its own stacking context. Reflections sit below the text. */
+  :root[data-dashboard-glass]
+    .dashboard-workbench
+    .dashboard-summary-card.dashboard-summary-metric-cell {
+    position: relative;
+    isolation: isolate;
+    backdrop-filter: blur(18px) saturate(135%);
+    border-color: var(--glass-line);
+    box-shadow: var(--glass-elevation);
+    --reflection: var(--glass-glint);
+    --reflection-edge: rgb(78 153 255 / 46%);
+  }
+
+  :root[data-dashboard-glass]
+    .dashboard-workbench
+    .dashboard-summary-card:not(.dashboard-summary-primary) {
+    background: linear-gradient(var(--glass-glint), transparent 12px), var(--glass-panel);
+  }
+
+  :root[data-dashboard-glass] .dashboard-summary-icon {
+    box-shadow:
+      var(--glass-rim),
+      0 3px 8px rgb(var(--glass-shadow) / 9%);
+  }
+
+  :root[data-dashboard-glass]
+    .dashboard-workbench
+    .dashboard-summary-card.dashboard-summary-primary {
+    --reflection: rgb(255 255 255 / 19%);
+    --reflection-edge: rgb(255 255 255 / 64%);
+    --glass-rim: inset 0 1px 1px rgb(255 255 255 / 58%), inset 0 0 0 1px rgb(255 255 255 / 18%);
+    border-color: rgb(75 152 255 / 72%);
+    box-shadow:
+      var(--glass-rim),
+      0 4px 9px rgb(20 93 207 / 16%),
+      0 10px 22px -5px rgb(39 119 231 / 24%);
+  }
+
+  :root[data-dashboard-glass] :is(.ant-modal-mask, .ant-drawer-mask) {
+    background: var(--glass-mask) !important;
+    backdrop-filter: blur(12px) saturate(125%);
+  }
+
+  :root[data-dashboard-glass]
+    :is(
+      .ant-modal-container,
+      .ant-drawer-section,
+      .ant-select-dropdown,
+      .ant-dropdown-menu,
+      .ant-popover-container
+    ) {
+    background: rgb(var(--glass-base) / 78%) !important;
+    backdrop-filter: blur(28px) saturate(150%);
+    border-color: var(--glass-edge);
+    box-shadow:
+      var(--glass-rim),
+      0 3px 10px rgb(var(--glass-shadow) / 10%),
+      0 24px 64px -10px rgb(var(--glass-shadow) / 32%) !important;
+  }
+
+  :root[data-dashboard-glass]
+    .ant-modal-container
+    :is(.ant-modal-header, .dashboard-settings-navigation, .ant-modal-footer) {
+    background: rgb(var(--glass-base) / 32%);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root[data-dashboard-glass] .dashboard-summary-primary::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    border-radius: inherit;
+    background: linear-gradient(
+        110deg,
+        transparent 34%,
+        rgb(255 255 255 / 16%) 48%,
+        transparent 60%
+      )
+      0 0 / 320% 100%;
+    animation: dashboard-glass-reflection 680ms ease-out backwards;
+    opacity: 0;
+  }
+
+  @keyframes dashboard-glass-reflection {
+    from {
+      background-position: 100% 0;
+      opacity: 1;
+    }
+    to {
+      background-position: 0 0;
+      opacity: 0;
+    }
+  }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root[data-dashboard-glass] .dashboard-summary-card::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    border-radius: inherit;
+    --reflection-point: var(--reflection-x, 50%) var(--reflection-y, 50%);
+    background:
+      radial-gradient(95px 3px at var(--reflection-x, 50%) 0, var(--reflection-edge), transparent),
+      radial-gradient(130px circle at var(--reflection-point), var(--reflection), transparent);
+    opacity: 0;
+    transition: opacity 240ms ease;
+  }
+
+  :root[data-dashboard-glass] .dashboard-summary-card:hover::before {
+    opacity: 1;
+  }
+
+  :root[data-dashboard-glass]
+    .dashboard-workbench
+    .dashboard-summary-card:not(.dashboard-summary-primary):hover {
+    border-color: color-mix(in srgb, var(--color-accent) 35%, var(--glass-line));
+    box-shadow:
+      var(--glass-rim),
+      0 10px 24px -6px rgb(39 119 231 / 30%);
+  }
+}

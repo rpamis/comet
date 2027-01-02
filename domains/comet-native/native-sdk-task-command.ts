@@ -104,7 +104,7 @@ function taskScope(run: WorkflowRun, action: RuntimeAction, projectRoot: string)
     acceptance:
       input?.acceptance ??
       (child && state.children_contract
-        ? supervisorAcceptanceScope(state.children_contract, child)
+        ? supervisorAcceptanceScope(state.children_contract, child, state.acceptance)
         : state.acceptance),
   };
 }
@@ -378,7 +378,9 @@ async function projectTaskResult(
           : {}),
         instruction:
           currentTask.stepId === 'shape.prepare'
-            ? '读取原始请求、brief 和本次声明的 Spec，由 Agent 判断内容是否明确并提取完整验收条目。将条目的 source 和 text 填入结果；Runtime 分配 A1..An，并等待用户确认后才允许实现。'
+            ? state.language === 'zh-CN'
+              ? '核对原始请求、适用的 AGENTS.md、CLAUDE.md 等项目规则及其引用指南、brief 和本次 Spec。填写完整验收条目的 source 和 text。每个必跑检查单列一项，增加 requiredCheck，填写与报告 checks[].name 一致的检查名称。区分真实联调与 Mock。仅需阅读判断的条目省略此字段。Runtime 分配 A1..An，用户确认后才允许实现。'
+              : 'Review the request, applicable project rules including AGENTS.md, CLAUDE.md and their referenced guides, brief and Specs. Supply source and text for each criterion. Give each mandatory execution its own criterion with requiredCheck set to the exact checks[].name to report. Distinguish staging calls from mocks. Omit the field for review-only criteria. Wait for approval of the complete Shape before implementation.'
             : currentTask.stepId === 'supervisor.child.integration-repair'
               ? '读取原失败检查，在当前任务的集成工作区修复并提交后继 Git commit，保留已有子任务结果和集成进度。按实际需要选择检查，再通过本次结果模板继续原集成 Action。'
               : verifierTask(currentTask)
@@ -388,7 +390,7 @@ async function projectTaskResult(
                   : currentTask.stepId === 'supervisor.parent.builder'
                     ? '在集成工作区覆盖全部验收项，复用适用的子结果并用平台工具补足集成检查。提交真实 candidateCommit、实现摘要和 checks 报告，再完成父级验收。'
                     : (recoveryInstruction ??
-                      '按已批准的需求完成实现，用平台工具执行必要检查并等待真实结果。将命令、目录、结果和日志引用写入 checks 的 name/result/note，提交实现和实际报告后直接验收；不提交 Runtime 检查计划或收据。'),
+                      '按已批准的需求完成实现，用平台工具执行必要检查并等待真实结果。在 checks 中记录检查名称、操作、目录、实际结果和可用的日志引用，提交实现和实际报告后直接验收；不提交 Runtime 检查计划或收据。'),
       }
     : undefined;
   const data = {
@@ -666,10 +668,7 @@ export async function advanceNativeSdkTask(options: NativeTaskOptions): Promise<
     const savedShape =
       action.stepId === 'shape.prepare' && action.status === 'succeeded'
         ? (action.outcome?.output as {
-            acceptance: Array<{
-              source: string;
-              text: string;
-            }>;
+            acceptance: Array<{ source: string; text: string; requiredCheck?: string }>;
           })
         : undefined;
     if (
@@ -678,8 +677,16 @@ export async function advanceNativeSdkTask(options: NativeTaskOptions): Promise<
         (shapeInput.acceptance as NativePortableAcceptanceInput[]).map((entry) => ({
           source: entry?.source,
           text: entry?.text?.trim(),
+          requiredCheck: entry?.requiredCheck,
         })),
-      ) !== JSON.stringify(savedShape.acceptance.map(({ source, text }) => ({ source, text })))
+      ) !==
+        JSON.stringify(
+          savedShape.acceptance.map(({ source, text, requiredCheck }) => ({
+            source,
+            text,
+            requiredCheck,
+          })),
+        )
     )
       throw new NativeUsageError(
         '已保存的 Shape 结果不能被另一个结果替换；需求变化请沿原 Run 修订并重新确认。',

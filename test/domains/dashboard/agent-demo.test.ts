@@ -14,6 +14,9 @@ it('offers Agent settings and simulated connections in each isolated demo', asyn
     defaultConnection: { platformId: 'codex' },
   });
   expect((await request(project + '/platforms')).platforms).toHaveLength(39);
+  expect(await request(project + '/query', { query: 'status', workspaceId: 'demo' })).toMatchObject(
+    { demo: true, ok: true, output: expect.stringContaining('8/12') },
+  );
   const { connection } = await request(project + '/platforms/inspect', { platformId: 'oh-my-pi' });
   expect(
     (await request(settings, { defaultConnectionId: connection.id })).defaultConnection.platformId,

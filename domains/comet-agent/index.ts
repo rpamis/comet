@@ -20,9 +20,14 @@ export type {
 } from './types.js';
 export type {
   AgentAnswer,
+  AgentAttachment,
   AgentConnection,
+  AgentConfigOption,
+  AgentConfigValue,
   AgentExecutionScope,
   AgentInteraction,
+  AgentResource,
+  AgentFileChange,
   AgentModelOption,
   AgentOption,
   AgentPublicEvent,

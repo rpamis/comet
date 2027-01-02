@@ -10,6 +10,8 @@ import {
   isNativeSdkChangeCancellationComplete,
 } from './native-sdk-cancellation.js';
 import { listNativeSdkHistoryPartitions } from './native-sdk-history-discovery.js';
+import { inspectNativeManagedCheckpoint } from './native-sdk-state-store.js';
+import { resolveNativeChildHook } from './native-supervisor-hook.js';
 
 import { inspectGitWorktree } from '../../platform/paths/git-worktree.js';
 import type { CometHookRequest } from '../../platform/process/hook-adapter.js';
@@ -35,7 +37,7 @@ import {
 } from './native-portable-runtime.js';
 import { NAME_PATTERN } from './native-portable-storage.js';
 import type { NativePortableState } from './native-portable-types.js';
-import { inspectNativeSdkRun } from './native-runtime-ownership.js';
+import { inspectNativeSdkRun, inspectPristineNativeSdkChange } from './native-runtime-ownership.js';
 import { resolveSelectedNativeChange } from './native-selection.js';
 import type { NativeChangeState, NativeProjectPaths } from './native-types.js';
 
@@ -45,6 +47,7 @@ const inspectHookSdkRun = memoizedHookRead(
   'nativeHookSdkRun',
   (projectRoot: string, name: string) => inspectNativeSdkRun(projectRoot, name, { readOnly: true }),
 );
+export { resolveNativeChildHook };
 export interface NativeHookRequest extends Omit<CometHookRequest, 'toolName'> {
   toolName?: string | null;
 }
@@ -225,7 +228,7 @@ interface ActiveNativeContext {
   paths: NativeProjectPaths;
   changes: Array<
     | { kind: 'legacy'; state: NativeChangeState }
-    | { kind: 'portable'; state: NativePortableState }
+    | { kind: 'portable'; state: NativePortableState; recovery?: string }
     | { kind: 'sdk'; state: NativePortableState; run: WorkflowRun }
   >;
 }
@@ -542,6 +545,25 @@ function requestTargetsAreControlOnly(
   );
 }
 
+async function portableHookChange(
+  paths: NativeProjectPaths,
+  name: string,
+): Promise<ActiveNativeContext['changes'][number] | null> {
+  const checkpoint = await inspectNativeManagedCheckpoint(paths, name);
+  if (checkpoint) {
+    if (checkpoint.cancelled) return null;
+    // An untouched local Shape can still edit requirements without granting Build authority.
+    if (
+      !checkpoint.foreignRoot &&
+      checkpoint.state.phase === 'shape' &&
+      (await inspectPristineNativeSdkChange(paths, name))
+    )
+      return { kind: 'portable', state: checkpoint.state };
+    return { kind: 'portable', state: checkpoint.state, recovery: checkpoint.reason };
+  }
+  const state = await readNativePortableChange(paths, name);
+  return state.archived ? null : { kind: 'portable', state };
+}
 async function activeNativeContextImpl(projectRoot: string): Promise<ActiveNativeContext | null> {
   const config = await readHookProjectConfig(projectRoot);
   if (!config || !(config.workflows ?? [config.default_workflow]).includes('native')) return null;
@@ -590,11 +612,7 @@ async function activeNativeContextImpl(projectRoot: string): Promise<ActiveNativ
           };
         }
         if (await isNativePortableChange(paths, name)) {
-          const state = await readNativePortableChange(paths, name);
-          return {
-            status: 'fulfilled',
-            value: state.archived ? null : { kind: 'portable', state },
-          };
+          return { status: 'fulfilled', value: await portableHookChange(paths, name) };
         }
         const state = await readNativeChange(paths, name);
         return { status: 'fulfilled', value: state.archived ? null : { kind: 'legacy', state } };
@@ -633,8 +651,8 @@ async function selectedNativeContextImpl(
       };
     }
     if (await isNativePortableChange(paths, name)) {
-      const state = await readNativePortableChange(paths, name);
-      return { paths, changes: state.archived ? [] : [{ kind: 'portable', state }] };
+      const change = await portableHookChange(paths, name);
+      return { paths, changes: change ? [change] : [] };
     }
     const state = await readNativeChange(paths, name);
     return { paths, changes: state.archived ? [] : [{ kind: 'legacy', state }] };
@@ -728,6 +746,55 @@ export async function inspectNativeHookGuard(
   selectedChangeName?: string,
 ): Promise<NativeHookGuardResult> {
   request = { ...request, targets: normalizeCometHookTargets(request.targets) };
+  if (request.intent === 'write') {
+    const binding = await resolveNativeChildHook(projectRoot);
+    if (binding) {
+      const identity = {
+        workflow: 'native' as const,
+        runId: binding.parent,
+        change: binding.child,
+        phase: 'build',
+      };
+      if (binding.reason) return { ...identity, allowed: false, reason: binding.reason };
+      if (
+        (selectedChangeName && selectedChangeName !== binding.child) ||
+        (request.sessionId && request.sessionId !== binding.sessionId)
+      )
+        return {
+          ...identity,
+          allowed: false,
+          reason:
+            'Only the claimed Native Supervisor Child Builder session may write in this worktree',
+        };
+      const config = await readHookProjectConfig(projectRoot);
+      const paths =
+        config &&
+        (await nativeProjectPaths(projectRoot, config.native.artifact_root, { readOnly: true }));
+      if (
+        !paths ||
+        request.targets.some((target) => {
+          const file = path.resolve(projectRoot, target);
+          return (
+            !isWithin(projectRoot, file) ||
+            isWithin(paths.nativeRoot, file) ||
+            isWithin(path.join(projectRoot, '.comet'), file) ||
+            nativeUnownedTargetDecision(projectRoot, paths, file)
+          );
+        })
+      )
+        return {
+          ...identity,
+          allowed: false,
+          reason:
+            'Native Supervisor Child Builder writes must stay within its implementation workspace',
+        };
+      return {
+        ...identity,
+        allowed: true,
+        reason: 'Native Supervisor Child Builder owns this worktree',
+      };
+    }
+  }
   // An explicit selection is authoritative. Read only that change so a damaged
   // unrelated change cannot block every write or add O(number of changes) I/O
   // to the Hook critical path.
@@ -891,6 +958,14 @@ export async function inspectNativeHookGuard(
       change: state.name,
     };
   }
+  if (change.kind === 'portable' && change.recovery)
+    return {
+      allowed: false,
+      workflow: 'native',
+      change: state.name,
+      phase: state.phase,
+      reason: change.recovery,
+    };
   if (change.kind === 'sdk' && change.run.status === 'cancelled') {
     return {
       allowed: false,

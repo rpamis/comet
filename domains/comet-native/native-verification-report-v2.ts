@@ -3,7 +3,11 @@ import { promises as fs } from 'node:fs';
 import { nativeLocalizedText, nativeVerificationHeading } from './native-artifact-language.js';
 import { atomicWriteText } from './native-atomic-file.js';
 import { canonicalHash } from './native-canonical-hash.js';
-import type { NativePortableState, NativePortableText } from './native-portable-types.js';
+import type {
+  NativeBuilderCheckSummary,
+  NativePortableState,
+  NativePortableText,
+} from './native-portable-types.js';
 import { NATIVE_SKILL_COORDINATION } from './native-runner-protocol.js';
 import type { NativeSupervisorState } from './native-supervisor.js';
 
@@ -21,6 +25,12 @@ function display(value: NativePortableText | null): string {
   if (value === null) return '—';
   const normalized = value.text.replace(/\r\n?/gu, '\n').replace(/\s+/gu, ' ').trim();
   return `${normalized || '—'}${value.truncated ? ' … (truncated)' : ''}`;
+}
+
+function displayCheckEvidence(check: NativeBuilderCheckSummary): string {
+  return check.operation
+    ? `${display(check.operation)} — ${display(check.note)}`
+    : display(check.note);
 }
 
 function tableCell(value: string): string {
@@ -166,7 +176,7 @@ export function renderNativeVerificationReport(
         `| --- | --- | --- |${extendedChecks ? ' --- | --- |' : ''}`,
         ...reported.map(
           (check) =>
-            `| ${tableCell(display(check.name))} | ${check.result} | ${tableCell(display(check.note))} |${extendedChecks ? ` ${tableCell(check.acceptance_ids?.join(', ') || '—')} | ${tableCell(display(check.reason ?? null))} |` : ''}`,
+            `| ${tableCell(display(check.name))} | ${check.result} | ${tableCell(displayCheckEvidence(check))} |${extendedChecks ? ` ${tableCell(check.acceptance_ids?.join(', ') || '—')} | ${tableCell(display(check.reason ?? null))} |` : ''}`,
         ),
       ].join('\n')
     : state.verification.checks.length === 0
@@ -189,7 +199,7 @@ export function renderNativeVerificationReport(
         ),
         '',
         ...state.builder_handoff.checks.map(
-          (check) => `- ${display(check.name)}: ${check.result} — ${display(check.note)}`,
+          (check) => `- ${display(check.name)}: ${check.result} — ${displayCheckEvidence(check)}`,
         ),
         ...(state.builder_handoff.checks_truncated
           ? [localized('Check list was truncated.', '检查列表已截断。')]

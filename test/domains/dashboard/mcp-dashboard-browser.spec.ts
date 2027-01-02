@@ -187,7 +187,9 @@ test('renders the packaged Dashboard without frames or browser network access un
         });
         const bounds = (await workspace.boundingBox())!;
         await page.mouse.move(bounds.x + 8, Math.min(460, bounds.y + bounds.height / 2));
-        await page.mouse.wheel(0, 640);
+        // At 1023px the heading is already near the middle of the viewport.
+        // Keep it in view while exercising the scroll owner at every width.
+        await page.mouse.wheel(0, 360);
         if (width < 1024) {
           await expect
             .poll(documentScroll, { message: `iframe document scroll at ${width}px` })
@@ -210,6 +212,14 @@ test('renders the packaged Dashboard without frames or browser network access un
     await settings.click();
     const dialog = dashboard.getByRole('dialog');
     await dialog.getByRole('menuitem', { name: /外观|Appearance/ }).click();
+    const glass = dialog.getByRole('switch', { name: /玻璃效果|Glass effect/ });
+    const card = dashboard.locator('.dashboard-summary-card').first();
+    await expect(glass).toBeChecked();
+    await expect(card).toHaveCSS('backdrop-filter', /blur/);
+    await glass.click();
+    await expect(card).toHaveCSS('backdrop-filter', 'none');
+    await glass.click();
+    await expect(card).toHaveCSS('backdrop-filter', /blur/);
     await dialog.getByRole('radio', { name: /^(暗色|Dark)$/ }).check();
     await dialog.getByRole('button', { name: /^(完成|Done)$/ }).click();
     await expect(dialog).toBeHidden();

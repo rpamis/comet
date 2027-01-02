@@ -363,6 +363,7 @@ export function NativeWorkflowPanel({
       <DashboardWorkspaceRegion
         label={t('Native 变更工作区')}
         stableFrame
+        detailKey={selected ? changeKey(selected) : null}
         leftClassName="native-workspace-left"
         left={
           <NativeChangesExplorer

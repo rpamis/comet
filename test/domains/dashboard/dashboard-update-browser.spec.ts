@@ -73,6 +73,66 @@ test.beforeEach(async ({ page }) => {
     return route.fulfill({ json: { items: [], total: 0 } });
   });
 });
+for (const width of [1444, 390]) {
+  test(`Desktop update card stays in the lower right and uses only desktop actions at ${width}px`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 901 });
+    const requests: string[] = [];
+    page.on('request', (request) => {
+      if (request.url().includes('/api/dashboard/update')) requests.push(request.url());
+    });
+    await page.addInitScript(() => {
+      const state = {
+        currentVersion: '0.6.1',
+        latestVersion: '0.6.2',
+        visible: true,
+        status: 'available',
+      };
+      let emit: (next: object) => void;
+      Object.assign(window, {
+        cometDesktop: {
+          platform: 'win32',
+          updates: {
+            get: async () => state,
+            subscribe: (receive: typeof emit) => {
+              emit = receive;
+              return () => {};
+            },
+            dismiss: () => emit({ ...state, visible: false }),
+            check: () => emit(state),
+            install: (version: string) => {
+              document.documentElement.dataset.update = version;
+              emit({ ...state, status: 'downloading', percent: 52 });
+            },
+          },
+        },
+      });
+    });
+    await page.goto('/');
+    const card = page.getByRole('region', { name: 'Comet Desktop' });
+    await expect(card).toContainText('v0.6.1 → v0.6.2');
+    const box = (await card.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(15);
+    expect(box.x + box.width).toBeCloseTo(width - 16, 0);
+    expect(box.y + box.height).toBeCloseTo(page.viewportSize()!.height - 16, 0);
+    expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.screenshot({
+      path: testInfo.outputPath('desktop-update.png'),
+      animations: 'disabled',
+    });
+    await card.getByRole('button', { name: '暂不更新' }).click();
+    await expect(card).toHaveCount(0);
+    if (width === 390) await page.getByRole('button', { name: '打开导航' }).click();
+    await page.getByRole('button', { name: '检查新版本' }).click();
+    await expect(card).toBeVisible();
+    await expect(page.locator('html')).not.toHaveAttribute('data-update');
+    await card.getByRole('button', { name: '立即更新' }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-update', '0.6.2');
+    await expect(card.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '52');
+    expect(requests).toEqual([]);
+  });
+}
 test('refresh keeps the System footer quiet while version information loads', async ({
   page,
 }, testInfo) => {

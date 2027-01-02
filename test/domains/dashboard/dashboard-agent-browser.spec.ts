@@ -46,7 +46,8 @@ test('Agent settings, live chat, receipts, refresh and narrow history use the se
   page,
   request,
 }, testInfo) => {
-  test.setTimeout(60_000);
+  // This end-to-end flow includes project initialization, branch switches, reloads and a server restart.
+  test.setTimeout(120_000);
   const root = await mkdtemp(path.join(os.tmpdir(), 'comet-dashboard-chat-'));
   const home = path.join(root, 'home');
   const projectPath = path.join(root, 'Project');
@@ -351,7 +352,9 @@ test('Agent settings, live chat, receipts, refresh and narrow history use the se
     await branch.click();
     await page.getByRole('option', { name: 'feature/chat' }).click();
     expect(runGitCommand(projectPath, ['branch', '--show-current'])).toBe('main');
-    await page.getByRole('dialog').getByRole('button', { name: '切换分支' }).hover();
+    const switchButton = page.getByRole('dialog').getByRole('button', { name: '切换分支' });
+    await switchButton.hover();
+    await expect(page.getByRole('dialog').getByRole('button', { name: /取\s*消/ })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
     expect(runGitCommand(projectPath, ['branch', '--show-current'])).toBe('main');
@@ -464,6 +467,14 @@ test('Agent settings, live chat, receipts, refresh and narrow history use the se
         window.getSelection()!.removeAllRanges();
         window.getSelection()!.addRange(range);
       });
+    await editor.fill('保留追问草稿');
+    await page.reload();
+    await expect(editor).toHaveValue('保留追问草稿');
+    await page.getByRole('button', { name: '新建会话', exact: true }).click();
+    await expect(editor).toHaveValue('');
+    await editor.fill('新会话独立草稿');
+    await page.getByRole('button', { name: '查看当前项目配置。', exact: true }).click();
+    await expect(editor).toHaveValue('保留追问草稿');
     await editor.fill('已写的内容');
     await selectReply();
     const actions = page.getByRole('toolbar', { name: '划词操作' });
@@ -748,6 +759,64 @@ test('Agent settings, live chat, receipts, refresh and narrow history use the se
   }
 });
 
+test('Agent and user bubbles wrap identical text at the same width', async ({ page }, testInfo) => {
+  await page.goto('/?demo');
+  await page.getByRole('menuitem', { name: '聊天', exact: true }).click();
+  const input = page.getByRole('textbox', { name: '给 Agent 发消息' });
+  const user = page.locator('.dashboard-agent-message.user .dashboard-agent-message-body').last();
+  const agent = page
+    .locator('.dashboard-agent-message.assistant .dashboard-agent-message-body')
+    .last();
+  await input.fill('示例');
+  await input.press('Enter');
+  await expect(agent).toContainText('这是演示回复');
+  const text = await agent.innerText();
+  await input.fill(text);
+  await input.press('Enter');
+  await expect(page.locator('.dashboard-agent-message.assistant')).toHaveCount(2);
+  await expect(user).toHaveText(text);
+  await expect(agent).toHaveText(text);
+  // Stress the width cap with identical long content even on Linux without CJK fonts.
+  for (const bubble of [user, agent]) {
+    await bubble.evaluate((element, value) => {
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      let node;
+      while ((node = walker.nextNode())) {
+        if (node.textContent === value) {
+          node.textContent = value.repeat(4);
+          return;
+        }
+      }
+      throw new Error('Missing chat message text');
+    }, text);
+  }
+  for (const [width, fraction] of [
+    [1440, 0.68],
+    [390, 0.88],
+  ]) {
+    await page.setViewportSize({ width, height: 900 });
+    const reading = page.locator('.dashboard-agent-reading');
+    await expect
+      .poll(async () => {
+        const available = await reading.evaluate((el) => el.clientWidth);
+        const expected = Math.round(available * fraction);
+        const sizes = await Promise.all(
+          [user, agent].map((locator) =>
+            locator.evaluate((el) => [el.offsetWidth, el.offsetHeight]),
+          ),
+        );
+        return (
+          sizes[0][0] === expected &&
+          sizes[0][1] > 50 &&
+          sizes[1][0] === expected &&
+          sizes[0][1] === sizes[1][1]
+        );
+      })
+      .toBe(true);
+    await page.screenshot({ path: testInfo.outputPath('matching-bubbles-' + width + '.png') });
+  }
+});
+
 test('Agent demo exposes chat and settings without making Dashboard API requests', async ({
   page,
 }, testInfo) => {
@@ -775,7 +844,10 @@ test('Agent demo exposes chat and settings without making Dashboard API requests
   await platform.fill('Oh My Pi');
   await page.getByRole('option', { name: 'Oh My Pi', exact: true }).click();
   await page.getByRole('button', { name: '检查连接' }).click();
-  await expect(page.locator('.dashboard-agent-platform-details')).toContainText('已连接');
+  const details = page.locator('.dashboard-agent-platform-details');
+  await expect(details).toContainText('已连接');
+  for (const label of ['图片附件', '查询模型', '会话设置', '权限审批', '状态未知'])
+    await expect(details).toContainText(label);
   await page.screenshot({ path: testInfo.outputPath('agent-demo-settings.png') });
   await page.getByRole('button', { name: '完成', exact: true }).click();
   await chat.click();
@@ -786,6 +858,9 @@ test('Agent demo exposes chat and settings without making Dashboard API requests
   await expect(page.getByText('comet dashboard --json', { exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('agent-demo-chat.png') });
   const input = page.getByRole('textbox', { name: '给 Agent 发消息' });
+  await input.fill('@auth');
+  await page.getByRole('button', { name: 'src/auth.ts', exact: true }).click();
+  await expect(input).toHaveValue('@src/auth.ts ');
   await input.fill('示例追问');
   await input.press('Enter');
   await expect(transcript).toContainText('这是演示回复');
@@ -802,5 +877,769 @@ test('Agent demo exposes chat and settings without making Dashboard API requests
   await page.reload();
   await chat.click();
   await expect(page.locator('.dashboard-agent-session-row')).toHaveCount(2);
+  await page.getByRole('button', { name: '会话操作：认证限流还差哪些测试？' }).click();
+  await page.getByRole('menuitem', { name: '置顶' }).click();
+  await expect(page.locator('.dashboard-agent-session-row').first()).toContainText(
+    '认证限流还差哪些测试？',
+  );
   expect(requests).toEqual([]);
+});
+
+test('Agent confirms access, steers and queues, renders code, and keeps attachments on edits', async ({
+  page,
+  request,
+}, testInfo) => {
+  test.setTimeout(75000);
+  const root = await mkdtemp(path.join(os.tmpdir(), 'comet-agent-chat-test-'));
+  const projectPath = path.join(root, 'project');
+  const home = os.homedir;
+  const data = process.env.COMET_DATA_DIR;
+  os.homedir = () => path.join(root, 'home');
+  process.env.COMET_DATA_DIR = path.join(root, 'runtime');
+  await mkdir(projectPath);
+  await writeProjectConfig(projectPath, defaultProjectConfig('docs'));
+  const fixture = {
+    ...connection,
+    supportsImages: true,
+    executionScopes: [
+      'on-request',
+      'auto-review',
+      'full-access',
+      'read-only',
+      'workspace-write',
+    ] as const,
+  };
+  const sent: string[] = [];
+  const instructions: string[] = [];
+  const finish = Promise.withResolvers<void>();
+  const transport: AgentTransport = {
+    ...fixture,
+    async steer(_, text) {
+      instructions.push(text);
+    },
+    async send(ctx, text, emit) {
+      sent.push(text);
+      expect(ctx.binding.executionScope).toBe('full-access');
+      emit({ type: 'references', platformSessionId: 'fixture' });
+      emit({ type: 'usage', contextTokens: 512, contextWindow: 1024, totalTokens: 3200 });
+      emit({
+        type: 'turn-diff',
+        diff: '+++ b/feature.ts\n+export const value = 1;',
+        truncated: false,
+      });
+      if (sent.length === 1) {
+        expect(ctx.images?.[0]).toMatch(/^data:image\/png/);
+        await finish.promise;
+      }
+      emit({
+        type: 'message',
+        messageId: 'code',
+        text: '~~~js\nconst x = 42;\n~~~\n\n[Docs](https://example.org/help) [X](javascript:alert) <script>no()</script>',
+      });
+      emit({ type: 'terminal', status: sent.length === 3 ? 'failed' : 'completed' });
+    },
+  };
+  const server = await startDashboardServer({
+    projectPath,
+    port: 0,
+    pluginHost: createDefaultDashboardPluginHostFactory({ homeDirectory: os.homedir() }),
+    webRoot: path.resolve('dist/domains/dashboard/web'),
+    agent: {
+      dataDir: path.join(root, 'agent'),
+      connections: { list: () => [fixture], resolveTransport: () => transport },
+    },
+  });
+  try {
+    const base = 'http://127.0.0.1:' + server.port;
+    expect((await request.post(base + API, { data: { enabled: true } })).ok()).toBe(true);
+    await page.setViewportSize({ width: 1444, height: 901 });
+    await page.goto(base);
+    await page.getByRole('menuitem', { name: '聊天', exact: true }).click();
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    const input = page.getByRole('textbox', { name: '给 Agent 发消息' });
+    await input.fill('检查文件');
+    const picker = page.locator('.agent-input-line input[type=file]');
+    await picker.setInputFiles({
+      name: 'private.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('never-send'),
+    });
+    const remove = button('移除 private.txt');
+    await expect(remove).toBeVisible();
+    await page.evaluate(() => {
+      const read = File.prototype.arrayBuffer;
+      File.prototype.arrayBuffer = async function () {
+        File.prototype.arrayBuffer = read;
+        await new Promise<void>((resolve) =>
+          document.addEventListener('finish-read', () => resolve(), { once: true }),
+        );
+        return read.call(this);
+      };
+    });
+    await picker.setInputFiles({
+      name: 'test.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('sample-data'),
+    });
+    await remove.click();
+    await page.evaluate(() => document.dispatchEvent(new Event('finish-read')));
+    await expect(page.getByText('test.txt', { exact: true })).toBeVisible();
+    await expect(remove).toHaveCount(0);
+    await input.evaluate(async (el) => {
+      const dt = new DataTransfer();
+      const canvas = document.createElement('canvas');
+      const png = await new Promise<Blob>((resolve) => canvas.toBlob((blob) => resolve(blob!)));
+      dt.items.add(new File([png], 'shot.png', { type: 'image/png' }));
+      el.dispatchEvent(
+        new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }),
+      );
+    });
+    await expect(page.getByText('shot.png', { exact: true })).toBeVisible();
+    const permissions = page.getByRole('combobox', { name: '执行范围' });
+    await permissions.click();
+    await page.getByRole('option', { name: /^请求批准/ }).click();
+    await permissions.click();
+    await page.getByRole('option', { name: '帮我批准' }).click();
+    await input.press('Enter');
+    await expect(page.getByRole('dialog')).toContainText('代你审核');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(sent).toEqual([]);
+    await permissions.click();
+    await page.getByRole('option', { name: '完全访问' }).click();
+    for (const width of [1444, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await permissions.click();
+      const popup = page.locator('.agent-scope-menu:visible');
+      await expect(popup.getByRole('option')).toHaveCount(3);
+      await expect(popup.getByRole('option', { selected: true })).toContainText('完全访问权限');
+      await expect(popup.locator('.agent-full-option small')).toHaveCSS(
+        'color',
+        'rgb(194, 65, 12)',
+      );
+      await expect(popup.getByRole('link', { name: '了解更多' })).toBeVisible();
+      await expect(popup).not.toHaveClass(/ant-slide-/);
+      await expect(popup).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+      await expect(page.locator('.agent-scope-full .ant-select-content')).toHaveCSS('opacity', '1');
+      await expect(popup.locator('.agent-full-option .anticon-check')).toHaveCSS(
+        'color',
+        'rgb(194, 65, 12)',
+      );
+      await expect(popup).toBeInViewport({ ratio: 1 });
+      await page.screenshot({
+        path: testInfo.outputPath('approvals-' + width + '.png'),
+        animations: 'disabled',
+      });
+      await page.keyboard.press('Escape');
+      await expect(popup).toHaveCount(0);
+    }
+    await page.setViewportSize({ width: 1444, height: 901 });
+    await input.press('Enter');
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('沙箱外');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    expect(sent).toEqual([]);
+    await input.press('Enter');
+    await button('确认发送').click();
+    await expect(page.locator('.dashboard-agent-message.user img')).toHaveCount(1);
+    expect(sent[0]).toContain('sample-data');
+    expect(sent[0]).not.toContain('never-send');
+    await input.fill('当前补充');
+    const steered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    await page.route(
+      '**/steer',
+      async (route) => {
+        const response = await route.fetch();
+        steered.resolve();
+        await release.promise;
+        await route.fulfill({ response });
+      },
+      { times: 1 },
+    );
+    await button('追加到当前轮次').click();
+    await steered.promise;
+    await button('新建会话').click();
+    await button('检查文件').click();
+    await expect(input).toHaveValue('当前补充');
+    await input.fill('后续草稿');
+    release.resolve();
+    await expect(button('追加到当前轮次')).toBeEnabled();
+    await page.reload();
+    await expect(input).toHaveValue('后续草稿');
+    await input.fill('');
+    await expect(input).toHaveValue('');
+    expect(instructions).toEqual(['当前补充']);
+    for (const text of ['跟进一', '跟进二', '暂停项', '去掉']) {
+      await input.fill(text);
+      await input.press('Enter');
+    }
+    await button('移除 去掉').click();
+    expect(sent.length).toBe(1);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({ path: testInfo.outputPath('queue-mobile.png') });
+    const queuedReply = Promise.withResolvers<void>();
+    const showReceipt = Promise.withResolvers<void>();
+    await page.route('**/agent/send', async (route) => {
+      if (route.request().postDataJSON().text !== '跟进二') return route.continue();
+      const response = await route.fetch();
+      queuedReply.resolve();
+      await showReceipt.promise;
+      await route.fulfill({ response });
+    });
+    finish.resolve();
+    await queuedReply.promise;
+    await page.setViewportSize({ width: 1444, height: 901 });
+    await button('新建会话').click();
+    await button('检查文件').click();
+    await expect(button('移除 跟进二')).toBeVisible();
+    await input.fill('保留新草稿');
+    await button('编辑消息 跟进二').click();
+    await dialog.getByRole('textbox').fill('修订跟进二');
+    showReceipt.resolve();
+    await expect(page.locator('.agent-queue [aria-label="移除 跟进二"]')).toHaveCount(0);
+    await dialog.getByRole('button', { name: /保\s*存/ }).click();
+    await expect(button('移除 跟进二')).toHaveCount(0);
+    await button('移除 修订跟进二').click();
+    await expect(input).toHaveValue('保留新草稿');
+    await input.fill('');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator('.dashboard-agent-status')).toHaveText('失败');
+    expect(sent.slice(1)).toEqual(['跟进一', '跟进二']);
+    await expect(page.locator('.agent-usage')).toContainText('50%');
+    await expect(page.locator('.agent-queue')).toContainText('队列已暂停');
+    await button('编辑消息 暂停项').click();
+    await dialog.getByRole('textbox').fill('修改暂停项');
+    await dialog.getByRole('button', { name: /保\s*存/ }).click();
+    await button('移除 修改暂停项').click();
+    await expect(page.locator('.agent-steering-label')).toHaveText('已追加到本轮');
+    await page.locator('.agent-turn-diff summary').last().click();
+    await expect(page.locator('.agent-turn-diff pre').last()).toContainText('feature.ts');
+    await page.getByRole('button', { name: /重\s*试/ }).click();
+    await expect(dialog.getByRole('textbox')).toHaveValue('跟进二');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    const answer = page.locator('.dashboard-agent-message.assistant').first();
+    await expect(answer.locator('a')).toHaveCount(1);
+    await expect(answer.locator('script')).toHaveCount(0);
+    await expect(answer.locator('.hljs-keyword')).toHaveText('const');
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await button('复制代码').first().click();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('const x = 42;');
+    await page.screenshot({ path: testInfo.outputPath('code-mobile.png') });
+    await page.setViewportSize({ width: 1444, height: 901 });
+    await page.locator('.dashboard-agent-message.user').first().hover();
+    await button('编辑消息').first().click();
+    await dialog.getByRole('textbox').fill('修改后的问题');
+    await button('确认发送').click();
+    await expect(page.locator('.dashboard-agent-user-message').last()).toHaveText('修改后的问题');
+    expect(sent[3]).toContain('sample-data');
+    await page.locator('.dashboard-agent-message.assistant').last().hover();
+    await button('重新生成').last().click();
+    await button('确认发送').click();
+    await expect.poll(() => sent.length).toBe(5);
+    expect(sent[4]).toBe(sent[3]);
+    await button('会话操作：检查文件').click();
+    await page.getByRole('menuitem', { name: '重命名会话' }).click();
+    await dialog.getByRole('textbox').fill('回归测试');
+    await dialog.getByRole('button', { name: /保\s*存/ }).click();
+    await button('会话操作：回归测试').click();
+    await page.getByRole('menuitem', { name: '置顶' }).click();
+    await expect(page.locator('.dashboard-agent-session-group').first()).toContainText('置顶');
+    const search = page.getByRole('textbox', { name: '搜索会话标题' });
+    await search.fill('不会匹配');
+    await expect(button('回归测试')).toHaveCount(0);
+    await search.fill('回归');
+    await expect(button('回归测试')).toBeVisible();
+    await page.reload();
+    await expect(page.locator('.dashboard-agent-session-group').first()).toContainText('置顶');
+    await expect(input).toHaveValue('');
+    await expect(page.locator('.dashboard-agent-message.user img')).toHaveCount(3);
+    expect(sent.length).toBe(5);
+    await button('聊天工具').click();
+    await page.getByRole('menuitem', { name: '搜索消息' }).click();
+    await dialog.getByRole('searchbox').fill('当前补充');
+    await dialog.getByRole('searchbox').press('Enter');
+    await dialog.getByRole('button', { name: /当前补充/ }).click();
+    await expect(page.locator('.agent-steering-label')).toBeInViewport();
+    await button('聊天工具').click();
+    const download = page.waitForEvent('download');
+    await page.getByRole('menuitem', { name: '导出对话' }).click();
+    expect((await download).suggestedFilename()).toBe('回归测试.md');
+    await button('聊天工具').click();
+    await page.getByRole('menuitem', { name: '分支对话' }).click();
+    await dialog.getByRole('button', { name: '新建会话' }).click();
+    await expect(input).toHaveValue(/当前补充/);
+    await expect(page.locator('.dashboard-agent-composer')).not.toContainText('完全访问');
+    await expect(page.locator('.agent-files')).toHaveCount(0);
+    expect(sent.length).toBe(5);
+  } finally {
+    finish.resolve();
+    await page.close();
+    await server.close();
+    os.homedir = home;
+    if (data === undefined) delete process.env.COMET_DATA_DIR;
+    else process.env.COMET_DATA_DIR = data;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('Agent timeline keeps native plans, permissions, files and commands across reloads', async ({
+  page,
+  request,
+}, testInfo) => {
+  test.setTimeout(75000);
+  const root = await mkdtemp(path.join(os.tmpdir(), 'comet-agent-chat-test-'));
+  const projectPath = path.join(root, 'project');
+  const home = os.homedir;
+  const data = process.env.COMET_DATA_DIR;
+  os.homedir = () => path.join(root, 'home');
+  process.env.COMET_DATA_DIR = path.join(root, 'runtime');
+  await mkdir(projectPath);
+  await writeProjectConfig(projectPath, defaultProjectConfig('docs'));
+  const fixture = {
+    ...connection,
+    platformId: 'gemini',
+    adapterId: 'gemini-acp',
+    label: 'Gemini',
+    executionScopes: ['read-only'] as const,
+  };
+  const replies: unknown[] = [];
+  const answer = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  const transport: AgentTransport = {
+    ...fixture,
+    async reply(_, id, value) {
+      replies.push([id, value]);
+      answer.resolve();
+    },
+    async send(_, text, emit) {
+      emit({ type: 'references', platformSessionId: 'native' });
+      if (text === 'interrupt') return;
+      if (text.startsWith('follow-up')) {
+        emit({ type: 'message', messageId: 'a', text: 'confirmed ' + text });
+        emit({ type: 'terminal', status: 'completed' });
+        return;
+      }
+      emit({
+        type: 'commands',
+        commands: [{ name: 'review', description: '检查本次变更', hint: 'path' }],
+      });
+      emit({ type: 'usage', contextTokens: 19900, contextWindow: 20000 });
+      emit({ type: 'context-compacted' });
+      emit({ type: 'usage', contextTokens: 5000, contextWindow: 20000 });
+      emit({
+        type: 'plan',
+        entries: [
+          { content: '读取配置', status: 'completed' },
+          { content: '修改主题颜色', status: 'in_progress' },
+        ],
+      });
+      emit({ type: 'message', messageId: 'a', text: '我已找到主题配置，准备更新按钮颜色。' });
+      emit({
+        type: 'tool',
+        toolId: 'edit',
+        title: '修改主题',
+        status: 'running',
+        pending: true,
+        locations: [{ path: 'src/theme.ts', line: 8 }],
+        input: '{"color":"orange"}',
+      });
+      emit({
+        type: 'interaction',
+        request: {
+          id: 'p',
+          kind: 'permission',
+          input: 'single-select',
+          prompt: '允许修改主题颜色？',
+          options: [
+            { id: 'always', label: '一直允许', persistent: true },
+            { id: 'once', label: '允许本次' },
+            { id: 'deny', label: '拒绝' },
+          ],
+        },
+      });
+      await answer.promise;
+      emit({
+        type: 'tool',
+        toolId: 'edit',
+        status: 'completed',
+        pending: false,
+        output: 'Updated theme',
+        changes: [{ path: 'src/theme.ts', oldText: 'color: blue', newText: 'color: orange' }],
+      });
+      emit({
+        type: 'resource',
+        resource: { name: 'theme.txt', mimeType: 'text/plain', text: 'Updated color: orange' },
+      });
+      emit({
+        type: 'resource',
+        resource: {
+          name: 'preview.png',
+          image:
+            'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
+        },
+      });
+      await finish.promise;
+      emit({
+        type: 'plan',
+        entries: [
+          { content: '读取配置', status: 'completed' },
+          { content: '修改主题颜色', status: 'completed' },
+        ],
+      });
+      emit({ type: 'message', messageId: 'a', text: '按钮颜色已更新。' });
+      emit({ type: 'terminal', status: 'completed' });
+    },
+  };
+  const server = await startDashboardServer({
+    projectPath,
+    port: 0,
+    pluginHost: createDefaultDashboardPluginHostFactory({ homeDirectory: os.homedir() }),
+    webRoot: path.resolve('dist/domains/dashboard/web'),
+    agent: {
+      dataDir: path.join(root, 'agent'),
+      connections: { list: () => [fixture], resolveTransport: () => transport },
+    },
+  });
+  try {
+    const base = 'http://127.0.0.1:' + server.port;
+    expect((await request.post(base + API, { data: { enabled: true } })).ok()).toBe(true);
+    await page.setViewportSize({ width: 1444, height: 901 });
+    await page.goto(base);
+    await page.getByRole('menuitem', { name: '聊天', exact: true }).click();
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    const input = page.getByRole('textbox', { name: '给 Agent 发消息' });
+
+    const sent: string[] = [];
+    const queries: string[] = [];
+    page.on('request', (r) => {
+      if (r.url().endsWith('/agent/send')) sent.push(r.postDataJSON().text);
+      if (r.url().endsWith('/agent/query')) queries.push(r.postDataJSON().query);
+    });
+    await input.fill('/');
+    const local = page.locator('.agent-commands');
+    await expect(local.getByRole('button')).toHaveCount(6);
+    await page.screenshot({ path: testInfo.outputPath('comet-commands.png') });
+    await input.press('ArrowDown');
+    await input.press('Enter');
+    const result = page.locator('.agent-query-output');
+    await expect(result).toContainText(projectPath, { timeout: 10000 });
+    await page.getByRole('dialog').getByRole('button', { name: '刷新' }).click();
+    await expect.poll(() => queries.length).toBe(2);
+    await expect(result).toContainText(projectPath);
+    await page.screenshot({ path: testInfo.outputPath('comet-status.png') });
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(sent).toEqual([]);
+    await expect(input).toHaveValue('');
+    const start = page.waitForResponse(
+      (response) => response.url().endsWith('/agent/send') && response.status() === 202,
+    );
+    await input.fill('把主题里的按钮颜色改成橙色');
+    await input.press('Enter');
+    await expect(page.locator('.agent-task-plan')).toContainText('1/2');
+    await button('一直允许').click();
+    await expect(page.getByRole('dialog')).toContainText('一直允许');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(replies).toEqual([]);
+    await button('允许本次').click();
+    const live = page.locator('.agent-task-plan.live');
+    await expect(live).toContainText('1/2');
+    const surfaces = await page
+      .locator('.dashboard-agent-message-body')
+      .evaluateAll((nodes) => nodes.map((el) => getComputedStyle(el).backgroundColor));
+    expect(surfaces).toHaveLength(2);
+    expect(surfaces[1]).not.toBe('rgba(0, 0, 0, 0)');
+    expect(surfaces[1]).not.toBe(surfaces[0]);
+    const reply = page.locator('.dashboard-agent-message.assistant .dashboard-agent-message-body');
+    await expect(reply).toHaveCSS('background-color', 'rgb(242, 243, 244)');
+    await expect(reply.locator('p')).toHaveCSS('color', 'rgb(26, 28, 31)');
+    await expect(reply).toHaveCSS('border-radius', '24px');
+    await expect(reply).toHaveCSS('border-top-width', '0px');
+    const prompt = page.locator('.dashboard-agent-message.user .dashboard-agent-message-body');
+    await expect(reply).toHaveCSS(
+      'height',
+      await prompt.evaluate((el) => getComputedStyle(el).height),
+    );
+    await expect(reply).toHaveCSS('padding', '10px 16px');
+    await expect(page.locator('.dashboard-agent-thinking-bubble')).toHaveCSS(
+      'background-color',
+      surfaces[1],
+    );
+    const logo = page.locator('.dashboard-agent-connection .dashboard-agent-platform-label img');
+    await expect(logo).toBeVisible();
+    const gemini = await logo.evaluate(
+      async (el) =>
+        new DOMParser()
+          .parseFromString(
+            await (await fetch((el as HTMLImageElement).src)).text(),
+            'image/svg+xml',
+          )
+          .querySelector('title')?.textContent,
+    );
+    expect(gemini).toBe('Gemini');
+    expect(replies).toEqual([['p', 'once']]);
+    await expect(page.locator('.agent-usage')).toContainText('25%');
+    await expect(page.locator('.agent-usage')).toHaveAccessibleName(/剩余 15,?000/);
+    await expect(page.getByText('平台已压缩上下文')).toHaveCount(1);
+    await page.locator('.dashboard-agent-tool > summary').first().click();
+    await expect(page.getByText('Updated theme')).toBeVisible();
+    await page.locator('.agent-resource summary').click();
+    await expect(page.getByText('Updated color: orange')).toBeVisible();
+    await expect(page.getByAltText('preview.png')).toBeVisible();
+    await page.locator('.dashboard-agent-tool > summary').first().click();
+    await page.screenshot({ path: testInfo.outputPath('mvp-desktop.png') });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator('.dashboard-agent-composer')).toBeVisible();
+    expect(
+      await page
+        .locator('.dashboard-agent-reading')
+        .evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBeLessThanOrEqual(1);
+    await page.screenshot({ path: testInfo.outputPath('mvp-mobile.png') });
+    await input.fill('/comet native status');
+    await input.press('Enter');
+    await expect(result).toContainText('Native', { timeout: 10000 });
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(live).toBeVisible();
+    await expect(page.locator('.agent-queue')).toHaveCount(0);
+    expect(queries).toEqual(['status', 'status', 'native']);
+    expect(sent).toHaveLength(1);
+    finish.resolve();
+    await expect(page.getByText('按钮颜色已更新。')).toBeVisible();
+    await page.reload();
+    await expect(page.locator('.agent-task-plan')).toContainText('2/2');
+    await expect(page.locator('.dashboard-agent-message.assistant')).toHaveCount(2);
+    await page.locator('.agent-turn-diff > summary').click();
+    await page.locator('.agent-turn-diff details summary').click();
+    await expect(page.locator('.agent-turn-diff .removed')).toHaveText('-color: blue');
+    await expect(page.locator('.agent-turn-diff .added')).toHaveText('+color: orange');
+    await input.fill('/');
+    await expect(local).toContainText('/review');
+    await expect(local).toContainText('/comet status');
+    await page.screenshot({ path: testInfo.outputPath('comet-commands-mobile.png') });
+    await input.fill('/comet classic');
+    await local.getByRole('button', { name: /classic state current/ }).click();
+    await expect(result).toContainText(/no current change|未选择/i, { timeout: 10000 });
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(sent).toHaveLength(1);
+    await input.fill('/rev');
+    await page.getByRole('button', { name: /review.*检查本次变更/ }).click();
+    await expect(input).toHaveValue('/review ');
+    await input.fill('');
+    const initial = await start;
+    const { sessionId } = await initial.json();
+    for (let i = 1; i <= 21; i++) {
+      const res = await request.post(initial.url(), {
+        data: { sessionId, submissionId: 'older-' + i, text: 'follow-up ' + i },
+      });
+      expect(res.status()).toBe(202);
+    }
+    await page.reload();
+    await expect(page.locator('.dashboard-agent-message.user')).toHaveCount(20);
+    await expect(page.locator('.agent-history-more')).toHaveCount(1);
+    await page.setViewportSize({ width: 1444, height: 901 });
+    const earlier = Promise.withResolvers<void>();
+    const complete = Promise.withResolvers<void>();
+    await page.route(
+      '**/history?before=*',
+      async (route) => {
+        const response = await route.fetch();
+        earlier.resolve();
+        await complete.promise;
+        await route.fulfill({ response });
+      },
+      { times: 1 },
+    );
+    await page.locator('.agent-history-more').click();
+    await earlier.promise;
+    await button('新建会话').click();
+    await button('把主题里的按钮颜色改成橙色').click();
+    await expect(page.locator('.dashboard-agent-message.user')).toHaveCount(20);
+    complete.resolve();
+    await expect(page.locator('.agent-history-more')).not.toHaveClass(/ant-btn-loading/);
+    await expect(page.locator('.agent-history-more')).toHaveCount(1);
+    await expect(page.locator('.dashboard-agent-message.user')).toHaveCount(20);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await input.fill('/rev');
+    await expect(page.getByRole('button', { name: /review.*检查本次变更/ })).toBeVisible();
+    await input.fill('');
+    await button('聊天工具').click();
+    await page.getByRole('menuitem', { name: '搜索消息' }).click();
+    const search = page.getByRole('searchbox');
+    await search.fill('我已找到主题配置');
+    await search.press('Enter');
+    await page.getByRole('dialog').locator('mark').click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(
+      page.locator('.dashboard-agent-reading').getByText('我已找到主题配置，准备更新按钮颜色。'),
+    ).toBeInViewport();
+    await expect(page.locator('.dashboard-agent-message.user')).toHaveCount(22);
+    expect(replies).toHaveLength(1);
+    await button('聊天工具').click();
+    await page.getByRole('menuitem', { name: '本地会话存储' }).click();
+    const usageDialog = page.getByRole('dialog');
+    await expect(usageDialog).toContainText('搜索索引');
+    await expect(usageDialog).toContainText(/事件记录 · \d+ · [1-9]/);
+    await expect(usageDialog).toBeInViewport();
+    await expect(usageDialog).toHaveCSS('opacity', '1');
+    await expect(usageDialog).toHaveCSS('transform', 'none');
+    await page.screenshot({ animations: 'disabled', path: testInfo.outputPath('storage.png') });
+    await usageDialog.getByRole('button', { name: '删除会话' }).click();
+    await expect(page.getByRole('dialog', { name: '删除会话？' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await input.fill('interrupt');
+    await input.press('Enter');
+    await button('带上记录新建会话').click();
+    await expect(usageDialog.getByRole('textbox')).toHaveValue(/follow-up 21/);
+    await expect(usageDialog.getByRole('textbox')).toBeInViewport();
+    await expect(usageDialog).toHaveCSS('opacity', '1');
+    await expect(usageDialog).toHaveCSS('transform', 'none');
+    await page.screenshot({ animations: 'disabled', path: testInfo.outputPath('recovery.png') });
+    await usageDialog.getByRole('button', { name: '新建会话' }).click();
+    await expect(input).toHaveValue(/我已找到主题配置/);
+    expect(sent).toEqual(['把主题里的按钮颜色改成橙色', 'interrupt']);
+  } finally {
+    answer.resolve();
+    finish.resolve();
+    await page.close();
+    await server.close();
+    os.homedir = home;
+    if (data === undefined) delete process.env.COMET_DATA_DIR;
+    else process.env.COMET_DATA_DIR = data;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('ACP session options use the original connection and stay separate from full access', async ({
+  page,
+  request,
+}, testInfo) => {
+  test.setTimeout(75000);
+  const root = await mkdtemp(path.join(os.tmpdir(), 'comet-agent-chat-test-'));
+  const projectPath = path.join(root, 'project');
+  const home = os.homedir;
+  const data = process.env.COMET_DATA_DIR;
+  os.homedir = () => path.join(root, 'home');
+  process.env.COMET_DATA_DIR = path.join(root, 'runtime');
+  await mkdir(projectPath);
+  await writeProjectConfig(projectPath, defaultProjectConfig('docs'));
+  const fixture = {
+    ...connection,
+    platformId: 'gemini',
+    adapterId: 'gemini-acp',
+    label: 'Gemini',
+    supportsConfigOptions: true,
+    executionScopes: ['platform', 'full-access'] as const,
+  };
+  const seen: (string | undefined)[] = [];
+  const sent: unknown[] = [];
+  const transport: AgentTransport = {
+    ...fixture,
+    async listConfigOptions(_, id) {
+      seen.push(id);
+      return [
+        {
+          id: 'mode',
+          label: 'Mode',
+          currentValue: id ? 'agent' : 'plan',
+          options: [
+            { id: 'plan', label: 'Plan', group: 'Standard' },
+            { id: 'agent', label: 'Agent', description: 'Can edit files', group: 'Standard' },
+          ],
+        },
+        { id: 'auto', label: 'Auto approve', currentValue: false },
+      ];
+    },
+    async send(context, _, emit) {
+      sent.push([context.binding.executionScope, context.configValues]);
+      emit({ type: 'references', platformSessionId: 'original' });
+      emit({
+        type: 'session-config',
+        values: [
+          { id: 'mode', value: 'agent', label: 'Agent' },
+          { id: 'auto', value: false, label: 'Auto approve' },
+        ],
+      });
+      emit({ type: 'message', messageId: '1', text: 'done' });
+      emit({ type: 'terminal', status: 'completed' });
+    },
+  };
+  const server = await startDashboardServer({
+    projectPath,
+    port: 0,
+    pluginHost: createDefaultDashboardPluginHostFactory({ homeDirectory: os.homedir() }),
+    webRoot: path.resolve('dist/domains/dashboard/web'),
+    agent: {
+      dataDir: path.join(root, 'agent'),
+      connections: { list: () => [fixture], resolveTransport: () => transport },
+    },
+  });
+  try {
+    const base = 'http://127.0.0.1:' + server.port;
+    expect((await request.post(base + API, { data: { enabled: true } })).ok()).toBe(true);
+    await page.setViewportSize({ width: 1444, height: 901 });
+    await page.goto(base);
+    await page.getByRole('menuitem', { name: '聊天', exact: true }).click();
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    const input = page.getByRole('textbox', { name: '给 Agent 发消息' });
+
+    const settings = page.getByRole('button', { name: /ACP 会话设置/ });
+    const dialog = page.getByRole('dialog');
+    await expect(settings).toBeEnabled();
+    expect(seen).toEqual([]);
+    await settings.click();
+    await dialog.getByRole('switch', { name: 'Auto approve' }).click();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await settings.click();
+    await expect(dialog.getByRole('switch', { name: 'Auto approve' })).not.toBeChecked();
+    await dialog.getByRole('combobox', { name: 'Mode' }).click();
+    await page.getByRole('option', { name: 'Agent', exact: true }).click();
+    await expect(dialog).toContainText('Can edit files');
+    await expect(page.locator('.ant-select-dropdown:visible')).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath('acp-options.png') });
+    await button('确认保存').click();
+    await expect(settings).toContainText('Agent');
+    await expect(dialog).toHaveCount(0);
+    expect(sent).toEqual([]);
+    await input.fill('hello');
+    await input.press('Enter');
+    await expect(dialog).toContainText('本机 CLI 权限');
+    await button('确认发送').click();
+    await expect(settings).toContainText('Auto approve');
+    expect(sent).toEqual([['platform', [{ id: 'mode', value: 'agent' }]]]);
+    await page.reload();
+    await expect(settings).toContainText('Agent');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await settings.click();
+    await expect(dialog).toContainText('Can edit files');
+    expect(seen).toEqual([undefined, undefined, 'original']);
+    await page.screenshot({ path: testInfo.outputPath('acp-options-mobile.png') });
+    await button('沿用 CLI 配置').click();
+    await button('确认保存').click();
+    await expect(dialog).toHaveCount(0);
+    await input.fill('follow up');
+    await input.press('Enter');
+    await expect.poll(() => sent.length).toBe(2);
+    expect(sent[1]).toEqual(['platform', undefined]);
+    expect(
+      await page
+        .locator('.dashboard-agent-composer')
+        .evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+  } finally {
+    await page.close();
+    await server.close();
+    os.homedir = home;
+    if (data === undefined) delete process.env.COMET_DATA_DIR;
+    else process.env.COMET_DATA_DIR = data;
+    await rm(root, { recursive: true, force: true });
+  }
 });

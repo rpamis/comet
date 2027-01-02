@@ -1,3 +1,4 @@
+import { assertNativeRequiredChecks } from './native-portable-acceptance.js';
 import { inspectGitWorktree, resolveGitRef, samePath } from '../../platform/paths/git-worktree.js';
 import { runGitCommand } from '../../platform/process/git.js';
 import type { RuntimeValidator } from '../engine/runtime.js';
@@ -9,12 +10,16 @@ import {
   parseNativeVerificationTiming,
 } from './native-portable-state.js';
 import { currentChildCandidate } from './native-sdk-acceptance-evidence.js';
-import { nativeSdkRequiresIndependentReview } from './native-sdk-review.js';
+import {
+  assertNativeSdkRequestReview,
+  nativeSdkRequiresIndependentReview,
+} from './native-sdk-review.js';
 import { currentNativeSdkSupervisorContract } from './native-sdk-supervisor-prepare.js';
 import { supervisorAcceptanceScope } from './native-supervisor-model.js';
 import { nativeSupervisorChildWorktree } from './native-supervisor-workspace.js';
 import {
   parseNativeVerifierAcceptance,
+  parseNativeRequestReview,
   validateAndScopeNativeVerifierFinalResult,
 } from './native-verifier-protocol.js';
 const COMMIT_PATTERN = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;
@@ -144,7 +149,7 @@ export const nativeSdkSupervisorVerifierValidator: RuntimeValidator = {
           'Native SDK Supervisor Verifier lacks a bound result or required independent session',
         );
       }
-      const scope = supervisorAcceptanceScope(plan.contract, activation.child);
+      const scope = supervisorAcceptanceScope(plan.contract, activation.child, state.acceptance);
       const candidate = currentChildCandidate(run, state, activation.child);
       const matched =
         candidate.candidateCommit === activation.candidateCommit &&
@@ -161,6 +166,11 @@ export const nativeSdkSupervisorVerifierValidator: RuntimeValidator = {
           requiredChecksPassed: reported.every((check) => check.result === 'passed'),
         },
       );
+      const review = parseNativeRequestReview(evidence.requestReview, '/evidence/requestReview');
+      if (output.verdict === 'pass') {
+        assertNativeRequiredChecks(scope, reported);
+        assertNativeSdkRequestReview(run, scope, review);
+      }
       return { accepted: true };
     } catch (error) {
       return { accepted: false, reason: error instanceof Error ? error.message : String(error) };

@@ -6,6 +6,8 @@ import { inspectGitWorktree } from '../../platform/paths/git-worktree.js';
 import { resolveWorkspaceRuntimeDataRoot } from '../../platform/paths/workspace-runtime.js';
 import {
   AgentSessionError,
+  type AgentAttachment,
+  type AgentConfigValue,
   createAgentPlugin,
   type AgentSessionService,
   type AgentSessionSnapshot,
@@ -15,6 +17,8 @@ import {
   createDashboardAgentConnections,
   type DashboardAgentConnectionSource,
 } from './agent-connections.js';
+import { readCometCommand } from '../../platform/process/comet-command.js';
+import { agentQueries } from './agent-queries.js';
 import { listAgentChanges } from './agent-workflow.js';
 import { collectDashboardWorkspaceSources, sameDashboardPath } from './workspace.js';
 
@@ -32,6 +36,64 @@ function requiredString(input: Record<string, unknown>, field: string): string {
   if (typeof value !== 'string' || !value.trim())
     throw new DashboardAgentRequestError(400, `Invalid Agent ${field}`);
   return value;
+}
+
+function readConfigValues(body: Record<string, unknown>): AgentConfigValue[] | undefined {
+  if (body.configValues === undefined) return;
+  if (!Array.isArray(body.configValues) || body.confirmConfig !== true)
+    throw new DashboardAgentRequestError(400, 'Confirm the selected Agent session options.');
+  const ids = new Set<string>();
+  const values = body.configValues.map((item) => {
+    if (!item || typeof item !== 'object')
+      throw new DashboardAgentRequestError(400, 'Invalid Agent session option.');
+    const id = requiredString(item, 'id');
+    if (ids.has(id)) throw new DashboardAgentRequestError(400, 'Duplicate Agent session option.');
+    ids.add(id);
+    return {
+      id,
+      value: typeof item.value === 'boolean' ? item.value : requiredString(item, 'value'),
+    };
+  });
+  return values.length ? values : undefined;
+}
+
+function readAttachments(value: unknown): AgentAttachment[] | undefined {
+  if (value === undefined) return;
+  const invalid = () =>
+    new DashboardAgentRequestError(
+      400,
+      'Use up to 8 UTF-8 text or PNG, JPEG, WebP files (4 MB total).',
+    );
+  if (!Array.isArray(value) || value.length > 8) throw invalid();
+  let size = 0;
+  const files = value.map((item): AgentAttachment => {
+    if (!item || typeof item !== 'object') throw invalid();
+    const { name, text, url } = item;
+    if (typeof name !== 'string' || !name.trim() || name.length > 255 || /[/\\\p{Cc}]/u.test(name))
+      throw invalid();
+    if (typeof text === 'string' && url === undefined && !text.includes('\0')) {
+      size += Buffer.byteLength(text);
+      return { name, text };
+    }
+    if (typeof url !== 'string') throw invalid();
+    const match = /^data:image\/(png|jpeg|webp);base64,([a-zA-Z0-9+/]+={0,2})$/u.exec(url);
+    if (!match || text !== undefined) throw invalid();
+    const bytes = Buffer.from(match[2], 'base64');
+    const prefix = bytes.subarray(0, 12).toString('hex');
+    if (
+      bytes.toString('base64') !== match[2] ||
+      !(match[1] === 'png'
+        ? prefix.startsWith('89504e470d0a1a0a')
+        : match[1] === 'jpeg'
+          ? prefix.startsWith('ffd8ff')
+          : prefix.startsWith('52494646') && prefix.endsWith('57454250'))
+    )
+      throw invalid();
+    size += bytes.length;
+    return { name, url };
+  });
+  if (size > 4 * 1024 * 1024) throw invalid();
+  return files;
 }
 
 export interface DashboardAgentOptions {
@@ -57,32 +119,47 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
     id,
     title,
     createdAt,
+    pinned,
+    lastActivityAt,
     archived,
     binding,
     turn,
     canReply,
     platformSessionId,
   }: AgentSessionSnapshot) {
-    const transport = connectionSource.resolveTransport(binding.connection);
+    const transport = connectionSource.resolveTransport(binding.connection, binding.cwd);
     const supportsScope = Boolean(transport?.executionScopes.includes(binding.executionScope));
     return {
       id,
       title,
       createdAt,
+      pinned,
+      lastActivityAt,
       archived,
       binding,
       capabilities: {
         executionScopes: transport?.executionScopes ?? [],
         canReply,
+        supportsImages: Boolean(transport?.supportsImages),
+        supportsConfigOptions: Boolean(transport?.listConfigOptions),
+        canQueue: supportsScope && Boolean(transport?.supportsFollowUp),
+        canSteer: supportsScope && Boolean(transport?.steer) && turn.status === 'running',
         canStop: supportsScope && Boolean(transport?.stop),
         canReconcile:
           supportsScope &&
-          Boolean(transport?.reconcile && (platformSessionId || turn.platformTurnId)),
+          Boolean(
+            transport?.reconcile &&
+            (binding.connection.platformId === 'codex'
+              ? platformSessionId && turn.platformTurnId
+              : platformSessionId || turn.platformTurnId),
+          ),
         canFollowUp: supportsScope && Boolean(transport?.supportsFollowUp && platformSessionId),
       },
       turn: {
         id: turn.id,
         model: turn.model,
+        configValues: turn.configValues,
+        activeConfig: turn.activeConfig,
         reasoningEffort: turn.reasoningEffort,
         status: turn.status,
         interactions: turn.interactions,
@@ -110,7 +187,7 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
   }
 
   function canStop({ binding }: AgentSessionSnapshot) {
-    return Boolean(connectionSource.resolveTransport(binding.connection)?.stop);
+    return Boolean(connectionSource.resolveTransport(binding.connection, binding.cwd)?.stop);
   }
 
   async function getSettings(includeActive: boolean) {
@@ -166,6 +243,11 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
     const project = canonicalProject(projectRoot);
     const workspaces = collectDashboardWorkspaceSources(projectRoot);
     return {
+      connections: settings().enabled
+        ? connectionSource.workspaceConnections(
+            workspaces.find((item) => item.current)?.projectRoot ?? project,
+          )
+        : undefined,
       workspaces: workspaces.map(({ id, label, projectRoot: cwd, current, branch }) => ({
         id,
         label,
@@ -251,24 +333,43 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
     return { branch };
   }
 
-  async function models(projectRoot: string, body: Record<string, unknown>) {
+  async function selections(
+    projectRoot: string,
+    body: Record<string, unknown>,
+    kind: 'models' | 'config-options',
+  ) {
     if (!settings().enabled)
-      throw new AgentSessionError('disabled', 'Enable Agent to list models.');
-    const binding =
+      throw new AgentSessionError('disabled', 'Enable Agent to query connection options.');
+    const session =
       body.sessionId !== undefined
-        ? projectSession(projectRoot, requiredString(body, 'sessionId')).binding
-        : null;
+        ? projectSession(projectRoot, requiredString(body, 'sessionId'))
+        : undefined;
+    const binding = session?.binding;
     const connection =
       binding?.connection ?? (await connections()).find(({ id }) => id === body.connectionId);
     if (!connection) throw new DashboardAgentRequestError(409, 'Agent connection is unavailable.');
     const cwd = binding?.cwd ?? workspaceFor(projectRoot, body.workspaceId).projectRoot;
-    const transport = connectionSource.resolveTransport(connection);
+    const transport = connectionSource.resolveTransport(connection, cwd);
     if (!transport) throw new DashboardAgentRequestError(409, 'Agent connection is unavailable.');
+    if (kind === 'config-options') {
+      if (!transport.listConfigOptions) return { options: [] };
+      if (
+        session &&
+        (session.archived ||
+          isActive(session) ||
+          session.turn.status === 'unknown' ||
+          !session.platformSessionId)
+      )
+        throw new DashboardAgentRequestError(409, 'This session cannot be inspected now.');
+      return { options: await transport.listConfigOptions(cwd, session?.platformSessionId) };
+    }
     return { models: (await transport.listModels?.(cwd)) ?? [] };
   }
 
   async function send(projectRoot: string, body: Record<string, unknown>) {
     const text = requiredString(body, 'text');
+    const attachments = readAttachments(body.attachments);
+    const configValues = readConfigValues(body);
     const reasoningEffort =
       body.reasoningEffort === undefined ? undefined : requiredString(body, 'reasoningEffort');
     const model = body.model === undefined ? undefined : requiredString(body, 'model');
@@ -281,17 +382,39 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
       executionScope !== undefined &&
       executionScope !== 'read-only' &&
       executionScope !== 'workspace-write' &&
+      executionScope !== 'on-request' &&
+      executionScope !== 'auto-review' &&
+      executionScope !== 'full-access' &&
       executionScope !== 'platform'
     )
       throw new DashboardAgentRequestError(400, 'Agent execution scope is unavailable.');
     if (body.sessionId !== undefined) {
       const id = requiredString(body, 'sessionId');
       const session = projectSession(projectRoot, id);
-      if (executionScope === 'platform' && session.binding.executionScope !== 'platform')
+      if (
+        executionScope === 'auto-review' &&
+        session.binding.executionScope !== 'auto-review' &&
+        body.confirmAutoReview !== true
+      )
+        throw new DashboardAgentRequestError(400, 'Confirm Codex auto review for this session.');
+      if (
+        executionScope === 'full-access' &&
+        session.binding.executionScope !== 'full-access' &&
+        body.confirmFullAccess !== true
+      )
+        throw new DashboardAgentRequestError(400, 'Confirm full access for this session.');
+      if (
+        executionScope === 'platform' &&
+        !['platform', 'full-access'].includes(session.binding.executionScope)
+      )
         throw new DashboardAgentRequestError(400, 'Start a new session to use CLI permissions.');
       return service().send({
         sessionId: id,
         text,
+        attachments,
+        configValues,
+        previousTurnId:
+          body.previousTurnId === undefined ? undefined : requiredString(body, 'previousTurnId'),
         model,
         reasoningEffort,
         submissionId,
@@ -300,6 +423,10 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
     }
     if (!settings().enabled)
       throw new AgentSessionError('disabled', 'Enable Agent to start or continue a turn.');
+    if (executionScope === 'auto-review' && body.confirmAutoReview !== true)
+      throw new DashboardAgentRequestError(400, 'Confirm Codex auto review for this session.');
+    if (executionScope === 'full-access' && body.confirmFullAccess !== true)
+      throw new DashboardAgentRequestError(400, 'Confirm full access for this session.');
     if (executionScope === 'platform' && body.confirmPlatformPermissions !== true)
       throw new DashboardAgentRequestError(
         400,
@@ -321,27 +448,44 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
       model,
       reasoningEffort,
       text,
+      attachments,
+      configValues,
       submissionId,
     });
   }
 
-  function subscribe(projectRoot: string, id: string, req: IncomingMessage, res: ServerResponse) {
+  function subscribe(
+    projectRoot: string,
+    id: string,
+    req: IncomingMessage,
+    res: ServerResponse,
+    recent = false,
+  ) {
     const session = projectSession(projectRoot, id);
     // Native EventSource sends Last-Event-ID on a transient reconnect.
-    const after = Number(req.headers['last-event-id'] ?? 0);
+    let after = Number(req.headers['last-event-id'] ?? 0);
     if (!Number.isSafeInteger(after) || after < 0)
       throw new DashboardAgentRequestError(400, 'Invalid Agent event cursor');
+    // History may already include a terminal event written after the initial ownership check.
+    const page = recent && !after ? service().readHistory(id) : undefined;
+    const current = page ? projectSession(projectRoot, id) : session;
     streams.set(res, id);
     res.writeHead(200, {
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-store',
     });
-    res.write(`event: snapshot\ndata: ${JSON.stringify(publicSession(session))}\n\n`);
+    res.write(`event: snapshot\ndata: ${JSON.stringify(publicSession(current))}\n\n`);
+    if (page) {
+      after = page.events.at(-1)?.cursor ?? 0;
+      res.write(`id: ${after}\nevent: history\ndata: ${JSON.stringify(page)}\n\n`);
+    }
     const unsubscribe = service().subscribe(id, after, (event) => {
       res.write(`id: ${event.cursor}\ndata: ${JSON.stringify(event)}\n\n`);
       if (
-        event.cursor > session.cursor &&
+        event.cursor > current.cursor &&
         event.data.type !== 'message' &&
+        event.data.type !== 'usage' &&
+        event.data.type !== 'turn-diff' &&
         event.data.type !== 'tool'
       ) {
         res.write(
@@ -362,8 +506,14 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
     body: Record<string, unknown>,
   ) {
     projectSession(projectRoot, id);
-    if (operation === 'archive' || operation === 'restore') {
-      service().setSessionArchived(id, operation === 'archive');
+    if (['archive', 'restore', 'pin', 'rename'].includes(operation)) {
+      if (operation === 'pin') {
+        if (typeof body.pinned !== 'boolean')
+          throw new DashboardAgentRequestError(400, 'Invalid pin state.');
+        service().updateSession(id, { pinned: body.pinned });
+      } else if (operation === 'rename')
+        service().updateSession(id, { title: requiredString(body, 'title') });
+      else service().setSessionArchived(id, operation === 'archive');
       const session = publicSession(service().getSession(id));
       for (const [stream, sessionId] of streams)
         if (sessionId === id) stream.write(`event: snapshot\ndata: ${JSON.stringify(session)}\n\n`);
@@ -378,6 +528,7 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
       return;
     }
     const turnId = requiredString(body, 'turnId');
+    if (operation === 'steer') return service().steer(id, turnId, requiredString(body, 'text'));
     if (operation === 'stop') return service().stop(id, turnId);
     if (operation === 'reconcile') return publicSession(await service().reconcile(id, turnId));
     const requestId = requiredString(body, 'requestId');
@@ -392,6 +543,86 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
 
   return {
     getSettings,
+    history(projectRoot: string, id: string, before?: number) {
+      projectSession(projectRoot, id);
+      return service().readHistory(id, before);
+    },
+    storage(projectRoot: string, id: string) {
+      projectSession(projectRoot, id);
+      return service().sessionStorage(id);
+    },
+    transcript(projectRoot: string, id: string) {
+      projectSession(projectRoot, id);
+      return service().readTranscript(id);
+    },
+    async query(projectRoot: string, body: Record<string, unknown>) {
+      if (!settings().enabled)
+        throw new AgentSessionError('disabled', 'Enable Agent to query Comet.');
+      const query = agentQueries.find(({ id }) => id === body.query);
+      if (
+        !query ||
+        Object.keys(body).some((key) => !['query', 'sessionId', 'workspaceId'].includes(key)) ||
+        (body.sessionId !== undefined) === (body.workspaceId !== undefined)
+      )
+        throw new DashboardAgentRequestError(400, 'Invalid Comet query.');
+      const cwd =
+        body.sessionId !== undefined
+          ? projectSession(projectRoot, requiredString(body, 'sessionId')).binding.worktreeRoot
+          : workspaceFor(projectRoot, body.workspaceId).projectRoot;
+      try {
+        return await readCometCommand(query.args, cwd);
+      } catch {
+        throw new DashboardAgentRequestError(502, 'Could not read Comet command output.');
+      }
+    },
+    async paths(projectRoot: string, body: Record<string, unknown>) {
+      if (!settings().enabled)
+        throw new AgentSessionError('disabled', 'Enable Agent to list workspace paths.');
+      const cwd =
+        body.sessionId !== undefined
+          ? projectSession(projectRoot, requiredString(body, 'sessionId')).binding.worktreeRoot
+          : workspaceFor(projectRoot, body.workspaceId).projectRoot;
+      try {
+        const tracked = await runGitCommandAsync(cwd, ['ls-files', '-z', '--cached', '--', '.']);
+        return { paths: tracked.split('\0').filter((file) => file && !/[\p{Cc}]/u.test(file)) };
+      } catch {
+        throw new DashboardAgentRequestError(409, 'Cannot read tracked files in this workspace.');
+      }
+    },
+    search(projectRoot: string, body: Record<string, unknown>) {
+      if (!settings().enabled)
+        throw new AgentSessionError('disabled', 'Enable Agent to search conversations.');
+      const term = requiredString(body, 'query').trim().toLowerCase();
+      const project = canonicalProject(projectRoot);
+      const before = body.before ?? Number.MAX_SAFE_INTEGER;
+      if (typeof before !== 'number' || !Number.isSafeInteger(before) || before <= 0)
+        throw new DashboardAgentRequestError(400, 'Invalid search cursor.');
+      const matches = [];
+      for (const session of service().listSessions()) {
+        if (!sameDashboardPath(session.binding.projectRoot, project)) continue;
+        for (const { cursor, text } of service().readTranscript(session.id, {
+          query: term,
+          before,
+          limit: 51,
+        })) {
+          const at = text.toLowerCase().indexOf(term);
+          if (at < 0) continue;
+          matches.push({
+            sessionId: session.id,
+            title: session.title,
+            cursor,
+            excerpt: text.slice(Math.max(0, at - 36), at + Math.min(term.length, 120) + 60),
+          });
+          if (matches.length > 50) {
+            matches.sort((a, b) => b.cursor - a.cursor);
+            matches.length = 51;
+            if (cursor <= matches[50].cursor) break;
+          }
+        }
+      }
+      matches.sort((a, b) => b.cursor - a.cursor);
+      return { matches: matches.slice(0, 50), truncated: matches.length > 50 };
+    },
     changes(projectRoot: string, id: string) {
       return listAgentChanges(projectSession(projectRoot, id).binding.worktreeRoot);
     },
@@ -403,10 +634,37 @@ export function createDashboardAgent(options?: DashboardAgentOptions) {
       if (!connectionSource.catalog().some((entry) => entry.platformId === platformId))
         throw new DashboardAgentRequestError(404, 'Unknown Comet installation platform.');
       const workspace = workspaceFor(projectRoot, input.workspaceId);
-      return connectionSource.inspect(platformId, workspace.projectRoot);
+      const cwd = realpathSync(workspace.projectRoot);
+      const details = await connectionSource.inspect(platformId, cwd);
+      if (details.connection) {
+        for (const [stream, id] of streams) {
+          const session = service().getSession(id);
+          if (
+            session.binding.connection.id === details.connection.id &&
+            sameDashboardPath(session.binding.cwd, cwd)
+          )
+            stream.write(`event: snapshot\ndata: ${JSON.stringify(publicSession(session))}\n\n`);
+        }
+      }
+      const transport =
+        details.connection && connectionSource.resolveTransport(details.connection, cwd);
+      if (!transport) return details;
+      return {
+        ...details,
+        capabilities: {
+          ...details.capabilities,
+          modelList: transport.listModels ? 'supported' : 'unsupported',
+          sessionOptions: transport.listConfigOptions ? 'supported' : 'unsupported',
+          approvals:
+            transport.reply &&
+            details.executionScopes.some((scope) => scope === 'platform' || scope === 'on-request')
+              ? 'supported'
+              : 'unsupported',
+        },
+      };
     },
     updateSettings,
-    models,
+    selections,
     branches,
     switchBranch,
     listProject,

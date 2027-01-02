@@ -1,4 +1,5 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
+import { useDashboardMotion } from './dashboard-motion.jsx';
 
 const WORKSPACE_GRID_CLASS =
   'dashboard-workspace-region grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(260px,320px)_minmax(0,1fr)] 2xl:grid-cols-[minmax(260px,320px)_minmax(0,1fr)_minmax(260px,320px)]';
@@ -52,10 +53,12 @@ export function DashboardWorkspaceRegion({
   left,
   center,
   right,
+  detailKey,
   leftClassName = '',
   stableFrame = false,
 }) {
   const centerRef = useRef(null);
+  const detailMotion = useDashboardMotion(detailKey, 'fade', detailKey != null);
   const [centerHeight, setCenterHeight] = useState(0);
 
   useLayoutEffect(() => {
@@ -91,7 +94,10 @@ export function DashboardWorkspaceRegion({
       <div className={`dashboard-workspace-side dashboard-workspace-left ${leftClassName}`.trim()}>
         {left}
       </div>
-      <div ref={centerRef} className="dashboard-workspace-center min-w-0">
+      <div
+        ref={stableFrame ? detailMotion : centerRef}
+        className="dashboard-workspace-center min-w-0"
+      >
         {center}
       </div>
       <div className="dashboard-workspace-side dashboard-workspace-right xl:col-start-2 2xl:col-start-auto">

@@ -1,3 +1,4 @@
+import { toolFields, resource } from './agent-content.js';
 import { withPromptCancellation } from './prompt-cancellation.js';
 import { randomUUID } from 'node:crypto';
 import type { AgentExecutable, LocalAgentAdapter } from './adapter.js';
@@ -168,6 +169,14 @@ export function piRpc(omp: boolean): LocalAgentAdapter {
                 typeof delta.delta === 'string'
               )
                 emit({ type: 'message', messageId: id, text: delta.delta });
+              if (frame.type === 'message_end' && record(frame.message).role === 'assistant') {
+                for (const block of fields(record(frame.message).content)) {
+                  if (block.type === 'image') {
+                    const item = resource(block);
+                    if (item) emit({ type: 'resource', resource: item });
+                  }
+                }
+              }
               if (frame.type === 'message_end' && record(frame.message).stopReason === 'error')
                 failed = true;
               const toolId = asString(frame.toolCallId);
@@ -179,6 +188,7 @@ export function piRpc(omp: boolean): LocalAgentAdapter {
                   type: 'tool',
                   toolId,
                   title: asString(frame.toolName),
+                  ...toolFields(frame.args, frame.result),
                   status:
                     frame.type === 'tool_execution_start'
                       ? 'running'

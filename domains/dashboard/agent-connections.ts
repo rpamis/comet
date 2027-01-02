@@ -16,6 +16,8 @@ export interface DashboardAgentConnection extends AgentConnection {
   readonly label: string;
   readonly executionScopes: readonly AgentExecutionScope[];
   readonly supportsFollowUp?: boolean;
+  readonly supportsImages?: boolean;
+  readonly supportsConfigOptions?: boolean;
   readonly supportsStop?: boolean;
   readonly supportsReconcile?: boolean;
 }
@@ -31,6 +33,8 @@ function readyConnection(details: AgentConnectionDetails): DashboardAgentConnect
     ...details.connection,
     label: details.name,
     executionScopes: details.executionScopes,
+    supportsConfigOptions: details.connection.adapterId.endsWith('-acp'),
+    supportsImages: details.capabilities.images === 'supported',
     supportsFollowUp: details.capabilities.multiTurn === 'supported',
     supportsStop: details.capabilities.stop === 'supported',
     supportsReconcile: details.capabilities.recover === 'supported',
@@ -39,9 +43,19 @@ function readyConnection(details: AgentConnectionDetails): DashboardAgentConnect
 
 export function createDashboardAgentConnections(
   source?: DashboardAgentConnectionSource,
-  local: LocalAgentConnections = createLocalAgentConnections({ allowPlatformPermissions: true }),
+  local: LocalAgentConnections = createLocalAgentConnections({
+    allowPlatformPermissions: true,
+    allowFullAccess: true,
+    allowCodexApprovals: true,
+    allowAcpApprovals: true,
+  }),
 ) {
   const inspected = new Map<string, Map<string, DashboardAgentConnection>>();
+  function choices() {
+    return [
+      ...new Map([...inspected.values()].flatMap((workspace) => [...workspace.entries()])).values(),
+    ];
+  }
   async function inspect(platformId: string, directory: string) {
     const cwd = realpathSync(directory);
     const details = await local.inspect(platformId, { cwd });
@@ -55,10 +69,10 @@ export function createDashboardAgentConnections(
   return {
     catalog: (query?: string) => local.list(query),
     inspect,
-    resolveTransport(connection: AgentConnection) {
+    resolveTransport(connection: AgentConnection, cwd?: string) {
       const transport = source
-        ? source.resolveTransport(connection)
-        : local.resolveTransport(connection);
+        ? source.resolveTransport(connection, cwd)
+        : local.resolveTransport(connection, cwd);
       if (!transport || connection.platformId !== 'codex') return transport;
       return withPromptCancellation({
         ...transport,
@@ -82,13 +96,23 @@ export function createDashboardAgentConnections(
         },
       });
     },
+    // Keep the same platform choices across projects without borrowing an
+    // image or follow-up capability reported in a different working directory.
+    workspaceConnections(directory: string) {
+      if (source) return undefined;
+      const current = inspected.get(realpathSync(directory));
+      return choices().map(
+        (connection) =>
+          current?.get(connection.platformId) ?? {
+            ...connection,
+            supportsImages: false,
+            supportsFollowUp: false,
+          },
+      );
+    },
     async available() {
       const supplied = await source?.list();
-      const connections = supplied ?? [
-        ...new Map(
-          [...inspected.values()].flatMap((workspace) => [...workspace.entries()]),
-        ).values(),
-      ];
+      const connections = supplied ?? choices();
       return connections.map(
         ({
           id,
@@ -97,6 +121,8 @@ export function createDashboardAgentConnections(
           label,
           executionScopes,
           supportsFollowUp,
+          supportsImages,
+          supportsConfigOptions,
           supportsStop,
           supportsReconcile,
         }) => ({
@@ -106,6 +132,8 @@ export function createDashboardAgentConnections(
           label,
           executionScopes,
           supportsFollowUp,
+          supportsImages,
+          supportsConfigOptions,
           supportsStop,
           supportsReconcile,
         }),

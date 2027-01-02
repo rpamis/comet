@@ -231,6 +231,21 @@ export function UsageLatencyChart({ recent, demo, onSelect, requestType = 'retri
     y: bottom - (entry.row.elapsedMs / ceiling) * (bottom - top),
   }));
   const active = points.find((point) => point.row.episodeId === activeKey) ?? points.at(-1);
+  // 以图表坐标吸附最近的采样点，外层缩放不影响命中位置。
+  function trackPointer(event) {
+    if (event.pointerType === 'touch' || event.target.closest('[role="button"]')) return;
+    const matrix = event.currentTarget.getScreenCTM();
+    if (!matrix) return;
+    const { x, y } = new window.DOMPoint(event.clientX, event.clientY).matrixTransform(
+      matrix.inverse(),
+    );
+    if (x < left || x > right || y < top || y > bottom) return;
+    const nearest = points.reduce((best, point) =>
+      Math.abs(point.x - x) < Math.abs(best.x - x) ? point : best,
+    );
+    if (nearest !== active) setActiveKey(nearest.row.episodeId);
+  }
+
   const line = points.map(({ x, y }, index) => `${index ? 'L' : 'M'} ${x} ${y}`).join(' ');
   const area =
     points.length > 1 ? `${line} L ${points.at(-1).x} ${bottom} L ${points[0].x} ${bottom} Z` : '';
@@ -250,6 +265,7 @@ export function UsageLatencyChart({ recent, demo, onSelect, requestType = 'retri
               width="100%"
               height="230"
               role="group"
+              onPointerMove={trackPointer}
               aria-label={t(commandMode ? '最近命令耗时曲线' : '最近请求耗时曲线')}
             >
               <defs>
@@ -323,7 +339,7 @@ export function UsageLatencyChart({ recent, demo, onSelect, requestType = 'retri
                     cy={y}
                     r={row.episodeId === active?.row.episodeId ? 5 : 3.5}
                     className="usage-chart-dot"
-                    style={{ '--usage-point-delay': `${120 + position * 60}ms` }}
+                    style={{ '--usage-point-delay': `${60 + position * 20}ms` }}
                   />
                 </g>
               ))}

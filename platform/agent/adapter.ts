@@ -10,6 +10,7 @@ type Capability = 'supported' | 'unsupported' | 'unknown';
 
 export interface AgentConnectionCapabilities {
   readonly streaming: Capability;
+  readonly images?: Capability;
   readonly multiTurn: Capability;
   readonly tools: Capability;
   readonly questions: Capability;
@@ -36,9 +37,14 @@ export interface LocalAgentAdapter {
   readonly protocol: string;
   readonly executionScopes: readonly AgentExecutionScope[];
   inspect(executable: AgentExecutable, cwd: string): Promise<AgentAdapterInspection>;
-  transport(executable: AgentExecutable, capabilities: AgentConnectionCapabilities): AgentTransport;
+  transport(
+    executable: AgentExecutable,
+    capabilities: AgentConnectionCapabilities,
+    interactivePermissions?: boolean,
+  ): AgentTransport;
 }
 
 export type LocalAgentTransportResolver = (
   connection: AgentConnection,
+  cwd?: string,
 ) => AgentTransport | undefined;

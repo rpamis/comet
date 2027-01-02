@@ -4,6 +4,34 @@
 
 ## 编辑与检查
 
+### 确认必跑检查
+
+[Shape 任务](../../domains/comet-native/native-sdk-task-command.ts)提示 Agent 核对原始请求、适用的项目规则及引用的指南。每个必跑检查单列一项，在 `output.acceptance` 中填写可选的 `requiredCheck`。例如真实联调填 `{"source":"brief.md","text":"测试环境可以完成下单","requiredCheck":"staging-order"}`。该名称只用于匹配报告，不能授权或启动命令。纯阅读验收可以省略此字段。
+
+[Shape 提案](../../domains/comet-native/native-sdk-application.ts)记录项目根目录已有的 `AGENTS.md` 和 `CLAUDE.md` 文件名。[Verifier](../../domains/comet-native/native-sdk-review.ts)独立对照原始请求、适用目录的规则、引用指南、Spec 和实际实现，检查有无遗漏的必跑项，以及报告中的操作和观察能否证明结论。发现遗漏、矛盾或无法判断时，说明受影响的验收项和缺口，报告阻塞或失败。需要修改已确认要求时，回到 Shape 重新确认。是否使用单独会话仍遵循当前任务的审查要求。
+
+Run 有原始任务、Shape 登记了项目指引或本次范围包含必跑检查时，通过结论须附 `requestReview`，其中 `result` 为 `aligned`，`reason` 说明核对依据。普通及父级任务填在 `response.result`，子任务填在 `evidence`。即使 Shape 漏填全部必跑项，已登记的项目指引仍会触发复核。未登记的子目录规则及其引用由 Agent 识别，Runtime 不解析自然语言，也不验证报告真伪。
+
+```mermaid
+flowchart LR
+    Shape[用户确认验收项与必跑检查] --> Build[Agent 提交候选和检查记录]
+    Build --> Review{复核请求与适用的项目规则}
+    Review -->|遗漏或冲突| Block[说明缺口并阻止通过]
+    Review -->|符合要求| Verify{范围内完整报告覆盖必跑项}
+    Verify -->|缺证| Report[核实原记录并补交完整报告]
+    Report --> Verify
+    Verify -->|普通任务验收通过且已授权| Archive[写入前复核]
+    Verify -->|子任务通过| Parent[集成候选重新验收]
+    Parent -->|通过且已授权| Deliver[合入前复核]
+    Deliver --> Archive
+```
+
+[验收规则](../../domains/comet-native/native-portable-acceptance.ts)按已确认的名称和验收 ID 匹配当前候选的 Verifier 报告。`operation` 写实际命令或手工操作，`note` 写实际观察结果，有日志或报告时附引用。两项都要有完整、非空的内容。假设联调对应 A2，报告可写为 `{"name":"staging-order","acceptanceIds":["A2"],"result":"passed","operation":"在测试环境提交一笔订单","note":"订单详情显示已创建，见 staging.log"}`。仅有文字理由、其他检查、范围外或失效记录不能满足此项。复用 Builder 报告时须保留原操作、结果和来源范围。省略范围继承原记录，不能把范围外检查改为范围内。截断预览不进入提交模板，也不能作为复用依据。归档前再次核对复用来源。报告缺项时用原领取信息在同一 Verify 任务补交完整报告，不消耗实现修复轮次。没有执行条件时如实报告阻塞。
+
+[普通验收和父级验收](../../domains/comet-native/native-loop-runtime.ts)核对完整候选，[子任务验收](../../domains/comet-native/native-sdk-supervisor-child.ts)只核对分配给该 Child 的验收项。[归档](../../domains/comet-native/native-sdk-archive.ts)和[父级交付](../../domains/comet-native/native-sdk-supervisor-deliver.ts)在写入前复核已保存的报告。外部构建是否仍然适用由 Verifier 判断。
+
+### 检查报告与复用
+
 [检查结果解析](../../domains/comet-native/native-portable-state.ts)接受可选的 `usage` 和 `scope`。普通 Verifier 在 `output.checks`、Supervisor 子任务在 `evidence.checks` 报告。新增检查用 `new`。复用、重跑或失效的检查分别填 `reused`、`rerun` 或 `invalidated`，以从零开始的 `buildCheckIndex` 指向当前候选的 Builder 记录。复用保留原名称、结果与完整证据，同一来源只能计作一次复用。失效记录不能通过。`reason` 说明原因，`scope: out-of-scope` 标记范围外问题，不扩展修复权限。
 
 与 `checks` 同级的 `timing` 可记录实测的 `checksMs`、`waitingMs`、`verificationMs`。各项以毫秒计，区间可能重叠，不相加或推算。未采集的时间保持未知。[验收证据](../../domains/comet-native/native-sdk-acceptance-evidence.ts)通过 `activity` 展示报告本身。旧记录没有来源时不按名称猜测复用。退回 Build 的候选只在 `previousCandidate` 中回顾。

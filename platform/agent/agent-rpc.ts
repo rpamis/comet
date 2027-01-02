@@ -156,10 +156,11 @@ export class AgentRpc {
   async request(
     method: string,
     params: object,
-    timeoutMs: number | null = 15_000,
+    timeoutMs: number | null | 'request-only' = 15_000,
+    onResult?: (result: unknown) => void,
   ): Promise<unknown> {
     const id = ++this.#nextId;
-    return this.exchange(id, { id, method, params }, method, timeoutMs);
+    return this.exchange(id, { id, method, params }, method, timeoutMs, onResult);
   }
 
   receive(response: RpcMessage & { id: RpcId }) {
@@ -170,11 +171,38 @@ export class AgentRpc {
     id: RpcId,
     frame: object,
     method: string,
-    timeoutMs: number | null = 15000,
+    timeoutMs: number | null | 'request-only' = 15_000,
+    onResult?: (result: unknown) => void,
   ): Promise<unknown> {
     const pending = deferred<RpcMessage>();
-    this.#pending.set(id, pending);
-    const timer = timeoutMs === null ? undefined : setTimeout(() => this.close(), timeoutMs);
+    // A single stdout read can contain a reply followed by notifications. Apply
+    // ordered state changes before readline dispatches the next frame.
+    this.#pending.set(
+      id,
+      onResult
+        ? {
+            resolve: (message) => {
+              this.#pending.delete(id);
+              try {
+                if (message.error === undefined) onResult(message.result);
+                pending.resolve(message);
+              } catch (error) {
+                pending.reject(error instanceof Error ? error : new Error(String(error)));
+              }
+            },
+            reject: pending.reject,
+          }
+        : pending,
+    );
+    const timer =
+      timeoutMs === null
+        ? undefined
+        : timeoutMs === 'request-only'
+          ? setTimeout(
+              () => pending.reject(new Error('Agent request timed out: ' + method)),
+              15_000,
+            )
+          : setTimeout(this.close, timeoutMs);
     try {
       const [response] = await Promise.all([pending.promise, this.writeFrame(frame)]);
       if (response.error !== undefined)

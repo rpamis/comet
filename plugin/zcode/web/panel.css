@@ -26,3 +26,17 @@ body {
   margin: 0;
   padding-inline-start: 20px;
 }
+
+@media (forced-colors: none) {
+  :root[data-dashboard-glass] body {
+    background: var(--color-background-primary, var(--glass-canvas));
+  }
+
+  :root[data-dashboard-glass] .panel .ant-card,
+  :root[data-dashboard-glass] .ant-popover-container {
+    border-color: var(--glass-line);
+    background: var(--glass-panel);
+    box-shadow: var(--glass-elevation);
+    backdrop-filter: blur(18px) saturate(135%);
+  }
+}

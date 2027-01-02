@@ -1,3 +1,4 @@
+import { hasNativeRequiredCheck } from './native-portable-acceptance.js';
 import type { RuntimeAction, WorkflowRun } from '../engine/runtime.js';
 import type { NativeBuilderAcceptanceReview } from './native-builder-acceptance-review.js';
 import {
@@ -14,7 +15,10 @@ import { nativeSdkSupervisorParentCandidateCommit } from './native-sdk-superviso
 import { currentNativeSdkSupervisorActions } from './native-sdk-supervisor-plan.js';
 import { supervisorAcceptanceScope } from './native-supervisor-model.js';
 
-type Criterion = Pick<NativePortableState['acceptance'][number], 'id' | 'source' | 'text'>;
+type Criterion = Pick<
+  NativePortableState['acceptance'][number],
+  'id' | 'source' | 'text' | 'requiredCheck'
+>;
 type Verdict = {
   id: string;
   result: NativePortableState['acceptance'][number]['result'];
@@ -50,8 +54,11 @@ export function nativeSdkAcceptanceEvidenceChildren(
 }
 
 export function nativeSdkReportedCheckView(check: NativeBuilderCheckSummary) {
+  const truncated = check.name.truncated || check.operation?.truncated || check.note?.truncated;
   return {
+    ...(truncated ? { truncated: true } : {}),
     name: check.name.text,
+    ...(check.operation ? { operation: check.operation.text } : {}),
     result: check.result,
     note: check.note?.text ?? null,
     ...(check.acceptance_ids ? { acceptanceIds: check.acceptance_ids } : {}),
@@ -111,19 +118,24 @@ function projectItems(criteria: readonly Criterion[], candidate?: CandidateEvide
       }
     }
   }
-  return criteria.map(({ id, source, text }) => {
+  return criteria.map(({ id, source, text, requiredCheck }) => {
     const review = reviews.get(id);
     const verdict = verdicts.get(id);
     const linked = checks.get(id) ?? [];
     const evidence = (review?.evidence ?? []).map(redactNativeCredentialText);
-    const hasEvidence =
-      evidence.length > 0 ||
-      linked.some((check) => check.result === 'passed') ||
-      Boolean(verdict?.reason);
+    const hasEvidence = requiredCheck
+      ? hasNativeRequiredCheck(
+          { id, requiredCheck },
+          candidate?.verifyChecks ?? candidate?.buildChecks ?? [],
+        )
+      : evidence.length > 0 ||
+        linked.some((check) => check.result === 'passed') ||
+        Boolean(verdict?.reason);
     return {
       id,
       source,
       text,
+      ...(requiredCheck ? { requiredCheck } : {}),
       result: verdict?.result ?? 'pending',
       reason: verdict?.reason ? redactNativeCredentialText(verdict.reason) : null,
       evidence,

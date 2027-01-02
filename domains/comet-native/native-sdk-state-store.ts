@@ -1,3 +1,5 @@
+import { validateNativeCheckpointState } from './native-managed-checkpoint.js';
+export { inspectNativeManagedCheckpoint } from './native-managed-checkpoint.js';
 import { readNativeBuildWorkspace } from './native-build-workspace-record.js';
 import {
   commitNativeSdkArchiveFailure,
@@ -139,9 +141,6 @@ function nativeSdkCheckpointBoundary(run: WorkflowRun): boolean {
         )),
   );
 }
-function sameState(left: NativePortableState, right: NativePortableState): boolean {
-  return JSON.stringify(left) === JSON.stringify(right);
-}
 /** A parent checkpoint records Child progress, but never copies a linked Git worktree. */
 function assertSupervisorWorkspacesAvailable(
   run: WorkflowRun,
@@ -256,19 +255,7 @@ function validatePortableNativeRun(
   ) {
     throw new Error('Native portable checkpoint requires its original fixed Application package');
   }
-  const state = parseNativePortableState(data);
-  const input = saved.input as { name?: unknown; artifactRootRef?: unknown } | null;
-  if (
-    state.name !== saved.runId ||
-    !sameState(parseNativePortableState(saved.state), state) ||
-    input?.name !== saved.runId ||
-    input.artifactRootRef !== paths.artifactRootRef ||
-    saved.workflow.id !== 'comet-native' ||
-    (archivedFile && !state.archived)
-  ) {
-    throw new Error(`Native portable Run checkpoint for ${saved.runId} does not match its state`);
-  }
-  return state;
+  return validateNativeCheckpointState(paths, data, saved, archivedFile);
 }
 async function upgradeBuiltinNativeCheckpoint(saved: WorkflowRun, rootRunId?: string) {
   if (rootRunId === saved.runId && saved.lineage.length > 0)
